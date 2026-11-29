@@ -99,23 +99,27 @@ const displayStep = text => displaySigns(text).replaceAll(/ p10\)(?= two weeks)/
 function provesValue(line, score, displayed, clipped, equation, compact) {
   const marks = line.match(/ \(clipped\)/g)?.length ?? 0;
   if (clipped ? marks !== 1 || !/ × (?:growth \S+|\(1[^ ]+ growth\)) \(clipped\)/.test(line) : marks) return false;
-  const [product, result] = line.replace(" (clipped)", "").split(compact ? " ≈ " : " = ");
+  const [product, result] = line.replace(" (clipped)", "").split(" ≈ ");
   const [base, size, ...factors] = product.split(" × ");
   const [, tvl, reference, exponent] = /^\((.+)M\/(.+)M\)\^(.+)$/.exec(size) ?? [];
   const coefficients = [Number(base.slice(1, -1)), Number(tvl), Number(exponent)];
   const [expectedBase, expectedTvl, expectedExponent, ...expectedFactors] = equation;
-  const rounded = number => Number(number.toPrecision(3));
+  const rounded = number => Number(number.toPrecision(compact ? 3 : 4));
   if (Number(reference) !== 100 || result !== displayed || factors.length !== expectedFactors.length
-    || [expectedBase, expectedTvl, expectedExponent].some((n, i) => coefficients[i] !== (compact ? rounded(n) : n))) return false;
+    || [expectedBase, expectedTvl, expectedExponent].some((n, i) => coefficients[i] !== rounded(n))) return false;
   const initial = coefficients[0] * 1e6 * (coefficients[1] / Number(reference)) ** coefficients[2];
   const total = factors.reduce((value, factor, i) => {
     const [label, expected] = expectedFactors[i];
-    if (!compact) return factor === `${label} ${expected}` ? value * expected : NaN;
+    if (!compact) {
+      const [name, multiplier] = factor.split(" ");
+      return name === label && Number(multiplier) === rounded(expected) ? value * Number(multiplier) : NaN;
+    }
     const change = rounded(rounded(expected) * 100 - 100);
     const effect = (change < 0 ? "−" : "+") + Math.abs(change) + "%";
     return factor === `(1${effect} ${label})` ? value * (1 + change / 100) : NaN;
   }, initial);
-  return Math.abs(Math.max(1, Math.round(total)) - score) <= (compact ? score / 100 : 0);
+  const roundingTolerance = compact ? score / 100 : Math.max(1, score / 1000);
+  return Math.abs(Math.max(1, Math.round(total)) - score) <= roundingTolerance;
 }
 
 async function captureJpeg(call, context, work) {

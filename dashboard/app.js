@@ -158,14 +158,14 @@ const rangeText=(r,p)=>r[p].map(short).join("–"),
 	logMin=log(min(...ends)),logSpan=log(max(...ends))-logMin||1,
 	barX=n=>1+40*(log(n)-logMin)/logSpan,
 	clipped=r=>r.growth!==(r.change_7d??0),
-	sig=n=>+n.toPrecision(3),
+	sig=(n,digits=3)=>+n.toPrecision(digits),
 	effect=n=>{
 		const change=sig(sig(n)*100-100)
 		return signed((change<0?"":"+")+change+"%")
 	},
 	eqText=(r,compact,[base,tvl,slope,...parts]=r.equation)=>{
-		const format=compact?sig:Number
-		return `$${format(base)}M × (${format(tvl)}M/${refM}M)^${format(slope)}${html(parts,([lbl,n])=>` × ${compact?`(1${effect(n)} ${lbl})`:`${lbl} ${n}`}${lbl==="growth"&&clipped(r)?" (clipped)":""}`)} ${compact?"≈":"="} ${(compact?short:whole)(r.score)}`
+		const format=n=>sig(n,compact?3:4)
+		return `$${format(base)}M × (${format(tvl)}M/${refM}M)^${format(slope)}${html(parts,([lbl,n])=>` × ${compact?`(1${effect(n)} ${lbl})`:`${lbl} ${format(n)}`}${lbl==="growth"&&clipped(r)?" (clipped)":""}`)} ≈ ${(compact?short:whole)(r.score)}`
 	},
 	equation=(r,compact)=>`<small class=equation>${eqText(r,compact)}</small>`
 function rankRow(r,st){
