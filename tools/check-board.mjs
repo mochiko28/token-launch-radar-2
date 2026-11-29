@@ -147,6 +147,7 @@ function validate(output, snapshot) {
 function replayChecks(model) {
   const { value, rows, odds, recs } = model;
   const { tests, candidates, headline, form } = value;
+  const pickForm = scores => api.pickForm(value.fit.omit.shrink ? { ...scores, shrink: null } : scores) ?? "current";
   const outer = Object.values(tests).flat();
   const eq = (actual, expected) => JSON.stringify(actual) === JSON.stringify(expected);
   const plans = rows.map(row => row.plan);
@@ -159,12 +160,12 @@ function replayChecks(model) {
     const fit = api.fitOdds(fold.screen, odds.fit.dropped, false, odds.fit.exponential);
     const inputs = fold.inputs.map(([peer, , issuer]) => [peer, api.oddsAt(fit, peer), issuer]);
     const replay = { inputs, rows: inputs.map(() => ({})) };
-    api.rescore(replay, api.fitCap(fold.train, form), weight, key);
+    api.rescore(replay, api.fitCap(fold.train, form, value.fit.omit), weight, key);
     return replay.rows.every((row, i) => Number.isFinite(row[key]) && row[key] === fold.rows[i][key]);
   };
   return [
     checked("outer_candidate_replay", () => {
-      require(form === (api.pickForm(candidates) ?? "current")
+      require(form === pickForm(candidates)
         && eq(candidates, api.scoresFor(tests, Object.keys(candidates))), "reference scores differ");
     }),
     checked("training_only_headline", () => {
@@ -173,7 +174,7 @@ function replayChecks(model) {
         const { choice, train, inputs, eligible } = fold;
         const { current, direct, pooled, flat } = choice.scores;
         const mix = api.bestMix(choice.scores, "pooled");
-        const selected = api.pickForm({ current, direct, pooled, flat, shrink: choice.scores[mix] }) ?? "current";
+        const selected = pickForm({ current, direct, pooled, flat, shrink: choice.scores[mix] });
         const isTraining = p => inputs.every(([held]) => p.slug !== held.slug
           && (scheme === "walk" ? p.date !== null && p.date < held.date : p.family !== held.family));
         require(train.every(isTraining) && eligible.every(isTraining)
@@ -182,7 +183,7 @@ function replayChecks(model) {
         "outer fold selection, training rows or baseline differ");
       }
     }),
-    checked("held_out_odds_replay", () => {
+    checked("held_out_term_replay", () => {
       const splits = api.oddsSplits(recs.filter(api.screened));
       function replay(folds, dropped = [], baseline = false, exponential = false) {
         const predictions = folds.flatMap(([train, test]) => {
@@ -202,41 +203,40 @@ function replayChecks(model) {
       }
       for (const [split, folds] of Object.entries(splits)) {
         const selected = replay(folds, odds.fit.dropped, false, odds.fit.exponential);
-        const { miss, ...validation } = odds.validation[split];
+        const validation = odds.validation[split];
         const { auc: tvl, brier: tvlBrier } = replay(folds, [], true);
         require(eq(validation, { ...selected, tvl, tvlBrier }), `${split}: odds metrics differ`);
       }
-      let dropped = [], exponential = false, includedHeadline;
+      const schemes = ["walk", "family"];
       const lower = (a, b) => a != null && b != null && a < b;
-      for (const [term, label] of Object.entries(api.oddsTerms)) {
+      const required = ["tvl", "growth", "age"];
+      let dropped = [], exponential = false, omit = {};
+      let headlineBefore = api.testValue(model.calibration, recs, dropped, exponential, omit).headline;
+      for (const term of ["shape", "oddsGrowth", "oddsTvl", "slope", "shrink", ...required]) {
         const { with: included, without, decision } = odds.comparisons[term];
-        const omitted = term === "age" ? dropped : [...dropped, term];
-        const constant = exponential || term === "age";
-        includedHeadline ??= api.testValue(model.calibration, recs, dropped, exponential).headline;
-        const omittedHeadline = api.testValue(model.calibration, recs, omitted, constant).headline;
-        const oddsPasses = [], missPasses = [];
-        for (const split of ["walk", "family"]) {
-          const a = replay(splits[split], dropped, false, exponential);
-          const b = replay(splits[split], omitted, false, constant);
-          const withMiss = includedHeadline[split].miss, withoutMiss = omittedHeadline[split].miss;
-          require(eq(included[split], { ...a, miss: withMiss }) && eq(without[split], { ...b, miss: withoutMiss }),
-            `${label}: ${split} ablation metrics differ`);
-          oddsPasses.push(lower(b.auc, a.auc) || lower(a.brier, b.brier));
-          missPasses.push(lower(withMiss, withoutMiss));
-        }
-        const reasons = [];
-        if (oddsPasses.every(Boolean)) reasons.push("passes odds date+family");
-        if (missPasses.every(Boolean)) reasons.push("lowers value miss date+family");
-        require(decision === (reasons.length ? `kept · ${reasons.join(" · ")}` : "dropped"),
-          `${label}: decision differs`);
-        if (!reasons.length) {
-          dropped = omitted;
-          exponential = constant;
-          includedHeadline = omittedHeadline;
-        }
+        const oddsOnly = term === "oddsGrowth" || term === "oddsTvl";
+        const shape = exponential || term === "shape";
+        const feature = { oddsGrowth: "growth", oddsTvl: "tvl", tvl: "tvl", growth: "growth" }[term];
+        const features = feature ? [...new Set([...dropped, feature])] : dropped;
+        const skip = oddsOnly || term === "shape" ? omit : { ...omit, [term]: true };
+        const headlineAfter = api.testValue(model.calibration, recs, features, shape, skip).headline;
+        const oddsPass = schemes.every(scheme => {
+          if (!oddsOnly && term !== "shape") return false;
+          const a = replay(splits[scheme], dropped, false, exponential);
+          const b = replay(splits[scheme], features, false, shape);
+          const auc = lower(b.auc, a.auc), brier = lower(a.brier, b.brier);
+          return term === "shape" ? auc || brier : auc && brier;
+        });
+        const missPass = schemes.every(scheme => lower(headlineBefore[scheme].miss, headlineAfter[scheme].miss));
+        const keep = oddsOnly ? oddsPass : missPass || term === "shape" && oddsPass;
+        const input = required.includes(term);
+        require(eq(included, headlineBefore) && eq(without, headlineAfter), `${term}: ablation metrics differ`);
+        require(decision === (input ? "required input" : keep ? "kept" : "dropped"), `${term}: decision differs`);
+        if (!input && !keep) [dropped, exponential, omit, headlineBefore] = [features, shape, skip, headlineAfter];
       }
       require(eq(odds.fit.dropped, dropped) && odds.fit.exponential === exponential
-        && eq(headline, includedHeadline), "Shipped terms or value headline differ");
+        && eq(value.fit.omit, omit) && eq(headline, headlineBefore), "Shipped terms or value headline differ");
+      require(odds.comparisons.shape.decision === "kept", "Weibull shape must pass the paired rule");
     }),
     checked("shipped_band_replay", () => {
       for (const fold of outer) {
@@ -329,14 +329,12 @@ function report(output, input) {
     const outcome = miss !== null && miss >= flat ? " · Flat ratio ties or wins." : "";
     console.log(`${label} median miss ${show(miss)} vs ${show(flat)} flat (n=${n} across ${tests[key].length} folds)${outcome}`);
   }
-  const metrics = (included, without) => ["auc", "brier", "miss"].map(metric =>
-    [included, without].map(result => metric === "miss" ? show(result.miss) : result[metric]?.toFixed(5) ?? "—")
-      .join(" → ")).join(" · ");
-  console.log("Term ablations · AUC / Brier / median miss · with → without");
-  console.table(Object.entries(model.odds.comparisons).map(([term, { with: included, without, decision }]) => ({
-    term: api.oddsTerms[term], date: metrics(included.walk, without.walk),
-    family: metrics(included.family, without.family), decision
-  })));
+  console.log("Term ablations · median value miss · with → without");
+  for (const [term, label] of Object.entries(api.termNames)) {
+    const { with: included, without, decision } = model.odds.comparisons[term];
+    const [date, family] = ["walk", "family"].map(split => `${show(included[split].miss)} → ${show(without[split].miss)}`);
+    console.log(`${label} · ${decision} · date ${date}, family ${family}`);
+  }
   for (const band of [80, 50]) {
     const coverage = ranges.coverage[band];
     console.log(`${band === 80 ? "Wide" : "Middle"} band held-out coverage`);

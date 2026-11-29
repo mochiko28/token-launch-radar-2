@@ -179,16 +179,21 @@ function accum({matrix,target},x,resid,w=1){
 	}
 }
 const usesAge=form=>form==="direct"||form==="pooled"
-function fitCap(pts,form){
+function fitCap(pts,form,omit={}){
 	const age=usesAge(form)?medAge(pts):0,
 		families=age&&form==="pooled"?unique(pts.map(familyKey)):[],
-		shrink=sqrt(pts.length),fit={age,families},
-		eq=normal([1e-8,1e-8+shrink,...(age?[shrink,...families.map(()=>4*shrink)]:[])])
-	for(const p of pts) accum(eq,capX(fit,p),p.response)
-	return{...fit,coefs:solve(eq)}
+		shrink=sqrt(pts.length),fit={age,families,omit},
+		eq=normal([1e-8,...(omit.slope?[]:[1e-8+shrink]),...(age?[shrink,...families.map(()=>4*shrink)]:[])])
+	for(const p of pts){
+		const x=capX(fit,p)
+		accum(eq,x,p.response-(omit.slope?x.splice(1,1)[0]:0))
+	}
+	const coefs=solve(eq)
+	if(omit.slope) coefs.splice(1,0,1)
+	return{...fit,coefs}
 }
-function capX({age,families},p){
-	const x=[1,p.size]
+function capX({age,families,omit},p){
+	const x=[1,omit.growth?p.rawSize:omit.tvl?p.size-p.rawSize:p.size]
 	if(age){
 		const a=logAge(p.ageDays??age)
 		x.push(a,...families.map(f=>p.family===f?a:0))
@@ -243,15 +248,15 @@ const forms={current:"Full token odds",direct:"Age power on cap",pooled:"Family-
 	weights=[.125,.25,.5,.75,1],
 	mixFor=(form,w)=>form==="current"?1:form==="shrink"?w:0,
 	ageMul=(s,w)=>1-w*(1-s)
-const capForms=keys(forms).slice(0,-1),variants=[...capForms,...weights]
+const formKeys=keys(forms).concat("flat"),capForms=formKeys.slice(0,-2),variants=[...capForms,...weights]
 function rescore({inputs,rows},cap,weight,key){
 	inputs.forEach(([p,odds,issuer],i)=>{
 		rows[i][key]=p.response-log(score(capFor(cap,p),ageMul(odds,weight),issuer))
 	})
 }
-function fitFold(fold,kinds){
-	const {train}=fold,base=fitCap(train)
-	for(const k of kinds) rescore(fold,usesAge(k)?fitCap(train,k):base,k==="current"?1:+k||0,k)
+function fitFold(fold,kinds,omit){
+	const {train}=fold,base=fitCap(train,null,omit)
+	for(const k of kinds) rescore(fold,usesAge(k)?fitCap(train,k,omit):base,k==="current"?1:+k||0,k)
 }
 const rowsOf=fs=>fs.flatMap(f=>f.rows),allFolds=tests=>vals(tests).flat(),
 	missOf=(rows,k)=>rows.length?exp(quant(rows.map(r=>abs(r[k])))):null,
@@ -262,21 +267,16 @@ const rowsOf=fs=>fs.flatMap(f=>f.rows),allFolds=tests=>vals(tests).flat(),
 	},
 	pickForm=({flat,...scores})=>keys(scores).filter(f=>modes.every(k=>lower(scores[f]?.[k],flat[k])))
 		.sort((a,b)=>scores[a].pooled-scores[b].pooled)[0]
-function innerMiss(folds){
-	for(const fold of allFolds(folds)) fitFold(fold,variants)
+function innerMiss(folds,omit){
+	for(const fold of allFolds(folds)) fitFold(fold,variants,omit)
 	return scoresFor(folds,["flat",...variants])
 }
 const bestMix=(scores,k)=>scores[weights[0]]?.[k]==null?.5:
-	weights.reduce((a,b)=>scores[b][k]<scores[a][k]?b:a)
-function confirm(fold,scores){
-	const w=bestMix(scores,"pooled"),
-		form=pickForm({...dict(capForms,k=>scores[k]),flat:scores.flat,shrink:scores[w]})??"current",
-		weight=mixFor(form,w)
-	fold.choice={form,weight,scores}
-	rescore(fold,fitCap(fold.train,form),weight,"confirmed")
-}
-function testValue(pts,all,dropped,exponential){
-	const cache=new Map,tests=testFolds(pts,all)
+	weights.reduce((a,b)=>scores[b][k]<scores[a][k]?b:a),
+	chooseForm=(scores,omit)=>omit.age?"neutral":
+		pickForm(omit.shrink?{...scores,shrink:null}:scores)??"current"
+function testValue(pts,all,dropped,exponential,omit={},cache=new Map){
+	const tests=testFolds(pts,all)
 	function testFolds(pts,all,warm=rules.capWarmup){
 		return byTest(k=>folds(pts,k==="walk",warm,familyKey).map(([train,test])=>{
 			const held=new Set(test.map(tokenKey)),{date,family}=test[0],
@@ -291,26 +291,30 @@ function testValue(pts,all,dropped,exponential){
 		}))
 	}
 	for(const k of modes) for(const fold of tests[k]){
-		const inner=testFolds(fold.train,fold.eligible,12),scores=innerMiss(inner),w=bestMix(scores,k)
+		const inner=testFolds(fold.train,fold.eligible,12),scores=innerMiss(inner,omit),
+			w=bestMix(scores,k),mix=bestMix(scores,"pooled"),
+			form=chooseForm(dict(formKeys,f=>scores[f==="shrink"?mix:f]),omit),
+			weight=mixFor(form,mix)
 		fold.inner=inner.family
-		fitFold(fold,[...capForms,w])
-		for(const row of fold.rows) row.shrink=row[w]
-		confirm(fold,scores)
+		fold.choice={form,weight,scores}
+		fitFold(fold,new Set([...capForms,w,mix,"neutral"]),omit)
+		for(const row of fold.rows){
+			row.shrink=row[w]
+			row.confirmed=row[form==="shrink"?mix:form]
+		}
 	}
-	const fits=scoresFor(tests,[...keys(forms),"flat"]),
-		form=pickForm(fits)??"current",
-		inner=testFolds(pts,all,12),
-		report=confirmed(tests),
-		weight=form==="shrink"?bestMix(innerMiss(inner),"pooled"):mixFor(form,0),
-		fit=fitCap(pts,form),
-		ship=(f,{form,weight})=>rescore(f,fitCap(f.train,form),weight,"shipped")
+	const fits=scoresFor(tests,formKeys),
+		form=chooseForm(fits,omit),inner=testFolds(pts,all,12),
+		weight=form==="shrink"?bestMix(innerMiss(inner,omit),"pooled"):mixFor(form,0),
+		fit=fitCap(pts,form,omit),
+		ship=(f,{form,weight})=>rescore(f,fitCap(f.train,form,omit),weight,"shipped")
 	for(const f of allFolds(tests)){
 		for(const inner of f.inner) ship(inner,f.choice)
 		f.bounds=bandsFor(f.inner)
 	}
 	inner.family.forEach(f=>ship(f,{form,weight}))
 	const coverage=rangeCoverage(tests,byFamily(pts))
-	return{tests,candidates:fits,form,weight,fit,headline:report,ranges:{
+	return{tests,candidates:fits,form,weight,fit,headline:confirmed(tests),ranges:{
 		bounds:bandsFor(inner.family),coverage,summary:rangeSummary(coverage[wide])}}
 }
 const confirmed=tests=>byTest(k=>{
@@ -367,8 +371,8 @@ function series(fit,p,h){
 		days=unique([age,...Array.from({length:41},(_,i)=>1+(end-1)*(i/40)**2)]).sort(asc)
 	return{age,end,points:days.map(d=>[d,launch(fit,p,h,d)])}
 }
-const refM=refTvl/1e6,scoreEq=([base,tvl,slope,...xs])=>score(xs.reduce((v,[,n])=>v*n,base*1e6*(tvl/refM)**slope),1)
-const capBase=fit=>exp(fit.coefs[0])
+const refM=refTvl/1e6,scoreEq=([base,tvl,slope,...xs])=>score(xs.reduce((v,[,n])=>v*n,base*1e6*(tvl/refM)**slope),1),
+	capBase=({coefs:[base]})=>exp(base)
 function equationFor(fit,p){
 	const [,slope]=fit.coefs
 	return [capBase(fit)/1e6,p.tvl_usd/1e6,slope,
@@ -385,34 +389,38 @@ function aucTest(splits,dropped,exponential,baseline){
 	const n=scored.length
 	return{auc:pos.length&&neg.length?wins/(pos.length*neg.length):null,brier:n?sum(scored.map(([y,p])=>(p-y)**2))/n:null,n}
 }
-const oddsNames={loo:"Leave-one-out",walk:"Date",family:"Family"},
-	oddsSplits=pts=>({loo:folds(pts),walk:folds(pts,true,rules.oddsWarmup),family:folds(pts,false,0,familyKey)}),
-	oddsTerms={age:"Weibull k vs exponential",growth:"7d growth",tvl:"TVL"}
-// Test the shape first, then each covariate under the retained model.
+const oddsSplits=pts=>({loo:folds(pts),walk:folds(pts,true,rules.oddsWarmup),family:folds(pts,false,0,familyKey)}),
+	termNames={tvl:"TVL",growth:"7-day growth",age:"Tokenless days",slope:"TVL slope",shrink:"Shrink weight",
+		shape:"Weibull shape",oddsGrowth:"Odds growth",oddsTvl:"Odds TVL"},
+	required=["tvl","growth","age"],oddsTerms={oddsGrowth:"growth",oddsTvl:"tvl"},
+	oddsChoices=["shape",...keys(oddsTerms)],valueTerms=[...required,"slope","shrink"]
 function testOdds(pts,all){
-	const screen=all.filter(screened),splits=oddsSplits(screen),comparisons={}
-	function evaluate(dropped,exponential){
-		const value=testValue(pts,all,dropped,exponential),
-			metrics=byTest(k=>({...aucTest(splits[k],dropped,exponential),miss:value.headline[k].miss}))
-		return{dropped,exponential,value,metrics}
+	const screen=all.filter(screened),splits=oddsSplits(screen),comparisons={},
+		evaluate=({dropped,exponential,omit},cache)=>testValue(pts,all,dropped,exponential,omit,cache),
+		oddsFor=({dropped,exponential},k)=>aucTest(splits[k],dropped,exponential)
+	let config={dropped:[],exponential:false,omit:{}},cache=new Map,value=evaluate(config,cache)
+	for(const term of [...oddsChoices,"slope","shrink",...required]){
+		const shape=term==="shape",feature=oddsTerms[term],
+			odds=shape||feature,drop=feature??(["tvl","growth"].includes(term)?term:null),
+			trial={dropped:drop?unique([...config.dropped,drop]):config.dropped,
+				exponential:shape||config.exponential,omit:odds?config.omit:{...config.omit,[term]:true}},
+			nextCache=shape||drop?new Map:cache,next=evaluate(trial,nextCache),
+			included=value.headline,without=next.headline,
+			missPass=modes.every(k=>lower(included[k].miss,without[k].miss)),
+			oddsPass=odds&&modes.every(k=>{
+				const a=oddsFor(config,k),b=oddsFor(trial,k),auc=lower(b.auc,a.auc),brier=lower(a.brier,b.brier)
+				return shape?auc||brier:auc&&brier
+			}),
+			keep=feature?oddsPass:missPass||oddsPass,
+			decision=required.includes(term)?"required input":keep?"kept":"dropped"
+		comparisons[term]={with:included,without,decision}
+		if(decision==="dropped") [config,cache,value]=[trial,nextCache,next]
 	}
-	let current=evaluate([],false)
-	for(const term of keys(oddsTerms)){
-		const {dropped,exponential,metrics}=current,
-			trial=term==="age"?evaluate(dropped,true):evaluate([...dropped,term],exponential),
-			without=trial.metrics,paired=test=>modes.every(k=>test(metrics[k],without[k])),
-			pass=paired((a,b)=>lower(b.auc,a.auc)||lower(a.brier,b.brier)),
-			gain=paired((a,b)=>lower(a.miss,b.miss)),
-			evidence=[pass&&"passes odds date+family",gain&&"lowers value miss date+family"].filter(Boolean)
-		comparisons[term]={with:metrics,without,decision:evidence.length?"kept · "+evidence.join(" · "):"dropped"}
-		if(!evidence.length) current=trial
-	}
-	const {dropped,exponential,value,metrics}=current,
-		validation=dict(keys(splits),k=>{
-			const {auc:tvl,brier:tvlBrier}=aucTest(splits[k],[],false,true)
-			return{...metrics[k]??aucTest(splits[k],dropped,exponential),tvl,tvlBrier}
-		})
-	return{value,fit:fitOdds(screen,dropped,false,exponential),validation,comparisons}
+	const validation=dict(keys(splits),k=>{
+		const {auc:tvl,brier:tvlBrier}=aucTest(splits[k],[],false,true)
+		return{...oddsFor(config,k),tvl,tvlBrier}
+	})
+	return{value,fit:fitOdds(screen,config.dropped,false,config.exponential),validation,comparisons}
 }
 function peersOf({rawSize,category,family},pts){
 	const gap=p=>abs(p.rawSize-rawSize)+(p.category===category?0:p.family===family?rules.familyGap:rules.categoryGap)
@@ -633,10 +641,10 @@ const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or 
 	statuses=unique(vals(reasons).map(r=>r[0])),
 	countBy=(rs,ks,field)=>dict(ks,k=>count(rs,p=>p[field]===k)),
 	timing="Fixed TVL/growth, no launch dates.",
-	settings={timing,notes:[`Farm: proceeds ≥ ${farmRatio}× cost, no flags. Test: net ≥ $0 up to ${whole(tickets.at(-2))}. Else Watch.`,
-		`Capital cost ${pct(riskFreeRate,0)}/yr. Base yield ${pct(baseYield,0)} for vaults/lending/staking/RWA, 0% otherwise. Watch APR is extra.`,
-		`Depositor share ${pct(depositorShare,0)}. Competing TVL ${pct(tvlShare,0)}.`,
+	settings={timing,notes:[`Farm: ≥ ${farmRatio}× cost, no flags. Test: net ≥ $0 up to ${whole(tickets.at(-2))}. Else Watch.`,
+		`Capital ${pct(riskFreeRate,0)}/yr. Base yield ${pct(baseYield,0)} in vaults/lending/staking/RWA, else 0%. Watch APR is extra.`,
+		`Depositor share ${pct(depositorShare,0)} · competing TVL ${pct(tvlShare,0)}.`,
 		"Excludes tax and price moves."]}
 if(typeof module==="object") module.exports={buildModel,selfChecks,boardChecks,boardRows,digest,rules,
 	priceFarm,chooseFarm,firstAction,actionCounts:tallyOf,forms,
-	fitCap,rescore,capX,oddsX,oddsAt,fitOdds,testValue,oddsSplits,oddsTerms,screened,bestMix,mixFor,pickForm,scoresFor,confirmed,bandsFor,aprLabel,aprCeil,targets}
+	fitCap,rescore,capX,oddsX,oddsAt,fitOdds,testValue,oddsSplits,termNames,oddsTerms,screened,bestMix,mixFor,pickForm,scoresFor,confirmed,bandsFor,aprLabel,aprCeil,targets}

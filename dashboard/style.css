@@ -36,35 +36,33 @@ small{color:#4f5e66}
 .chip{padding:2px 6px}
 .back{margin-top:16px}
 .kpis,.kpi #token-groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age,.plot,.misses{display:grid}
-.kpis{grid:auto/232fr 380fr 245fr 205fr;margin-bottom:8px}
+.kpis{grid:auto/248fr 360fr 315fr 210fr;margin-bottom:8px}
 .kpi,.btn,.age{padding:4px 12px}
 .kpi{
 	strong{font-size:1.94rem}
 	:is(p,small,#token-groups a){text-wrap:balance}
 	.misses{
 		gap:3px;margin-block:4px;
-		strong{font-size:1.2rem}
+		span{margin-right:5px}
+		strong{font-size:1.1rem}
 	}
 }
 .odds-tests{
-	font-size:.75rem;height:115px;
-	th,td{padding:5px 0;vertical-align:middle;white-space:nowrap}
+	font-size:.75rem;white-space:nowrap;
+	th,td{padding:2px 0}
 	:is(td,th+th){text-align:right}
 }
-.term-tests{
-	th,td{padding:1px 4px;vertical-align:top}
-	th{white-space:nowrap}
-}
+.term-tests,.date-verdict{font-size:.72rem}
+.kpi p{margin:4px 0}
 .kpi h2,.filters label,.kicker{text-transform:uppercase}
-#token-groups a,.evidence,.steps a,a:hover{text-decoration:underline}
+#token-groups a,.sources a,.steps a,a:hover{text-decoration:underline}
 .board,.detail{gap:1rem;align-items:start}
-small,.misses span,.back{display:block}
-small,.sources,#plans,.back,.kpi,.chip,.term-tests{font-size:.8rem}
+small,.back{display:block}
+small,.sources,#plans,.back,.kpi,.chip{font-size:.8rem}
 .valuation,.decision,.steps small,thead,.rank,.range,.age svg,#active-filters .chip{background:var(--wash)}
 .board{grid:auto/1fr 215px}
 .kpis,.detail>div{gap:12px}
-.bar{padding:12px 16px 8px}
-.board .bar{padding-top:6px}
+.bar{padding:6px 16px 8px}
 .filters{grid:auto/1.4fr repeat(6,1fr);padding:0 16px 8px}
 .filters,.quotes{
 	label{font-size:.75rem;font-weight:700}
@@ -143,7 +141,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .facts{td,th{padding:7px}}
 dialog{margin:0 0 0 auto;height:100%;max-height:none;width:min(640px,100%)}
 .dialog-top,#results thead{position:sticky;top:0;z-index:1}
-@media(max-width:1320px){.odds-tests{height:129px}.board{grid:auto/1fr}#compare:not(:empty){margin-bottom:1rem}}
+@media(max-width:1320px){.board{grid:auto/1fr}#compare:not(:empty){margin-bottom:1rem}}
 @media(max-width:780px){
 	.mast{flex-wrap:wrap;gap:5px 12px}
 	nav{order:3;width:100%}

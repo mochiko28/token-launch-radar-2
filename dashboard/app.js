@@ -9,7 +9,7 @@ const html=(xs,fn,sep="")=>xs.map(fn).join(sep),small=body=>`<small>${body}</sma
 	units=line=>line.replace(/(?<=\d) (?=(?:d|min)\b)/g,"&nbsp;"),
 	planSmall=line=>small(units(line)),
 	esc=value=>String(value??"").replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`)
-const shown=(n,total)=>$("#shown").textContent=`${n}/${total} shown`,
+const shown=(n,total)=>put("#shown",`${n}/${total} shown`),
 	mark=ok=>ok==null?"":ok?"✓ ":"✗ ",
 	chip=(label,ok)=>`<span class=chip data-pass=${ok}>${mark(ok)}${label}</span>`
 const signed=s=>s.replace(/(?<=^|[\s$(,])-(?=\$?\d)/g,"−"),
@@ -20,19 +20,15 @@ const signed=s=>s.replace(/(?<=^|[\s$(,])-(?=\$?\d)/g,"−"),
 const {rows:ranked,recs:all,counts,verdicts,stress,value:{headline:report,candidates:fits,fit:capFit,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation,comparisons},assumptions:{timing,notes},board:{rows:board}}=model
 const {total,ranked:rankCount,traded,recorded,setAside,byReason,watchCovered:covered,watchTotal:watchN}=counts
 const hashOk=digest(board)===hash,
-	checks=[...boardChecks(model.board,snap,boardBytes).map(c=>({...c,pass:c.pass&&hashOk})),...selfChecks(model,snap,hash)],
+	checks=[...boardChecks(model.board,snap,boardBytes),...selfChecks(model,snap,hash)],
 	passed=count(checks,c=>c.pass),n=checks.length,allPass=passed===n,selfLine=`${passed}/${n} self-checks pass`
-const oddsMetric=(k,m)=>validation[k][m]?.toFixed(3)??dash,
-	dateOdds=validation.walk,
-	dateBrierWin=lower(dateOdds.brier,dateOdds.tvlBrier),
-	dateOddsNote=dateBrierWin?"":"Date: "+(lower(dateOdds.auc,dateOdds.tvl)?"TVL-only ahead on AUC":"no Brier gain over TVL-only"),
+const sign=n=>n<0?"−":"+",
+	delta=(a,b)=>finite(a)&&finite(b)?sign(a-b)+abs(a-b).toFixed(3):dash,
+	{auc,brier,tvl,tvlBrier}=validation.walk,
+	dateWins=[lower(tvl,auc)&&"AUC",lower(brier,tvlBrier)&&"Brier"].filter(Boolean),
+	dateOddsNote=`Date: AUC ${delta(auc,tvl)}, Brier ${delta(brier,tvlBrier)} → ${dateWins.length?dateWins.join(" & ")+" better":"TVL baseline wins or ties"}`,
 	tokenOddsTitle="Token odds",
-	oddsTitle=h=>`${h} d token odds`,
-	plus=n=>n<0?"":"+",
-	oddsBaseline=k=>{
-		const tvl=oddsMetric(k,"tvl"),delta=oddsMetric(k,"auc")-tvl
-		return `${tvl} (${finite(delta)?signed(plus(delta)+delta.toFixed(3)):dash})`
-	}
+	oddsTitle=h=>`${h} d token odds`
 const families=coverage[wide].family,
 	bandNames=dict(bands,p=>{
 		const rates=vals(coverage[p]).flatMap(({Pooled:{hits,n}})=>n?[round(100*hits/n)]:[])
@@ -86,14 +82,13 @@ function compareURL(path,qs,picked){
 const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"${attrs}>${body}</a>`,
 	badge=v=>`<span class="badge ${stages[v]}">${stages[v]}</span>`,
 	rowLink=({name,slug},st,label=esc(name))=>anchor("detail",st,label,` class=protocol title="${label}"`,encodeURIComponent(slug)),
-	calLink=st=>anchor("calibration",st,"Calibration →"," class=evidence"),
 	days=({ageDays:n})=>n==null?dash:integer(n),
 	watch=({trial})=>watchText(trial,short).join("<br>"),
 	watchRow=(fp,{capital,horizon,mins,cost}=fp.cheapestTest)=>`<b title="${actionTerms(fp)}">needs ${aprLabel(fp.trigger.apr)}</b> ${planSmall(`· ${net(fp.trial)} at ${short(fp.trial.capital)} · Test ${short(capital)}, ${horizon} d, ${mins} min, ${usd(cost)} cost`)}`,
 	fundedRow=p=>`${short(p.capital)} <b>${net(p)}</b> · ${yearly(p)}${planSmall(`${p.horizon} d · ${esc(p.chain.name)} · ${perHour(p)}`)}`,
 	planRow=p=>p.trial?watchRow(p):fundedRow(p),
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
-	missTitle="Median miss · full model vs flat",
+	missTitle="Median miss · model vs flat",
 	card=(title,body,kind="kpi")=>`<section class="panel ${kind}"><h2>${title}</h2>${body}</section>`,
 	inset=(title,body,kind="")=>card(title,body,"inset"+kind),
 	tokenGroups="<div id=token-groups></div>",
@@ -103,27 +98,24 @@ const table=(head,body,attrs="")=>`<table${attrs}><thead><tr>${head}<tbody>${bod
 	th=labels=>"<th>"+labels.join("<th>"),td=cells=>"<td>"+cells.join("<td>"),
 	factRow=([label,...cells])=>`<tr><th scope=row>${label}${td(cells)}`,
 	misses=`<p>Training selects form and weight
-<div class=misses>${html(pairs(testNames),([k,lbl])=>{
-		const {miss,flat}=report[k]
-		return`<div><span>${lbl}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!==null&&miss>=flat?small("Flat ratio matches or wins."):""}</div>`
+<div class=misses>${html(pairs(report),([k,{miss,flat}])=>
+	`<div><span>${testNames[k]}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!=null&&miss>=flat?small("Flat ratio matches or wins."):""}</div>`)}</div>`,
+	termGroup=terms=>`<div class=term-tests>${html(terms,term=>{
+		const {with:a,without:b,decision}=comparisons[term]
+		return `<div>${termNames[term]} · ${decision} · ${modes.map(k=>(k==="walk"?"date":k)+" "+delta(a[k].miss,b[k].miss)+"×").join(", ")}</div>`
 	})}</div>`,
-	coverageLine="<p>"+rangeCoverage,
-	termTable=`<b>AUC / Brier / median miss · with → without</b>
-${table(th(["Term","Date","Family","Decision"]),html(keys(oddsTerms),term=>{
-		const {with:included,without,decision}=comparisons[term]
-		return factRow([oddsTerms[term],...modes.map(k=>["auc","brier","miss"].map(m=>
-			[included,without].map(s=>m==="miss"?mult(s[k][m]):s[k][m]?.toFixed(5)??dash).join(" → ")
-		).join(" · ")),decision])
-	}))}`,
 	laneLinks=(st,sep)=>html(pairs(lanes),([k,[lbl]])=>
 	anchor("tokens",st,`<b>${counts[k]}</b> ${lbl}`,st.slug===k?" aria-current=page":"",k),sep),
 	matches=(p,q)=>`${p.name} ${p.slug}`.toLowerCase().includes(q.trim().toLowerCase())
 const kpis=st=>`<section class=kpis>
 ${card(`Snapshot <strong>${total}</strong>`,tokenGroups+small("Cap → ID/symbol → exclude → rank."))}
-${card(missTitle,misses+calLink(st)+coverageLine)}
-${card(tokenOddsTitle,"<div class=scroll>"+table(th(["Split","AUC","TVL AUC (Δ)",dateBrierWin?"Brier / TVL":"Brier"]),
-	html(keys(oddsNames),k=>factRow([k==="loo"?`<abbr title="${oddsNames[k]}">LOO</abbr>`:oddsNames[k],oddsMetric(k,"auc"),oddsBaseline(k),oddsMetric(k,"brier")+(k==="walk"&&dateBrierWin?" / "+oddsMetric(k,"tvlBrier"):"")])),
-	" class=odds-tests")+`</div><p>Held-out token odds.<br>${curve.exponential?"Constant hazard":"Weibull baseline"}<br>Holdout n ${vals(validation).map(v=>v.n).join(" / ")}${dateOddsNote?"<br>"+dateOddsNote:""}`)}
+${card(missTitle,misses+"<p>Miss Δ · with − without"+termGroup(valueTerms))}
+${card(tokenOddsTitle,table(th(["Split","AUC","TVL AUC","Brier"]),
+	html(pairs(validation),([k,{auc,tvl,brier}])=>factRow([
+		{loo:'<abbr title="Leave-one-out">LOO</abbr>',walk:"Date",family:"Family"}[k],
+		...[auc,tvl,brier].map(n=>n?.toFixed(3)??dash)
+	]))," class=odds-tests")+
+	`<p class=date-verdict>${dateOddsNote}<p>Value miss Δ`+termGroup(oddsChoices))}
 ${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist floor ${short(snap.floor_usd)}${html(stressIds,(k,i)=>`<br>${scenarios[i]}: ${stress[k]} stay Farm`)}`)}</section>`,
 	option=(v,lbl,selected)=>`<option value="${esc(v)}"${selected?" selected":""}>${esc(lbl)}`,
 	select=(lbl,k,opts)=>`<label>${lbl}<select name=${k}>${opts}</select></label>`,
@@ -132,7 +124,7 @@ function plans(st,rows){
 	const best=rows.filter(p=>p.plan.capital).sort((a,b)=>b.plan.net-a.plan.net).slice(0,5),
 		firstFarm=ranked.find(p=>isFarm(p.plan)),
 		caption=firstFarm&&ranked[0].plan.trial&&rows.includes(ranked[0])
-			?`<p class=plan-caption>A ${short(tickets.at(-2))} share of a large TVL earns little. Farm plans cluster at ranks ≥ ${firstFarm.rank}.`:""
+			?`<p class=plan-caption>${short(tickets.at(-2))} earns little at high TVL. Farms start at rank ${firstFarm.rank}.`:""
 	return inset("Top plans by net "+small(tallyOf(byGrade(plansOf(rows)))),
 		caption+(html(best,p=>{
 			const f=p.plan
@@ -168,7 +160,7 @@ const detailRange=(r,p=wide)=>`${p}% range (${bandNames[p]}) ${r[p].map(short).j
 	sig=(n,digits=3)=>+n.toPrecision(digits),
 	effect=n=>{
 		const change=sig(sig(n)*100-100)
-		return signed(plus(change)+change+"%")
+		return sign(change)+abs(change)+"%"
 	},
 	oddsAge=(r,median=" (median)")=>`${integer(r.ageDays??curve.age)} d${r.ageDays==null?median:""}`,
 	oddsFactor=r=>`(1−${weight}×(1−${pct(r.tokenOdds,1)} token odds @${oddsAge(r," median")}))`,
@@ -293,9 +285,9 @@ ${pStar!=null&&pStar<=top?`<path d="M2 ${y(pStar)}H298"/>`:""}
 <polyline points="${html(points,([d,p])=>x(d)+","+y(p)," ")}"/>
 <circle cx=${x(age)} cy=${y(q)} r=2 /></svg>
 </div><div><span>1 d</span><span>${integer(end)} d</span></div>
-<figcaption><b class=projection>90 d if tokenless · ${pct(r.plan.chances[90],1)} · projection · not back-tested</b><br>${timing}<br>Held-out test · Weibull shape ${comparisons.age.decision}</figcaption>`
+<figcaption><b class=projection>90 d if tokenless · ${pct(r.plan.chances[90],1)} · projection · not back-tested</b><br>${timing}</figcaption>`
 }
-const list=(items,attrs="")=>`<ul${attrs}>${html(items,s=>"<li>"+esc(s))}</ul>`,
+const list=(items,attrs="")=>`<ul${attrs}>${items.map(s=>"<li>"+esc(s)).join("")}</ul>`,
 	tree=({steps,trigger,asset,site})=>`<ol class=steps>${html(steps,([lbl,body,terms],i)=>
 	`<li><div><h3>${lbl}</h3><p>${esc(signed(body))}${!i?`<span> Entry asset is ${esc(asset)}</span>`:lbl==="Verify"&&site?` <a href="${esc(site)}">${esc(site)}</a>`:""}</div><small>${esc(signed(!i&&trigger?watchNext(trigger):terms))}</small>`)}</ol>`
 function detail(st,r){
@@ -326,7 +318,7 @@ ${equation(r)}
 <p>Odds factor = 1 − ${weight} × (1 − ${pct(r.tokenOdds,1)} odds a peer has a token by ${oddsAge(r)}).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}
 <p>Farm payoff at cap · ${capValue(r)}<br>Farm gate (${esc(r.flags.join(" · "))||"no flags"})
-<p>${calLink(st)}</div>`," valuation")}
+<p>${anchor("calibration",st,"Calibration →")}</div>`," valuation")}
 ${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],
 		r.peers.map(p=>[esc(p.name),short(p.tvl_usd),short(p.mcap_usd)])))}
 </div><div>
@@ -346,9 +338,8 @@ function calibration(){
 			return b?.n?`${covPct(b)} (${b.hits}/${b.n})`:dash
 		}))]))
 	return`${intro("Trading-token calibration")}
-${inset(missTitle,misses+coverageLine)}
+${inset(missTitle,misses+"<p>"+rangeCoverage)}
 ${inset("Outer-fold scores",scores)}
-${inset("Odds terms",termTable," term-tests")}
 ${inset("Held-out range coverage",bandTable)}`
 }
 function drawTokens(st){

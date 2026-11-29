@@ -482,10 +482,6 @@ function readPage() {
     summary: read(".intro p b"), route: read(".intro p:has(b) span"), defaultHalfOdds,
     decision: decision(), decisionVisible: visible(".decision"),
     coverage: read(coverageSelector), coverageVisible: visible(coverageSelector), nested: read("p:has(+ .misses)"),
-    coverageSingleLine: visible(coverageSelector) && (() => {
-      const node = document.querySelector(coverageSelector);
-      return node.getBoundingClientRect().height <= parseFloat(getComputedStyle(node).lineHeight);
-    })(),
     valueRange: read(".value-range"), middleRange: document.querySelector(".value-range")?.title,
     edgePlans: read(".range-net"),
     farmFloor: read(".range-net + .range-net"),
@@ -511,10 +507,14 @@ function readPage() {
     sourcesVisible: visible(".sources"),
     peersVisible: visible(peers), peersBounds: peers?.getBoundingClientRect().toJSON(),
     heldOut: read(".misses"),
-    termHeading: read(".term-tests b"),
+    termLines: [...document.querySelectorAll(".term-tests div")].map(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return [node.textContent, visible(node) && range.getClientRects().length === 1];
+    }),
+    dateVerdict: read(".date-verdict"),
     screenNote: read(".kpi #token-groups + small"),
     chainNote: read(".filters > small"),
-    termColumns: [...document.querySelectorAll(".term-tests thead th")].map(node => node.textContent),
     oddsCard: document.querySelector(".kpi:nth-child(3)")?.innerText.trim(),
     oddsTooltip: document.querySelector("#sort-odds")?.closest("th").title,
     oddsRows: [...document.querySelectorAll(".odds-tests tr")].map(row => [...row.cells].map(cell => cell.textContent)),
@@ -526,9 +526,6 @@ function readPage() {
       range.selectNodeContents(cell);
       return new Set([...range.getClientRects()].map(rect => rect.top)).size === 1;
     }),
-    termsVisible: visible(".term-tests")
-      && document.querySelector(".term-tests table").getBoundingClientRect().right
-        <= document.querySelector(".term-tests").getBoundingClientRect().right,
     kpiHeight: kpis?.getBoundingClientRect().height,
     snapshotLanesSingleLine: [...document.querySelectorAll(".kpi #token-groups a")].every(node =>
       node.getBoundingClientRect().height <= parseFloat(getComputedStyle(node).lineHeight)),
@@ -542,7 +539,6 @@ function readPage() {
     candidateHeading: read("h2", candidates),
     candidateRows: [...candidates?.querySelectorAll("tbody tr") ?? []]
       .map(tr => [...tr.cells].map(cell => cell.textContent.trim())),
-    termRows: [...document.querySelectorAll(".term-tests tbody tr:has(th)")].map(row => [...row.cells].map(cell => cell.textContent)),
     bandRows: [...bands?.querySelectorAll("tr") ?? []]
       .map(tr => [...tr.cells].map(cell => cell.textContent.trim())),
     comparePass, compareVisible: visible("#compare"), compareSlugs: picked().map(input => input.value),
@@ -793,18 +789,13 @@ async function shoot(output, destination) {
   const oddsMetric = (key, metric) => odds.validation[key][metric]?.toFixed(3) ?? "—";
   const oddsLabels = { loo: "LOO", walk: "Date", family: "Family" };
   const dateOdds = odds.validation.walk;
-  const dateBrierWin = Number.isFinite(dateOdds.brier) && Number.isFinite(dateOdds.tvlBrier) && dateOdds.brier < dateOdds.tvlBrier;
-  const oddsRows = [["Split", "AUC", "TVL AUC (Δ)", dateBrierWin ? "Brier / TVL" : "Brier"],
-    ...Object.entries(oddsLabels).map(([key, label]) => {
-      const baseline = oddsMetric(key, "tvl"), delta = oddsMetric(key, "auc") - baseline;
-      const difference = Number.isFinite(delta)
-        ? displaySigns((delta < 0 ? "" : "+") + delta.toFixed(3)) : "—";
-      const brier = oddsMetric(key, "brier");
-      return [label, oddsMetric(key, "auc"), `${baseline} (${difference})`,
-        key === "walk" && dateBrierWin ? `${brier} / ${oddsMetric(key, "tvlBrier")}` : brier];
-    })];
-  const oddsCounts = `Holdout n ${Object.keys(oddsLabels).map(key => odds.validation[key].n).join(" / ")}`;
-  const aucBasis = "Held-out token odds";
+  const delta = (a, b) => Number.isFinite(a) && Number.isFinite(b)
+    ? (a < b ? "−" : "+") + Math.abs(a - b).toFixed(3) : "—";
+  const dateWins = [dateOdds.auc > dateOdds.tvl && "AUC", dateOdds.brier < dateOdds.tvlBrier && "Brier"].filter(Boolean);
+  const dateVerdict = `Date: AUC ${delta(dateOdds.auc, dateOdds.tvl)}, Brier ${delta(dateOdds.brier, dateOdds.tvlBrier)} → ${dateWins.length ? dateWins.join(" & ") + " better" : "TVL baseline wins or ties"}`;
+  const oddsRows = [["Split", "AUC", "TVL AUC", "Brier"],
+    ...Object.entries(oddsLabels).map(([key, label]) =>
+      [label, ...["auc", "tvl", "brier"].map(metric => oddsMetric(key, metric))])];
   const oddsTitle = horizon => `${horizon} d token odds`;
   const mult = miss => miss == null ? "—" : `${miss.toFixed(3)}×`;
   const { headline, ranges, candidates } = value;
@@ -851,7 +842,7 @@ async function shoot(output, destination) {
     const curve = days.map((day, i) => `${x(day)},${y(probabilities[i])}`).join(" ");
     return graph.visible && graph.height >= 100
       && graph.title === `Next ${horizon} d launch odds by days without a token`
-      && graph.caption === projection(row) + assumptions.timing + `Held-out test · Weibull shape ${odds.comparisons.age.decision}`
+      && graph.caption === projection(row) + assumptions.timing
       && graph.current === `${Math.round(age).toLocaleString("en-US")} d${row.ageDays == null ? " (median)" : ""} · next ${horizon} d launch odds ${chance(q)}`
       && graph.ticks.join() === [top, top / 2, 0].map(p => `${Number((p * 100).toFixed(2))}%`).join()
       && graph.grid === "M2 8H298M2 50H298M2 92H298"
@@ -883,14 +874,11 @@ async function shoot(output, destination) {
   const candidateRows = Object.entries(api.forms).map(([key, label]) => [
     label, ...comparisons.map(test => mult(candidates[key][test]))
   ]);
-  const termHeading = "AUC / Brier / median miss · with → without";
-  const termColumns = ["Term", "Date", "Family", "Decision"];
-  const termRows = Object.entries(api.oddsTerms).map(([term, label]) => {
+  const termLines = Object.entries(api.termNames).map(([term, label]) => {
     const { with: included, without, decision } = odds.comparisons[term];
-    const metrics = split => ["auc", "brier", "miss"].map(metric =>
-      [included[split], without[split]].map(result => metric === "miss" ? mult(result.miss) : result[metric]?.toFixed(5) ?? "—")
-        .join(" → ")).join(" · ");
-    return [label, metrics("walk"), metrics("family"), decision];
+    const date = delta(included.walk.miss, without.walk.miss);
+    const family = delta(included.family.miss, without.family.miss);
+    return [`${label} · ${decision} · date ${date}×, family ${family}×`, true];
   });
   const work = mkdtempSync("/work/.tmp/rw-firefox-");
   try {
@@ -1033,13 +1021,12 @@ async function shoot(output, destination) {
           const outcome = miss !== null && miss >= flat ? "Flat ratio matches or wins." : "";
           return info.heldOut?.includes(`${label}${mult(miss)} / ${mult(flat)}${outcome}`);
         })
-        || !info.coverageVisible || info.coverage !== coverage || info.nested !== "Training selects form and weight")) {
+        || (name === "calibration" && (!info.coverageVisible || info.coverage !== coverage)) || info.nested !== "Training selects form and weight")) {
         throw new Error(`${name}: calibration summary is incomplete.`);
       }
-      if (name === "calibration" && (!info.termsVisible || info.termHeading !== termHeading
-        || JSON.stringify(info.termColumns) !== JSON.stringify(termColumns)
-        || JSON.stringify(info.termRows) !== JSON.stringify(termRows))) {
-        throw new Error(`${name}: paired held-out tests are incomplete.`);
+      if (["1-board.jpg", "3-filtered.jpg", "board-1200", "filtered-1200"].includes(name)
+        && JSON.stringify(info.termLines) !== JSON.stringify(termLines)) {
+        throw new Error(`${name}: paired held-out terms are missing or wrapped: ${JSON.stringify(info.termLines)}`);
       }
       if (name === "1-board.jpg" || name === "board-1200") {
         if (info.rows.length !== board.length || info.completeRows !== 14) {
@@ -1049,7 +1036,6 @@ async function shoot(output, destination) {
           || info.chainNote !== undefined) {
           throw new Error("The token-screen order or chain-route note differs from the board rules.");
         }
-        if (!info.coverageSingleLine) throw new Error("The held-out range coverage must fit on one line.");
         if (!info.snapshotLanesSingleLine) throw new Error("The Snapshot lane labels must each fit on one line.");
         if (info.oddsTooltip !== "Odds a peer has a token by this age") throw new Error("Missing Token odds tooltip.");
         if (!(info.loadMs > 0)) throw new Error("Missing DOM ready timing.");
@@ -1057,8 +1043,7 @@ async function shoot(output, destination) {
       }
       if (["1-board.jpg", "3-filtered.jpg", "board-1200", "filtered-1200"].includes(name)) {
         if (!info.oddsVisible || !info.oddsSingleLine || info.looLabel !== "Leave-one-out" || !info.oddsCard?.toLowerCase().startsWith("token odds")
-          || !info.oddsCard.includes(odds.fit.exponential ? "Constant hazard" : "Weibull baseline")
-          || !info.oddsCard.includes(aucBasis) || !info.oddsCard.includes(oddsCounts)
+          || info.dateVerdict !== dateVerdict
           || JSON.stringify(info.oddsRows) !== JSON.stringify(oddsRows)) {
           throw new Error(`${name}: odds card differs, wraps a cell, or clips the Brier column.`);
         }
@@ -1069,6 +1054,7 @@ async function shoot(output, destination) {
         (!info.firstActionsSingleLine || info.kpiHeight > 206 || info.coverStress.join() !== coverStress.join())) {
         throw new Error(`${name}: the KPI row is ${info.kpiHeight}px high, first actions fit on one line: ${info.firstActionsSingleLine}.`);
       }
+      if (name.endsWith("-1200")) console.log(`${name}: ${info.completeRows} complete rows with full names`);
       if (name === "1-board.jpg" && !info.comparePass) throw new Error("Compare limit, route updates, filtering or removal failed.");
       if (name === "compare-validation" && info.compareSlugs.join() !== "august-digital,nuva,gauntlet") {
         throw new Error("Compare route did not ignore unknown and duplicate slugs or enforce the selection limit.");
@@ -1083,7 +1069,7 @@ async function shoot(output, destination) {
         const visibleRows = info.rows.map(([slug]) => modelBySlug.get(slug));
         const firstFarm = rows.find(row => row.plan.verdict === "FARM");
         const caption = firstFarm && rows[0].plan.verdict === "SKIP" && visibleRows.includes(rows[0])
-          ? `A ${compact(api.rules.tickets.at(-2))} share of a large TVL earns little. Farm plans cluster at ranks ≥ ${firstFarm.rank}.`
+          ? `${compact(api.rules.tickets.at(-2))} earns little at high TVL. Farms start at rank ${firstFarm.rank}.`
           : undefined;
         const scopedCounts = api.actionCounts(Object.fromEntries(Object.keys(actionNames).map(key =>
           [key, visibleRows.filter(({ plan }) => plan.verdict === key).length])));
@@ -1236,8 +1222,6 @@ async function shoot(output, destination) {
         }
         console.log(info.candidateHeading);
         for (const row of info.candidateRows) console.log(`  ${row.join(" | ")}`);
-        console.log(info.termHeading);
-        for (const row of [info.termColumns, ...info.termRows]) console.log(`  ${row.join(" | ")}`);
         console.log("Held-out range coverage:");
         for (const row of info.bandRows) console.log(`  ${row.join(" | ")}`);
       }
@@ -1298,7 +1282,8 @@ async function shoot(output, destination) {
       writeFileSync(join(destination, name), bytes);
       const content = [info.title, info.count, info.rowCheck, info.first, info.farmHeading, info.summary, info.defaultHalfOdds, ...info.activeFilters].filter(Boolean).join(" · ");
       console.log(`${name} · ${dimensions.join("×")} · ${bytes.length} bytes · ${encoder} · ${info.checks}\n  ${content}`);
-      if (name === "1-board.jpg") console.log(`  ${info.oddsCard}\n  ${info.farmCaption}\n  ${info.completeRows} complete rows in view · DOM ready in ${info.loadMs} ms · ${info.coverage} · ${info.nested}\n  ${info.firstRowText.join(" | ")}\n  ${info.rows[0][3]}`);
+      if (name === "1-board.jpg") for (const [line] of info.termLines) console.log(line);
+      if (name === "1-board.jpg") console.log(`  ${info.oddsCard}\n  ${info.farmCaption}\n  ${info.completeRows} complete rows in view · DOM ready in ${info.loadMs} ms · ${info.nested}\n  ${info.firstRowText.join(" | ")}\n  ${info.rows[0][3]}`);
       if (name === "2-detail.jpg") console.log(`  ${info.steps.at(-1)}\n  ${info.farmFloor}`);
       if (name === "3-filtered.jpg") console.log(`  ${info.completeRows} complete rows in view`);
       if (name === "upshift") console.log(`  ${info.tokenDetail}\n  ${info.equation}\n  ${info.gas}\n  ${info.exits.join("\n  ")}`);
