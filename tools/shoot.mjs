@@ -249,11 +249,26 @@ function readPage() {
   const tableScroll = document.querySelector("#results .ranks")?.parentElement;
   const tableBottom = tableScroll?.getBoundingClientRect().bottom;
   const tableOverflow = tableScroll && tableScroll.scrollWidth - tableScroll.clientWidth;
-  const wrappedNames = [...document.querySelectorAll(".board .protocol")].flatMap(name => {
-    const text = document.createRange();
-    text.selectNodeContents(name);
-    return text.getClientRects().length === 1 && name.title === name.textContent ? [] : [name.textContent];
+  const incompleteNames = [...document.querySelectorAll(".board .protocol")].flatMap(name => {
+    const range = document.createRange();
+    range.selectNodeContents(name);
+    const lines = [...range.getClientRects()];
+    const cell = name.closest("th, .plans div");
+    const bounds = cell.getBoundingClientRect();
+    const ranked = cell.matches(".ranks th");
+    const { lineHeight, paddingTop, paddingBottom } = getComputedStyle(cell);
+    const twoLineHeight = 2 * parseFloat(lineHeight) + parseFloat(paddingTop) + parseFloat(paddingBottom);
+    return name.title === name.textContent && lines.length
+      && (!ranked || bounds.height <= twoLineHeight + 0.1)
+      && getComputedStyle(name).textOverflow !== "ellipsis"
+      && lines.every(line => line.left >= bounds.left && line.right <= bounds.right)
+      ? [] : [name.textContent];
   });
+  const planHeading = document.querySelector(".plans h2");
+  const headingText = document.createRange();
+  if (planHeading) headingText.selectNode(planHeading.firstChild);
+  const planHeadingFits = planHeading && headingText.getClientRects().length === 1
+    && headingText.getBoundingClientRect().right <= planHeading.getBoundingClientRect().right;
   const rangesInline = rows.every(row => {
     const value = row.cells[2].querySelector("b")?.getBoundingClientRect();
     const range = row.cells[2].querySelector(".range")?.getBoundingClientRect();
@@ -458,8 +473,8 @@ function readPage() {
         row.nextElementSibling.querySelector(".equation").textContent, row.querySelector(".badge").textContent, watchlist.has(row.dataset.slug),
         row.lastElementChild.querySelector("b")?.textContent, row.lastElementChild.innerText];
     }),
-    completeRows, wrappedNames, tableBottom, tableOverflow,
-    eleventhRowBottom: rows[10]?.nextElementSibling.getBoundingClientRect().bottom,
+    completeRows, incompleteNames, planHeadingFits, tableBottom, tableOverflow,
+    thirteenthRowBottom: rows[12]?.nextElementSibling.getBoundingClientRect().bottom,
     rangesInline, equationOverflow, width: innerWidth, height: innerHeight, dpr: devicePixelRatio,
     scrollbar: innerWidth - document.documentElement.clientWidth
   };
@@ -845,11 +860,14 @@ async function shoot(output, destination) {
         throw new Error(`${name}: ${info.rowCheck}`);
       }
       if (info.rows.length) {
-        if (info.wrappedNames.length) throw new Error(`${name}: wrapped protocol names or missing titles: ${info.wrappedNames.join(", ")}`);
         if (!info.rangesInline) throw new Error(`${name}: implied-value range moved off the figure's line`);
         if (info.equationOverflow.length) throw new Error(`${name}: board equation layout ${JSON.stringify(info.equationOverflow)}`);
         console.log(`${name} · ${info.rowCheck} · equations and first actions pass`);
       }
+      if (info.incompleteNames.length) {
+        throw new Error(`${name}: clipped protocol names, oversized name rows or missing titles: ${info.incompleteNames.join(", ")}`);
+      }
+      if (info.farmHeading && !info.planHeadingFits) throw new Error(`${name}: the plans heading must fit on one line.`);
       if (["1-board.jpg", "3-filtered.jpg"].includes(name) && info.tableOverflow) {
         throw new Error(`${name}: the rankings table overflows horizontally by ${info.tableOverflow}px.`);
       }
@@ -868,8 +886,8 @@ async function shoot(output, destination) {
         throw new Error(`${name}: calibration summary is incomplete.`);
       }
       if (name === "1-board.jpg") {
-        if (info.rows.length !== board.length || info.completeRows < 11) {
-          throw new Error(`The full board did not render with 11 complete rows in view (${info.completeRows}; row 11 ends at ${info.eleventhRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
+        if (info.rows.length !== board.length || info.completeRows < 13) {
+          throw new Error(`The full board did not render with 13 complete rows in view (${info.completeRows}; row 13 ends at ${info.thirteenthRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
         }
         if (!info.termsVisible) throw new Error("The four paired term results must fit inside the validation card.");
         if (info.screenNote !== "First match: cap > 0 → traded, CoinGecko ID or symbol → recorded, off-watchlist product/exchange → set aside, else ranked."
@@ -903,7 +921,7 @@ async function shoot(output, destination) {
           [key, visibleRows.filter(({ plan }) => plan.verdict === key).length])));
         const best = visibleRows.filter(row => row.plan.capital)
           .sort((a, b) => b.plan.net - a.plan.net).slice(0, 5);
-        if (!info.farmsVisible || info.farmHeading !== `Top plans by expected net ${scopedCounts} in this view`
+        if (!info.farmsVisible || info.farmHeading !== `Top plans by net ${scopedCounts} in this view`
           || info.coverCounts !== actionCounts || info.coverHeading !== `First actions · all ${board.length}`
           || info.farmLinks.length !== best.length || new Set(info.farmLinks).size !== best.length
           || info.farmRanks.join() !== best.map(({ rank }) => `value #${rank}`).join()
@@ -1072,11 +1090,11 @@ async function shoot(output, destination) {
               || plans[col] !== `${plan.mins} min hands-on · ${money(plan.cost)}`;
           })) throw new Error("The side-by-side comparison differs from the ranked rows.");
         console.log("Compare selection limit, filtering, removal and displayed values pass.");
-        if (info.completeRows < 5 || expected.length >= board.length || info.rows.length !== expected.length
+        if (info.completeRows < 9 || expected.length >= board.length || info.rows.length !== expected.length
           || expected.some(row => !slugs.has(row.slug)) || !info.rankLabel.startsWith(`Rank (of ${board.length})`)
           || info.activeFilters.join() !== "Action: Test,Listed on: Ethereum"
           || info.reset !== "#board?compare=august-digital&compare=nuva") {
-          throw new Error("The filtered board did not render with five complete rows, global ranks, and active filters.");
+          throw new Error("The filtered board did not render with nine complete rows, global ranks, and active filters.");
         }
       }
       if (name === "watchlist-skip" && (!info.rows.length || info.rows.some(row => row[4] !== "Watch" || !row[5]))) {

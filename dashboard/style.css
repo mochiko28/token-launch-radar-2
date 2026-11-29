@@ -66,7 +66,7 @@ small,.validation>p{color:#4f5e66}
 small,.stats span,.back{display:block}
 small,.sources,.rail,.back,.kpi,.chip,.term-tests{font-size:.8rem}
 .valuation,.decision,.steps small,thead,.rank,.range,.age svg{background:var(--wash)}
-.board{grid:auto/1fr 230px}
+.board{grid:auto/1fr 215px}
 .kpis,.detail>div{gap:12px}
 .bar,.filters{padding:0 16px 8px}
 .bar{padding-top:12px}
@@ -86,8 +86,10 @@ thead,.ranks td small{font-size:.75rem}
 .ranks{
 	min-width:1020px;font-size:.88rem;line-height:1.15;
 	tbody{vertical-align:top}
-	th,td{padding:1px 2px}
+	th,td{padding:1px}
 	td{white-space:nowrap}
+	th[scope=row]{width:17%}
+	th[scope=row] small{display:inline-block;max-width:100%;font-weight:400}
 	tr>:first-child{text-align:center}
 	.badge{display:inline-block;min-width:9ch;text-align:center;border:1px solid;font-size:11px}
 	.equation{white-space:normal}
@@ -95,14 +97,13 @@ thead,.ranks td small{font-size:.75rem}
 .btn,dialog{border:0}
 .range,[name=compare]{vertical-align:middle;margin-left:4px}
 .range{
-	display:inline-block;width:42px;height:8px;
+	display:inline-block;width:30px;height:8px;
 	path{stroke:var(--ink);stroke-width:2}
 	path:first-child{stroke:var(--gold);stroke-width:4}
 }
 [name=compare]{margin-block:0;margin-right:0}
 tbody tr:not([data-slug]){border-bottom:var(--line)}
 .protocol,.amount{font-weight:750}
-.board .protocol{display:inline-block;max-width:145px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 .pos,.chip[data-pass=true]{color:var(--gain)}
 .neg,.chip[data-pass=false]{color:var(--loss)}
 .badge{padding:3px 6px;font:700 .7rem/1.15 monospace;color:var(--mark);background:var(--tint)}

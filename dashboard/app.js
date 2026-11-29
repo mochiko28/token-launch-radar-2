@@ -121,7 +121,7 @@ const option=(v,lbl,selected)=>`<option value="${esc(v)}"${selected?" selected":
 	filter=([lbl,k,opts,...names],st)=>select(lbl,k,html(opts,(v,i)=>option(v,optName(k,v,names[i]),v===st[k])))
 function plans(st,rows){
 	const best=rows.filter(p=>p.plan.capital).sort((a,b)=>b.plan.net-a.plan.net).slice(0,5)
-	return inset("Top plans by expected net "+small(tallyOf(byGrade(plansOf(rows)))+" in this view"),
+	return inset("Top plans by net "+small(tallyOf(byGrade(plansOf(rows)))+" in this view"),
 		html(best,p=>{
 			const f=p.plan
 			return`<div><b class=pos>${net(f)} net</b>${rowLink(p,st)}
@@ -152,7 +152,7 @@ const rangeText=(r,p)=>r[p].map(short).join("–"),
 	detailRange=r=>valRange(r)+" · 50% range "+rangeText(r,50),
 	ends=ranked.flatMap(({score,ranges})=>[score,...ranges[wide]]),
 	logMin=log(min(...ends)),logSpan=log(max(...ends))-logMin||1,
-	barX=n=>1+40*(log(n)-logMin)/logSpan,
+	barX=n=>1+28*(log(n)-logMin)/logSpan,
 	clipped=r=>r.growth!==(r.change_7d??0)
 function equation(r,fmt){
 	const [base,tvl,slope,...parts]=r.equation,cut=clipped(r)
@@ -164,7 +164,7 @@ function rankRow(r,st){
 	return`<tr data-slug="${esc(slug)}">
 <td class=rank>${rank} ${pick(r)}
 <th scope=row>${rowLink(r,st)}${r.flags.length?" <span title='Issuer flag'>!</span>":""}
-<small>${rowName(r)}${watchlist?" <span class=watch title=Watchlist>◆</span>":""}
+<small> · ${rowName(r)}${watchlist?" <span class=watch title=Watchlist>◆</span>":""}
 <td class=value title="${valRange(ranges)}"><b>${short(score)}</b><svg class=range aria-hidden=true><path d="M${lo} 4H${hi}"/><path d="M${barX(score)} 0v8"/></svg>
 <td>${pct(tokenOdds,1)}<td>${short(tvl_usd)}
 <td><b class="${d>0?"pos":d<0?"neg":""}">${chg(d)}</b>
