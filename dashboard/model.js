@@ -114,8 +114,8 @@ Privacy|deposit|in eligible privacy pool|withdrawal access`),
 const record=(ks,read)=>object(ks.map(k=>[k,read(k)])),unique=items=>[...new Set(items)],
 	same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),
 	DAY=86_400_000,
-	familyOf=new Map(entries(methods).flatMap(([family,cols])=>cols.slice(6).map(cat=>[cat,family])))
-for(const [cat,[,,,family]] of entries(plays)) if(family) familyOf.set(cat,family)
+	familyOf=new Map(entries(methods).flatMap(([$_family,cols])=>cols.slice(6).map(cat=>[cat,$_family])))
+for(const [cat,[,,,$_family]] of entries(plays)) if($_family) familyOf.set(cat,$_family)
 const products=["Bridge","Canonical Bridge","Cross Chain Bridge","Restaked BTC"],
 	liquid=["Liquid Staking","Liquid Restaking"],
 	version=/\s+(?:v\s*\d+(?:\.\d+)*|\d+\.\d+(?:\.\d+)*)$/i,
@@ -153,7 +153,7 @@ function prepare(snap){
 		asOf=Date.parse(snap.as_of),words=issuers(rs)
 	return rs.map(p=>{
 		const {category:cat,name,tvl_usd:tvl,gecko_id:id}=p,
-			family=familyOf.get(cat)||"Other",
+			$_family=familyOf.get(cat)||"Other",
 			isLiquid=liquid.includes(cat),
 			stamp=Date.parse(p.listed_at),
 			date=finite(stamp)?stamp:null,
@@ -163,13 +163,13 @@ function prepare(snap){
 			venue=name.match(exchange)?.[0],wrapper=products.includes(cat)||!!receipt,
 			product=wrapper||cat==="CEX"||!!venue,
 			recorded=hasToken(p),
-			watchlist=snap.watchlist.includes(p.slug),
-			flags=recorded?[]:flagsFor(p,words),
-			reason=hasCap(p)?"cap":recorded?"id":product&&!watchlist?(wrapper?"product":"exchange"):product?"watch":"pre",
-			status=statusOf(reason),
-			nameRule=[venue,receipt,...flags.filter(f=>f!=="Liquid staking/restaking")].filter(Boolean).join(" · ")
-		return{...p,family,date,ageDays,growth,flags,
-			product,excludedCap:product||isLiquid||idPrefix.test(id),watchlist,recorded,status,reason,nameRule,
+			$_watchlist=snap.watchlist.includes(p.slug),
+			$_flags=recorded?[]:flagsFor(p,words),
+			reason=hasCap(p)?"cap":recorded?"id":product&&!$_watchlist?(wrapper?"product":"exchange"):product?"watch":"pre",
+			status=reasons[reason][0],
+			nameRule=[venue,receipt,...$_flags.filter(f=>f!=="Liquid staking/restaking")].filter(Boolean).join(" · ")
+		return{...p,family:$_family,date,ageDays,growth,flags:$_flags,
+			product,excludedCap:product||isLiquid||idPrefix.test(id),watchlist:$_watchlist,recorded,status,reason,nameRule,
 			size:grownSize(tvl,growth),rawSize:log(tvl/A.refTvl)}
 	})
 }
@@ -207,9 +207,9 @@ function accum({matrix,target},x,resid,w=1){
 	}
 }
 
-function fitCap(pts,form,omit){
-	const age=omit!=="age"&&(form==="direct"||form==="pooled")?medAge(pts):0,
-		families=age&&form==="pooled"?unique(pts.map(p=>p.family)):[],
+function fitCap(pts,$_form,omit){
+	const age=omit!=="age"&&($_form==="direct"||$_form==="pooled")?medAge(pts):0,
+		families=age&&$_form==="pooled"?unique(pts.map(p=>p.family)):[],
 		shrink=sqrt(pts.length),fit={age,families,omit},
 		eq=normal([1e-8,1e-8+shrink,...(age?[shrink,...families.map(()=>4*shrink)]:[])])
 	for(const p of pts) accum(eq,capX(fit,p),p.response)
@@ -229,32 +229,33 @@ const capFor=(fit,p)=>exp(dot(capX(fit,p),fit.coefs)),
 function folds(pts,walk,warm=A.capWarmup){
 	if(!walk) return leaveOut(pts,p=>p)
 	const dated=pts.filter(p=>p.date!==null).sort((a,b)=>a.date-b.date||bySlug(a,b)),
-		groups=Map.groupBy(dated,p=>p.date),splits=[]
+		$_groups=Map.groupBy(dated,p=>p.date),splits=[]
 	let i=0
-	for(const test of groups.values()){
+	for(const test of $_groups.values()){
 		if(i>=warm) splits.push([dated.slice(0,i),test])
 		i+=test.length
 	}
 	return splits
 }
 
-const medMiss=es=>es.length?exp(quant(es.map(abs))):null,
-	shipped=r=>r.shipped,bandPct=80,bandPcts=[bandPct,50],levels=[.1,.9,.25,.75],familyKey=p=>p.family,byFamily=rs=>groupBy(rs,familyKey),
-	bandKind=(groups,f)=>groups[f]?.length>=8?f:"Other",
+const wideBand=80,bandPcts=[wideBand,50],levels=[.1,.9,.25,.75],familyKey=p=>p.family,laneOf=p=>p.status,
+	shipped=r=>r.shipped,
+	byFamily=rs=>groupBy(rs,familyKey),
+	bandKind=($_groups,f)=>$_groups[f]?.length>=8?f:"Other",
 	bandFor=(bounds,f)=>bounds[f]??bounds.Pooled
 function fitBands(rows){
-	const groups=byFamily(rows),kind=f=>bandKind(groups,f),kinds=groupBy(rows,r=>kind(r.family)),
+	const $_groups=byFamily(rows),kind=f=>bandKind($_groups,f),kinds=groupBy(rows,r=>kind(r.family)),
 		errors=rows.map(shipped),pooled=levels.map(q=>quant(errors,q)??0),
 		local=record(keys(kinds),k=>{
 			const es=kinds[k].map(shipped),n=es.length
 			return levels.map((q,i)=>(n*quant(es,q)+8*pooled[i])/(n+8))
 		})
-	return{...record(keys(groups),f=>local[kind(f)]),Pooled:pooled}
+	return{...record(keys($_groups),f=>local[kind(f)]),Pooled:pooled}
 }
-function coverageFor(folds,groups,i){
+function coverageFor(folds,$_groups,i){
 	const pooled={n:0,hits:0},result={Pooled:pooled}
-	for(const {inner,rows,bounds} of folds) if(inner.length) for(const {family,shipped} of rows){
-		const band=bandFor(bounds,family),kind=bandKind(groups,family)
+	for(const {inner,rows,bounds} of folds) if(inner.length) for(const {family:$_family,shipped} of rows){
+		const band=bandFor(bounds,$_family),kind=bandKind($_groups,$_family)
 		for(const s of [pooled,result[kind]??={n:0,hits:0}]){
 			s.n++
 			s.hits+=band[i]<=shipped&&shipped<=band[i+1]
@@ -264,21 +265,21 @@ function coverageFor(folds,groups,i){
 }
 const forms={current:"Full token-likeness",direct:"Age power on cap",pooled:"Family-pooled age power",shrink:"Shrunk token-likeness"},
 	outerTerms={tvl:"TVL",growth:"7d growth",age:"Age",issuer:"Issuer"},
-	outerTests={walk:"Walk-forward",family:"Leave-one-family-out"},
-	schemes=keys(outerTests),terms=keys(outerTerms).slice(0,-1),
-	byTest=read=>record(schemes,read),
+	$_outerTests={walk:"Walk-forward",family:"Leave-one-family-out"},
+	$_schemes=keys($_outerTests),terms=keys(outerTerms).slice(0,-1),
+	byTest=read=>record($_schemes,read),
 	weights=[.125,.25,.5,.75,1],
-	mixFor=(form,w)=>form==="current"?1:form==="shrink"?w:0,
+	mixFor=($_form,w)=>$_form==="current"?1:$_form==="shrink"?w:0,
 	ageMul=(s,w)=>1-w*(1-s),
 	errFor=(fit,p,s,h,w)=>p.response-log(score(capFor(fit,p),ageMul(s,w),h))
-function training(test,recs,k){
-	const held=new Set(test.map(tokenKey)),{date,family}=test[0]
-	return recs.filter(p=>!held.has(tokenKey(p))&&
-		(k==="walk"?p.date!==null&&p.date<date:p.family!==family))
+function training(test,$_recs,k){
+	const held=new Set(test.map(tokenKey)),{date,family:$_family}=test[0]
+	return $_recs.filter(p=>!held.has(tokenKey(p))&&
+		(k==="walk"?p.date!==null&&p.date<date:p.family!==$_family))
 }
-function capFolds(pts,recs,cache,warm){
+function capFolds(pts,$_recs,cache,warm){
 	return byTest(k=>(k==="walk"?folds(pts,true,warm):leaveOut(pts,familyKey)).map(([train,test])=>{
-		const pool=training(test,recs,k),ratio=quant(train.map(p=>p.mcap_usd/p.tvl_usd)),
+		const pool=training(test,$_recs,k),ratio=quant(train.map(p=>p.mcap_usd/p.tvl_usd)),
 			screen=pool.filter(screened),key=screen.map(slugOf).join("\n"),
 			odds=cache.get(key)??record(["full","tvl","age"],t=>fitOdds(screen,t)),words=issuers(pool)
 		cache.set(key,odds)
@@ -288,78 +289,80 @@ function capFolds(pts,recs,cache,warm){
 	}))
 }
 const capForms=keys(forms).slice(0,-1)
-function scoreRows({inputs,rows,odds},fit,w,key){
+function scoreRows({inputs:$_inputs,rows,odds},fit,w,key){
 	const screen=odds[fit.omit]
-	inputs.forEach(([p,s,h],i)=>rows[i][key]=errFor(fit,p,screen?oddsFor(screen,p):s,key==="issuer"?1:h,w))
+	$_inputs.forEach(([p,s,h],i)=>rows[i][key]=errFor(fit,p,screen?oddsFor(screen,p):s,key==="issuer"?1:h,w))
 }
-function scoreFold(fold,kinds,omit){
-	const {train}=fold,base=fitCap(train,"current",omit)
+function scoreFold($_fold,kinds,omit){
+	const {train}=$_fold,base=fitCap(train,"current",omit)
 	for(const k of kinds){
 		const fit=k==="direct"||k==="pooled"?fitCap(train,k,omit):base
-		scoreRows(fold,fit,k==="current"?1:+k||0,k)
+		scoreRows($_fold,fit,k==="current"?1:+k||0,k)
 	}
 }
-const foldRows=fs=>fs.flatMap(f=>f.rows),allFolds=tests=>values(tests).flat(),
-	missOf=(rows,kind)=>medMiss(rows.map(row=>row[kind])),
-	misses=(rows,form)=>({miss:missOf(rows,form),flat:missOf(rows,"flat"),n:rows.length}),
-	scoresFor=(tests,kinds)=>{
-		const errors=byTest(k=>foldRows(tests[k])),pooled=values(errors).flat()
+const foldRows=fs=>fs.flatMap(f=>f.rows),allFolds=$_tests=>values($_tests).flat(),
+	missOf=(rs,k)=>rs.length?exp(quant(rs.map(r=>abs(r[k])))):null,
+	scoresFor=($_tests,kinds)=>{
+		const errors=byTest(k=>foldRows($_tests[k])),pooled=values(errors).flat()
 		return record(kinds,f=>({...byTest(k=>missOf(errors[k],f)),pooled:missOf(pooled,f)}))
 	},
-	chooseForm=({flat,...scores})=>keys(scores).filter(f=>schemes.every(k=>scores[f]?.[k]!=null&&scores[f][k]<flat[k]))
-		.sort((a,b)=>scores[a].pooled-scores[b].pooled)[0]
+	chooseForm=({flat,...$_scores})=>keys($_scores).filter(f=>$_schemes.every(k=>$_scores[f]?.[k]!=null&&$_scores[f][k]<flat[k]))
+		.sort((a,b)=>$_scores[a].pooled-$_scores[b].pooled)[0]
 function innerScores(folds,omit){
 	const kinds=[...capForms,...weights]
-	for(const fold of allFolds(folds)) scoreFold(fold,kinds,omit)
+	for(const $_fold of allFolds(folds)) scoreFold($_fold,kinds,omit)
 	return scoresFor(folds,["flat",...kinds])
 }
-const bestMix=(scores,k)=>scores[weights[0]]?.[k]==null?.5:
-	weights.reduce((a,b)=>scores[b][k]<scores[a][k]?b:a)
-function confirm(fold,scores,omit){
-	const w=bestMix(scores,"pooled"),{current,direct,pooled,flat}=scores,
-		form=chooseForm({current,direct,pooled,flat,shrink:scores[w]})??"current",
-		fit=fitCap(fold.train,form,omit),weight=mixFor(form,w)
-	if(omit) (fold.drop??={})[omit]=fit
+const bestMix=($_scores,k)=>$_scores[weights[0]]?.[k]==null?.5:
+	weights.reduce((a,b)=>$_scores[b][k]<$_scores[a][k]?b:a)
+function confirm($_fold,$_scores,omit){
+	const w=bestMix($_scores,"pooled"),{current,direct,pooled,flat}=$_scores,
+		$_form=chooseForm({current,direct,pooled,flat,shrink:$_scores[w]})??"current",
+		fit=fitCap($_fold.train,$_form,omit),$_weight=mixFor($_form,w)
+	if(omit) ($_fold.drop??={})[omit]=fit
 	else{
-		fold.confirmed=[fit,weight]
-		scoreRows(fold,fit,weight,"issuer")
+		$_fold.confirmed=[fit,$_weight]
+		scoreRows($_fold,fit,$_weight,"issuer")
 	}
-	scoreRows(fold,fit,weight,omit??"confirmed")
+	scoreRows($_fold,fit,$_weight,omit??"confirmed")
 }
-const issuerTest=tests=>foldRows(allFolds(tests)).some(r=>r.issuer!==r.confirmed)?confirmed(tests,"issuer"):null
-function valueTest(pts,recs){
-	const cache=new Map,foldsFor=(pts,recs,warm)=>capFolds(pts,recs,cache,warm),tests=foldsFor(pts,recs)
-	for(const [k,folds] of entries(tests)) for(const fold of folds){
-		const inner=foldsFor(fold.train,fold.eligible,12),scores=innerScores(inner),w=bestMix(scores,k)
-		fold.inner=inner.family
-		scoreFold(fold,[...capForms,w])
-		for(const row of fold.rows) row.shrink=row[w]
-		confirm(fold,scores)
-		for(const omit of terms) confirm(fold,innerScores(inner,omit),omit)
+const issuerTest=$_tests=>foldRows(allFolds($_tests)).some(r=>r.issuer!==r.confirmed)?confirmed($_tests,"issuer"):null
+function valueTest(pts,$_recs){
+	const cache=new Map,foldsFor=(pts,$_recs,warm)=>capFolds(pts,$_recs,cache,warm),$_tests=foldsFor(pts,$_recs)
+	for(const [k,folds] of entries($_tests)) for(const $_fold of folds){
+		const inner=foldsFor($_fold.train,$_fold.eligible,12),$_scores=innerScores(inner),w=bestMix($_scores,k)
+		$_fold.inner=inner.family
+		scoreFold($_fold,[...capForms,w])
+		for(const row of $_fold.rows) row.shrink=row[w]
+		confirm($_fold,$_scores)
+		for(const omit of terms) confirm($_fold,innerScores(inner,omit),omit)
 	}
-	const candidates=scoresFor(tests,[...keys(forms),"flat"]),
-		winner=chooseForm(candidates),form=winner??"current",
-		inner=foldsFor(pts,recs,12),
-		weight=form==="shrink"?bestMix(innerScores(inner),"pooled"):mixFor(form,0),
-		fit=fitCap(pts,form),summary=k=>confirmed(tests,k),headline=summary(),
-		ablation={...record(terms,summary),issuer:issuerTest(tests)},groups=byFamily(pts),
-		ship=f=>scoreRows(f,f.bandFit=fitCap(f.train,form),weight,"shipped")
-	for(const f of allFolds(tests)){
+	const $_candidates=scoresFor($_tests,[...keys(forms),"flat"]),
+		$_winner=chooseForm($_candidates),$_form=$_winner??"current",
+		inner=foldsFor(pts,$_recs,12),
+		$_weight=$_form==="shrink"?bestMix(innerScores(inner),"pooled"):mixFor($_form,0),
+		fit=fitCap(pts,$_form),summary=k=>confirmed($_tests,k),$_headline=summary(),
+		$_ablation={...record(terms,summary),issuer:issuerTest($_tests)},$_groups=byFamily(pts),
+		ship=f=>scoreRows(f,f.bandFit=fitCap(f.train,$_form),$_weight,"shipped")
+	for(const f of allFolds($_tests)){
 		[f,...f.inner].forEach(ship)
 		f.bounds=fitBands(foldRows(f.inner))
 	}
-	const {family}=inner
-	family.forEach(ship)
-	return{tests,candidates,form,winner,weight,fit,headline,ablation,ranges:{
-		bounds:fitBands(foldRows(family)),
-		coverage:record(bandPcts,p=>byTest(k=>coverageFor(tests[k],groups,2*bandPcts.indexOf(p))))}}
+	const {family:$_family}=inner
+	$_family.forEach(ship)
+	return{tests:$_tests,candidates:$_candidates,form:$_form,winner:$_winner,weight:$_weight,fit,headline:$_headline,ablation:$_ablation,ranges:{
+		bounds:fitBands(foldRows($_family)),
+		coverage:record(bandPcts,p=>byTest(k=>coverageFor($_tests[k],$_groups,2*bandPcts.indexOf(p))))}}
 }
-const confirmed=(tests,term="confirmed")=>byTest(k=>misses(foldRows(tests[k]),term)),
+const confirmed=($_tests,$_term="confirmed")=>byTest(k=>{
+	const rs=foldRows($_tests[k])
+	return{miss:missOf(rs,$_term),flat:missOf(rs,"flat"),n:rs.length}
+}),
 	sigmoid=x=>1/(1+exp(-limit(x,-35,35))),
 	oddsX=({age,omit},p)=>omit==="tvl"?[1,logAge(p,age)]:omit==="age"?[1,p.rawSize]:[1,p.rawSize,logAge(p,age)]
 function fitOdds(pts,omit){
 	const fit={age:omit==="age"?0:medAge(pts),omit},
-		inputs=pts.map(p=>oddsX(fit,p)),
+		$_inputs=pts.map(p=>oddsX(fit,p)),
 		pen=[1e-6,A.oddsRidge]
 	if(omit!=="tvl"&&omit!=="age") pen.push(A.oddsRidge)
 	let beta=zero(pen.length)
@@ -367,7 +370,7 @@ function fitOdds(pts,omit){
 		const eq=normal(pen)
 		eq.target=beta.map((c,j)=>-c*pen[j])
 		for(let j=0;j<pts.length;j++){
-			const x=inputs[j],p=sigmoid(dot(x,beta))
+			const x=$_inputs[j],p=sigmoid(dot(x,beta))
 			accum(eq,x,pts[j].recorded-p,p*(1-p))
 		}
 		const delta=solve(eq.matrix,eq.target)
@@ -409,8 +412,8 @@ function oddsTest(splits){
 	const pairs=pos.length*neg.length
 	return{auc:pairs?wins/pairs:null,n:scored.length}
 }
-function peersOf({rawSize,category,family},pts){
-	const gap=p=>abs(p.rawSize-rawSize)+(p.category===category?0:p.family===family?A.familyGap:A.categoryGap)
+function peersOf({rawSize:$_rawSize,category,family:$_family},pts){
+	const gap=p=>abs(p.rawSize-$_rawSize)+(p.category===category?0:p.family===$_family?A.familyGap:A.categoryGap)
 	return pts.toSorted((a,b)=>gap(a)-gap(b)||bySlug(a,b)).slice(0,A.peerCount)
 }
 const routeFor=(chains,tx)=>chains.map(name=>{
@@ -421,24 +424,24 @@ function priceFarm(fp,cap,{horizon:h=fp.horizon,quote=fp.quote,cost=1,share=1,
 	q=fp.chances[h],apr=0}={}){
 	const {entryGas,exitGas,slippage:slipPct,delay,lockup}=quote,
 		{prepMins,exitMins}=fp,
-		checkMins=weeks(h)*A.weeklyMins,mins=prepMins+exitMins+checkMins,
+		$_checkMins=weeks(h)*A.weeklyMins,mins=prepMins+exitMins+$_checkMins,
 		hold=max(h,lockup)+delay,
 		{bridge,gas:txGas}=fp.chain,
 		gas=(fp.probeGas+entryGas+exitGas)*cost,
-		funding=bridge*cost,slip=(cap+A.testUsd)*slipPct/100*cost,
+		$_funding=bridge*cost,slip=(cap+A.testUsd)*slipPct/100*cost,
 		labor=wage(mins)*cost,
 		carry=cap*(A.riskFreeRate*hold/A.year)*cost,
-		loss=gas+funding+slip+labor+carry,
-		reward=cap*h/A.year*apr/100,
+		loss=gas+$_funding+slip+labor+carry,
+		$_reward=cap*h/A.year*apr/100,
 		drop=fp.grossCap*(cap/(fp.rivalTvl+cap))*A.depositorShare*share,
-		claimCost=(txGas*A.claimTx+wage(A.claimMins)+drop*slipPct/100)*cost,
-		payoff=drop-claimCost,
-		pStar=payoff>0?(loss-reward)/payoff:null,
-		multiple=(q*payoff+reward)/loss,
-		verdict=multiple<1?"SKIP":multiple>=A.farmRatio&&!fp.flagged?"FARM":"MARGINAL",
-		net=q*payoff-loss+reward
-	return{capital:cap,horizon:h,q,cost:loss,gas,funding,slip,labor,carry,hold,drop,claimCost,pStar,
-		prepMins,exitMins,checkMins,mins,noToken:reward-loss,tokenNet:payoff-loss+reward,net,verdict}
+		$_claimCost=(txGas*A.claimTx+wage(A.claimMins)+drop*slipPct/100)*cost,
+		$_payoff=drop-$_claimCost,
+		$_pStar=$_payoff>0?(loss-$_reward)/$_payoff:null,
+		multiple=(q*$_payoff+$_reward)/loss,
+		$_verdict=multiple<1?"SKIP":multiple>=A.farmRatio&&!fp.flagged?"FARM":"MARGINAL",
+		net=q*$_payoff-loss+$_reward
+	return{capital:cap,horizon:h,q,cost:loss,gas,funding:$_funding,slip,labor,carry,hold,drop,claimCost:$_claimCost,pStar:$_pStar,
+		prepMins,exitMins,checkMins:$_checkMins,mins,noToken:$_reward-loss,tokenNet:$_payoff-loss+$_reward,net,verdict:$_verdict}
 }
 function chooseFarm(fp,quote=fp.quote,h=0){
 	const byNet=(a,b)=>b.net>a.net?b:a,hs=h?[h]:A.horizons,ladder=A.tickets.map(cap=>hs.map(horizon=>priceFarm(fp,cap,{quote,horizon}))),
@@ -448,64 +451,64 @@ function chooseFarm(fp,quote=fp.quote,h=0){
 	return test?{...test,verdict:"MARGINAL"}:
 		{capital:0,net:0,cost:0,verdict:"SKIP",trial:trials.flat().reduce((a,b)=>cashApr(b)<cashApr(a)?b:a)}
 }
-const stages={SKIP:"Watch",MARGINAL:"Test",FARM:"Farm"},
-	firstAction=({verdict,capital,horizon})=>stages[verdict]+(capital?` · ${whole(capital)} · ${horizon} d`:""),
-	actionCounts=counts=>keys(stages).map(v=>counts[v]+" "+stages[v]).join(" / ")
-function targetsFor({q,pStar,cost,drop,claimCost},{slippage}){
-	slippage/=100
-	const fixed=claimCost-drop*slippage,maxCost=q*(drop-claimCost)
+const $_stages={SKIP:"Watch",MARGINAL:"Test",FARM:"Farm"},stageKeys=keys($_stages),
+	firstAction=({verdict:$_verdict,capital:$_capital,horizon})=>$_stages[$_verdict]+($_capital?` · ${whole($_capital)} · ${horizon} d`:""),
+	actionCounts=counts=>stageKeys.map(v=>counts[v]+" "+$_stages[v]).join(" / ")
+function targetsFor({q,pStar:$_pStar,cost,drop,claimCost:$_claimCost},{slippage:$_slippage}){
+	$_slippage/=100
+	const fixed=$_claimCost-drop*$_slippage,maxCost=q*(drop-$_claimCost)
 	return{maxCost:maxCost<0?null:maxCost,targets:[1,A.farmRatio].map(m=>{
-		const odds=pStar===null?null:m*pStar,
-			reward=q&&slippage<1?(m*cost/q+fixed)/(1-slippage):null
-		return{odds,drop:reward,share:reward!==null&&drop?reward/drop:null}
+		const odds=$_pStar===null?null:m*$_pStar,
+			$_reward=q&&$_slippage<1?(m*cost/q+fixed)/(1-$_slippage):null
+		return{odds,drop:$_reward,share:$_reward!==null&&drop?$_reward/drop:null}
 	})}
 }
 const timeFee=(m,fees=0)=>`${usd(wage(m)+fees)} · ${m} min`,
-	farmTime=({mins,prepMins,exitMins,checkMins})=>
-		`${mins} min hands-on (${prepMins} setup + ${exitMins} exit + ${checkMins} checking)`,
-	farmCost=({cost,gas,funding,slip,labor,carry})=>
-		`${usd(cost)} total (gas ${usd(gas)} + funding ${usd(funding)} + slippage ${usd(slip)} + time ${usd(labor)} + capital cost ${usd(carry)})`,
+	handsOn=p=>p.mins+" min hands-on",
+	farmTime=p=>`${handsOn(p)} (${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking)`,
+	farmCost=({cost,gas,funding:$_funding,slip,labor,carry})=>
+		`${usd(cost)} total (gas ${usd(gas)} + funding ${usd($_funding)} + slippage ${usd(slip)} + time ${usd(labor)} + capital cost ${usd(carry)})`,
 	farmNet=n=>(n<0?"−":n>0?"+":"")+usd(abs(n)),
-	cashApr=({capital,horizon,net})=>-net/(capital*horizon/A.year)*100,
+	cashApr=({capital:$_capital,horizon,net})=>-net/($_capital*horizon/A.year)*100,
 	aprCeil=apr=>ceil(apr*10)/10,aprLabel=apr=>aprCeil(apr).toFixed(1)+"% APR",
-	aprBasis=({q,drop,claimCost})=>q&&drop!==claimCost?`after token EV ${farmNet(q*(drop-claimCost))}`:"cash APR alone",
+	aprBasis=({q,drop,claimCost:$_claimCost})=>q&&drop!==$_claimCost?`after token EV ${farmNet(q*(drop-$_claimCost))}`:"cash APR alone",
 	watchLines=(p,format=whole)=>[`Watch · needs ${aprLabel(cashApr(p))}`,aprBasis(p),`${farmNet(p.net)} at ${format(p.capital)}, ${p.horizon} d`],
 	actionTerms=p=>p.trial?watchLines(p.trial).join(" · "):
 		`${firstAction(p)} · expected net ${farmNet(p.net)}`
 function farmPlan(p,review,curve,exitGrowth){
-	const {name:protocol,category:cat,family,website,url,tvl_usd:tvl}=p,[actions,bps,entryMin,...cols]=methods[family],
+	const {name:protocol,category:cat,family:$_family,website,url,tvl_usd:tvl}=p,[$_actions,bps,entryMin,...cols]=methods[$_family],
 		[verb,entry,monitor]=cat?.endsWith("Bridge")?plays.Bridge:hasOwn(plays,cat)?plays[cat]:cols,
-		tx=2*actions,chains=unique(p.chains),chain=routeFor(chains,tx),{name,gas,bridge,bridgeMins}=chain,
+		tx=2*$_actions,chains=unique(p.chains),chain=routeFor(chains,tx),{name,gas,bridge,bridgeMins}=chain,
 		native=assets[name],asset={
 			Staking:native||(ethChains.includes(name)?"ETH":name+" native asset"),
 			Network:/BTC$/.test(cat)?"BTC":native,LP:"USDC/USDT"
-		}[family]||"USDC",
-		ticket=cap=>family==="LP"?`${whole(cap/2)} USDC + ${whole(cap/2)} USDT`:`${whole(cap)} ${asset}`,
-		{verifyMinutes:verify,testUsd,exitMins,claimMins,weeklyMins}=A,
-		prep=A.routeMins+A.testMinutes,slippage=bps/100,
-		quote={entryGas:gas*(actions-1),exitGas:gas,slippage,delay:0,lockup:0},
-		fp={chain,quote,probeGas:gas*actions,chances:record(A.horizons,h=>launch(curve,p,h)),
+		}[$_family]||"USDC",
+		ticket=cap=>$_family==="LP"?`${whole(cap/2)} USDC + ${whole(cap/2)} USDT`:`${whole(cap)} ${asset}`,
+		{verifyMinutes:verify,testUsd:$_testUsd,exitMins,claimMins,weeklyMins}=A,
+		prep=A.routeMins+A.testMinutes,$_slippage=bps/100,
+		quote={entryGas:gas*($_actions-1),exitGas:gas,slippage:$_slippage,delay:0,lockup:0},
+		fp={chain,quote,probeGas:gas*$_actions,chances:record(A.horizons,h=>launch(curve,p,h)),
 			rivalTvl:tvl*A.tvlShare,grossCap:p.launchCap*p.haircut,
 			prepMins:verify+prep+entryMin,exitMins,flagged:!!p.flags.length},
 		result=chooseFarm(fp),price=priced(result),
 		{capital:cap,horizon:h}=price,apr=result.trial?cashApr(price):null,
 		trigger=apr===null?null:{apr,rule:`the venue quotes ≥ ${aprLabel(apr)} in cash rewards on ${ticket(cap)} for ${h} d (${aprBasis(price)})`},
-		route=`Plan route: ${name} (cheapest priced of ${chains.length} listed)`,
+		$_route=`Plan route: ${name} (cheapest priced of ${chains.length} listed)`,
 		gate=trigger?"If entry trigger is met":"If eligible",
 		exits=[
 			`TVL < ${whole(tvl*A.exitTvlShare)} (${pct(A.exitTvlShare,0)} of snapshot TVL)`,
 			`claim eligibility confirmed and tokens claimable, or day ${h}`],
-		probeFees=bridge+fp.probeGas+testUsd*slippage/100,
+		probeFees=bridge+fp.probeGas+$_testUsd*$_slippage/100,
 		weekly=timeFee(weeklyMins)+"/check",site=website||url
 	if(exitGrowth!=null) exits.push(`7d TVL growth < ${exitGrowth.toFixed(2)}% (${cat}, bottom 10% cutoff) two weeks running`)
 	const steps=[
-		["First action",`${actionTerms(result)}. ${route}.`,
-			trigger?`${usd(0)} · 0 min to wait. Review ${review}.`:`${farmCost(price)} · ${farmTime(price)}`],
+		["First action",`${actionTerms(result)}. ${$_route}.`,
+			trigger?`${timeFee(0)} to wait. Review ${review}.`:`${farmCost(price)} · ${farmTime(price)}`],
 		["Verify",`${trigger?gate+", confirm":"Confirm"} ${protocol} venue, reward rules, assets, KYC, caps and withdrawals. Wait if unverified or ineligible.${site?" "+site:""}`,timeFee(verify)],
-		["Rehearse",`${gate} and venue is verified, fund ${name}, put in ${ticket(testUsd)} and withdraw it. Stop on failure or delay.`,
+		["Rehearse",`${gate} and venue is verified, fund ${name}, put in ${ticket($_testUsd)} and withdraw it. Stop on failure or delay.`,
 			`${timeFee(prep,probeFees)} + ${2*bridgeMins} min funding wait`],
 		["Entry",`${gate} and rehearsal passes on ${name}, ${verb} ${ticket(cap)} ${entry}.`,
-			timeFee(entryMin,quote.entryGas+cap*slippage/100)],
+			timeFee(entryMin,quote.entryGas+cap*$_slippage/100)],
 		["Monitor",`If position opens, log points, TVL, ${monitor} weekly.`,weekly],
 		["Exit",`If position opens on ${name}, exit on ${exits.join(", or ")}.`,timeFee(exitMins,gas)],
 		["Sale assumption",`If position qualifies, the model assumes sale at ~${whole(p.launchCap)} implied circulating cap${p.haircut===1?"":" before issuer adjustment"}.`,
@@ -513,28 +516,28 @@ function farmPlan(p,review,curve,exitGrowth){
 	]
 	if(trigger) steps.splice(1,0,["Entry trigger",
 		`Enter only if ${trigger.rule}.`,timeFee(0)])
-	const stress=record(stressKeys,k=>trigger?result:priceFarm(fp,cap,{horizon:h,...stressCases[k]}))
-	return{...fp,...result,trigger,route,ticketFor:ticket,steps,exits,tx,stress}
+	const stress=record($_stressKeys,k=>trigger?result:priceFarm(fp,cap,{horizon:h,...stresses[k]}))
+	return{...fp,...result,trigger,route:$_route,ticketFor:ticket,steps,exits,tx,stress}
 }
 const grade=p=>p.verdict,isFarm=p=>grade(p)==="FARM",grades=["FARM","MARGINAL","SKIP"],
-	stressCases={doubleCost:{cost:A.stressCost},halfShare:{share:A.stressShare}},stressKeys=keys(stressCases),
+	stresses={doubleCost:{cost:A.stressCost},halfShare:{share:A.stressShare}},$_stressKeys=keys(stresses),
 	plansOf=rs=>rs.map(p=>p.plan),priced=p=>p.trial??p
-const boardRows=rs=>rs.map(({slug,name,rank,score,launchCap,tokenOdds,valueAge,haircut,ranges,plan:fp})=>({slug,name,rank,
-	implied_value_usd:score,launch_value_usd:launchCap,token_odds:tokenOdds,
-	token_likeness_factor:valueAge,issuer_factor:haircut,implied_value_ranges_usd:ranges,
+const boardRows=rs=>rs.map(({slug,name,rank,score,launchCap,tokenOdds:$_tokenOdds,valueAge,haircut,ranges:$_ranges,plan:fp})=>({slug,name,rank,
+	implied_value_usd:score,launch_value_usd:launchCap,token_odds:$_tokenOdds,
+	token_likeness_factor:valueAge,issuer_factor:haircut,implied_value_ranges_usd:$_ranges,
 	farm_steps:fp.steps.map(([,body,terms])=>body+" "+terms)})),
 	exportManifest=rows=>rows.map(({rank,slug,implied_value_usd,farm_steps})=>
-	[rank,slug,implied_value_usd,keys(stages).find(v=>stages[v]===farm_steps[0].split(" · ")[0])])
+	[rank,slug,implied_value_usd,stageKeys.find(v=>$_stages[v]===farm_steps[0].split(" · ")[0])])
 const jsonBytes=o=>new TextEncoder().encode(JSON.stringify(o))
 function digest(rs){
 	let hash=2166136261
 	for(const byte of jsonBytes(rs)) hash=Math.imul(hash^byte,16777619)
 	return(hash>>>0).toString(16).padStart(8,"0")
 }
-function boardChecks(board,{protocols,watchlist},bytes){
+function boardChecks(board,{protocols:$_protocols,watchlist:$_watchlist},bytes){
 	const rs=board?.rows??board
 	if(!Array.isArray(rs)) return[{name:"board_file",pass:false}]
-	const known=slugSet(protocols),slugs=slugSet(rs),n=rs.length
+	const known=slugSet($_protocols),slugs=slugSet(rs),n=rs.length
 	return checks({
 		board_file:(bytes??jsonBytes(board).length)<=8*1024*1024
 			&&n>=100&&n<=4000&&slugs.size===n&&rs.every(p=>{
@@ -543,63 +546,63 @@ function boardChecks(board,{protocols,watchlist},bytes){
 				&&isInteger(rank)&&rank>0&&isInteger(v)&&v>0&&v<=1e14&&Array.isArray(steps)
 		}),
 		sorted_by_value:unique(rs.map(p=>p?.implied_value_usd)).length>1&&inOrder(rs.toSorted((a,b)=>a?.rank-b?.rank)),
-		coverage:watchlist.every(slug=>slugs.has(slug)),
+		coverage:$_watchlist.every(slug=>slugs.has(slug)),
 		farm_steps:rs.every(p=>validSteps(p?.farm_steps))
 	})
 }
 const inOrder=rs=>rs.every((p,i)=>p?.rank===i+1&&(!i||p.implied_value_usd<=rs[i-1]?.implied_value_usd)),
 	validSteps=steps=>Array.isArray(steps)&&steps.length>=3&&steps.length<=12
 		&&steps.every(s=>typeof s==="string"&&/^.{20,600}$/s.test(s.trim())&&/\$\d.*\d+ min/u.test(s))
-function selfChecks({rows:rs,board,counts,recs,verdicts,stress,calibration:caps,value,odds:{fit:curve}},snap,hash){
-	const {rows}=board,{protocols}=snap,
-		{headline,tests,fit,form,weight,candidates:scores,ablation,ranges:{coverage}}=value,
-		outer=allFolds(tests),
-		plans=plansOf(rs),prices=plans.map(priced),
+function selfChecks({rows:rs,board,counts,recs:$_recs,verdicts,stress,calibration:caps,value,odds:{fit:curve}},snap,hash){
+	const {rows}=board,{protocols:$_protocols}=snap,{total,ranked}=counts,
+		{headline:$_headline,tests:$_tests,fit,form:$_form,weight:$_weight,candidates:$_scores,ablation:$_ablation,ranges:{coverage:$_coverage}}=value,
+		outer=allFolds($_tests),
+		plans=plansOf(rs),$_prices=plans.map(priced),
 		watch=plans.filter(p=>p.verdict==="SKIP"),
-		samples=prices.filter(p=>p.pStar!==null&&p.q>0&&p.drop>0),close=(a,b)=>abs(a-b)<1e-8
+		$_samples=$_prices.filter(p=>p.pStar!==null&&p.q>0&&p.drop>0),close=(a,b)=>abs(a-b)<1e-8
 	return[...boardChecks(board,snap),...checks({
 		"calibration caps":caps.every(p=>hasCap(p)&&!p.excludedCap),
-		"token screen":counts.total===protocols.length&&counts.ranked===rs.length
-			&&statuses.reduce((n,k)=>n+counts[k],0)===counts.total
-			&&recs.length===counts.total&&slugSet(recs).size===recs.length
-			&&recs.every((p,i)=>p.slug===protocols[i].slug&&statusOf(p.reason)===p.status)
-			&&statuses.every(k=>count(recs,p=>p.status===k)===counts[k]),
+		"token screen":total===$_protocols.length&&ranked===rs.length
+			&&statuses.reduce((n,k)=>n+counts[k],0)===total
+			&&$_recs.length===total&&slugSet($_recs).size===$_recs.length
+			&&$_recs.every((p,i)=>p.slug===$_protocols[i].slug&&reasons[p.reason]?.[0]===p.status)
+			&&statuses.every(k=>count($_recs,p=>p.status===k)===counts[k]),
 		"deployed value factors":rs.length===rows.length&&rs.every((p,i)=>{
 			const cap=capFor(fit,{...p,size:grownSize(p.tvl_usd,growthFor(p))}),
 				{slug,rank,launch_value_usd,token_likeness_factor:a,token_odds:s,issuer_factor:h,implied_value_usd:v}=rows[i]
-			return slug===p.slug&&rank===i+1&&launch_value_usd===cap&&a===ageMul(s,weight)
+			return slug===p.slug&&rank===i+1&&launch_value_usd===cap&&a===ageMul(s,$_weight)
 				&&v===score(cap,a,h)&&p.plan.grossCap===cap*h
 		}),
 		"displayed value equation":rs.every(p=>scoreEq(p.equation)===p.score),
 		"token score bounds":rs.every(p=>p.tokenOdds>0&&p.tokenOdds<1),
-		"outer candidate replay":form===(chooseForm(scores)??"current")&&same(scores,scoresFor(tests,keys(scores))),
-		"training-only headline":same(headline,confirmed(tests))
+		"outer candidate replay":$_form===(chooseForm($_scores)??"current")&&same($_scores,scoresFor($_tests,keys($_scores))),
+		"training-only headline":same($_headline,confirmed($_tests))
 			&&foldRows(outer).every(r=>finite(r.confirmed)),
 		"training-only shipped band residuals":outer.every(f=>{
 			const {inner,bounds}=f,train=new Set(f.train),trained=p=>train.has(p)
 			return inner.every(g=>g.train.every(trained)&&g.inputs.every(([p])=>trained(p)))
-				&&[f,...inner].every(({inputs,rows,bandFit})=>inputs.every(([p,s,h],i)=>
-					rows[i].shipped===errFor(bandFit,p,s,h,weight)))
+				&&[f,...inner].every(({inputs:$_inputs,rows,bandFit})=>$_inputs.every(([p,s,h],i)=>
+					rows[i].shipped===errFor(bandFit,p,s,h,$_weight)))
 				&&same(bounds,fitBands(foldRows(inner)))
 		}),
-		"held-out range coverage":bandPcts.every((p,i)=>schemes.every(k=>
-			same(coverage[p][k],coverageFor(tests[k],byFamily(caps),2*i)))),
+		"held-out range coverage":bandPcts.every((p,i)=>$_schemes.every(k=>
+			same($_coverage[p][k],coverageFor($_tests[k],byFamily(caps),2*i)))),
 		"flagged plans":rs.every(p=>p.haircut===issuer(p)
 			&&(!p.flags.length||!isFarm(p.plan))),
 		"launch chance":plans.every(p=>values(p.chances).every((q,i,curve)=>q>=(curve[i-1]??0)&&q<=1)),
 		"age chart horizon":rs.every((p,i)=>{
-			const {horizon:h,q}=prices[i],{age,points}=series(curve,p,h)
+			const {horizon:h,q}=$_prices[i],{age,points}=series(curve,p,h)
 			return points.some(([d,s])=>d===age&&s===q)
 		}),
 		"farm outcomes":plans.every((fp,i)=>{
-			const {horizon:h,q,capital:cap,noToken,tokenNet,pStar,gas,funding,slip,labor,carry,drop,claimCost,mins}=prices[i],
-				loss=gas+funding+slip+labor+carry,payoff=drop-claimCost
+			const {horizon:h,q,capital:cap,noToken:$_noToken,tokenNet:$_tokenNet,pStar:$_pStar,gas,funding:$_funding,slip,labor,carry,drop,claimCost:$_claimCost,mins}=$_prices[i],
+				loss=gas+$_funding+slip+labor+carry,$_payoff=drop-$_claimCost
 			return q===fp.chances[h]
 				&&close(gas,fp.tx*fp.chain.gas)
 				&&close(carry,cap*A.riskFreeRate*h/A.year)
 				&&close(labor,wage(mins))
-				&&close(noToken,-loss)&&close(tokenNet,payoff-loss)
-				&&(payoff<=0?pStar===null:close(pStar,loss/payoff))
+				&&close($_noToken,-loss)&&close($_tokenNet,$_payoff-loss)
+				&&($_payoff<=0?$_pStar===null:close($_pStar,loss/$_payoff))
 		}),
 		"one first action":plans.every((p,i)=>{
 			const next=chooseFarm(p)
@@ -610,29 +613,29 @@ function selfChecks({rows:rs,board,counts,recs,verdicts,stress,calibration:caps,
 		"Watch conditional entry":watch.every(p=>
 			p.steps.slice(2).every(([,body])=>/^If (entry trigger is met|position )/.test(body))),
 		"Watch trigger replay":watch.every(p=>{
-			const {apr,rule}=p.trigger,{capital,horizon,net:base}=p.trial,net=priceFarm(p,capital,{horizon,apr}).net
+			const {apr,rule}=p.trigger,{capital:$_capital,horizon,net:base}=p.trial,net=priceFarm(p,$_capital,{horizon,apr}).net
 			return p.steps[1][1].includes(rule)&&rule.includes(aprLabel(apr))&&base<0&&close(net,0)&&aprCeil(apr)>=apr
 		}),
-		"hands-on total":[...prices,...plans.flatMap(p=>values(p.stress).filter(s=>s.capital))].every(p=>
+		"hands-on total":[...$_prices,...plans.flatMap(p=>values(p.stress).filter(s=>s.capital))].every(p=>
 			p.mins===p.prepMins+p.exitMins+p.checkMins&&p.checkMins===weeks(p.horizon)*A.weeklyMins),
-		"expected net identity":prices.every(({q,tokenNet,noToken,net})=>close(net,q*tokenNet+(1-q)*noToken)),
-		"Break-even":samples.length>=3&&[0,floor(samples.length/2),-1].every(i=>{
-			const p=samples.at(i),fp=plans[prices.indexOf(p)],[{odds:q,share}]=targetsFor(p,fp.quote).targets
+		"expected net identity":$_prices.every(({q,tokenNet:$_tokenNet,noToken:$_noToken,net})=>close(net,q*$_tokenNet+(1-q)*$_noToken)),
+		"Break-even":$_samples.length>=3&&[0,floor($_samples.length/2),-1].every(i=>{
+			const p=$_samples.at(i),fp=plans[$_prices.indexOf(p)],[{odds:q,share}]=targetsFor(p,fp.quote).targets
 			return[{q},{share}].every(s=>abs(priceFarm(fp,p.capital,{horizon:p.horizon,...s}).net)<=.01)
 		}),
 		"stress counts":entries(stress).every(([k,{all,farm}])=>keys(all).every(v=>{
 			const matches=plans.filter(p=>p.stress[k].verdict===v)
 			return all[v]===matches.length&&farm[v]===count(matches,isFarm)
 		})),
-		"drop-one folds and counts":terms.every(t=>same(ablation[t],confirmed(tests,t))
-			&&schemes.every(k=>ablation[t][k].n===headline[k].n
-				&&foldRows(tests[k]).every(r=>finite(r[t])))
+		"drop-one folds and counts":terms.every(t=>same($_ablation[t],confirmed($_tests,t))
+			&&$_schemes.every(k=>$_ablation[t][k].n===$_headline[k].n
+				&&foldRows($_tests[k]).every(r=>finite(r[t])))
 			&&outer.every(f=>{
 				const {odds,drop,inputs:[[p]]}=f,cap=drop[t],screen=odds[t]??odds.full,
 					q={...p,...(t==="age"?{ageDays:1}:t==="tvl"?{rawSize:2,size:3}:{growth:20,size:3})}
 				return cap.omit===t&&same(capX(cap,p),capX(cap,q))&&same(oddsX(screen,p),oddsX(screen,q))
 			})),
-		"drop-one issuer replay":same(ablation.issuer,issuerTest(tests))&&outer.every(f=>{
+		"drop-one issuer replay":same($_ablation.issuer,issuerTest($_tests))&&outer.every(f=>{
 			const [fit,w]=f.confirmed
 			return f.inputs.every(([p,s,h],i)=>f.rows[i].confirmed===errFor(fit,p,s,h,w)
 				&&f.rows[i].issuer===errFor(fit,p,s,1,w))
@@ -641,37 +644,37 @@ function selfChecks({rows:rs,board,counts,recs,verdicts,stress,calibration:caps,
 	})]
 }
 function buildModel(snap){
-	const recs=prepare(snap),groups=groupBy(recs,p=>p.status),pts=capPeers(groups.traded??[]),
-		cats=Map.groupBy(recs,p=>p.category),
+	const $_recs=prepare(snap),$_groups=groupBy($_recs,laneOf),pts=capPeers($_groups.traded??[]),
+		cats=Map.groupBy($_recs,p=>p.category),
 		review=new Date(Date.parse(snap.as_of)+A.reviewIn*DAY).toISOString().slice(0,10)
 	if(pts.length<3) throw new Error("Need 3 screened caps.")
-	const value=valueTest(pts,recs),{fit,weight,ranges:{bounds}}=value,
-		oddsPts=recs.filter(screened),
+	const value=valueTest(pts,$_recs),{fit,weight:$_weight,ranges:{bounds}}=value,
+		oddsPts=$_recs.filter(screened),
 		curve=fitOdds(oddsPts),
 		odds={fit:curve,validation:record(["loo","walk"],k=>oddsTest(folds(oddsPts,k==="walk",A.oddsWarmup)))}
-	const rs=(groups.ranked??[]).map(p=>{
-		const launchCap=capFor(fit,p),tokenOdds=oddsFor(curve,p),valueAge=ageMul(tokenOdds,weight),haircut=issuer(p),
-			row={...p,launchCap,tokenOdds,valueAge,haircut,peers:peersOf(p,pts),score:score(launchCap,valueAge,haircut)}
+	const rs=($_groups.ranked??[]).map(p=>{
+		const launchCap=capFor(fit,p),$_tokenOdds=oddsFor(curve,p),valueAge=ageMul($_tokenOdds,$_weight),haircut=issuer(p),
+			row={...p,launchCap,tokenOdds:$_tokenOdds,valueAge,haircut,peers:peersOf(p,pts),score:score(launchCap,valueAge,haircut)}
 		row.equation=equationFor(fit,row)
 		const cat=p.category,growth=cat?quant(cats.get(cat).map(r=>r.change_7d).filter(finite),A.exitQ):null
 		return{...row,plan:farmPlan(row,review,curve,growth)}
 	}).sort(rankBy("score")).map((p,i)=>({...p,rank:i+1}))
 	for(const p of rs){
 		const {plan:fp,score}=p,[lo,hi,midLo,midHi]=bandFor(bounds,p.family).map(q=>score*exp(q)),band=[lo,hi]
-		p.ranges={[bandPct]:band,50:[midLo,midHi]}
+		p.ranges={[wideBand]:band,50:[midLo,midHi]}
 		p.edgePlans=fp.capital?band.map(v=>priceFarm(fp,fp.capital,{share:v/score})):[]
 	}
-	const counts={...record(statuses,k=>groups[k]?.length??0),total:recs.length,watchCovered:count(rs,p=>p.watchlist),
+	const counts={...record(statuses,k=>$_groups[k]?.length??0),total:$_recs.length,watchCovered:count(rs,p=>p.watchlist),
 		watchTotal:snap.watchlist.length,valueFit:pts.length,oddsFit:oddsPts.length},
 		plans=plansOf(rs),verdicts=byGrade(plans),farms=plans.filter(isFarm),
-		stress=record(stressKeys,k=>{
-			const get=p=>grade(p.stress[k])
+		stress=record($_stressKeys,k=>{
+			const get=p=>p.stress[k].verdict
 			return{all:byGrade(plans,get),farm:byGrade(farms,get)}
 		})
-	return{rows:rs,recs,board:{rows:boardRows(rs)},counts,verdicts,stress,
+	return{rows:rs,recs:$_recs,board:{rows:boardRows(rs)},counts,verdicts,stress,
 		value,odds,calibration:pts,assumptions:settings}
 }
-const statusOf=k=>reasons[k]?.[0],reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or symbol recorded"],
+const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or symbol recorded"],
 		product:["setAside","Wrapped, staked or bridged product"],exchange:["setAside","Exchange category or name"],
 		pre:["ranked","Pre-token"],watch:["ranked","Watchlist exception"]},
 	statuses=unique(values(reasons).map(([status])=>status)),

@@ -37,13 +37,15 @@ small{color:#4f5e66}
 .chip{padding:2px 6px}
 .back{margin-top:16px}
 .kpis,.groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age{display:grid}
-.kpis{grid:auto/1.28fr 1.9fr .8fr .6fr;margin-bottom:8px}
+.kpis{grid:auto/405fr 473fr 248fr 206fr;margin-bottom:8px}
 .kpi{
 	padding:4px 12px;line-height:1.25;
 	strong{font-size:1.94rem}
 }
+.kpi :is(p,small,.groups a){text-wrap:balance}
+.kpi:nth-child(2){line-height:1.18}
 .kpi h2,.filters label,.kicker{text-transform:uppercase}
-.groups{grid:auto/1fr 1fr}
+.groups{grid:auto/min(165px,48%) 1fr;column-gap:8px}
 #token-groups a,.evidence{text-decoration:underline}
 #token-groups [aria-current]{font-weight:700}
 .stats,.board,.detail{gap:1rem}

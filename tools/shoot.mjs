@@ -262,7 +262,7 @@ function readPage() {
   };
   const form = document.querySelector("#quote");
   const graph = document.querySelector(".age");
-  const drop = document.querySelector(".drop");
+  const kpis = document.querySelector(".kpis");
   const decision = () => [...document.querySelectorAll(".decision p")].map(p => p.textContent.trim());
   const halfOdds = () => read(".half-q");
   let quotePass, defaultHalfOdds;
@@ -386,7 +386,15 @@ function readPage() {
     sources: read(".sources"), sourcesVisible: visible(".sources"),
     peersVisible: visible(".peers"), peersBounds: document.querySelector(".peers")?.getBoundingClientRect().toJSON(),
     heldOut: read(".misses"), dropLine: read(".drop"), likeness: read(".likeness"),
-    dropVisible: visible(".drop") && drop.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(drop).lineHeight)),
+    dropVisible: visible(".drop"),
+    kpiHeight: kpis?.getBoundingClientRect().height,
+    firstActionsSingleLine: [".kpi:last-child h2", ".kpi:last-child b"].every(selector => {
+      const node = document.querySelector(selector);
+      if (!node) return false;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return range.getClientRects().length === 1;
+    }),
     candidateHeading: read(".candidates h2"),
     candidateRows: [...document.querySelectorAll(".candidates tbody tr")]
       .map(tr => [...tr.cells].map(cell => cell.textContent.trim())),
@@ -811,6 +819,10 @@ async function shoot(output, destination) {
         if (info.dropLine !== dropLine || !info.dropVisible) throw new Error("Drop-one results are missing from the board KPI.");
         if (!(info.loadMs > 0)) throw new Error("Missing DOM ready timing.");
         if (info.loadMs >= 3000) console.log(`DOM ready in ${Math.round(info.loadMs)} ms, above the 3000 ms target.`);
+      }
+      if (["1-board.jpg", "3-filtered.jpg"].includes(name) &&
+        (!info.firstActionsSingleLine || info.kpiHeight > 136)) {
+        throw new Error(`${name}: the ${info.kpiHeight}px KPI row is too tall or the first actions wrap.`);
       }
       if (name === "1-board.jpg" && !info.comparePass) throw new Error("Compare limit, filtering or removal failed.");
       if (netOrder) {
