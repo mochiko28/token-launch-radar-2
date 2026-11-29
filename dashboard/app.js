@@ -1,7 +1,6 @@
 "use strict";
 {
-const {snapshot,boardDigest:hash,manifest,farmReference}=LaunchRadarData,
-	snap=restoreSnapshot(snapshot),model=buildModel(snap,farmReference),
+const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel(snap),
 	$=(sel,root=document)=>root.querySelector(sel),$$=sel=>[...document.querySelectorAll(sel)],
 	html=(xs,fn,sep="")=>xs.map(fn).join(sep),view=$("#view"),check=$("#checks"),
 	small=body=>`<small>${body}</small>`,

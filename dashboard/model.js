@@ -4,6 +4,59 @@ const parse=(n,table,defaults=[])=>object(table.trim().split("\n").map(line=>{
 	const [k,...xs]=line.split("|")
 	return[k,xs.map((v,i)=>i<n?+(v||defaults[i]):v)]
 })),
+	chainQuotes=parse(3,`
+Ethereum|4.5|9|25|ETH
+Bitcoin|3|9|60|BTC
+Solana|.08|1.8|8|SOL
+Base|.16|.8|8|ETH
+Arbitrum|.23|1.2|10|ETH
+Optimism|.19|1|10|ETH
+Binance|.18|1.2|9
+Polygon|.12|.9|9
+Avalanche|.3||
+Monad|.15|1.2||MON
+Ink|.17|1.1|10|ETH
+Plasma|.14|1.3|14
+Hyperliquid L1|.23|1.6|15|HYPE
+Sui|.12|1.6||SUI
+Aptos|.12||
+Stellar|.08|1.8|
+Flare|.16|1.9|15|FLR
+Algorand|.09|2||ALGO
+Ripple|.12|2.1|14
+Tron|1.2|3.5|16
+Linea|.24|1.3|15|ETH
+Mantle|.22||14
+Sonic|.15||
+Scroll|.25||15|ETH
+xDai|.13|1.4|
+Berachain|.24||15
+TON|.25|2|15|TON
+Near|.18|2|15|NEAR
+Starknet|.26||18|STRK
+Celo|.13||
+zkSync Era|.24||16|ETH
+Unichain|.18|1.3|
+World Chain|.21||
+Ronin|.21|1.7|15
+Sei|.18|1.8|15
+Cardano|.32|2.5|20
+Plume Mainnet|.24|1.7|16
+Arc|.2|1.7|15
+Pharos|.25|2|18
+CORE|.27|2.3|18|CORE
+Bittensor|.32|2.7|18
+BSquared|.35|3|22|BTC
+Noble|.25|2|15
+Mezo|.34|2.6|17|BTC`,[NaN,1.5,12]),
+	chainAssets=parse(0,`
+Qubic|QU
+Stacks|STX
+XDC|XDC
+Bifrost Network|BNC
+Mixin|XIN
+XION|XION
+ZIGChain|ZIG`),
 	fallback=[1.5,5,30],
 	rules={
 		clip:[-30,30],haircut:.65,year:365,refTvl:1e8,fallbackAge:365,
@@ -18,27 +71,40 @@ const parse=(n,table,defaults=[])=>object(table.trim().split("\n").map(line=>{
 	}
 const {hourlyUsd,refTvl,haircut,year,claimTx,riskFreeRate,depositorShare,farmRatio,tickets,tvlShare,exitTvlShare,weeklyMins,testUsd}=rules
 const baseYields={Vault:.04,Lending:.03,Staking:.03,RWA:.03}
-const {abs,ceil,exp,floor,log,max,min,round,sqrt}=Math
+const methods=parse(3,`
+Lending|3|4|9|supply|to deepest stablecoin market. Borrow <30% LTV if needed|utilization, LTV|Lending|Uncollateralized Lending|Collateral Markets|Collateral Management
+Vault|3|12|12|deposit|in liquid yield vault. Hold shares|share price, exits|Yield|Farm|Indexes|Options Vault|CeDeFi
+LP|4|30|14|pair|in deepest pool. Stay in range|depth, range|Dexs
+Perps|4|25|14|post|as margin. If needed, 1 unlevered min-size round trip/wk|fills, margin|Derivatives|Synthetics|Options|Interest Rate Derivatives
+Staking|3|12|11|stake|in pool. Hold receipt|slashing, unbonding|Liquid Staking|Staking Pool|Token Locker|Governance Incentives
+RWA|3|25|16|subscribe with|in KYC fund with open redemptions|NAV, redemption dates|RWA
+Stablecoin|4|18|13|supply|to deepest reserve|peg, liquidity|Algo-Stables|Dual-Token Stablecoin|Stablecoin Issuer|Reserve Currency
+Network|3|15|13|deposit|and verify settlement|return liquidity|Chain|Payments|Decentralized BTC|Anchor BTC|Cross Chain Bridge
+Insurance|3|25|14|supply|to underwriting pool|claims, exit queue|Insurance
+Other|3|20|13|deposit|in the rewards product|eligible balance`),
+	plays=parse(0,`
+CDP|post|as collateral. Mint <30% LTV|peg, LTV|Stablecoin
+CDP Manager|post|in managed vault. Mint <30% LTV|debt ceiling, LTV|Stablecoin
+Prediction Market|post|as collateral. If needed, 2 min-size trades|fills, resolution|Perps
+Liquid Restaking|restake|and hold liquid receipt|slashing, redemptions|Staking
+Restaking|restake|with operator. Hold receipt|delegation, unbonding|Staking
+Liquidity Manager|pair|in managed range vault. Hold LP shares|range, rebalances|LP
+Yield Aggregator|deposit|in auto-compounding vault. Hold shares|harvests, share price|Vault
+Risk Curators|supply|to liquid-market curator vault. Hold shares|caps, idle liquidity|Vault
+Onchain Capital Allocator|deposit|in an allocator vault. Hold shares|allocations, idle liquidity|Vault
+Basis Trading|deposit|in hedged vault. Hold shares|funding, hedge drift|Vault
+Leveraged Farming|deposit|in farm at 1× if supported|debt, liquidation buffer|Vault
+Stablecoin Wrapper|wrap|and hold receipt|peg, unwrap liquidity|Stablecoin
+Bridge|bridge|via eligible lane. Verify receipt|return liquidity
+OTC Marketplace|fund with|for eligible min-size order|settlement
+Crypto Card Issuer|load|if card top-ups qualify|redemption
+Privacy|deposit|in eligible privacy pool|withdrawal access`),
+	{abs,ceil,exp,floor,log,max,min,round,sqrt}=Math
 const dict=(ks,read)=>object(ks.map(k=>[k,read(k)])),unique=items=>[...new Set(items)],
 	same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),
-	DAY=86_400_000
-function farmLookups(reference){
-	// Chain rows contain gas, bridge cost, bridge minutes and the native asset.
-	const chainQuotes=parse(3,reference.chainQuotes,[NaN,1.5,12]),
-		chainAssets=parse(0,reference.chainAssets),
-		// Method rows contain actions, slippage bps, minutes, instructions and categories.
-		methods=parse(3,reference.methods),plays=parse(0,reference.plays),
-		familyOf=new Map(pairs(methods).flatMap(([family,cols])=>cols.slice(6).map(cat=>[cat,family])))
-	for(const [cat,[,,,family]] of pairs(plays)) if(family) familyOf.set(cat,family)
-	return{chainQuotes,chainAssets,methods,plays,familyOf}
-}
-function restoreSnapshot({protocolColumns,protocolExtras,protocols,...snapshot}){
-	if(protocols) return{...snapshot,protocols}
-	const columns=pairs(protocolColumns)
-	return{...snapshot,protocols:protocolColumns.slug.map((_,i)=>({
-		...object(columns.map(([field,values])=>[field,values[i]])),...protocolExtras?.[i]
-	}))}
-}
+	DAY=86_400_000,
+	familyOf=new Map(pairs(methods).flatMap(([family,cols])=>cols.slice(6).map(cat=>[cat,family])))
+for(const [cat,[,,,family]] of pairs(plays)) if(family) familyOf.set(cat,family)
 const products=["Bridge","Canonical Bridge","Cross Chain Bridge","Restaked BTC"],
 	liquid=["Liquid Staking","Liquid Restaking"],
 	version=/\s+(?:v\s*\d+(?:\.\d+)*|\d+\.\d+(?:\.\d+)*)$/i,
@@ -70,7 +136,7 @@ const liquidFlag="Liquid staking/restaking",issuers=rs=>new Set(rs.filter(hasTok
 	flagsFor=(p,words)=>[words.has(firstWord(p))&&"Recorded issuer match",
 		liquid.includes(p.category)&&liquidFlag,version.test(p.name)&&"Versioned name"].filter(Boolean),
 	growthFor=p=>limit(p.change_7d??0,...rules.clip),grownSize=(tvl,growth)=>log(tvl*(1+growth/100)/refTvl)
-function prepare({protocols,as_of,watchlist:list},familyOf){
+function prepare({protocols,as_of,watchlist:list}){
 	const asOf=Date.parse(as_of),words=issuers(protocols)
 	return protocols.map(p=>{
 		const {category:cat,name,tvl_usd:tvl,gecko_id:id}=p,
@@ -348,7 +414,7 @@ function peersOf({rawSize,category,family},pts){
 	const gap=p=>abs(p.rawSize-rawSize)+(p.category===category?0:p.family===family?rules.familyGap:rules.categoryGap)
 	return pts.toSorted((a,b)=>gap(a)-gap(b)||bySlug(a,b)).slice(0,rules.peerCount)
 }
-const routeFor=(chains,tx,chainQuotes)=>chains.map(name=>{
+const routeFor=(chains,tx)=>chains.map(name=>{
 	const [gas,bridge,bridgeMins]=hasOwn(chainQuotes,name)?chainQuotes[name]:fallback
 	return{name,gas,bridge,bridgeMins,total:bridge+gas*(tx+claimTx)}
 }).sort((a,b)=>a.total-b.total||a.bridgeMins-b.bridgeMins||byText(a.name,b.name))[0]
@@ -410,10 +476,10 @@ const watchNext=trigger=>trigger?
 	`Check ≥${aprLabel(trigger.apr)} · ${usd(0)} · ${weeklyMins} min · review ${reviewLine(trigger.review)}`:"",
 	reviewLine=date=>`${date} (snapshot + ${rules.checkDays} d, weekly check)`,
 	venueFor=p=>p.website||p.url
-function farmPlan(p,review,curve,exitCut,{methods,plays,chainQuotes,chainAssets}){
+function farmPlan(p,review,curve,exitCut){
 	const {name:protocol,category:cat,family,tvl_usd:tvl}=p,[actions,bps,entryMin,...cols]=methods[family],
 		[verb,entry,monitor]=cat?.endsWith("Bridge")?plays.Bridge:hasOwn(plays,cat)?plays[cat]:cols,
-		tx=2*actions,chains=unique(p.chains),chain=routeFor(chains,tx,chainQuotes),{name,gas,bridge,bridgeMins}=chain,
+		tx=2*actions,chains=unique(p.chains),chain=routeFor(chains,tx),{name,gas,bridge,bridgeMins}=chain,
 		native=chainQuotes[name]?.[3]??chainAssets[name]?.[0],asset={
 			Staking:native||name+" native asset",
 			Network:/BTC$/.test(cat)?"BTC":native==="ETH"?null:native,LP:"USDC/USDT"
@@ -544,8 +610,8 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 		"board digest":digest(boardRows(rs))===hash
 	})]
 }
-function buildModel(snap,reference){
-	const lookups=farmLookups(reference),all=prepare(snap,lookups.familyOf),groups=groupBy(all,laneOf),pts=peers(groups.traded??[]),
+function buildModel(snap){
+	const all=prepare(snap),groups=groupBy(all,laneOf),pts=peers(groups.traded??[]),
 		cats=Map.groupBy(all,p=>p.category),
 		review=reviewDate(snap.as_of)
 	if(pts.length<3) throw new Error("Need 3 screened caps.")
@@ -558,7 +624,7 @@ function buildModel(snap,reference){
 			row={...p,launchCap,tokenOdds,valueAge,peers:peersOf(p,pts),score:score(launchCap,valueAge)}
 		row.equation=equationFor(fit,row)
 		const cat=p.category,growth=cat?quant(cats.get(cat).map(r=>r.change_7d).filter(finite),rules.exitQ):null
-		return{...row,plan:farmPlan(row,review,curve,growth,lookups)}
+		return{...row,plan:farmPlan(row,review,curve,growth)}
 	}).sort(rankBy("score"))
 	for(const [i,p] of rs.entries()){
 		p.rank=i+1
@@ -586,6 +652,6 @@ const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or 
 		`Assumed annual base yield offsets ${pct(riskFreeRate,0)} capital cost: vaults ${pct(baseYields.Vault,0)}, lending/staking/RWA ${pct(baseYields.Lending,0)}, others 0%. Watch APR is additional.`,
 		`Depositors get ${pct(depositorShare,0)} of rewards. ${pct(tvlShare,0)} of TVL competes.`,
 		"Excludes taxes and price moves."]}
-if(typeof module==="object") module.exports={buildModel,restoreSnapshot,boardChecks,selfChecks,boardRows,digest,exportManifest,rules,
+if(typeof module==="object") module.exports={buildModel,boardChecks,selfChecks,boardRows,digest,exportManifest,rules,
 	priceFarm,chooseFarm,firstAction,actionCounts:tallyOf,forms,outerTerms:termNames,
 	fitValue,rescore,capX,oddsX,oddsAt,fitOdds,oddsSplits,ageLift,screened,bestMix,mixFor,pickForm,scoresFor,confirmed,bandsFor,aprLabel,aprCeil,targets}
