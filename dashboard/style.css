@@ -36,7 +36,7 @@ small{color:#4f5e66;display:block}
 .intro{align-items:end;margin:12px 0 24px}
 .integrity{gap:4px;margin:-17px 0 6px}
 .chip{padding:2px 6px}
-.kpis,.kpi #token-groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age,.plot,.misses{display:grid}
+.kpis,.kpi #token-groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age,.misses{display:grid}
 .kpis{grid:auto/220fr 388fr 208fr 288fr;grid-area:2/1/3/-1}
 .kpi,.btn,.age{padding:4px 12px}
 .kpi{
@@ -47,7 +47,7 @@ small{color:#4f5e66;display:block}
 		strong{font-size:1rem}
 	}
 	table{
-		font-size:.71rem;white-space:nowrap;
+		font-size:.71rem;
 		th,td{padding:0 1px}
 		:is(td,th+th){text-align:right}
 	}
@@ -57,30 +57,31 @@ small{color:#4f5e66;display:block}
 	/* Long roles use the gap after short term names without moving the delta columns. */
 	span{display:flex;justify-content:end;contain:inline-size}
 }
+.ranks,.kpi table,.plans span{white-space:nowrap}
 .kpi h2,.filters label,.kicker{text-transform:uppercase}
 #token-groups a,.sources a,.steps a,a:hover{text-decoration:underline}
 .board,.detail{gap:1rem;align-items:start}
 small,.sources,#plans,.back,.kpi,.chip{font-size:.8rem}
-.valuation,.decision,.steps small,thead,.range,.age svg{background:var(--wash)}
+.valuation,.decision,.steps small,thead,.range,.age svg,#active-filters .chip{background:var(--wash)}
 .board{grid:auto/1fr 180px}
 .kpis,.detail>div{gap:12px}
 .bar{padding:6px 16px 8px}
 .filters{grid:auto/1.4fr repeat(6,1fr);padding:0 16px 8px}
 .filters,.quotes{
 	label{font-size:.75rem;font-weight:700}
-	:is(input,select){width:100%;height:34px;padding:4px 8px}
+	input,select{width:100%;height:34px;padding:4px 8px}
 }
 .scroll{overflow:auto}
 #active-filters,.quotes{gap:6px}
 #active-filters:not(:empty){margin:0 16px 8px}
-#active-filters .chip{background:var(--wash);padding-inline:8px}
+#active-filters .chip{padding-inline:8px}
 table{width:100%;border-collapse:collapse}
 th{text-align:left}
 thead,td small{font-size:.75rem}
 .ranks{
-	font-size:.88rem;line-height:1.15;white-space:nowrap;
+	font-size:.88rem;line-height:1.15;
 	tbody{vertical-align:top}
-	tbody th small{display:inline;font-weight:400}
+	th small{display:inline;font-weight:400}
 	th,td{padding:1px 0}
 	tr[data-slug]>*{padding:3px 0}
 	tr>:last-child{padding-right:8px}
@@ -105,9 +106,9 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .protocol,.amount{font-weight:750}
 .pos,.chip[data-pass=true]{color:var(--gain)}
 .neg,.chip[data-pass=false]{color:var(--loss)}
-.badge{padding:3px 6px;font:700 .7rem/1.15 monospace;color:var(--mark);background:var(--tint)}
-.Farm{--mark:var(--gain);--tint:#d9ebe1}
-.Test{--mark:#854608;--tint:#ffe3b1}
+.badge{padding:3px 6px;font:700 .7rem/1.15 monospace}
+.Farm{color:var(--gain);background:#d9ebe1}
+.Test{color:#854608;background:#ffe3b1}
 .badge.Watch{color:#4f5e66;border-color:#0000}
 .inset,.dialog-top,.drawer{padding:12px}
 .plans div,.steps li,.sources{border-top:var(--line)}
@@ -116,11 +117,9 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 	.plan-caption{margin:4px 0 8px}
 	div{padding:8px 0}
 	b{display:block}
-	span{white-space:nowrap}
 }
 .detail{grid:auto/5fr 6fr}
 .age{
-	.plot{grid:auto/5ch 1fr;height:var(--plot-h);margin-block:4px}
 	.ticks{flex-direction:column;height:84%;align-self:center;line-height:0}
 	svg{width:100%;height:100%;stroke:currentColor}
 	path{stroke:var(--loss);stroke-dasharray:4 3}
@@ -129,15 +128,16 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 	circle{fill:var(--gold)}
 }
 .decision{border-left:3px solid var(--gold);padding:8px;margin:4px 0}
-.filters,.brand{gap:8px}
+.filters,.brand,.steps li{gap:8px}
 .steps{
 	list-style:none;margin:6px 0 0;padding:0;
-	li{grid:auto/7fr 3fr;gap:8px;padding:4px 0}
+	li{grid:auto/7fr 3fr;padding:4px 0}
 	small{align-self:center;padding:4px 6px}
 }
 .detail h3,:is(.steps,.quote) p,.facts,.kpi h2,.range-net,.age{font-size:.85rem}
 .value b,.decision p{font-size:1rem}
 .half-q,.quotes,.pay,.valuation .equation{margin-block:8px}
+.plot{margin-block:4px}
 .quotes{grid:auto/repeat(auto-fit,minmax(80px,1fr))}
 .amount{font-size:2.8rem}
 .sources{padding:4px 0}

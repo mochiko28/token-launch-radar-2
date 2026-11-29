@@ -144,15 +144,10 @@ function compactDashboard(dir: string) {
     excluded: "$e1", brier: "$b0",
   };
   const browserIdentifiers = new RegExp(`\\b(${Object.keys(browserNames).join("|")})\\b`, "g");
-  // Share frequent member names without renaming browser APIs or functions.
-  const members = "length map every filter includes textContent toFixed reduce flatMap slice replace join toLocaleString sort querySelector getBoundingClientRect split nextElementSibling innerHTML toLowerCase".split(" ");
-  const memberKeys = Object.fromEntries(members.map((name, i) => [name, "$" + i.toString(36)]));
-  const browserMembers = new RegExp(`(\\??)\\.(${members.join("|")})\\b`, "g");
   // Top-level function declarations end at an unindented brace.
   // Keep other statement boundaries and the unindented template data intact.
   for (const file of ["app.js", "model.js"]) write(file, source => source
     .replace(browserIdentifiers, name => browserNames[name])
-    .replace(browserMembers, (_, optional, name) => (optional ? "?." : "") + `[${memberKeys[name]}]`)
     .replace(/^\t*\/\/[^\n]*\n/gm, "")
     .replace(/(^function [^\n]+\{\n[\s\S]*?^})\n/gm, "$1")
     .replace(/(?<=[>}])\n(?=<|\$\{)/g, "")
@@ -162,8 +157,6 @@ function compactDashboard(dir: string) {
     .replace(/^\t+|\n(?=\n)/gm, "")
     .replace(/\b(const|let|return) (?=[{\[(`"!])/g, "$1")
     .replace(/\) (?=(?:return|throw|break)\b|[\w$]+[.\[(=])/g, ")").trimEnd());
-  write("model.js", source => source.replace('"use strict";', '"use strict";const '+
-    members.map(name => `${memberKeys[name]}="${name}"`).join(",")+";"));
   write("style.css", source => source
     .replace(/^\s*\/\*[^\n]*\*\/\n/gm, "")
     .replace(/(?<=[{};])\n\t*(?=\S)|\n(?=})/g, "").trimEnd());

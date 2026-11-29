@@ -69,7 +69,7 @@ ZIGChain||||ZIG`,[NaN,1.5,12]),
 		claimMins:8,claimTx:2,
 		peerCount:3,categoryGap:1,familyGap:.45
 	},
-	{hourlyUsd,refTvl,haircut,year,claimTx,riskFreeRate,depositorShare,farmRatio,tickets,tvlShare,exitTvlShare,weeklyMins,testUsd,horizons,checkDays}=rules,
+	{hourlyUsd,refTvl,haircut,year,claimTx,claimMins,riskFreeRate,depositorShare,farmRatio,tickets,tvlShare,exitTvlShare,weeklyMins,testUsd,horizons,checkDays}=rules,
 	baseYield=.03,baseYieldFor=family=>["Vault","Lending","Staking","RWA"].includes(family)?baseYield:0,
 	// Family | setup tx | slippage bps | entry minutes | entry | instructions | checks | categories
 	methods=parse(3,`
@@ -279,16 +279,16 @@ const bestMix=(scores,k)=>scores[weights[0]]?.[k]==null?.5:
 	weights.reduce((a,b)=>scores[b][k]<scores[a][k]?b:a),
 	chooseForm=(scores,omit)=>omit.age?"neutral":
 		pickForm(omit.shrink?{...scores,shrink:null}:scores)??"current"
-function testValue(pts,all,dropped,exponential,omit={},cache=new Map){
-	const tests=testFolds(pts,all),
+function testValue(pts,all,config,cache=new Map){
+	const {omit}=config,tests=testFolds(pts,all,rules.capWarmup),
 		ship=(f,form,weight)=>rescore(f,fitCap(f.train,form,omit),weight,"shipped")
-	function testFolds(pts,all,warm=rules.capWarmup){
+	function testFolds(pts,all,warm=12){
 		return byTest(k=>folds(pts,k==="walk",warm,familyKey).map(([train,test])=>{
 			const held=new Set(test.map(tokenKey)),{date,family}=test[0],
 				pool=all.filter(p=>!held.has(tokenKey(p))&&(k==="walk"?p.date!==null&&p.date<date:p.family!==family)),
 				ratio=quant(train.map(p=>p.mcap_usd/p.tvl_usd)),
 				screen=pool.filter(screened),key=screen.map(slugOf).join("\n"),
-				odds=cache.get(key)??fitOdds(screen,dropped,false,exponential,omit.oddsPlacebo),words=issuers(pool)
+				odds=cache.get(key)??fitOdds(screen,config),words=issuers(pool)
 			cache.set(key,odds)
 			return{train,eligible:pool,screen,
 				inputs:test.map(p=>[p,oddsAt(odds,p),issuerFactor(flagsFor(p,words))]),
@@ -296,7 +296,7 @@ function testValue(pts,all,dropped,exponential,omit={},cache=new Map){
 		}))
 	}
 	for(const k of modes) for(const fold of tests[k]){
-		const inner=testFolds(fold.train,fold.eligible,12),scores=innerMiss(inner,omit),
+		const inner=testFolds(fold.train,fold.eligible),scores=innerMiss(inner,omit),
 			w=bestMix(scores,k),mix=bestMix(scores,"pooled"),
 			form=chooseForm(dict(formKeys,f=>scores[f==="shrink"?mix:f]),omit),
 			weight=mixFor(form,mix)
@@ -311,7 +311,7 @@ function testValue(pts,all,dropped,exponential,omit={},cache=new Map){
 		}
 	}
 	const fits=scoresFor(tests,formKeys),
-		form=chooseForm(fits,omit),inner=testFolds(pts,all,12),
+		form=chooseForm(fits,omit),inner=testFolds(pts,all),
 		weight=form==="shrink"?bestMix(innerMiss(inner,omit),"pooled"):mixFor(form,0),
 		fit=fitCap(pts,form,omit)
 	inner.family.forEach(f=>ship(f,form,weight))
@@ -328,28 +328,31 @@ const confirmed=tests=>byTest(k=>{
 	oddsX=({age,features},p,d=p.ageDays??age)=>[1,
 		...[p.rawSize,log1p(p.growth/100),p.placebo,logAge(d)]
 			.filter((_,i)=>features.includes(terms[i]))]
-function fitOdds(pts,dropped=[],baseline=false,exponential=false,control=false){
-	const features=baseline?["tvl"]:terms.filter(k=>!dropped.includes(k)&&(k==="placebo"?control:!exponential||k!=="age")),
-		fit={age:medAge(pts),features,baseline,exponential,dropped},inputs=pts.map(p=>oddsX(fit,p)),
-		offsets=pts.map(p=>exponential?logAge(p.ageDays??fit.age):0),
+function fitOdds(pts,{dropped=[],baseline=false,exponential=false,omit}){
+	const features=baseline?["tvl"]:terms.filter(k=>!dropped.includes(k)&&(k==="placebo"?omit?.oddsPlacebo:!exponential||k!=="age")),
+		fit={age:medAge(pts),features,baseline,exponential,dropped},inputs=pts.map(p=>[oddsX(fit,p),exponential?logAge(p.ageDays??fit.age):0,p.recorded]),
 		pen=[1e-6,...features.map(()=>rules.oddsRidge)],
 		shape=pen.length-1
 	let beta=zero(pen.length)
 	for(let i=0;i<(baseline?20:100);i++){
 		const eq=normal(pen)
 		eq.target=beta.map((c,j)=>-c*pen[j])
-		inputs.forEach((x,j)=>{
-			const linear=dot(x,beta)+offsets[j],y=pts[j].recorded
+		for(const [x,offset,y] of inputs){
+			const linear=dot(x,beta)+offset
 			if(baseline){
 				const p=sigmoid(linear)
-				return accum(eq,x,y-p,p*(1-p))
+				accum(eq,x,y-p,p*(1-p))
+				continue
 			}
 			const hazard=exp(linear)
-			if(!y) return accum(eq,x,-hazard,hazard)
-			if(hazard>40) return
+			if(!y){
+				accum(eq,x,-hazard,hazard)
+				continue
+			}
+			if(hazard>40) continue
 			const p=chanceAt(hazard),slope=hazard*exp(-hazard)/p
 			accum(eq,x,slope,slope*(hazard/p-1))
-		})
+		}
 		let delta=solve(eq)
 		// Re-solve the free coefficients when the step hits the shape bound.
 		if(features.includes("age")&&beta[shape]+delta[shape]<0){
@@ -359,7 +362,7 @@ function fitOdds(pts,dropped=[],baseline=false,exponential=false,control=false){
 		}
 		if(max(...delta.map(abs))<1e-8) break
 		// Dampen large steps on the log-hazard scale.
-		const scale=baseline?1:max(1,...inputs.map(x=>abs(dot(x,delta))))
+		const scale=baseline?1:max(1,...inputs.map(([x])=>abs(dot(x,delta))))
 		beta=beta.map((c,j)=>c+delta[j]/scale)
 	}
 	return{...fit,beta}
@@ -374,7 +377,7 @@ function series(fit,p,h){
 		days=unique([age,...Array.from({length:41},(_,i)=>1+(end-1)*(i/40)**2)]).sort(asc)
 	return{age,end,points:days.map(d=>[d,launch(fit,p,h,d)])}
 }
-const refM=refTvl/1e6,scoreEq=([base,tvl,slope,...xs])=>score(xs.reduce((v,[,n])=>v*n,base*1e6*(tvl/refM)**slope)),
+const refM=refTvl/1e6,
 	capBase=({coefs:[base]})=>exp(base)
 function equationFor(fit,p){
 	const {coefs:[,slope,ownGrowth],omit}=fit,start=omit.tiedGrowth?3:2
@@ -383,15 +386,15 @@ function equationFor(fit,p){
 		fit.age?["age",exp(dot(capX(fit,p).slice(start),fit.coefs.slice(start)))]:["odds factor",p.valueAge],
 		...(p.issuer===1?[]:[[issuerLabel,p.issuer]])]
 }
-function aucTest(splits,dropped,exponential,baseline,control){
+function aucTest(splits,config){
 	const scored=splits.flatMap(([train,test])=>{
-		const fit=fitOdds(train,dropped,baseline,exponential,control)
+		const fit=fitOdds(train,config)
 		return test.map(p=>[p.recorded,oddsAt(fit,p)])
 	}),{true:pos=[],false:neg=[]}=groupBy(scored,r=>r[0])
 	let wins=0
 	for(const [,high] of pos) for(const [,low] of neg) wins+=high>low?1:high===low?.5:0
-	const n=scored.length
-	return{auc:pos.length&&neg.length?wins/(pos.length*neg.length):null,brier:n?sum(scored.map(([y,p])=>(p-y)**2))/n:null,n}
+	const n=scored.length,pairs=pos.length*neg.length
+	return{auc:pairs?wins/pairs:null,brier:n?sum(scored.map(([y,p])=>(p-y)**2))/n:null,n}
 }
 const oddsSplits=pts=>({loo:folds(pts),walk:folds(pts,true,rules.oddsWarmup),family:folds(pts,false,0,familyKey)}),
 	placeboLabel="Placebo (random)",
@@ -404,9 +407,8 @@ const oddsSplits=pts=>({loo:folds(pts),walk:folds(pts,true,rules.oddsWarmup),fam
 	valueTerms=keys(termNames).slice(0,7),oddsChoices=keys(termNames).slice(7)
 function testOdds(pts,all){
 	const screen=all.filter(screened),splits=oddsSplits(screen),comparisons={},
-		evaluate=({dropped,exponential,omit},cache)=>testValue(pts,all,dropped,exponential,omit,cache),
-		oddsFor=({dropped,exponential,omit},k)=>aucTest(splits[k],dropped,exponential,false,omit.oddsPlacebo)
-	let config={dropped:[],exponential:false,omit:{}},cache=new Map,value=evaluate(config,cache)
+		oddsFor=(config,k)=>aucTest(splits[k],config)
+	let config={dropped:[],exponential:false,omit:{}},cache=new Map,value=testValue(pts,all,config,cache)
 	for(const term of ["shape",...keys(oddsTerms),"slope","shrink",...required,"tiedGrowth","placebo","oddsPlacebo"]){
 		const shape=term==="shape",feature=oddsTerms[term],oddsControl=term==="oddsPlacebo",
 			control=term==="placebo"||oddsControl,oddsOnly=feature||oddsControl,
@@ -414,7 +416,7 @@ function testOdds(pts,all){
 			drop=feature??(["tvl","growth"].includes(term)?term:null),
 			trial={dropped:drop?unique([...config.dropped,drop]):config.dropped,
 				exponential:shape||config.exponential,omit:shape||feature?config.omit:{...config.omit,[term]:true}},
-			nextCache=shape||drop||oddsControl?new Map:cache,next=evaluate(trial,nextCache),
+			nextCache=shape||drop||oddsControl?new Map:cache,next=testValue(pts,all,trial,nextCache),
 			[included,without]=(control||untie?[next,value]:[value,next]).map(v=>v.headline),
 			missPass=modes.every(k=>lower(included[k].miss,without[k].miss)),
 			oddsPairs=(shape||oddsOnly)&&modes.map(k=>(control?[trial,config]:[config,trial]).map(c=>oddsFor(c,k))),
@@ -437,10 +439,10 @@ function testOdds(pts,all){
 		if(!control&&decision===(untie?"kept":"dropped")) [config,cache,value]=[trial,nextCache,next]
 	}
 	const validation=dict(keys(splits),k=>{
-		const {auc:tvl,brier:tvlBrier}=aucTest(splits[k],[],false,true)
+		const {auc:tvl,brier:tvlBrier}=oddsFor({baseline:true},k)
 		return{...oddsFor(config,k),tvl,tvlBrier}
 	})
-	return{value,fit:fitOdds(screen,config.dropped,false,config.exponential),validation,comparisons}
+	return{value,fit:fitOdds(screen,config),validation,comparisons}
 }
 function peersOf({rawSize,category,family},pts){
 	const gap=p=>abs(p.rawSize-rawSize)+(p.category===category?0:p.family===family?rules.familyGap:rules.categoryGap)
@@ -466,19 +468,19 @@ function priceFarm(fp,cap,{horizon:h=fp.horizon,quote=fp.quote,cost=1,share=1,q=
 		loss=sum(vals(costs)),
 		drop=fp.grossCap*poolShare(fp,cap)*depositorShare*share,
 		// Claim and sell labor is incurred only if a token launches.
-		claimCost=(txGas*claimTx+wage(rules.claimMins)+drop*slippage/100)*cost,
+		claimCost=(txGas*claimTx+wage(claimMins)+drop*slippage/100)*cost,
 		payoff=drop-claimCost,
 		multiple=q*payoff/loss,
 		verdict=multiple<1?"SKIP":multiple>=farmRatio&&!fp.flagged?"FARM":"MARGINAL",
 		net=q*payoff-loss
 	return{capital:cap,horizon:h,q,cost:loss,...costs,hold,drop,claimCost,
-		prepMins,exitMins,checkMins,mins:baseMins+rules.claimMins,noToken:-loss,tokenNet:payoff-loss,net,verdict}
+		prepMins,exitMins,checkMins,mins:baseMins+claimMins,noToken:-loss,tokenNet:payoff-loss,net,verdict}
 }
 function chooseFarm(fp,quote=fp.quote,h=0){
-	const byNet=(a,b)=>b.net>a.net?b:a,ladder=tickets.map(cap=>(h?[h]:horizons).map(horizon=>priceFarm(fp,cap,{quote,horizon}))),
+	const best=rows=>rows.reduce((a,b)=>b.net>a.net?b:a),ladder=tickets.map(cap=>(h?[h]:horizons).map(horizon=>priceFarm(fp,cap,{quote,horizon}))),
 		farm=ladder.map(r=>r.filter(isFarm)).find(r=>r.length)
-	if(farm) return farm.reduce(byNet)
-	const trials=ladder.slice(0,-1),test=trials.map(r=>r.reduce(byNet)).find(p=>p.net>=0),quotes=trials.flat()
+	if(farm) return best(farm)
+	const trials=ladder.slice(0,-1),test=trials.map(best).find(p=>p.net>=0),quotes=trials.flat()
 	return test?{...test,verdict:"MARGINAL"}:
 		{capital:0,net:0,cost:0,verdict:"SKIP",trial:quotes.reduce((a,b)=>cashApr(b)<cashApr(a)?b:a),
 			cheapestTest:quotes.reduce((a,b)=>b.cost<a.cost?b:a)}
@@ -509,21 +511,21 @@ const cents=n=>round(n*100),cash=n=>usd(n/100),
 	stepFee=(mins,amount)=>`${cash(amount)} · ${mins} min`,noFee=stepFee(0,0),
 	handsOn=p=>p.mins+" min hands-on",
 	workSplit=p=>`${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking`,
-	timeLine=p=>`${handsOn(p)} (${workSplit(p)} + ${rules.claimMins} claim & sell)`,
 	costLine=p=>{
 		const [gas,funding,slip,labor,carry]=costParts(p).map(cash)
 		return `${usd(displayCost(p))} total (gas ${gas} + funding ${funding} + slippage ${slip} + time ${labor} + capital cost ${carry})`
 	},
 	netUsd=n=>(n<0?"−":n>0?"+":"")+usd(abs(n)),
 	readMoney=s=>+s.replace(/[$,]/g,"").replace("−","-"),
-	quoteNumbers=(p,cost=displayCost(p))=>[quotePct(p),netUsd(p.drop-p.claimCost-cost),netUsd(-cost),netUsd(displayNet(p))],
+	net=p=>netUsd(displayNet(p)),
+	quoteNumbers=(p,cost=displayCost(p))=>[quotePct(p),netUsd(p.drop-p.claimCost-cost),netUsd(-cost),net(p)],
 	cashApr=(p,net=p.net)=>-net/(p.capital*p.horizon/year)*100,
 	aprCeil=apr=>ceil(apr*10)/10,aprLabel=apr=>aprCeil(apr).toFixed(1)+"% APR",
 	watchApr=p=>aprLabel(cashApr(p,displayNet(p))),
 	aprBasis=({q,drop,claimCost:claim})=>q&&drop!==claim?`after token EV ${netUsd(q*(drop-claim))}`:"cash APR alone",
-	watchText=(p,format=whole)=>[`Watch · needs ${watchApr(p)}`,aprBasis(p),`${netUsd(displayNet(p))} at ${format(p.capital)}, ${p.horizon} d`],
+	watchText=(p,format=whole)=>[`Watch · needs ${watchApr(p)}`,aprBasis(p),`${net(p)} at ${format(p.capital)}, ${p.horizon} d`],
 	actionTerms=p=>p.trial?watchText(p.trial).join(" · "):
-		`${firstAction(p)} · expected net ${netUsd(displayNet(p))}`,
+		`${firstAction(p)} · expected net ${net(p)}`,
 	watchNext=({trigger,trial})=>trigger?
 	`Check ≥${watchApr(trial)} · ${usd(0)} · ${weeklyMins} min · review ${reviewLine(trigger.review)}`:"",
 	reviewLine=date=>`${date} (snapshot + ${checkDays} d, weekly)`,
@@ -539,7 +541,7 @@ function farmPlan(p,review,curve,exitCut){
 			Network:/BTC$/.test(cat)?"BTC":native==="ETH"?null:native,LP:"USDC/USDT"
 		}[family]||"USDC",
 		ticket=cap=>family==="LP"?`${whole(cap/2)} USDC + ${whole(cap/2)} USDT`:`${whole(cap)} ${asset}`,
-		{verifyMinutes:verify,exitMins,claimMins}=rules,
+		{verifyMinutes:verify,exitMins}=rules,
 		prep=rules.routeMins+rules.testMinutes,slippage=bps/100,
 		quote={entryGas:gas*(actions-1),exitGas:gas,slippage,delay:0,lockup:0},
 		fp={chain,quote,baseYield:baseYieldFor(family),probeGas:gas*actions,chances:dict(horizons,h=>launch(curve,p,h)),
@@ -562,7 +564,7 @@ function farmPlan(p,review,curve,exitCut){
 	if(exitCut!=null) exits.push(`7d TVL growth < ${exitCut.toFixed(2)}% (${cat}, bottom 10% cutoff) two weeks running`)
 	const steps=[
 		["First action",`${actionTerms(result)}. ${route}.`,
-			trigger?`${noFee} to wait. Review ${reviewLine(review)}.`:`${costLine(price)} · ${timeLine(price)}`],
+			trigger?`${noFee} to wait. Review ${reviewLine(review)}.`:`${costLine(price)} · ${handsOn(price)} (${workSplit(price)} + ${claimMins} claim & sell)`],
 		["Verify",`${trigger?gate+", confirm":"Confirm"} ${protocol} venue, rewards, assets, KYC, caps and withdrawals. Wait if unverified or ineligible.`,stepFee(verify,verifyCost)],
 		["Fund",`${gate} and venue verified, ${name==="Ethereum"?"withdraw from exchange to Ethereum":`bridge from Ethereum to ${name}`}.`,stepFee(fundWait,fundCost)+" wait"],
 		["Rehearse",`Once funded, deposit and withdraw ${ticket(testUsd)}. Stop on failure or delay.`,stepFee(prep,probeCost)],
@@ -627,7 +629,8 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 				&&p.issuer===issuerFactor(p.flags)&&rows[i].issuer_factor===p.issuer
 				&&p.score===score(cap,factor,p.issuer)&&p.plan.grossCap===cap*p.issuer
 		}),
-		"value equation":rs.every(p=>scoreEq(p.equation)===p.score),
+		"value equation":rs.every(({equation:[base,tvl,slope,...terms],score:value})=>
+			score(terms.reduce((v,[,n])=>v*n,base*1e6*(tvl/refM)**slope))===value),
 		"token odds bounds":oddsShape(curve)>=0&&rs.every(p=>p.tokenOdds>=0&&p.tokenOdds<=1),
 		"range coverage replay":same(ranges.coverage,replay),
 		"range summary replay":ranges.summary===rangeSummary(replay[wide]),
@@ -650,9 +653,9 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 		}),
 		"action counts replay":same(verdicts,byGrade(plans)),
 		"displayed expected net":prices.every(p=>{
-			const [odds,...outcomes]=quoteNumbers(p),[token,noToken,net]=outcomes.map(readMoney),
+			const [odds,...outcomes]=quoteNumbers(p),[token,noToken,expected]=outcomes.map(readMoney),
 				q=parseFloat(odds)/100
-			return abs(q*token+(1-q)*noToken-net)<=.5
+			return abs(q*token+(1-q)*noToken-expected)<=.5
 		}),
 		"stress counts replay":same(stress,stressCounts(plans)),
 		"board digest":digest(rows)===hash
@@ -698,4 +701,7 @@ const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or 
 		"Excludes tax and price moves."]}
 if(typeof module==="object") module.exports={buildModel,selfChecks,boardChecks,boardRows,digest,rules,
 	priceFarm,chooseFarm,firstAction,actionCounts:tallyOf,forms,
-	fitCap,rescore,capX,oddsX,oddsAt,fitOdds,testValue,oddsSplits,termNames,oddsTerms,screened,bestMix,mixFor,pickForm,scoresFor,confirmed,bandsFor,aprLabel,aprCeil,targets}
+	fitCap,rescore,capX,oddsX,oddsAt,oddsSplits,
+	fitOdds:(pts,dropped,baseline,exponential,control)=>fitOdds(pts,{dropped,baseline,exponential,omit:{oddsPlacebo:control}}),
+	testValue:(pts,all,dropped,exponential,omit={},cache)=>testValue(pts,all,{dropped,exponential,omit},cache),
+	termNames,oddsTerms,screened,bestMix,mixFor,pickForm,scoresFor,confirmed,bandsFor,aprLabel,aprCeil,targets}

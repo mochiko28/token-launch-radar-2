@@ -1,8 +1,8 @@
 "use strict";
 {
 const {snapshot:snap,boardDigest:hash,boardBytes}=LaunchRadarData,
-	model=buildModel(snap)
-const $=(sel,root=document)=>root.querySelector(sel),$$=sel=>[...document.querySelectorAll(sel)],
+	model=buildModel(snap),
+	$=(sel,root=document)=>root.querySelector(sel),$$=sel=>[...document.querySelectorAll(sel)],
 	view=$("#view"),check=$("#checks"),
 	text=(sel,root)=>$(sel,root)?.textContent,put=(sel,body)=>$(sel).innerHTML=body,
 
@@ -16,8 +16,8 @@ const $=(sel,root=document)=>root.querySelector(sel),$$=sel=>[...document.queryS
 
 	signed=s=>s.replace(/(?<=^|[\s$(,])-(?=\$?\d)/g,"−"),
 	money=n=>n==null?"unreachable":signed(usd(n)),short=compactUsd,
-	net=p=>netUsd(displayNet(p)),yearly=p=>signed(pct(displayNet(p)/p.capital/p.horizon*year))+"/yr",dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
-	fixed=n=>n?.toFixed(3)??dash,perHour=p=>netUsd(displayNet(p)/p.mins*60)+" net/h hands-on",
+	yearly=p=>signed(pct(displayNet(p)/p.capital/p.horizon*year))+"/yr",dash="—",fixed=n=>n?.toFixed(3)??dash,
+	mult=n=>n==null?dash:fixed(n)+"×",perHour=p=>netUsd(displayNet(p)/p.mins*60)+" net/h hands-on",
 	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%",
 
 	{rows:ranked,recs:all,counts,verdicts,stress,value:{headline:report,candidates:fits,fit:capFit,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation,comparisons},assumptions:{timing,notes},board:{rows:board}}=model,
@@ -73,7 +73,7 @@ function readURL(){
 	const [path,query]=hashParts(location),[route,slug]=path.split("/"),qs=new URLSearchParams(query),
 		key=qs.get("sort"),dir=qs.get("dir"),sort=hasOwn(cols,key)?key:"rank",
 		picked=unique(qs.getAll("compare").filter(slug=>bySlug.has(slug))).slice(0,3),
-		st={...base,route:hasOwn(pages,route)?route:"board",slug,sort,q:qs.get("q")??"",dir:["asc","desc"].includes(dir)?dir:order(sort),picked}
+		st={...base,route:hasOwn(pages,route)?route:"board",slug,sort,q:qs.get("q")??"",dir:dir==="asc"||dir==="desc"?dir:order(sort),picked}
 	for(const [,k,opts] of filters) if(opts.includes(qs.get(k))) st[k]=qs.get(k)
 	return st
 }
@@ -89,7 +89,7 @@ function compareURL(path,qs,picked){
 	return "#"+path+(qs.size?"?"+qs:"")
 }
 const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"${attrs}>${body}</a>`,
-	badge=v=>`<span class="badge ${stages[v]}">${stages[v]}</span>`,
+	badge=(v,label=stages[v])=>`<span class="badge ${label}">${label}</span>`,
 	rowLink=({name,slug},st)=>{
 		const label=esc(name)
 		return anchor("detail",st,label,` class=protocol title="${label}"`,encodeURIComponent(slug))
@@ -105,9 +105,8 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	table=(head,body,kind)=>`<table class=${kind}><thead><tr>${head}<tbody>${body}</table>`,
 	th=labels=>"<th>"+labels.join("<th>"),td=cells=>"<td>"+cells.join("<td>"),
 	factRow=([label,...cells])=>`<tr><th scope=row>${label}${td(cells)}`,
-	effect=([a,b])=>!finite(a)||!finite(b)?"n/a":a<b?"helps":a>b?"costs":"ties",
 	briefRole=errors=>{
-		const [date,family]=errors.map(effect)
+		const [date,family]=errors.map(([a,b])=>!finite(a)||!finite(b)?"n/a":a<b?"helps":a>b?"costs":"ties")
 		return `<span>brief input · ${date==="helps"&&family===date?"helps both":`${family} family, ${date} date`}</span>`
 	},
 	misses=`<div class=misses>${html(pairs(report),([k,{miss,flat}])=>
@@ -174,7 +173,7 @@ function filtered({scope,family,chain,verdict,flag,tvl,q,sort,dir}){
 		return cmp||a.rank-b.rank
 	})
 }
-const detailRange=(r,p=wide)=>`${p}% range (${bandNames[p]}) ${r[p].map(short).join("–")}`,
+const detailRange=(r,p=wide)=>`${p}% range (${bandNames[p]}) ${html(r[p],short,"–")}`,
 	ends=ranked.flatMap(({score,ranges})=>[score,...ranges[wide]]),
 	logMin=log(min(...ends)),logSpan=log(max(...ends))-logMin||1,
 	barX=n=>1+40*(log(n)-logMin)/logSpan,
@@ -241,7 +240,7 @@ function sizeResults(){
 	const table=$(".ranks")
 	if(!table) return
 	// The header takes one row, then each protocol uses a row pair.
-	const rows=$("#compare table")?9:14,scroll=table.parentNode,end=table.rows[2*rows]
+	const end=table.rows[2*($("#compare table")?9:14)],scroll=table.parentNode
 	scroll.style.maxHeight=end?`${end.getBoundingClientRect().bottom-table.getBoundingClientRect().top
 		+scroll.offsetHeight-scroll.clientHeight}px`:""
 }
@@ -252,7 +251,7 @@ const scroll=(kind,head,body,attrs="")=>`<div class=scroll tabindex=0${attrs}>${
 	pick=({slug,name})=>`<input type=checkbox name=compare value="${esc(slug)}" aria-label="Compare ${esc(name)}">`
 function compare(st){
 	const {picked}=st,rows=picked.map(slug=>bySlug.get(slug)),n=rows.length
-	$("#compare-count").textContent=`Compare ${n}/3`
+	put("#compare-count",`Compare ${n}/3`)
 	const columns=rows.map(({score,plan:p})=>[whole(score),units(firstAction(p)),badge(p.verdict),
 		p.trial?units(watch(p)):net(p),p.trial?dash:units(`${handsOn(p)} · ${money(displayCost(p))}`)])
 	put("#compare",n?facts(["Compare",...rows.map(r=>rowLink(r,st)+pick(r))],
@@ -273,14 +272,14 @@ const fields=[
 function shortest(n,fits){
 	for(let d=0;d<20;d++){
 		const s=n.toFixed(d)
-		if(fits(+s,d)) return s
+		if(fits(+s)) return s
 	}
 	return n.toFixed(20)
 }
 function flows(fp,quote=fp.quote,action=fp,edited){
 	const p=priced(action),{trial}=action,
 		{horizon:h,q,capital,gas,hold,drop,claimCost:claim,verdict,mins}=p,
-		{claimMins}=rules,[odds,token,noToken,expected]=quoteNumbers(p),
+		[odds,token,noToken,expected]=quoteNumbers(p),
 		{chain,tx,quote:base}=fp,name=esc(chain.name),gasLabel=["entryGas","exitGas"].every(k=>quote[k]===base[k])
 			?`${tx} tx × ${money(chain.gas)}`:"Quoted gas",
 		half=priceFarm(fp,capital,{quote,horizon:h,q:q/2}),pay=targets(p,quote,displayCost(p)),
@@ -294,11 +293,11 @@ ${trial?`<div>${watch(action)}</div>`:""}
 <p><b>${oddsTitle(h)} ${odds} · Token outcome ${token}</b>
 <p><b>No-token outcome ${noToken}</b>
 <p>${costLine(p)}
-<p>${mins-claimMins} min at ${whole(hourlyUsd)}/h (${workSplit(p)}) · ${claimMins} min paid in claim &amp; sell · net capital cost at ${pct(riskFreeRate-fp.baseYield,0)}/yr${fp.baseYield?` (${carryBasis})`:""} for ${hold} d
+<p>${mins-claimMins} min at ${whole(hourlyUsd)}/h (${workSplit(p)}) · ${claimMins} min paid in claim & sell · net capital cost at ${pct(riskFreeRate-fp.baseYield,0)}/yr${fp.baseYield?` (${carryBasis})`:""} for ${hold} d
 <p>${breakEven(p)} · ${badge(verdict)}
 <p><b>${trial?"Net before extra cash reward":netTitle} ${expected}</b> = launch odds × token outcome + (1 − odds) × no-token outcome.</div>
 <p>${gasLabel} on ${name} = ${money(gas)}
-<p class=reward>Reward = ${pct(depositorShare,0)} × ${cap} TVL-scaled cap${fp.flagged?" after "+issuerLabel:""} before odds factor × ${pool}% pool share ≈ ${reward} · claim &amp; sell ${money(claim)}
+<p class=reward>Reward = ${pct(depositorShare,0)} × ${cap} TVL-scaled cap${fp.flagged?" after "+issuerLabel:""} before odds factor × ${pool}% pool share ≈ ${reward} · claim & sell ${money(claim)}
 <p class=half-q>Stress · ${oddsTitle(h)} halved to ${quotePct(half)} · ${net(half)} · ${badge(half.verdict)}
 <p class=pay><b>What would make it pay</b> · ${name} · ${h} d
 <br>Test ${test} · all-in cost ≤ ${money(pay.maxCost)}<br>Farm ${farm}`
@@ -320,7 +319,7 @@ function chart(r,p){
 	return`<h3>Next ${oddsTitle(horizon)} by days without a token · Fitted odds by ${oddsAge(r)} ${pct(r.tokenOdds,1)}</h3>
 <div><b>${oddsAge(r)} · next ${oddsTitle(horizon)} ${quotePct(quote)}</b>
 <span>${breakEven(quote,top/100)}</span></div>
-<div class=plot style="--plot-h:${max(100,14*ticks.length)}px"><div class=ticks>${html(ticks,n=>small(n+"%"))}</div>
+<div class=plot style="height:${max(100,14*ticks.length)}px"><div class=ticks>${html(ticks,n=>small(n+"%"))}</div>
 <svg viewBox="0 0 300 100" preserveAspectRatio=none aria-hidden=true>
 <path class=grid d="${html(ticks,n=>`M2 ${y(n/100)}H298`)}"/>
 ${pStar!=null&&pStar<=top/100?`<path d="M2 ${y(pStar)}H298"/>`:""}
@@ -336,8 +335,8 @@ function valueMoves({equation:[,tvl,slope,...terms]}){
 		return i?line:`<b>${line}</b>`
 	}," · ")}`
 }
-const tree=(p,{steps,asset,site}=p)=>`<ol class=steps>${html(steps,([lbl,body,terms],i)=>
-	`<li><div><h3>${lbl}</h3><p>${esc(signed(body))}${!i?`<span> Entry asset is ${esc(asset)}</span>`:lbl==="Verify"&&site?` <a href="${esc(site)}">${esc(site)}</a>`:""}</div><small>${esc(signed((!i&&watchNext(p))||terms))}</small>`)}</ol>`
+const tree=p=>`<ol class=steps>${html(p.steps,([lbl,body,terms],i)=>
+	`<li><div><h3>${lbl}</h3><p>${esc(signed(body))}${!i?`<span> Entry asset is ${esc(p.asset)}</span>`:lbl==="Verify"&&p.site?` <a href="${esc(p.site)}">${esc(p.site)}</a>`:""}</div><small>${esc(signed(!i&&watchNext(p)||terms))}</small>`)}</ol>`
 function detail(st,r){
 	const back=anchor("board",st,"← Rankings"," class=back")
 	if(!r) return back+intro("Unavailable")
@@ -376,7 +375,7 @@ ${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],
 		r.peers.map(p=>[esc(p.name),short(p.tvl_usd),short(p.mcap_usd)])))}
 </div><div>
 <figure class="panel age">${chart(r,fp)}</figure>
-${inset("Farm checklist · defaults",`${fp.capital?`<p class=range-net>Range-end net ${edges.map(net).join(" / ")} · ${flips.join(" · ")||"same action at both ends"}`:""}
+${inset("Farm checklist · defaults",`${fp.capital?`<p class=range-net>Range-end net ${html(edges,net," / ")} · ${flips.join(" · ")||"same action at both ends"}`:""}
 ${farmFloor?`<p class=range-net>Stays Farm while implied value ≥ ${short(farmFloor)}`:""}
 ${tree(fp)}`)}
 ${fp.capital?inset("Same ticket · defaults",facts(["Scenario","Action","Net"],stressRows)):""}
@@ -419,9 +418,9 @@ function detailCheck(r){
 			steps.map((step,i)=>signed(!i&&terms?step.replace(plan.steps[0][2],terms):step)))
 }
 function checkTicket(){
-	const lines=$$(".decision > p"),parts=i=>lines[i]?.textContent.match(/[+−]?\$[\d,.]+/g)?.map(readMoney)??[],
+	const lines=$$(".decision > p").map(p=>p.textContent),parts=i=>lines[i]?.match(/[+−]?\$[\d,.]+/g)?.map(readMoney)??[],
 		[token]=parts(0),[noToken]=parts(1),[total,...costs]=parts(2),[expected]=parts(5),
-		q=parseFloat(lines[0]?.textContent.match(/[\d.]+(?=%)/)?.[0])/100
+		q=+lines[0]?.match(/[\d.]+(?=%)/)?.[0]/100
 	return costs.length===5&&sum(costs.map(cents))===cents(total)&&q>=0&&q<=1&&abs(q*token+(1-q)*noToken-expected)<=.5
 }
 function detailStatus(r,detail=true){
@@ -446,7 +445,7 @@ function render(){
 }
 
 check.title=html(checks,c=>mark(c.pass)+c.name,"\n")
-put(".drawer",`<ul>${html(notes,(s,i)=>"<li>"+esc(i===1?`1%/yr (${carryBasis}) for vaults/lending/staking/RWA. 4%/yr otherwise. Watch APR is extra.`:s))}</ul>`)
+put(".drawer",`<ul>${html(notes,(s,i)=>"<li>"+(i===1?`1%/yr (${carryBasis}) for vaults/lending/staking/RWA. 4%/yr otherwise. Watch APR is extra.`:s))}</ul>`)
 $("#open").onclick=()=>$("#assumptions").showModal()
 view.oninput=({target:el})=>{
 	if(el.id==="search"){
