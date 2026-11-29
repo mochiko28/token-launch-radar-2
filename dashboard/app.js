@@ -17,8 +17,9 @@ const {rows:ranked,recs:all,counts,verdicts,value:{headline:report,ablation:omit
 	hashOk=digest(board)===hash&&same(manifest,exportManifest(board)),
 	{total,watchCovered:covered,watchTotal:watchN}=counts,
 	auc=k=>validation[k].auc?.toFixed(3)??dash,
-	aucLabel="Token-screen ranking accuracy (AUC)",
-	aucLine=`${aucLabel} ${auc("walk")} walk-forward`,
+	aucLabel="Token-status AUC",
+	aucBasis="Held-out ranking of recorded-token vs pre-token",
+	oddsTitle=h=>`${h} d scenario odds`,
 	{walk:dates,family:families}=coverage[wide],
 	bandName=families.Pooled.n?wide+"% range":"Uncalibrated range",
 	covPct=({n,hits})=>n?pct(hits/n,0):dash,
@@ -86,7 +87,7 @@ const misses=`<p class=nested>Misses: form chosen inside each training fold</p>
 	dropMiss=t=>modes.map(s=>mult(omits[t]?.[s].miss)),
 	kept=t=>omits[t]?["kept","mixed: kept","dropped"][count(modes,s=>omits[t][s].miss<report[s].miss)]:
 		"no traded peer carries an issuer flag: untestable",
-	dropLine=`<p class=drop>Held out without · ${html(terms,t=>termNames[t]+" "+dropMiss(t).join("/")," · ")}</p>`,
+	dropLine=`<p class=drop>Held out without · ${html(terms,t=>termNames[t].replace(" "," ")+" "+dropMiss(t).join("/")," · ")}</p>`,
 	laneLinks=(st,sep)=>html(pairs(lanes),([k,[lbl]])=>
 	anchor("tokens",st,`<b>${counts[k]}</b> ${lbl}`,
 		st.slug===k&&st.route==="tokens"?" aria-current=page":"",k),sep),
@@ -97,7 +98,7 @@ ${card(`Snapshot <strong>${total}</strong>`,`<div class=groups id=token-groups><
 <small>First match: cap > 0 → trades, CoinGecko ID or symbol → recorded, product/exchange off watchlist → set aside, else ranked.</small>`)}
 ${card(missTitle,misses+dropLine+calLink(st))}
 ${card(aucLabel,`<div class=stats>${html([["loo","Leave-one-out"],["walk",testNames.walk]],([k,lbl])=>
-	`<div><strong>${auc(k)}</strong><span>${lbl}</span></div>`)}</div><p>Token-likeness uses TVL and listing age`)}
+	`<div><strong>${auc(k)}</strong><span>${lbl}</span></div>`)}</div><p>${aucBasis}. TVL and listing age.`)}
 ${card(`First actions · all ${counts.ranked}`,`<b>${actions}</b><p>Watchlist floor ${short(snap.floor_usd)}`)}</section>`
 const option=(v,lbl,selected)=>`<option value="${esc(v)}"${selected?" selected":""}>${esc(lbl)}`,
 	select=(lbl,k,opts)=>`<label>${lbl}<select name=${k}>${opts}</select></label>`,
@@ -235,22 +236,22 @@ function flows(fp,quote=fp.quote,action=fp,edited){
 ${trial?`<p class=conditional>Conditional ticket · ${esc(fp.ticketFor(capital))} · ${h} d`:""}
 <div class=decision>
 ${trial?`<div class=watch-terms>${watch(trial)}</div>`:""}
-<p><b>Launch chance (${h} d) ${chance(q)} · Token outcome ${netUsd(tokenNet)}</b>
+<p><b>${oddsTitle(h)} ${chance(q)} · Token outcome ${netUsd(tokenNet)}</b>
 <p><b>No-token outcome ${netUsd(noToken)}</b>
 <p>${costLine(p)}
 <p>${timeLine(p)} at ${whole(hourlyUsd)}/h · capital cost at ${pct(riskFreeRate,0)}/yr for ${hold} d
 <p>${breakEven(pStar)} · ${badge(verdict)}
-<p><b>${trial?"Net before cash reward":netTitle} ${netUsd(gain)}</b> = launch chance × token outcome + chance of no token × no-token outcome.</div>
+<p><b>${trial?"Net before cash reward":netTitle} ${netUsd(gain)}</b> = scenario odds × token outcome + (1 − odds) × no-token outcome.</p>
+<small class=timing>Token-status score · held-out AUC ${auc("loo")}/${auc("walk")} · no launch dates.</small></div>
 <p class=gas>${gasLabel} on ${name} = ${money(gas)}
 <p>Token reward ${money(drop)} − claim &amp; sell ${money(claim)}
-<p class=half-q>Launch chance halved (${chance(q/2)}) · ${net(half)} · ${badge(half.verdict)}
+<p class=half-q>Halved ${oddsTitle(h)} (${chance(q/2)}) · ${net(half)} · ${badge(half.verdict)}
 <p class=pay><b>What would make it pay</b> · ${name} · ${h} d${fp.flagged?" · Farm needs clear flags":""}
 <br>Test ${test} · all-in cost ≤ ${money(pay.maxCost)}<br>Farm ${farm}`
 }
 
 const ticket=({plan:fp,slug})=>inset("Ticket economics",`
 <div id=quote-result aria-live=polite>${flows(fp)}</div>
-<p class=timing>${aucLine}.
 <form id=quote data-slug="${esc(slug)}" class=quotes>
 ${select("Horizon","horizon",option(0,"Auto")+html(rules.horizons,h=>option(h,h+" days")))}
 ${html(fields,([k,lbl,max=1e6])=>`<label>${lbl}
@@ -261,7 +262,7 @@ function chart(r,p){
 	const {horizon,pStar,q}=priced(p),{age,end,points}=series(curve,r,horizon),
 		top=ceil(10*max(.1,...points.map(([,p])=>p)))/10,
 		x=d=>(2+296*(d-1)/(end-1)).toFixed(2),y=p=>(44-40*p/top).toFixed(2)
-	return`<h3>${horizon}-day launch chance by days without a token</h3>
+	return`<h3>${oddsTitle(horizon)} by days without a token</h3>
 <div><span>0–${pct(top,0)} · <b>${integer(age)} d${r.ageDays==null?" (median)":""} · ${chance(q)}</b></span>
 <span>${breakEven(pStar,top)}</span></div>
 <svg viewBox="0 0 300 48" preserveAspectRatio=none aria-hidden=true>
@@ -319,7 +320,7 @@ ${inset(missTitle,misses+`<p>Flat uses median training cap/TVL.`)}
 ${inset("Reference scores on outer folds",scores," candidates")}
 ${inset("Held-out median miss by omitted term",table," ablation")}
 ${inset("Held-out range coverage",`<p>Fixed deployed formula. Training-only residuals, families under 8 pooled as Other, widths shrunk toward pooled.</p>`+bandTable," bands")}
-${inset(oddsLabel,`<p class=likeness>${aucLine}. ${timing}`)}`
+${inset(oddsLabel,`<p class=likeness>${aucBasis}. Walk-forward AUC ${auc("walk")}. ${timing}`)}`
 }
 const tokens=st=>`${intro("Token screen")}
 ${listing(st,"<div id=token-groups></div>")}`

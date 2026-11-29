@@ -386,6 +386,7 @@ function readPage() {
     sources: read(".sources"), sourcesVisible: visible(".sources"),
     peersVisible: visible(".peers"), peersBounds: document.querySelector(".peers")?.getBoundingClientRect().toJSON(),
     heldOut: read(".misses"), dropLine: read(".drop"), likeness: read(".likeness"),
+    aucCard: read(".kpi:nth-child(3)"),
     dropVisible: visible(".drop"),
     kpiHeight: kpis?.getBoundingClientRect().height,
     firstActionsSingleLine: [".kpi:last-child h2", ".kpi:last-child b"].every(selector => {
@@ -608,10 +609,14 @@ async function shoot(output, destination) {
   const actionCounts = api.actionCounts(verdicts);
   const chance = value => `${(100 * value).toFixed(1)}%`;
   const threshold = (value, top = 1) => value == null || value > 1
-    ? "No launch chance breaks even at this ticket" : `Break-even ${value > top ? "↑ " : ""}${chance(value)}`;
+    ? "No break-even odds for this ticket" : `Break-even ${value > top ? "↑ " : ""}${chance(value)}`;
   const needed = (value, q) => value == null || value > 1 ? `unreachable at ${chance(q)}` : `needs ${chance(value)} vs ${chance(q)}`;
   const gasLine = `${tx} tx × ${money(chain.gas)} on ${chain.name} = ${money(gas)}`;
-  const likenessTest = `Token-screen ranking accuracy (AUC) ${odds.validation.walk.auc.toFixed(3)} walk-forward`;
+  const auc = key => odds.validation[key].auc?.toFixed(3) ?? "—";
+  const aucBasis = "Held-out ranking of recorded-token vs pre-token";
+  const likenessTest = `${aucBasis}. Walk-forward AUC ${auc("walk")}.`;
+  const oddsNote = `Token-status score · held-out AUC ${auc("loo")}/${auc("walk")} · no launch dates.`;
+  const oddsTitle = horizon => `${horizon} d scenario odds`;
   const mult = miss => miss == null ? "—" : `${miss.toFixed(3)}×`;
   const { headline, ranges, candidates, form } = value;
   const countsByFamily = Object.groupBy(model.calibration, p => p.family);
@@ -650,7 +655,7 @@ async function shoot(output, destination) {
     const dot = `${x(age)},${y(q)}`;
     const curve = days.map((day, i) => `${x(day)},${y(probabilities[i])}`).join(" ");
     return graph.visible && graph.height <= 140
-      && graph.title === `${horizon}-day launch chance by days without a token`
+      && graph.title === `${oddsTitle(horizon)} by days without a token`
       && graph.caption === assumptions.timing
       && graph.current === `${Math.round(age).toLocaleString("en-US")} d${row.ageDays == null ? " (median)" : ""} · ${chance(q)}`
       && graph.scale.startsWith(`0–${Math.round(top * 100)}% · `)
@@ -816,7 +821,11 @@ async function shoot(output, destination) {
         if (info.rows.length !== board.length || info.completeRows < 10) {
           throw new Error(`The full board did not render with 10 complete rows in view (${info.completeRows}).`);
         }
-        if (info.dropLine !== dropLine || !info.dropVisible) throw new Error("Drop-one results are missing from the board KPI.");
+        if (info.dropLine !== dropLine.replace("7d growth", "7d growth") || !info.dropVisible) {
+          throw new Error("Drop-one results or the non-breaking growth label are missing from the board KPI.");
+        }
+        if (!info.aucCard?.includes(`Token-status AUC${auc("loo")}Leave-one-out${auc("walk")}Walk-forward`)
+          || !info.aucCard.includes(aucBasis)) throw new Error("The board AUC results or their basis are missing.");
         if (!(info.loadMs > 0)) throw new Error("Missing DOM ready timing.");
         if (info.loadMs >= 3000) console.log(`DOM ready in ${Math.round(info.loadMs)} ms, above the 3000 ms target.`);
       }
@@ -908,12 +917,12 @@ async function shoot(output, destination) {
           const quotedGas = quote.entryGas !== plan.quote.entryGas || quote.exitGas !== plan.quote.exitGas;
           const gasLabel = quotedGas ? "Quoted gas" : `${tx} tx × ${money(chain.gas)}`;
           const expected = [
-            `Launch chance (${horizon} d) ${chance(q)} · Token outcome ${signedMoney(tokenNet)}`,
+            `${oddsTitle(horizon)} ${chance(q)} · Token outcome ${signedMoney(tokenNet)}`,
             `No-token outcome ${signedMoney(noToken)}`,
             totalCost(result),
             `${totalTime(result)} at $${hourly}/h · capital cost at ${rate}%/yr for ${hold} d`,
             `${threshold(pStar)} · ${actionNames[verdict]}`,
-            `${action.trial ? "Net before cash reward" : "Expected net"} ${signedMoney(net)} = launch chance × token outcome + chance of no token × no-token outcome.`
+            `${action.trial ? "Net before cash reward" : "Expected net"} ${signedMoney(net)} = scenario odds × token outcome + (1 − odds) × no-token outcome.`
           ];
           if (!verifyAgeGraph(state.age, row, result)) {
             throw new Error(`${name}: age chart differs from its ${horizon}-day Decision readout: ${JSON.stringify(state.age)}`);
@@ -930,7 +939,7 @@ async function shoot(output, destination) {
             || !state.pay.includes(`Farm ${needed(pStar == null ? null : 2 * pStar, q)}`)
             || !state.pay.includes(`all-in cost ≤ ${q * (drop - claimCost) < 0 ? "unreachable" : money(q * (drop - claimCost))}`)
             || state.gas !== `${gasLabel} on ${chain.name} = ${money(gas)}`
-            || state.halfChance !== `Launch chance halved (${chance(q / 2)}) · ${signedMoney(half.net)} · ${actionNames[half.verdict]}`
+            || state.halfChance !== `Halved ${oddsTitle(horizon)} (${chance(q / 2)}) · ${signedMoney(half.net)} · ${actionNames[half.verdict]}`
             || state.context.join() !== info.quotes[0].context.join()
             || state.context.filter(Boolean).some(text => !text.includes("snapshot defaults"))) {
             const { age, context, ...readouts } = state;
@@ -968,7 +977,7 @@ async function shoot(output, destination) {
       if (name === "upshift" && (info.steps.length < 3
         || !info.tokenDetailVisible
         || info.labels.join() !== "First action,Entry trigger,Verify,Rehearse,Entry,Monitor,Exit,Sale assumption"
-        || !info.quotes[0]?.age.caption.includes("no launch dates") || !info.oddsNote?.includes(likenessTest)
+        || !info.quotes[0]?.age.caption.includes("no launch dates") || info.oddsNote !== oddsNote
         || !info.steps.every(step => /\d+ min/.test(step) && /\$\d/.test(step))
         || !info.steps.some(step => step.includes(upshift.name) && step.includes("KYC, caps and withdrawals"))
         || !info.steps.some(step => step.includes(`${upshift.category}, bottom 10% cutoff`))

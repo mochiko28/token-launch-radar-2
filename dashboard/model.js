@@ -133,7 +133,7 @@ const hasCap=p=>p.mcap_usd>0,hasToken=p=>hasCap(p)||!!(p.gecko_id||p.symbol),
 	moneyFmt=opts=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",...opts}).format,usd=moneyFmt(),
 	integer=n=>round(n).toLocaleString("en-US"),whole=n=>"$"+integer(n),
 	pct=(n,d=2)=>(n*100).toFixed(d)+"%",
-	chance=n=>pct(n,1),breakEven=(n,top=1)=>n==null||n>1?"No launch chance breaks even at this ticket":
+	chance=n=>pct(n,1),breakEven=(n,top=1)=>n==null||n>1?"No break-even odds for this ticket":
 		`Break-even ${n>top?"↑ ":""}${chance(n)}`,
 	needs=(n,q)=>(n==null||n>1?"unreachable at ":`needs ${chance(n)} vs `)+chance(q),
 	wage=min=>min*hourlyUsd/60,
@@ -587,7 +587,7 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 			same(coverage[p][k],coverageFor(tests[k],byFamily(caps),2*i)))),
 		"flagged plans":rs.every(p=>p.haircut===issuer(p)
 			&&(!p.flags.length||!isFarm(p.plan))),
-		"launch chance":plans.every(p=>vals(p.chances).every((q,i,curve)=>q>=(curve[i-1]??0)&&q<=1)),
+		"scenario odds":plans.every(p=>vals(p.chances).every((q,i,curve)=>q>=(curve[i-1]??0)&&q<=1)),
 		"age chart horizon":rs.every((p,i)=>{
 			const {horizon,q}=prices[i],{age,points}=series(curve,p,horizon)
 			return points.some(([d,s])=>d===age&&s===q)
@@ -677,7 +677,7 @@ const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or 
 		product:["setAside","Wrapped, staked or bridged product"],exchange:["setAside","Exchange category or name"],
 		pre:["ranked","Pre-token"],watch:["ranked","Watchlist exception"]},
 	statuses=unique(vals(reasons).map(([status])=>status)),
-	timing="Launch chance = rise in token-likeness from day d to d + horizon over (1 − token-likeness at d), TVL fixed; the snapshot has no launch dates.",
+	timing="Scenario odds = rise in token-likeness over the horizon ÷ (1 − starting score), with TVL fixed. Snapshot has no launch dates.",
 	settings={parameters:rules,timing,
 	notes:[`Test cap ${whole(tickets.at(-2))}. Farm requires ${farmRatio}× cost in expected proceeds and no flags.`,
 		`Depositors get ${pct(depositorShare,0)} of rewards. ${pct(tvlShare,0)} of TVL competes.`,
