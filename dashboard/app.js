@@ -83,7 +83,7 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	calLink=st=>anchor("calibration",st,"Calibration →"," class=evidence"),
 	days=({ageDays:n})=>n==null?dash:integer(n),
 	watch=({trial})=>watchText(trial,short).join("<br>"),
-	watchRow=(fp,{capital,horizon,mins,cost}=fp.cheapestTest)=>`<b title="${actionTerms(fp)}">≥ ${aprLabel(fp.trigger.apr)}</b> ${planSmall(`· ${net(fp.trial)} at ${short(fp.trial.capital)} · Test ${short(capital)}, ${horizon} d, ${mins} min, ${usd(cost)} cost`)}`,
+	watchRow=(fp,{capital,horizon,mins,cost}=fp.cheapestTest)=>`<b title="${actionTerms(fp)}">needs ${aprLabel(fp.trigger.apr)}</b> ${planSmall(`· ${net(fp.trial)} at ${short(fp.trial.capital)} · Test ${short(capital)}, ${horizon} d, ${mins} min, ${usd(cost)} cost`)}`,
 	fundedRow=p=>`${short(p.capital)} <b>${net(p)}</b>${planSmall(`${p.horizon} d · ${esc(p.chain.name)} · ${perHour(p)}`)}`,
 	planRow=p=>p.trial?watchRow(p):fundedRow(p),
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
@@ -138,7 +138,7 @@ ${aside}<div id=results></div></section>`,
 	rankPage=st=>`${intro("Pre-token rankings","30–365 d farms · "+ledger)}
 <div class=integrity role=group aria-label=Checks></div>
 ${kpis(st)}
-<div class=board>${listing(st,`<h2>Protocols</h2><small>Range · Estimate tick · <b class=watch>◆</b> Watchlist · ⚑ Issuer flag</small><small id=compare-count role=status></small>`,
+<div class=board>${listing(st,`<h2>Protocols</h2><small>Amber bar: range · Tick: estimate · <b class=watch>◆</b> Watchlist · ⚑ Issuer flag</small><small id=compare-count role=status></small>`,
 	html(filters,([lbl,k,opts,...names])=>select(lbl,k,html(opts,(v,i)=>option(v,optName(k,v,names[i]),v===st[k])))),"<div id=active-filters></div><div id=compare></div>")}<aside id=plans></aside></div>`
 function filtered({scope,family,chain,verdict,flag,tvl,q,sort,dir}){
 	const field=cols[sort][1],read=typeof field==="string"?p=>p[field]:field,sign=dir==="asc"?1:-1
@@ -297,7 +297,7 @@ function detail(st,r){
 		kind=families[family]?family:"Other",{hits=0,n=0}=families[kind]??{},
 		tokenLine=r.reason==="watch"?`watchlist exception for ${r.nameRule||r.category}`:
 			`no CoinGecko ID, symbol or positive cap`,
-		summary=`${esc(r.category||r.family)} · ${short(r.tvl_usd)} TVL · ${chg(r.change_7d)} 7d · ${days(r)} tokenless d<br><span>Token screen · ${lanes[r.status][0]} · ${esc(tokenLine)}</span>`,
+		summary=`${esc(r.category||r.family)} · ${short(r.tvl_usd)} TVL · ${chg(r.change_7d)} 7d · ${days(r)} tokenless d<br>Token screen · ${lanes[r.status][0]} · ${esc(tokenLine)}`,
 		lbl=`<p class=kicker>#${r.rank}/${rankCount}${watchlist?" · ◆ Watchlist":""}`,
 		lead=`<p><b>${planLine(fp)}</b> · <span>${esc(fp.route)}</span>`,
 		stressRows=stressIds.map((k,i)=>{

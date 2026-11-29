@@ -349,6 +349,13 @@ function readPage() {
   };
   const form = document.querySelector("#quote");
   const graph = document.querySelector(".age");
+  const tokenDetailBreak = document.querySelector(".intro p br");
+  let tokenDetail;
+  if (tokenDetailBreak) {
+    tokenDetail = document.createRange();
+    tokenDetail.selectNodeContents(tokenDetailBreak.parentElement);
+    tokenDetail.setStartAfter(tokenDetailBreak);
+  }
   const kpis = document.querySelector(".kpis");
   const coverageSelector = ".valuation .value-range + small, .kpi .evidence + p, .inset .misses + p";
   const decision = () => [...document.querySelectorAll(".decision p")].map(p => p.textContent.trim());
@@ -456,7 +463,7 @@ function readPage() {
     })(),
     tokenLinks, laneHeadings, snapshotHeading: read(".kpi h2"), tokenRows, tokenSearch,
     projection: read(".projection"), projectionVisible: visible(".projection"),
-    tokenDetail: read(".intro p:has(br) span"), tokenDetailVisible: visible(".intro p:has(br) span"),
+    tokenDetail: tokenDetail?.toString().trim(), tokenDetailVisible: visible(tokenDetail),
     activeFilters: [...document.querySelectorAll("#active-filters .chip")].map(node => node.textContent),
     reset: document.querySelector("#active-filters a")?.getAttribute("href"),
     rankLabel: read("#sort-rank"),
@@ -891,7 +898,7 @@ async function shoot(output, destination) {
           || info.integrity[2] !== `✓ ${checkCount} self-checks pass`) {
           throw new Error(`${name}: integrity strip failed: ${info.integrity.join(" · ")}`);
         }
-        if (!info.gridKeyVisible || info.gridKey !== "Range · Estimate tick · ◆ Watchlist · ⚑ Issuer flag") {
+        if (!info.gridKeyVisible || info.gridKey !== "Amber bar: range · Tick: estimate · ◆ Watchlist · ⚑ Issuer flag") {
           throw new Error(`${name}: the grid key is missing or out of view.`);
         }
       }
@@ -951,7 +958,7 @@ async function shoot(output, destination) {
           : `${first} · expected net ${net}`;
         const terms = plan.trial ? (() => {
           const { capital, horizon, mins, cost } = cheapestTest(plan);
-          return `≥ ${watchMinimum(plan)} · ${signedMoney(plan.trial.net)} at ${compact(plan.trial.capital)} · Test ${compact(capital)}, ${horizon} d, ${mins} min, ${money(cost)} cost`;
+          return `needs ${watchMinimum(plan)} · ${signedMoney(plan.trial.net)} at ${compact(plan.trial.capital)} · Test ${compact(capital)}, ${horizon} d, ${mins} min, ${money(cost)} cost`;
         })() : `${compact(plan.capital)} ${net}\n${plan.horizon} d · ${plan.chain.name} · ${hourlyNet(plan)}`;
         const previous = info.rows[i - 1];
         const order = previous && netOrder * (displayedNet(info.rows[i]) - displayedNet(previous));
