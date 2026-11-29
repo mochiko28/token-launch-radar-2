@@ -30,7 +30,7 @@ const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel
 	},
 	choices=items=>["",...unique(items).sort()],
 	actions=tallyOf(verdicts),
-	scenarios=["Default","2× cost","Reward share halved"],
+	scenarios=["2× cost","Reward share halved"],
 	rowFailure="Row check failed",oddsLabel="Token-likeness",netTitle="Expected net",empty="<p class=inset>No matches.",
 	cols={
 	rank:["Rank","rank","asc"],name:["Protocol","name","asc"],
@@ -78,6 +78,11 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	days=({ageDays:n})=>n==null?dash:integer(n),
 	rowName=({category,family})=>esc(category||family),
 	watch=({trial})=>watchText(trial,short).join("<br>"),
+	watchRow=({trial,steps})=>{
+		const [apr,basis,ticket]=watchText(trial,short)
+		const next=steps[0][2].replace(" to wait. Review "," · review ").slice(0,-1)
+		return `<span title="${basis}">${apr}</span><br>${ticket}${small("Next: "+next)}`
+	},
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
 	missTitle="Median miss · full model vs flat",
 	card=(title,body,kind="kpi")=>`<section class="panel ${kind}"><h2>${title}</h2>${body}</section>`,
@@ -121,19 +126,19 @@ const option=(v,lbl,selected)=>`<option value="${esc(v)}"${selected?" selected":
 function plans(st,rows){
 	const best=rows.filter(p=>p.plan.capital).sort((a,b)=>b.plan.net-a.plan.net).slice(0,5)
 	return inset("Top plans "+small(tallyOf(byGrade(plansOf(rows)))+" in this view"),
-		html(best,p=>{
+		small("Plans rank by expected net. Board ranks by implied value.")+(html(best,p=>{
 			const f=p.plan
 			return`<div><b class=pos>${net(f)} net</b>${rowLink(p,st)}
-${html([firstAction(f),esc(f.route),handsOn(f),money(f.cost)+" total cost"],small)}</div>`
+${html([`value #${p.rank} · ${firstAction(f)}`,esc(f.route),handsOn(f),money(f.cost)+" total cost"],small)}</div>`
 		})
-		||"<p>No funded plans."," plans")
+		||"<p>No funded plans.")," plans")
 }
 const listing=(st,head,opts="",aside="")=>`<section class=panel><div class=bar>${head}<small id=shown role=status></small></div>
 <div class=filters>${search(st)}${opts}</div>${aside}<div id=results></div></section>`,
 	rankPage=st=>`${intro("Pre-token rankings","30–365 d farms")}
 <div class=integrity role=group aria-label=Checks></div>
 ${kpis(st)}
-<div class=board>${listing(st,`<h2>Protocols</h2><small class=grid-key>Amber bar = value range · Tick = estimate · <b class=watch>◆</b> Watchlist · Token-likeness uses TVL and age</small><small id=compare-count role=status></small>`,`
+<div class=board>${listing(st,`<h2>Protocols</h2><small class=grid-key>Amber bar = value range · Tick = estimate · <b class=watch>◆</b> Watchlist</small><small id=compare-count role=status></small>`,`
 ${html(filters,f=>filter(f,st))}
 <small class=chain-note>Plan route uses the cheapest priced listed chain.</small>`,`
 <div id=active-filters></div><div id=compare></div>`)}<aside class=rail id=plans></aside></div>`
@@ -170,7 +175,7 @@ function rankRow(r,st){
 <td>${pct(tokenOdds,1)}<td>${short(tvl_usd)}
 <td><b class="${d>0?"pos":d<0?"neg":""}">${chg(d)}</b>
 <td>${days(r)}
-<td>${badge(fp.verdict)}<td>${fp.trial?watch(fp):`${stages[fp.verdict]} ${short(fp.capital)} <b>${net(fp)}</b>${small(`${fp.horizon} d · runs on ${esc(fp.chain.name)}`)}`}<tr><td colspan=2><td colspan=7>${equation(r,short)}`
+<td>${badge(fp.verdict)}<td>${fp.trial?watchRow(fp):`${short(fp.capital)} <b>${net(fp)}</b>${small(`${fp.horizon} d · runs on ${esc(fp.chain.name)}`)}`}<tr><td colspan=2><td colspan=7>${equation(r,short)}`
 }
 const exported=(rank,slug,value,verdict,fmt,[n,s,v,a]=manifest?.[rank-1]??[])=>
 	n===rank&&s===slug&&fmt(v)===value&&stages[a]===verdict
@@ -179,7 +184,7 @@ function rowCheck(rows,st){
 		const [rank,,value,odds]=tr.cells,n=+rank.textContent,{slug}=tr.dataset,r=rows[i],p=r?.plan,cell=tr.lastElementChild
 		return slug===r?.slug&&exported(n,slug,value.firstElementChild.textContent,text(".badge",tr),short)
 			&&odds.textContent===pct(board[n-1].token_odds,1)
-			&&(p.trial?cell.innerHTML===watch(p):text("b",cell)===net(p))
+			&&(p.trial?cell.innerHTML===watchRow(p):text("b",cell)===net(p))
 	})&&$(`#sort-${st.sort}`)?.parentNode.ariaSort===ariaSort(st)
 	put(".integrity",html([
 		[total?pass:null,!total?"No rows to verify":pass?`${total}/${total} ranks and values match board.json`:rowFailure],
@@ -228,7 +233,7 @@ function compare(st){
 		box.disabled=n===3&&!box.checked
 	}
 }
-const sources=(r,st)=>`<div class=sources><p>Ranked value = issuer-adjusted launch value × status (rounded to dollars, min $1).
+const sources=(r,st)=>`<div class=sources><p>Ranked value rounds to dollars (min $1).
 <p>${forms[form]} · The odds model uses TVL and listing age (${r.ageDays==null?"median age":days(r)+" d listed"}) for token-likeness.
 <p>Status = 1 − ${weight} × (1 − token-likeness).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}
@@ -255,12 +260,11 @@ ${trial?`<div class=watch-terms>${watch(action)}</div>`:""}
 <p>${costLine(p)}
 <p>${timeLine(p)} at ${whole(hourlyUsd)}/h · capital cost at ${pct(riskFreeRate,0)}/yr for ${hold} d
 <p>${breakEven(pStar)} · ${badge(verdict)}
-<p><b>${trial?"Net before cash reward":netTitle} ${net(p)}</b> = scenario odds × token outcome + (1 − odds) × no-token outcome.</p>
-<small class=timing>Token-status score · held-out AUC ${auc("loo")}/${auc("walk")} · no launch dates.</small></div>
+<p><b>${trial?"Net before cash reward":netTitle} ${net(p)}</b> = scenario odds × token outcome + (1 − odds) × no-token outcome.</div>
 <p class=gas>${gasLabel} on ${name} = ${money(gas)}
 <p>Token reward ${money(drop)} − claim &amp; sell ${money(claim)}
 <p class=half-q>Halved ${oddsTitle(h)} (${chance(q/2)}) · ${net(half)} · ${badge(half.verdict)}
-<p class=pay><b>What would make it pay</b> · ${name} · ${h} d${fp.flagged?" · Farm needs clear flags":""}
+<p class=pay><b>What would make it pay</b> · ${name} · ${h} d
 <br>Test ${test} · all-in cost ≤ ${money(pay.maxCost)}<br>Farm ${farm}`
 }
 
@@ -274,16 +278,18 @@ ${small("Default")}</label>`)}
 </form>`," quote")
 function chart(r,p){
 	const {horizon,pStar,q}=priced(p),{age,end,points}=series(curve,r,horizon),
-		top=ceil(10*max(.1,...points.map(([,p])=>p)))/10,
-		x=d=>(2+296*(d-1)/(end-1)).toFixed(2),y=p=>(44-40*p/top).toFixed(2)
+		top=min(1,ceil(220*max(.005,...points.map(([,p])=>p)))/200),
+		x=d=>(2+296*(d-1)/(end-1)).toFixed(2),y=p=>(92-84*p/top).toFixed(2)
 	return`<h3>${oddsTitle(horizon)} by days without a token</h3>
-<div><span>0–${pct(top,0)} · <b>${integer(age)} d${r.ageDays==null?" (median)":""} · ${chance(q)}</b></span>
+<div><b>${integer(age)} d${r.ageDays==null?" (median)":""} · ${chance(q)}</b>
 <span>${breakEven(pStar,top)}</span></div>
-<svg viewBox="0 0 300 48" preserveAspectRatio=none aria-hidden=true>
+<div class=plot><div class=ticks>${html([top,top/2,0],n=>small(+(n*100).toFixed(2)+"%"))}</div>
+<svg viewBox="0 0 300 100" preserveAspectRatio=none aria-hidden=true>
+<path class=grid d="M2 8H298M2 50H298M2 92H298"/>
 ${pStar!=null&&pStar<=top?`<path d="M2 ${y(pStar)}H298"/>`:""}
 <polyline points="${html(points,([d,p])=>x(d)+","+y(p)," ")}"/>
 <circle cx=${x(age)} cy=${y(q)} r=2 /></svg>
-<div><span>1 d</span><span>${integer(end)} d</span></div>
+</div><div><span>1 d</span><span>${integer(end)} d</span></div>
 <figcaption>${timing}</figcaption>`
 }
 const list=(items,attrs="")=>`<ul${attrs}>${html(items,s=>"<li>"+esc(s))}</ul>`,tree=(steps,venue)=>`<ol class=steps>${html(steps,([lbl,body,terms],i)=>
@@ -299,10 +305,11 @@ function detail(st,r){
 			`no CoinGecko ID, token symbol or ${r.mcap_usd==null?"":"positive "}market cap in the snapshot`,
 		summary=`${rowName(r)} · ${short(r.tvl_usd)} TVL · ${chg(r.change_7d)} 7d · ${days(r)} d listed<br><span id=token-reason>Token screen · ${lanes[r.status][0]} · ${esc(tokenLine)}</span>`,
 		lbl=`<p class=kicker>#${r.rank}/${counts.ranked}${watchlist?" · ◆ Watchlist":""}`,
-		lead=`<p><b class=route>${planLine(fp)}</b> · <span class=plan-route>${esc(fp.route)}</span>
-${small(`All ${counts.ranked} · ${actions}`)}`,
-		stressRows=[fp,...stressIds.map(k=>fp.stress[k])].map((p,i)=>
-			[scenarios[i],badge(p.verdict),net(p)]),
+		lead=`<p><b class=route>${planLine(fp)}</b> · <span class=plan-route>${esc(fp.route)}</span>`,
+		stressRows=stressIds.map((k,i)=>{
+			const p=fp.stress[k]
+			return [scenarios[i],badge(p.verdict),net(p)]
+		}),
 		flips=edges.flatMap(({verdict},i)=>verdict===fp.verdict?[]:[`flips to ${stages[verdict]} at ${i?"high":"low"} end`])
 	return`${back}${intro(esc(r.name),summary,lead,lbl)}
 <div class=detail><div>

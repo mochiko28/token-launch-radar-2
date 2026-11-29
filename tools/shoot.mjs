@@ -222,7 +222,11 @@ function readPage() {
       && selection(inputs[0].closest("tr").querySelector(".protocol").hash) === slugs.join()
       && inputs[3].disabled && !inputs[3].checked;
     const comparedNets = [...document.querySelectorAll("#compare tr:nth-child(4) td")];
-    comparePass &&= comparedNets.length === 3 && comparedNets.every((cell, i) => cell.innerText === inputs[i].closest("tr").lastElementChild.innerText);
+    comparePass &&= comparedNets.length === 3 && comparedNets.every((cell, i) => {
+      const boardCell = inputs[i].closest("tr").lastElementChild;
+      const [apr, ticket] = boardCell.innerText.split("\n");
+      return cell.innerText === [apr, boardCell.querySelector("[title]").title, ticket].join("\n");
+    });
     const search = document.querySelector("#search");
     const searchFor = value => {
       search.value = value;
@@ -292,11 +296,13 @@ function readPage() {
       halfChance: halfOdds(),
       age: {
         title: read(".age h3"), caption: read(".age figcaption"),
-        scale: read(".age span"), current: read(".age b"), threshold: read(".age div span+span"),
-        height: graph.getBoundingClientRect().height, visible: visible(".age"),
+        ticks: [...graph.querySelectorAll(".ticks small")].map(tick => tick.textContent),
+        current: read(".age b"), threshold: read(".age span"),
+        height: graph.querySelector("svg").getBoundingClientRect().height, visible: visible(".age"),
         dot: ["cx", "cy"].map(key => graph.querySelector("circle")?.getAttribute(key)).join(","),
         curve: graph.querySelector("polyline")?.getAttribute("points"),
-        line: graph.querySelector("path")?.getAttribute("d")
+        grid: graph.querySelector(".grid")?.getAttribute("d"),
+        line: graph.querySelector("path:not(.grid)")?.getAttribute("d")
       },
       context: [document.querySelector(".steps").closest("section").textContent, read(".stress")]
     });
@@ -377,12 +383,13 @@ function readPage() {
     coverageSingleLine: [...document.querySelectorAll(".validation .coverage")].every(node =>
       node.getBoundingClientRect().height <= parseFloat(getComputedStyle(node).lineHeight)),
     valueRange: read(".value-range"), edgePlans: read(".range-net"),
-    oddsNote: read(".timing"), ageVisible: Boolean(graph), familyCoverage: read(".value-range+small+small"),
+    ageVisible: Boolean(graph), familyCoverage: read(".value-range+small+small"),
     pay: read(".pay"), payVisible: visible(".pay"),
     farms: read(".plans"), farmsVisible: visible(".plans"), farmBounds: document.querySelector(".plans")?.getBoundingClientRect().toJSON(),
-    farmHeading: read(".plans h2"),
+    farmHeading: read(".plans h2"), farmCaption: read(".plans > small"),
     farmLinks: [...document.querySelectorAll(".plans a")].map(a => a.getAttribute("href")),
-    farmActions: railCards.map(([action]) => action),
+    farmRanks: railCards.map(([line]) => line.split(" · ")[0]),
+    farmActions: railCards.map(([line]) => line.split(" · ").slice(1).join(" · ")),
     farmRoutes: railCards.map(([, route]) => route),
     farmTimes: railCards.map(([,, time]) => time),
     farmCosts: railCards.map(([,,, cost]) => cost),
@@ -426,18 +433,20 @@ function readPage() {
     assumptions: read("#assumptions .drawer ul"),
     assumptionTables: [...document.querySelectorAll("#assumptions table")].map(table => table.textContent),
     coverCounts: read(".kpi:last-child b"),
-    detailCounts: read(".route~small"),
     coverHeading: read(".kpi:last-child h2"),
     expectedNetSort: document.querySelector("#sort-net")?.parentElement.ariaSort,
     listingNote: read(".chain-note"),
     gridKey: read(".grid-key"), gridKeyVisible: visible(".grid-key"),
-    stress: read(".stress"), stressVisible: visible(".stress"), rowCheck: chips[0]?.textContent,
+    stressRows: [...document.querySelectorAll(".stress tbody tr")].map(tr =>
+      [...tr.cells].map(cell => cell.textContent.trim())),
+    rowCheck: chips[0]?.textContent,
     rowPass: chips[0]?.dataset.pass,
     rows: rows.map(row => {
       const value = row.cells[2];
       return [row.dataset.slug, Number(row.cells[0].textContent), value.querySelector("b").textContent,
         row.nextElementSibling.querySelector(".equation").textContent, row.querySelector(".badge").textContent, watchlist.has(row.dataset.slug),
-        row.lastElementChild.querySelector("b")?.textContent, row.lastElementChild.innerText];
+        row.lastElementChild.querySelector("b")?.textContent, row.lastElementChild.innerText,
+        row.lastElementChild.querySelector("[title]")?.title];
     }),
     completeRows, tableBottom, tenthRowBottom: rows[9]?.nextElementSibling.getBoundingClientRect().bottom,
     rangesInline, equationOverflow, width: innerWidth, height: innerHeight, dpr: devicePixelRatio,
@@ -634,7 +643,6 @@ async function shoot(output, destination) {
   const auc = key => odds.validation[key].auc?.toFixed(3) ?? "—";
   const aucBasis = "Held-out ranking of recorded-token vs pre-token";
   const likenessTest = `${aucBasis}. Walk-forward AUC ${auc("walk")}.`;
-  const oddsNote = `Token-status score · held-out AUC ${auc("loo")}/${auc("walk")} · no launch dates.`;
   const oddsTitle = horizon => `${horizon} d scenario odds`;
   const mult = miss => miss == null ? "—" : `${miss.toFixed(3)}×`;
   const { headline, ranges, candidates, paired } = value;
@@ -669,16 +677,17 @@ async function shoot(output, destination) {
       return 1 / (1 + Math.exp(-Math.min(35, Math.max(-35, logit))));
     };
     const probabilities = days.map(day => Math.max(0, (score(day + horizon) - score(day)) / (1 - score(day))));
-    const top = Math.ceil(10 * Math.max(.1, ...probabilities)) / 10;
+    const top = Math.min(1, Math.ceil(220 * Math.max(.005, ...probabilities)) / 200);
     const x = day => (2 + 296 * (day - 1) / (end - 1)).toFixed(2);
-    const y = chance => (44 - 40 * chance / top).toFixed(2);
+    const y = chance => (92 - 84 * chance / top).toFixed(2);
     const dot = `${x(age)},${y(q)}`;
     const curve = days.map((day, i) => `${x(day)},${y(probabilities[i])}`).join(" ");
-    return graph.visible && graph.height <= 140
+    return graph.visible && graph.height >= 100
       && graph.title === `${oddsTitle(horizon)} by days without a token`
       && graph.caption === assumptions.timing
       && graph.current === `${Math.round(age).toLocaleString("en-US")} d${row.ageDays == null ? " (median)" : ""} · ${chance(q)}`
-      && graph.scale.startsWith(`0–${Math.round(top * 100)}% · `)
+      && graph.ticks.join() === [top, top / 2, 0].map(p => `${Number((p * 100).toFixed(2))}%`).join()
+      && graph.grid === "M2 8H298M2 50H298M2 92H298"
       && graph.threshold === threshold(pStar, top)
       && graph.dot === dot && graph.curve === curve && curve.split(" ").includes(dot)
       && graph.line === (pStar != null && pStar <= top ? `M2 ${y(pStar)}H298` : undefined);
@@ -746,7 +755,7 @@ async function shoot(output, destination) {
           || info.integrity[2] !== `✓ ${checkCount} self-checks pass`) {
           throw new Error(`${name}: integrity strip failed: ${info.integrity.join(" · ")}`);
         }
-        if (!info.gridKeyVisible || info.gridKey !== "Amber bar = value range · Tick = estimate · ◆ Watchlist · Token-likeness uses TVL and age") {
+        if (!info.gridKeyVisible || info.gridKey !== "Amber bar = value range · Tick = estimate · ◆ Watchlist") {
           throw new Error(`${name}: the grid key is missing or out of view.`);
         }
       }
@@ -795,19 +804,22 @@ async function shoot(output, destination) {
       const slugs = new Set(info.rows.map(([slug]) => slug));
       const netOrder = name === "net-asc" ? 1 : name === "net-desc" ? -1 : 0;
       const displayedNet = ([,,,,,, net, ticket]) => Number(
-        (net ?? ticket.split("\n").at(-1).match(/[+−-]?\$[\d,.]+/)?.[0]).replace(/[$,]/g, "").replace("−", "-"));
-      if (slugs.size !== info.rows.length || info.rows.some(([slug, rank, value, equation, verdict, , net, ticket], i) => {
+        (net ?? ticket.split("\n")[1].match(/[+−-]?\$[\d,.]+/)?.[0]).replace(/[$,]/g, "").replace("−", "-"));
+      if (slugs.size !== info.rows.length || info.rows.some(([slug, rank, value, equation, verdict, , net, ticket, basis], i) => {
         const row = boardBySlug.get(slug), modelRow = modelBySlug.get(slug), { plan } = modelRow;
         const first = api.firstAction(plan);
         const checklist = plan.trial ? watchTerms(plan, capital => `$${capital.toLocaleString("en-US")}`).join(" · ")
           : `${first} · expected net ${net}`;
-        const terms = plan.trial ? watchTerms(plan).join("\n")
-          : `${first.split(" · ")[0]} ${compact(plan.capital)} ${net}\n${plan.horizon} d · runs on ${plan.chain.name}`;
+        const terms = plan.trial ? (() => {
+          const [apr, , trial] = watchTerms(plan);
+          const [, cost, time, date] = /(\$[\d.]+) · (\d+ min) to wait\. Review (\d{4}-\d{2}-\d{2})\.$/.exec(row.farm_steps[0]);
+          return `${apr}\n${trial}\nNext: ${cost} · ${time} · review ${date}`;
+        })() : `${compact(plan.capital)} ${net}\n${plan.horizon} d · runs on ${plan.chain.name}`;
         const previous = info.rows[i - 1];
         const order = previous && netOrder * (displayedNet(info.rows[i]) - displayedNet(previous));
         return row?.rank !== rank || value !== compact(row.implied_value_usd)
           || !showsValue(equation, row.implied_value_usd, value, modelRow) || actionBySlug.get(slug) !== verdict
-          || (!plan.trial && net !== signedMoney(plan.net)) || ticket !== terms
+          || (plan.trial ? basis !== aprBasis(plan.trial) : net !== signedMoney(plan.net)) || ticket !== terms
           || !row.farm_steps[0].startsWith(`${checklist}.`)
           || (previous && (order < 0 || (!order && previous[1] >= rank)));
       })) {
@@ -866,9 +878,11 @@ async function shoot(output, destination) {
         const best = visibleRows.filter(row => row.plan.capital)
           .sort((a, b) => b.plan.net - a.plan.net).slice(0, 5);
         if (!info.farmsVisible || info.farmHeading !== `Top plans ${scopedCounts} in this view`
+          || info.farmCaption !== "Plans rank by expected net. Board ranks by implied value."
           || info.coverCounts !== actionCounts || info.coverHeading !== `First actions · all ${board.length}`
           || info.listingNote !== "Plan route uses the cheapest priced listed chain."
           || info.farmLinks.length !== best.length || new Set(info.farmLinks).size !== best.length
+          || info.farmRanks.join() !== best.map(({ rank }) => `value #${rank}`).join()
           || info.farmActions.join() !== best.map(({ plan }) => api.firstAction(plan)).join()
           || info.farmLinks.some((href, i) => href.split("?")[0] !== `#detail/${encodeURIComponent(best[i].slug)}`)
           || info.farmNets.join() !== best.map(({ plan }) => `${signedMoney(plan.net)} net`).join()
@@ -891,7 +905,7 @@ async function shoot(output, destination) {
         const rate = (100 * assumptions.parameters.riskFreeRate).toFixed(0);
         const hourly = assumptions.parameters.hourlyUsd;
         if (!info.decisionVisible || !info.quotePass || info.quotes.length !== 10 || info.route !== plan.route
-          || info.summary !== actionLine(plan) || info.detailCounts !== `All ${board.length} · ${actionCounts}`
+          || info.summary !== actionLine(plan)
           || !info.checks.endsWith(" · Rank, value, range and checklist match board.json")
           || info.venue !== venue || info.venueHref !== site
           || JSON.stringify(info.steps) !== JSON.stringify(boardBySlug.get(slug).farm_steps.map(displayStep))) {
@@ -908,7 +922,7 @@ async function shoot(output, destination) {
         const listingAge = row.ageDays == null ? "median age" : `${Math.round(row.ageDays).toLocaleString("en-US")} d listed`;
         const statusBasis = `${api.forms[value.form]} · The odds model uses TVL and listing age (${listingAge}) for token-likeness.`;
         if (!showsValue(info.equation, score, info.amount, row) || !info.sourcesVisible || !info.equationVisible
-          || info.sources[0] !== "Ranked value = issuer-adjusted launch value × status (rounded to dollars, min $1)."
+          || info.sources[0] !== "Ranked value rounds to dollars (min $1)."
           || info.sources[1] !== statusBasis
           || info.sources[2] !== `Status = 1 − ${value.weight} × (1 − token-likeness).`
           || ![payoff, "7-day growth", "Calibration →"].every(label => info.sources.some(line => line.includes(label)))) {
@@ -930,6 +944,11 @@ async function shoot(output, destination) {
           const expected = `Expected net ${extremes.map(plan => signedMoney(plan.net)).join(" / ")} · `
             + (flips.join(" · ") || `same action at both ends of ${rangeLabel}`);
           if (info.edgePlans !== expected) throw new Error(`${name}: the valuation range verdict differs from the plan.`);
+        }
+        const stresses = plan.capital ? Object.values(plan.stress).map(({ verdict, net }, i) =>
+          [["2× cost", "Reward share halved"][i], actionNames[verdict], signedMoney(net)]) : [];
+        if (JSON.stringify(info.stressRows) !== JSON.stringify(stresses)) {
+          throw new Error(`${name}: stress rows differ from the snapshot plan.`);
         }
         for (const state of info.quotes) {
           const quote = { ...plan.quote, ...state.overrides };
@@ -1002,7 +1021,7 @@ async function shoot(output, destination) {
       if (name === "upshift" && (info.steps.length < 3
         || !info.tokenDetailVisible
         || info.labels.join() !== "First action,Entry trigger,Verify,Rehearse,Entry,Monitor,Exit,Sale assumption"
-        || !info.quotes[0]?.age.caption.includes("no launch dates") || info.oddsNote !== oddsNote
+        || !info.quotes[0]?.age.caption.includes("no launch dates")
         || !info.steps.every(step => /\d+ min/.test(step) && /\$\d/.test(step))
         || !info.steps.some(step => step.includes(upshift.name) && step.includes("KYC, caps and withdrawals"))
         || !info.steps.some(step => step.includes(`${upshift.category}, bottom 10% cutoff`))
