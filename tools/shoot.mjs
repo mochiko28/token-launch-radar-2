@@ -665,11 +665,13 @@ async function shoot(output, destination) {
   const boardBySlug = new Map(board.map(row => [row.slug, row]));
   const url = pathToFileURL(join(output, "dashboard", "index.html")).href;
   const data = readFileSync(join(output, "data.js"), "utf8").trim();
-  const { snapshot, boardDigest, manifest } = JSON.parse(data.slice("globalThis.LaunchRadarData = ".length, -1));
+  const { snapshot: packedSnapshot, farmReference, boardDigest, manifest } =
+    JSON.parse(data.slice("globalThis.LaunchRadarData = ".length, -1));
+  const snapshot = api.restoreSnapshot(packedSnapshot);
   if (api.digest(board) !== boardDigest || JSON.stringify(api.exportManifest(board)) !== JSON.stringify(manifest)) {
     throw new Error("Offline payload digest or manifest differs from board.json.");
   }
-  const model = api.buildModel(snapshot);
+  const model = api.buildModel(snapshot, farmReference);
   const { value, odds, rows, recs, counts, verdicts, assumptions } = model;
   const checks = api.selfChecks(model, snapshot, boardDigest);
   const checkCount = `${checks.filter(check => check.pass).length}/${checks.length}`;

@@ -2,6 +2,7 @@ import { cpSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:f
 import { join } from "node:path";
 import { buildDossier } from "./vendor/makefun-board.ts";
 import modelApi from "./dashboard/model.js";
+import { farmReference } from "./lib/farm-reference.mjs";
 import { assetChecks } from "./tools/check-board.mjs";
 
 function options(args: string[]) {
@@ -21,7 +22,7 @@ function run() {
   const { input, output } = options(process.argv.slice(2));
   const inputFile = statSync(input).isDirectory() ? join(input, "snapshot.json") : input;
   const snapshot = readSnapshot(inputFile);
-  const model = modelApi.buildModel(snapshot);
+  const model = modelApi.buildModel(snapshot, farmReference);
   const boardText = JSON.stringify(model.board, null, 2) + "\n";
   const exported = JSON.parse(boardText);
   const boardDigest = modelApi.digest(exported.rows);
@@ -41,11 +42,23 @@ function run() {
   if (dossier.byteLength > 1.5 * 1024 * 1024) throw new Error("Dossier exceeds the gate's 1.5 MiB limit.");
   const dossierText = JSON.parse(new TextDecoder().decode(dossier)).text;
   if (/^\[Cut at 65536 bytes:/m.test(dossierText)) throw new Error("Dashboard source exceeds the dossier text budget.");
-  const data = JSON.stringify({ snapshot, boardDigest, manifest });
+  const data = JSON.stringify({ snapshot: snapshotColumns(snapshot), farmReference, boardDigest, manifest });
   writeFileSync(join(output, "board.json"), boardText);
   writeFileSync(join(output, "data.js"), `globalThis.LaunchRadarData = ${data};\n`);
   writeFileSync(join(output, "dossier.json"), dossier);
   console.log(`Wrote ${model.counts.ranked} ranked rows with board digest ${boardDigest}.`);
+}
+
+function snapshotColumns({ protocols, ...snapshot }: { protocols: Record<string, unknown>[] }) {
+  // Each index names the same protocol across all columns. Keep optional fields with their row.
+  const fields = Object.keys(protocols[0]).filter(key => protocols.every(row => Object.hasOwn(row, key)));
+  const common = new Set(fields);
+  const protocolColumns = Object.fromEntries(fields.map(key => [key, protocols.map(row => row[key])]));
+  const extras = Object.fromEntries(protocols.flatMap((row, index) => {
+    const entries = Object.entries(row).filter(([key]) => !common.has(key));
+    return entries.length ? [[index, Object.fromEntries(entries)]] : [];
+  }));
+  return { ...snapshot, protocolColumns, protocolExtras: Object.keys(extras).length ? extras : undefined };
 }
 
 function compactDashboard(dir: string) {

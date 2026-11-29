@@ -3,6 +3,7 @@ import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildDossier, PLAIN_NAME } from "../vendor/makefun-board.ts";
 import api from "../dashboard/model.js";
+import { farmReference } from "../lib/farm-reference.mjs";
 
 const KIB = 1024;
 const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -301,7 +302,7 @@ function report(output, input) {
     return;
   }
 
-  const model = api.buildModel(snapshot);
+  const model = api.buildModel(snapshot, farmReference);
   const actualRows = Array.isArray(actualBoard) ? actualBoard : actualBoard.rows;
   const self = api.selfChecks(model, snapshot, api.digest(actualRows));
   const passed = self.filter(check => check.pass).length;
