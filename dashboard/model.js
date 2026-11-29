@@ -4,7 +4,7 @@ const {entries:pairs,fromEntries:object,groupBy,hasOwn,keys,values:vals}=Object,
 	const [k,...xs]=line.split("|")
 	return[k,Array.from({length:Math.max(n,xs.length)},(_,i)=>i<n?+(xs[i]||defaults[i]):xs[i])]
 })),
-	// Chain | gas USD | bridge USD | bridge minutes | native asset
+	// Chain | gas USD | funding USD | funding wait minutes | native asset
 	chainQuotes=parse(3,`
 Ethereum|4.5|9|25|ETH
 Bitcoin|3|9|60|BTC
@@ -101,7 +101,7 @@ const products=["Bridge","Canonical Bridge","Cross Chain Bridge","Restaked BTC"]
 	byGrade=rs=>countBy(rs,grades,"verdict"),
 	firstWord=({name})=>name.toLowerCase().match(/[\p{L}\p{N}]+/u)?.[0],
 	hasCap=p=>p.mcap_usd>0,hasToken=p=>hasCap(p)||!!(p.gecko_id||p.symbol),
-	score=(cap,age,issuer=1)=>max(1,round(cap*age*issuer)),
+	score=(cap,age=1,issuer=1)=>max(1,round(cap*age*issuer)),
 	moneyFmt=opts=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",...opts}).format,usd=moneyFmt(),
 	compactUsd=moneyFmt({notation:"compact",maximumFractionDigits:2}),
 	integer=n=>round(n).toLocaleString("en-US"),whole=n=>"$"+integer(n),
@@ -109,7 +109,7 @@ const products=["Bridge","Canonical Bridge","Cross Chain Bridge","Restaked BTC"]
 	breakEven=(n,top=1)=>n==null||n>1?"Ticket cannot break even":
 		`Break-even ${n>top?"↑ ":""}${pct(n,1)}`,
 	needs=(n,q)=>(n==null||n>1?"unreachable at ":`needs ${pct(n,1)} vs `)+pct(q,1),
-	wage=min=>min*hourlyUsd/60,
+	wage=mins=>mins*hourlyUsd/60,
 	reviewDate=asOf=>new Date(Date.parse(asOf)+checkDays*DAY).toISOString().slice(0,10),
 	checks=checks=>pairs(checks).map(([name,pass])=>({name,pass:!!pass}))
 function quant(ns,q=.5){
@@ -117,7 +117,8 @@ function quant(ns,q=.5){
 	const xs=ns.toSorted(asc),i=(xs.length-1)*q,w=i%1
 	return xs[floor(i)]*(1-w)+xs[ceil(i)]*w
 }
-const liquidFlag="Liquid staking/restaking",issuers=rs=>new Set(rs.filter(hasToken).map(firstWord)),
+const issuerFactor=flags=>flags.length?haircut:1,issuerLabel="issuer factor",
+	liquidFlag="Liquid staking/restaking",issuers=rs=>new Set(rs.filter(hasToken).map(firstWord)),
 	flagsFor=(p,words)=>[words.has(firstWord(p))&&"Recorded issuer match",
 		liquid.includes(p.category)&&liquidFlag,version.test(p.name)&&"Versioned name"].filter(Boolean),
 	valueInputs=({tvl_usd:tvl,change_7d:change})=>{
@@ -282,7 +283,8 @@ const bestMix=(scores,k)=>scores[weights[0]]?.[k]==null?.5:
 	chooseForm=(scores,omit)=>omit.age?"neutral":
 		pickForm(omit.shrink?{...scores,shrink:null}:scores)??"current"
 function testValue(pts,all,dropped,exponential,omit={},cache=new Map){
-	const tests=testFolds(pts,all)
+	const tests=testFolds(pts,all),
+		ship=(f,form,weight)=>rescore(f,fitCap(f.train,form,omit),weight,"shipped")
 	function testFolds(pts,all,warm=rules.capWarmup){
 		return byTest(k=>folds(pts,k==="walk",warm,familyKey).map(([train,test])=>{
 			const held=new Set(test.map(tokenKey)),{date,family}=test[0],
@@ -292,7 +294,7 @@ function testValue(pts,all,dropped,exponential,omit={},cache=new Map){
 				odds=cache.get(key)??fitOdds(screen,dropped,false,exponential,omit.oddsPlacebo),words=issuers(pool)
 			cache.set(key,odds)
 			return{train,eligible:pool,screen,
-				inputs:test.map(p=>[p,oddsAt(odds,p),flagsFor(p,words).length?haircut:1]),
+				inputs:test.map(p=>[p,oddsAt(odds,p),issuerFactor(flagsFor(p,words))]),
 				rows:test.map(p=>({family:p.family,flat:p.response-log(p.tvl_usd*ratio)}))}
 		}))
 	}
@@ -303,6 +305,8 @@ function testValue(pts,all,dropped,exponential,omit={},cache=new Map){
 			weight=mixFor(form,mix)
 		fold.inner=inner.family
 		fold.choice={form,weight,scores}
+		fold.inner.forEach(f=>ship(f,form,weight))
+		fold.bounds=bandsFor(fold.inner)
 		fitFold(fold,new Set([...capForms,w,mix,"neutral"]),omit)
 		for(const row of fold.rows){
 			row.shrink=row[w]
@@ -312,13 +316,8 @@ function testValue(pts,all,dropped,exponential,omit={},cache=new Map){
 	const fits=scoresFor(tests,formKeys),
 		form=chooseForm(fits,omit),inner=testFolds(pts,all,12),
 		weight=form==="shrink"?bestMix(innerMiss(inner,omit),"pooled"):mixFor(form,0),
-		fit=fitCap(pts,form,omit),
-		ship=(f,{form,weight})=>rescore(f,fitCap(f.train,form,omit),weight,"shipped")
-	for(const f of allFolds(tests)){
-		for(const inner of f.inner) ship(inner,f.choice)
-		f.bounds=bandsFor(f.inner)
-	}
-	inner.family.forEach(f=>ship(f,{form,weight}))
+		fit=fitCap(pts,form,omit)
+	inner.family.forEach(f=>ship(f,form,weight))
 	const coverage=rangeCoverage(tests,byFamily(pts))
 	return{tests,candidates:fits,form,weight,fit,headline:confirmed(tests),ranges:{
 		bounds:bandsFor(inner.family),coverage,summary:rangeSummary(coverage[wide])}}
@@ -378,13 +377,14 @@ function series(fit,p,h){
 		days=unique([age,...Array.from({length:41},(_,i)=>1+(end-1)*(i/40)**2)]).sort(asc)
 	return{age,end,points:days.map(d=>[d,launch(fit,p,h,d)])}
 }
-const refM=refTvl/1e6,scoreEq=([base,tvl,slope,...xs])=>score(xs.reduce((v,[,n])=>v*n,base*1e6*(tvl/refM)**slope),1),
+const refM=refTvl/1e6,scoreEq=([base,tvl,slope,...xs])=>score(xs.reduce((v,[,n])=>v*n,base*1e6*(tvl/refM)**slope)),
 	capBase=({coefs:[base]})=>exp(base)
 function equationFor(fit,p){
 	const {coefs:[,slope,ownGrowth],omit}=fit,start=omit.tiedGrowth?3:2
 	return [capBase(fit)/1e6,p.tvl_usd/1e6,slope,
 		["growth",exp((p.size-p.rawSize)*(omit.tiedGrowth?ownGrowth:slope))],
-		fit.age?["age",exp(dot(capX(fit,p).slice(start),fit.coefs.slice(start)))]:["odds factor",p.valueAge]]
+		fit.age?["age",exp(dot(capX(fit,p).slice(start),fit.coefs.slice(start)))]:["odds factor",p.valueAge],
+		...(p.issuer===1?[]:[[issuerLabel,p.issuer]])]
 }
 function aucTest(splits,dropped,exponential,baseline,control){
 	const scored=splits.flatMap(([train,test])=>{
@@ -450,31 +450,32 @@ function peersOf({rawSize,category,family},pts){
 	return pts.toSorted((a,b)=>gap(a)-gap(b)||bySlug(a,b)).slice(0,rules.peerCount)
 }
 const routeFor=(chains,tx)=>chains.map(name=>{
-	const quote=chainQuotes[name],[gas,bridge,bridgeMins]=finite(quote?.[0])?quote:fallback
-	return{name,gas,bridge,bridgeMins,total:bridge+gas*(tx+claimTx)}
-}).sort((a,b)=>a.total-b.total||a.bridgeMins-b.bridgeMins||byText(a.name,b.name))[0],
+	const quote=chainQuotes[name],[gas,funding,fundWait]=finite(quote?.[0])?quote:fallback
+	return{name,gas,funding,fundWait,total:funding+gas*(tx+claimTx)}
+}).sort((a,b)=>a.total-b.total||a.fundWait-b.fundWait||byText(a.name,b.name))[0],
 	poolShare=(fp,cap)=>cap/(fp.rivalTvl+cap)
 function priceFarm(fp,cap,{horizon:h=fp.horizon,quote=fp.quote,cost=1,share=1,q=fp.chances[h]}={}){
 	const {entryGas,exitGas,slippage,delay,lockup}=quote,
-		{prepMins,exitMins,chain:{bridge,gas:txGas}}=fp,
-		checkMins=floor(h/checkDays)*weeklyMins,mins=prepMins+exitMins+checkMins,
+		{prepMins,exitMins,chain:{funding,gas:txGas}}=fp,
+		checkMins=floor(h/checkDays)*weeklyMins,baseMins=prepMins+exitMins+checkMins,
 		hold=max(h,lockup)+delay,
 		costs={
 			gas:(fp.probeGas+entryGas+exitGas)*cost,
-			funding:bridge*cost,
+			funding:funding*cost,
 			slip:(cap+testUsd)*slippage/100*cost,
-			labor:wage(mins)*cost,
+			labor:wage(baseMins)*cost,
 			carry:cap*((riskFreeRate-fp.baseYield)*hold/year)*cost
 		},
 		loss=sum(vals(costs)),
 		drop=fp.grossCap*poolShare(fp,cap)*depositorShare*share,
+		// Claim and sell labor is incurred only if a token launches.
 		claimCost=(txGas*claimTx+wage(rules.claimMins)+drop*slippage/100)*cost,
 		payoff=drop-claimCost,
 		multiple=q*payoff/loss,
 		verdict=multiple<1?"SKIP":multiple>=farmRatio&&!fp.flagged?"FARM":"MARGINAL",
 		net=q*payoff-loss
 	return{capital:cap,horizon:h,q,cost:loss,...costs,hold,drop,claimCost,
-		prepMins,exitMins,checkMins,mins,noToken:-loss,tokenNet:payoff-loss,net,verdict}
+		prepMins,exitMins,checkMins,mins:baseMins+rules.claimMins,noToken:-loss,tokenNet:payoff-loss,net,verdict}
 }
 function chooseFarm(fp,quote=fp.quote,h=0){
 	const byNet=(a,b)=>b.net>a.net?b:a,ladder=tickets.map(cap=>(h?[h]:horizons).map(horizon=>priceFarm(fp,cap,{quote,horizon}))),
@@ -505,7 +506,7 @@ const cents=n=>round(n*100),cash=n=>usd(n/100),
 	displayOdds=p=>breakEvenOdds(displayCost(p),p.drop-p.claimCost),
 	stepFee=(mins,amount)=>`${cash(amount)} · ${mins} min`,noFee=stepFee(0,0),
 	handsOn=p=>p.mins+" min hands-on",
-	timeLine=p=>`${handsOn(p)} (${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking)`,
+	timeLine=p=>`${handsOn(p)} (${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking + ${rules.claimMins} claim & sell)`,
 	costLine=p=>{
 		const [gas,funding,slip,labor,carry]=costParts(p).map(cash)
 		return `${usd(displayCost(p))} total (gas ${gas} + funding ${funding} + slippage ${slip} + time ${labor} + capital cost ${carry})`
@@ -527,7 +528,7 @@ const cents=n=>round(n*100),cash=n=>usd(n/100),
 function farmPlan(p,review,curve,exitCut){
 	const {name:protocol,category:cat,family,tvl_usd:tvl}=p,[actions,bps,entryMin,...cols]=methods[family],
 		[verb,entry,monitor]=cat?.endsWith("Bridge")?plays.Bridge:hasOwn(plays,cat)?plays[cat]:cols,
-		tx=2*actions,chains=unique(p.chains),chain=routeFor(chains,tx),{name,gas,bridge,bridgeMins}=chain,
+		tx=2*actions,chains=unique(p.chains),chain=routeFor(chains,tx),{name,gas,funding,fundWait}=chain,
 		native=chainQuotes[name]?.[3],asset={
 			Staking:native||name+" native asset",
 			Network:/BTC$/.test(cat)?"BTC":native==="ETH"?null:native,LP:"USDC/USDT"
@@ -537,7 +538,7 @@ function farmPlan(p,review,curve,exitCut){
 		prep=rules.routeMins+rules.testMinutes,slippage=bps/100,
 		quote={entryGas:gas*(actions-1),exitGas:gas,slippage,delay:0,lockup:0},
 		fp={chain,quote,baseYield:baseYieldFor(family),probeGas:gas*actions,chances:dict(horizons,h=>launch(curve,p,h)),
-			rivalTvl:tvl*tvlShare,grossCap:p.launchCap,
+			rivalTvl:tvl*tvlShare,grossCap:p.launchCap*p.issuer,
 			prepMins:verify+prep+entryMin,exitMins,flagged:!!p.flags.length},
 		result=chooseFarm(fp),price=priced(result),
 		{capital:cap,horizon:h}=price,apr=result.trial?cashApr(price):null,
@@ -547,25 +548,25 @@ function farmPlan(p,review,curve,exitCut){
 		exits=[
 			`TVL < ${whole(tvl*exitTvlShare)} (${pct(exitTvlShare,0)} of snapshot TVL)`,
 			`eligible and tokens claimable, or day ${h}`],
-		funding=cents(bridge),probeCost=cents(wage(prep)+fp.probeGas+testUsd*slippage/100),
-		claimTime=claimMins/2,claim=cents(wage(claimTime)+gas*claimTx/2),
+		fundCost=cents(funding),probeCost=cents(wage(prep)+fp.probeGas+testUsd*slippage/100),
+		claimTime=claimMins/2,txPerStep=claimTx/2,claim=cents(wage(claimTime)+gas*txPerStep),
 		entryCost=cents(wage(entryMin)+quote.entryGas+cap*slippage/100),
 		verifyCost=cents(wage(verify)),exitCost=cents(wage(exitMins)+gas),
 		// Assign any display rounding remainder to the monitoring total.
-		monitorCost=sum(costParts(price))-cents(price.carry)-verifyCost-funding-probeCost-entryCost-exitCost
+		monitorCost=sum(costParts(price))-cents(price.carry)-verifyCost-fundCost-probeCost-entryCost-exitCost
 	if(exitCut!=null) exits.push(`7d TVL growth < ${exitCut.toFixed(2)}% (${cat}, bottom 10% cutoff) two weeks running`)
 	const steps=[
 		["First action",`${actionTerms(result)}. ${route}.`,
 			trigger?`${noFee} to wait. Review ${reviewLine(review)}.`:`${costLine(price)} · ${timeLine(price)}`],
 		["Verify",`${trigger?gate+", confirm":"Confirm"} ${protocol} venue, rewards, assets, KYC, caps and withdrawals. Wait if unverified or ineligible.`,stepFee(verify,verifyCost)],
-		["Fund",`${gate} and venue verified, bridge to ${name}.`,stepFee(bridgeMins,funding)],
+		["Fund",`${gate} and venue verified, ${name==="Ethereum"?"withdraw from exchange to Ethereum":`bridge from Ethereum to ${name}`}.`,stepFee(fundWait,fundCost)+" wait"],
 		["Rehearse",`Once funded, deposit and withdraw ${ticket(testUsd)}. Stop on failure or delay.`,stepFee(prep,probeCost)],
 		["Entry",`${gate} and rehearsal passes on ${name}, ${verb} ${ticket(cap)} ${entry}.`,
 			`${stepFee(entryMin,entryCost)} + capital cost ${cash(cents(price.carry))} over ${price.hold} d`],
 		["Monitor",`${opens}, log points, TVL, ${monitor} weekly.`,stepFee(price.checkMins,monitorCost)],
 		["Exit",`${opens} on ${name}, exit on ${exits.join(", or ")}.`,stepFee(exitMins,exitCost)],
-		["Claim","If eligible, claim tokens.",stepFee(claimTime,claim)],
-		["Sell","If claimed, sell at assumed circulating cap.",stepFee(claimTime,cents(price.claimCost)-claim)]
+		["Claim",`If eligible, submit ${txPerStep} claim tx on ${name}.`,stepFee(claimTime,claim)],
+		["Sell",`If claimed, sell in the deepest available pool on ${name} (${txPerStep} tx, ${pct(slippage/100)} slippage at assumed cap).`,stepFee(claimTime,cents(price.claimCost)-claim)]
 	]
 	if(trigger) steps.splice(1,0,["Entry trigger",`Enter only if ${trigger.rule}.`,noFee])
 	const stress=dict(stressIds,k=>trigger?result:priceFarm(fp,cap,{horizon:h,...stresses[k]}))
@@ -574,9 +575,9 @@ function farmPlan(p,review,curve,exitCut){
 const isFarm=p=>p.verdict==="FARM",grades=keys(stages).reverse(),
 	stresses={doubleCost:{cost:rules.stressCost},halfShare:{share:rules.stressShare}},stressIds=keys(stresses),
 	plansOf=rs=>rs.map(p=>p.plan),priced=p=>p.trial??p,
-	boardRows=rs=>rs.map(({slug,name,rank,score,launchCap,tokenOdds,valueAge,ranges,plan:fp})=>({slug,name,rank,
+	boardRows=rs=>rs.map(({slug,name,rank,score,launchCap,tokenOdds,valueAge,issuer,ranges,plan:fp})=>({slug,name,rank,
 	implied_value_usd:score,launch_value_usd:launchCap,token_odds:tokenOdds,
-	token_likeness_factor:valueAge,issuer_factor:1,implied_value_ranges_usd:ranges,
+	token_likeness_factor:valueAge,issuer_factor:issuer,implied_value_ranges_usd:ranges,
 	farm_steps:fp.steps.map(([label,body,terms])=>[body,label==="Verify"&&fp.site,terms].filter(Boolean).join(" "))}))
 function hash32(text){
 	let hash=2166136261
@@ -612,13 +613,15 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 	return checks({
 		"calibration caps":caps.every(p=>hasCap(p)&&!p.excludedCap),
 		"token screen":slugSet(all).size===total&&ranked===rs.length
-			&&same(all.map(slugOf),snap.protocols.map(slugOf))&&all.every(p=>reasons[p.reason]?.[0]===p.status)
+			&&all.length===snap.protocols.length
+			&&all.every((p,i)=>p.slug===snap.protocols[i].slug&&reasons[p.reason]?.[0]===p.status)
 			&&statuses.every(k=>count(all,p=>p.status===k)===counts[k]),
 		"snapshot counts":same(byReason,countBy(all,keys(reasons),"reason")),
 		"value factors":rs.every((p,i)=>{
 			const cap=capFor(fit,{...p,...valueInputs(p)}),odds=oddsAt(curve,p),factor=ageMul(odds,weight)
 			return p.rank===i+1&&p.launchCap===cap&&p.tokenOdds===odds&&p.valueAge===factor
-				&&p.score===score(cap,factor)&&p.plan.grossCap===cap
+				&&p.issuer===issuerFactor(p.flags)&&rows[i].issuer_factor===p.issuer
+				&&p.score===score(cap,factor,p.issuer)&&p.plan.grossCap===cap*p.issuer
 		}),
 		"value equation":rs.every(p=>scoreEq(p.equation)===p.score),
 		"token odds bounds":oddsShape(curve)>=0&&rs.every(p=>p.tokenOdds>=0&&p.tokenOdds<=1),
@@ -652,11 +655,12 @@ function buildModel(snap){
 	const all=prepare(snap),groups=groupBy(all,laneOf),pts=peers(groups.traded??[]),
 		cats=Map.groupBy(all,p=>p.category),
 		review=reviewDate(snap.as_of)
-	if(pts.length<3) throw new Error("Need 3 screened caps.")
+	if(pts.length<3) throw new Error("Need 3 trading caps.")
 	const {value,...odds}=testOdds(pts,all),curve=odds.fit,{fit,weight,ranges:{bounds}}=value,
 		rs=(groups.ranked??[]).map(p=>{
 			const launchCap=capFor(fit,p),tokenOdds=oddsAt(curve,p),valueAge=ageMul(tokenOdds,weight),
-				row={...p,site:venueFor(p,snap.source),launchCap,tokenOdds,valueAge,peers:peersOf(p,pts),score:score(launchCap,valueAge)},
+				issuer=issuerFactor(p.flags),row={...p,site:venueFor(p,snap.source),launchCap,tokenOdds,valueAge,issuer,
+					peers:peersOf(p,pts),score:score(launchCap,valueAge,issuer)},
 				growth=quant((cats.get(p.category)||[]).map(r=>r.change_7d).filter(finite),rules.exitQ)
 			row.equation=equationFor(fit,row)
 			row.plan=farmPlan(row,review,curve,p.category?growth:null)
@@ -682,6 +686,7 @@ const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or 
 	settings={timing,notes:[`Farm ≥ ${farmRatio}× cost, no flags. Test net ≥ $0 up to ${whole(tickets.at(-2))}. Otherwise Watch.`,
 		`Capital ${pct(riskFreeRate,0)}/yr. Yield ${pct(baseYield,0)} in vaults/lending/staking/RWA only. Watch APR is extra.`,
 		`Depositors ${pct(depositorShare,0)} · rival TVL ${pct(tvlShare,0)}.`,
+		`Issuer flag ⚑ cuts value and farm reward by ${pct(1-haircut,0)} (×${haircut}).`,
 		"Excludes tax and price moves."]}
 if(typeof module==="object") module.exports={buildModel,selfChecks,boardChecks,boardRows,digest,rules,
 	priceFarm,chooseFarm,firstAction,actionCounts:tallyOf,forms,

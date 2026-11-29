@@ -26,15 +26,15 @@ const $=(sel,root=document)=>root.querySelector(sel),$$=sel=>[...document.queryS
 	topFarm=plansOf(ranked).filter(isFarm).sort(byNet)[0],
 	headline=`${rankCount} pre-token protocols ranked by implied value · ${verdicts.FARM} Farm plans`+(topFarm
 		?` · best net +${whole(displayNet(topFarm))}${topFarm.horizon===year?"/yr":`/${topFarm.horizon} d`} on ${short(topFarm.capital)}`:""),
-	hashOk=digest(board)===hash,
 	checks=[...boardChecks(model.board,snap,boardBytes),...selfChecks(model,snap,hash)],
+	hashOk=digest(board)===hash,
 	passed=count(checks,c=>c.pass),n=checks.length,allPass=passed===n,selfLine=`${passed}/${n} self-checks pass`,
 
 	sign=n=>n<0?"−":"+",
 	delta=(a,b)=>finite(a)&&finite(b)?sign(a-b)+abs(a-b).toFixed(3):dash,
 	{auc,brier,tvl,tvlBrier}=validation.walk,
 	aucDelta="AUC "+delta(auc,tvl),brierDelta="Brier "+delta(brier,tvlBrier),
-	dateOddsNote=(lower(brier,tvlBrier)?[`<b>${brierDelta} (better)</b>`,aucDelta]:[aucDelta,brierDelta]).join("<br>"),
+	dateOddsNote=lower(brier,tvlBrier)?`<b>${brierDelta} (better)</b><br>${aucDelta}`:aucDelta+"<br>"+brierDelta,
 	oddsTitle=h=>`${h} d launch odds`,
 	families=coverage[wide].family,
 	bandNames=dict(bands,p=>{
@@ -53,7 +53,7 @@ const $=(sel,root=document)=>root.querySelector(sel),$$=sel=>[...document.queryS
 	rowFailure="Row check failed",netTitle="Expected net",empty="<p class=inset>No matches.",
 	cols={
 		rank:["Rank","rank","asc"],name:["Protocol","name","asc"],
-		value:["Implied value","score"],odds:["Odds by age","tokenOdds"],tvl:["TVL","tvl_usd"],
+		value:["Implied value","score"],odds:["Tokened by age","tokenOdds"],tvl:["TVL","tvl_usd"],
 		growth:["7d TVL","change_7d"],days:["Tokenless d",r=>r.ageDays??curve.age],
 		verdict:["Action",p=>grades.indexOf(p.plan.verdict),"asc"],
 		net:[netTitle,({plan:p})=>+usd(displayNet(priced(p))).replace(/[$,]/g,"")]
@@ -193,7 +193,7 @@ function rankRow(r,st){
 		[lo,hi]=ranges[wide].map(barX)
 	return`<tr data-slug="${esc(slug)}">
 <td class=rank>${rank} ${pick(r)}
-<th scope=row>${rowLink(r,st)}${watchlist?"<small class=watch title=Watchlist> ◆</small>":""}${r.flags.length?" <small title='Issuer flag bars Farm'>⚑</small>":""}
+<th scope=row>${rowLink(r,st)}${watchlist?"<small class=watch title=Watchlist> ◆</small>":""}${r.flags.length?" <small title='Issuer flag: lower value, no Farm'>⚑</small>":""}
 <td class=value title="${detailRange(ranges)}"><b>${short(score)}</b><svg class=range aria-hidden=true><path d="M${lo} 4H${hi}"/><path d="M${barX(score)} 0v8"/></svg>
 ${td([pct(tokenOdds,1),short(tvl_usd),`<b class="${d>0?"pos":d<0?"neg":""}">${chg(d)}</b>`,days(r),
 	badge(fp.verdict),planRow(fp)])}<tr><td><td class=category>${small(esc(r.category||r.family))}<td colspan=7>${equation(r,true)}`
@@ -210,7 +210,7 @@ function rowCheck(rows,{sort,dir}){
 			&&tr.lastElementChild.innerHTML===planRow(r.plan)
 	})&&$(`#sort-${sort}`)?.parentNode.ariaSort===ariaSort(dir)
 	put(".integrity",html([
-		[total?pass:null,total?pass?`board.json written by model.js buildModel · page reruns it · ${total}/${total} match`:rowFailure:"No rows to verify"],
+		[total?pass:null,total?pass?`board.json written by model.js buildModel · page reruns it · ${total}/${total} match · #${hash}`:rowFailure:"No rows to verify"],
 		[hashOk&&covered===watchN,`${covered}/${watchN} watchlist rows exported`],
 		[allPass,selfLine]
 	],([ok,lbl])=>chip(lbl,ok)))
@@ -285,7 +285,7 @@ ${trial?`<div>${watch(action)}</div>`:""}
 <p>${breakEven(displayOdds(p))} · ${badge(verdict)}
 <p><b>${trial?"Net before extra cash reward":netTitle} ${net(p)}</b> = launch odds × token outcome + (1 − odds) × no-token outcome.</div>
 <p>${gasLabel} on ${name} = ${money(gas)}
-<p class=reward>Reward = ${pct(depositorShare,0)} × ${short(fp.grossCap)} TVL-scaled cap before odds factor × ${pct(poolShare(fp,capital),3)} pool share ≈ ${money(drop)} · claim &amp; sell ${money(claim)}
+<p class=reward>Reward = ${pct(depositorShare,0)} × ${short(fp.grossCap)} TVL-scaled cap${fp.flagged?" after "+issuerLabel:""} before odds factor × ${pct(poolShare(fp,capital),3)} pool share ≈ ${money(drop)} · claim &amp; sell ${money(claim)}
 <p class=half-q>Stress · ${oddsTitle(h)} halved to ${pct(q/2,1)} · ${net(half)} · ${badge(half.verdict)}
 <p class=pay><b>What would make it pay</b> · ${name} · ${h} d
 <br>Test ${test} · all-in cost ≤ ${money(pay.maxCost)}<br>Farm ${farm}`
@@ -353,7 +353,7 @@ ${valueMoves(r)}
 <div class=sources><p>${forms[form]} · ${r.ageDays==null?"Median age":days(r)+" tokenless d"}
 <p>Odds factor = 1 − ${weight} × (1 − ${pct(r.tokenOdds,1)} token odds at ${oddsAge(r)}).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}
-<p>${short(r.launchCap)} cap × ${fixed(r.valueAge)} odds factor ≈ ${short(score)} implied value
+<p>${short(r.launchCap)} cap × ${fixed(r.valueAge)} odds factor${r.issuer===1?"":` × ${fixed(r.issuer)} ${issuerLabel}`} ≈ ${short(score)} implied value
 <p>Farm gate (${esc(r.flags.join(" · "))||"no flags"})
 <p>${anchor("calibration",st,"Calibration →")}</div>`," valuation")}
 ${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],

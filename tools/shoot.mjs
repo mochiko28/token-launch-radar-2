@@ -559,20 +559,22 @@ function readPage() {
     rowCheck: chips[0]?.textContent,
     rowPass: chips[0]?.dataset.pass,
     firstRowText: [...rows[0]?.cells ?? []].map(cell => cell.innerText.trim()),
-    watchTicketsInline: rows.filter(row => row.querySelector(".Watch")).every(row => {
+    watchTicketOverflows: rows.filter(row => row.querySelector(".Watch")).flatMap(row => {
       const cell = row.lastElementChild;
       const { right } = cell.getBoundingClientRect();
       const net = cell.querySelector("b").getBoundingClientRect();
       const range = document.createRange();
       range.selectNodeContents(cell);
       const lines = [...range.getClientRects()];
-      return lines.every(line => sameLine(line, net) && line.right <= Math.min(right, panel.right - 6));
+      const limit = Math.min(right, panel.right - 6);
+      return lines.every(line => sameLine(line, net) && line.right <= limit) ? [] :
+        [[row.dataset.slug, Math.ceil(Math.max(...lines.map(line => line.right - limit)))]];
     }),
     rows: rows.map(row => {
       const value = row.cells[2];
       return [row.dataset.slug, Number(row.cells[0].textContent), value.querySelector("b").textContent,
         row.nextElementSibling.querySelector(".equation").textContent, row.querySelector(".badge").textContent, watchlist.has(row.dataset.slug),
-        boardNet(row.lastElementChild), row.lastElementChild.innerText, read("[title='Issuer flag bars Farm']", row), row.cells[6].textContent];
+        boardNet(row.lastElementChild), row.lastElementChild.innerText, read("[title='Issuer flag: lower value, no Farm']", row), row.cells[6].textContent];
     }),
     clippedRow: rows.some(row => {
       const bottom = Math.min(tableBottom, innerHeight);
@@ -787,7 +789,7 @@ async function shoot(output, destination) {
     const chainCount = new Set(chains).size;
     const route = chainCount > 1 ? `cheapest of ${chainCount} listed` : "only listed chain";
     if (!chains.includes(name) || !steps[0].includes(`Plan route: ${name} (${route})`)
-      || !steps.some(step => step.includes(`bridge to ${name}.`)) || !steps.some(step => step.includes(`position opens on ${name}, exit`))
+      || !steps.some(step => step.includes(name === "Ethereum" ? "withdraw from exchange to Ethereum." : `bridge from Ethereum to ${name}.`)) || !steps.some(step => step.includes(`position opens on ${name}, exit`))
       || JSON.stringify(steps) !== JSON.stringify(plan.steps.map(([label, body, terms]) => [body, label === "Verify" && plan.site, terms].filter(Boolean).join(" ")))
       || steps[0].endsWith(waiting) !== !!plan.trigger) {
       throw new Error(`${slug}: checklist differs from priced chain ${name}.`);
@@ -807,7 +809,7 @@ async function shoot(output, destination) {
   };
   const yearlyNet = p => displaySigns((planNet(p) * api.rules.year * 100 / (p.capital * p.horizon)).toFixed(2)) + "%/yr";
   const hourlyNet = p => `${signedMoney(planNet(p) / p.mins * 60)}/h`;
-  const totalTime = p => `${p.mins} min hands-on (${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking)`;
+  const totalTime = p => `${p.mins} min hands-on (${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking + ${api.rules.claimMins} claim & sell)`;
   const partCost = value => money(cents(value) / 100);
   const totalCost = p => `${money(displayCost(p))} total (gas ${partCost(p.gas)} + funding ${partCost(p.funding)} + slippage ${partCost(p.slip)} + time ${partCost(p.labor)} + capital cost ${partCost(p.carry)})`;
   const actionLine = p => api.firstAction(p) + (p.trial ? "" : ` · Expected net ${signedMoney(planNet(p))} · ${yearlyNet(p)} over ${100 * api.rules.riskFreeRate}% cash`);
@@ -1067,7 +1069,7 @@ async function shoot(output, destination) {
       })) {
         throw new Error(`${name}: page order, values or equation differ from board.json`);
       }
-      if (info.rows.length && (info.rowPass !== "true" || info.rowCheck !== `✓ ${rowProof} · ${info.rows.length}/${info.rows.length} match`)) {
+      if (info.rows.length && (info.rowPass !== "true" || info.rowCheck !== `✓ ${rowProof} · ${info.rows.length}/${info.rows.length} match · #${boardDigest}`)) {
         throw new Error(`${name}: ${info.rowCheck}`);
       }
       if (info.rows.length) {
@@ -1083,7 +1085,7 @@ async function shoot(output, destination) {
         return diamondJoined !== (row.watchlist ? true : null) || !nameSingleLine || !categoryAligned || category !== (row.category || row.family);
       });
       if (badNames.length) throw new Error(`${name}: protocol name, watchlist diamond or category ${JSON.stringify(badNames)}`);
-      if (!info.watchTicketsInline) throw new Error(`${name}: a Watch APR, net and ticket must fit on one line.`);
+      if (info.watchTicketOverflows.length) throw new Error(`${name}: Watch ticket overflows ${JSON.stringify(info.watchTicketOverflows.slice(0, 5))}.`);
       if (info.splitUnits.length) throw new Error(`${name}: wrapped units (${info.splitUnits.join(", ")})`);
       if (info.splitPlanFigures.length) throw new Error(`${name}: wrapped or clipped plan figures (${info.splitPlanFigures.join(", ")})`);
       if (info.farmHeading && !info.planHeadingFits) throw new Error(`${name}: the plans heading must fit on one line.`);
@@ -1109,7 +1111,7 @@ async function shoot(output, destination) {
         }
         if (info.chainNote !== undefined) throw new Error("Unexpected chain-route note on the board.");
         if (!info.snapshotLanesSingleLine) throw new Error("The Snapshot lane labels must each fit on one line.");
-        if (info.oddsHeading !== "Odds by age" || info.oddsTooltip !== "Odds a peer has a token by this age") {
+        if (info.oddsHeading !== "Tokened by age" || info.oddsTooltip !== "Odds a peer has a token by this age") {
           throw new Error("Missing odds by age heading or tooltip.");
         }
         if (!(info.loadMs > 0)) throw new Error("Missing DOM ready timing.");
@@ -1191,7 +1193,7 @@ async function shoot(output, destination) {
             throw new Error(`${name}: checklist threshold or review date differs from the board.`);
           }
         }
-        const capSummary = `${compact(row.launchCap)} cap × ${row.valueAge.toFixed(3)} odds factor ≈ ${compact(score)} implied value`;
+        const capSummary = `${compact(row.launchCap)} cap × ${row.valueAge.toFixed(3)} odds factor${row.issuer === 1 ? "" : ` × ${row.issuer.toFixed(3)} issuer factor`} ≈ ${compact(score)} implied value`;
         const farmGate = `Farm gate (${flags.join(" · ") || "no flags"})`;
         const checklistPrices = info.steps.slice(plan.trigger ? 2 : 1, -2).flatMap(step => {
           const terms = step.match(/\$[\d,]+\.\d{2} · \d+ min.*$/)?.[0] ?? "";
@@ -1205,7 +1207,7 @@ async function shoot(output, destination) {
         if (!info.steps.at(-2).endsWith(`${money(claim / 100)} · ${claimTime} min`)
           || !info.steps.at(-1).endsWith(`${money(sale / 100)} · ${claimTime} min`)
           || checklistPrices.reduce((a, b) => a + b, 0) !== displayTotal(plan.trial ?? plan)
-          || !funding?.endsWith(`${money(plan.chain.bridge)} · ${plan.chain.bridgeMins} min`)) {
+          || !funding?.endsWith(`${money(plan.chain.funding)} · ${plan.chain.fundWait} min wait`)) {
           throw new Error(`${name}: checklist costs or funding time differ from the quote.`);
         }
         const listingAge = row.ageDays == null ? "Median age" : `${Math.round(row.ageDays).toLocaleString("en-US")} tokenless d`;
@@ -1272,7 +1274,7 @@ async function shoot(output, destination) {
           const cost = displayCost(result), pStar = planOdds(result);
           const { chain, tx } = plan;
           const poolShare = (100 * (capital / (plan.rivalTvl + capital))).toFixed(3);
-          const reward = `Reward = ${100 * api.rules.depositorShare}% × ${compact(plan.grossCap)} TVL-scaled cap before odds factor × ${poolShare}% pool share ≈ ${money(drop)} · claim & sell ${money(claimCost)}`;
+          const reward = `Reward = ${100 * api.rules.depositorShare}% × ${compact(plan.grossCap)} TVL-scaled cap${plan.flagged ? " after issuer factor" : ""} before odds factor × ${poolShare}% pool share ≈ ${money(drop)} · claim & sell ${money(claimCost)}`;
           const half = api.priceFarm(plan, capital, { quote, horizon, q: q / 2 });
           const quotedGas = quote.entryGas !== plan.quote.entryGas || quote.exitGas !== plan.quote.exitGas;
           const gasLabel = quotedGas ? "Quoted gas" : `${tx} tx × ${money(chain.gas)}`;

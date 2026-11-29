@@ -292,10 +292,20 @@ function replayChecks(model) {
         "Watch checklist enables entry before the trigger");
     }),
     checked("hands_on_total_replay", () => {
-      const { weeklyMins } = api.rules;
-      const quotes = plans.flatMap(p => [p.trial ?? p, ...Object.values(p.stress).filter(s => s.capital)]);
-      require(quotes.every(p => p.mins === p.prepMins + p.exitMins + p.checkMins
-        && p.checkMins === Math.floor(p.horizon / 7) * weeklyMins), "hands-on total differs from checklist time");
+      const { weeklyMins, checkDays, claimMins, hourlyUsd } = api.rules;
+      for (const plan of plans) {
+        const priced = plan.trial ?? plan;
+        const minutes = plan.steps.slice(1).reduce((total, [, , terms]) =>
+          total + Number(/· (\d+) min(?! wait)/.exec(terms)?.[1] ?? 0), 0);
+        const fund = plan.steps.find(([label]) => label === "Fund")[2];
+        require(minutes === priced.mins && fund.endsWith(`${plan.chain.fundWait} min wait`),
+          "hands-on total differs from checklist time");
+        const quotes = [priced, ...Object.values(plan.stress).filter(s => s.capital)];
+        require(quotes.every(p => p.mins === p.prepMins + p.exitMins + p.checkMins + claimMins
+          && p.checkMins === Math.floor(p.horizon / checkDays) * weeklyMins)
+          && Math.abs(priced.labor - (priced.mins - claimMins) * hourlyUsd / 60) < 1e-8,
+          "priced labor or reported time differs from the ticket");
+      }
     }),
     checked("capital_cost_replay", () => {
       const { riskFreeRate, year, stressCost } = api.rules;

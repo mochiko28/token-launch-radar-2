@@ -55,7 +55,7 @@ function compactDashboard(dir: string) {
   write("model.js", source => source
     .replace('typeof module==="object"?require("../farm-routes.js"):', "")
     // The CLI replays calibration with intermediates that the dashboard never reads.
-    .replace("fold.choice={form,weight,scores}", "fold.choice={form,weight}")
+    .replace(/^\s*fold\.choice=\{form,weight,scores\}$/m, "")
     .replace("return{train,eligible:pool,screen,", "return{train,eligible:pool,")
     .replace("features,baseline,exponential,dropped},inputs", "features,baseline,exponential},inputs")
     .replace(/^\s*if\(untie\) comparisons\[term\]\.beta=next\.fit\.coefs\[2\]$/m, "")
@@ -67,7 +67,7 @@ function compactDashboard(dir: string) {
   // These model identifiers are private to the generated browser scripts.
   const browserNames: Record<string, string> = {
     rangeCoverage: "$rc", depositorShare: "$ds",
-    firstAction: "$fa", riskFreeRate: "$rf", bridgeMins: "$bm",
+    firstAction: "$fa", riskFreeRate: "$rf", fundWait: "$bm",
     claimCost: "$cc", baseYield: "$by", exitMins: "$em", checkMins: "$cm",
     prepMins: "$pm", actionTerms: "$at", grossCap: "$gc", rivalTvl: "$rt",
     displayOdds: "$do", breakEvenOdds: "$bo",
@@ -102,6 +102,19 @@ function compactDashboard(dir: string) {
     ageDays: "$ad", tokenOdds: "$to", verdicts: "$vd", fitOdds: "$ft", rankBy: "$rb",
     eqText: "$eqt", sizeResults: "$sz", planRow: "$pr", termNote: "$te",
     dateOddsNote: "$od", byText: "$bt", oddsAge: "$da", exponential: "$ex",
+    issuerFactor: "$ir", issuerLabel: "$il", baseMins: "$mb", fundCost: "$fc",
+    txPerStep: "$tp", capForms: "$cfm", capBase: "$cb", response: "$rp",
+    ageMul: "$am", screened: "$sr", watchN: "$wN", bestMix: "$bx",
+    pickForm: "$pk", confirmed: "$cn", bandFor: "$bf2", coverageFor: "$cv",
+    tokenLine: "$tl", detailCheck: "$dck", rowCheck: "$rk", entryCost: "$enc",
+    monitorCost: "$moc", probeCost: "$pbc", exitCost: "$exc", claimTx: "$ctx",
+    byLane: "$bl", valueTerms: "$vts", oddsChoices: "$ocs", oddsWarmup: "$ow",
+    capWarmup: "$cw", capFor: "$cpf", isLiquid: "$liq", valueMoves: "$vms",
+    missOf: "$mo", hashOk: "$ho", boardRows: "$br", boardChecks: "$bck",
+    selfChecks: "$sck", selfLine: "$sl", byReason: "$brs", aprLabel: "$al",
+    aprCeil: "$ae", byTest: "$bt2", laneOf: "$lo2", stressRows: "$str",
+    exitCut: "$xc", txGas: "$xg", gasLabel: "$gsl",
+    matrix: "$mx", offsets: "$ofs", noToken: "$no", tokenNet: "$tnet",
   };
   const browserIdentifiers = new RegExp(`\\b(${Object.keys(browserNames).join("|")})\\b`, "g");
   // Top-level function declarations end at an unindented brace.

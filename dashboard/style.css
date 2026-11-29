@@ -13,7 +13,7 @@ button,select{cursor:pointer}
 h1{font:700 clamp(2.4rem,4vw,3.9rem)/1 FreeSerif,serif;letter-spacing:-.035em}
 h2{font-size:1.14rem}
 h2,.kpi{line-height:1.25}
-.frame{width:min(1376px,95%);margin:auto}
+.frame{width:min(1400px,98%);margin:auto}
 body>header{background:var(--ink);color:var(--sheet);border-bottom:2px solid var(--gold)}
 .chip,.panel,dialog,.dialog-top,input,select{background:var(--sheet)}
 .brand,.mast,.bar,.dialog-top,#active-filters{display:flex;align-items:center}
@@ -144,6 +144,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 dialog{margin:0 0 0 auto;height:100%;max-height:none;width:min(640px,100%)}
 .dialog-top,#results thead{position:sticky;top:0;z-index:1}
 @media(width<=1439px){
+	.frame{width:97%}
 	.board{grid:auto/1fr}
 	.kpi{padding:4px 5px}
 	#compare:not(:empty){margin-bottom:1rem}
