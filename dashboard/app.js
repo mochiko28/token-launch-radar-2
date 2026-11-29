@@ -1,6 +1,6 @@
 "use strict";
 {
-const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel(snap),
+const {snapshot:snap,boardDigest:hash,manifest,fileChecks}=LaunchRadarData,model=buildModel(snap),
 	$=(sel,root=document)=>root.querySelector(sel),$$=sel=>[...document.querySelectorAll(sel)],
 	html=(xs,fn,sep="")=>xs.map(fn).join(sep),view=$("#view"),check=$("#checks"),
 	small=body=>`<small>${body}</small>`,
@@ -10,8 +10,6 @@ const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel
 	mark=ok=>ok==null?"":ok?"✓ ":"✗ ",
 	chip=(label,ok)=>`<span class=chip data-pass=${ok}>${mark(ok)}${label}</span>`,
 	shown=(n,total)=>$("#shown").textContent=`${n}/${total} shown`,
-	checks=selfChecks(model,snap,hash),
-	passed=count(checks,c=>c.pass),n=checks.length,allPass=passed===n,selfLine=`${passed}/${n} self-checks pass`,
 	signed=s=>s.replace(/(?<=^|[\s$(,])-(?=\$?\d)/g,"−"),
 	money=n=>n==null?"unreachable":signed(usd(n)),short=compactUsd,
 	net=p=>netUsd(p.net),dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
@@ -20,10 +18,16 @@ const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel
 	esc=value=>String(value??"").replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`),
 	{rows:ranked,recs:all,counts,verdicts,value:{headline:report,candidates:fits,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation,comparisons},assumptions:{timing,notes},board:{rows:board}}=model,
 	hashOk=digest(board)===hash&&same(manifest,exportManifest(board)),
+	checks=[...fileChecks.map(c=>({...c,pass:c.pass&&hashOk})),...selfChecks(model,snap,hash)],
+	passed=count(checks,c=>c.pass),n=checks.length,allPass=passed===n,selfLine=`${passed}/${n} self-checks pass`,
 	{total,ranked:rankCount,traded,recorded,setAside,byReason,watchCovered:covered,watchTotal:watchN}=counts,
 	oddsMetric=(k,m)=>validation[k][m]?.toFixed(3)??dash,
-	aucBasis="Held-out status",
-	oddsTitle=h=>`${h} d scenario odds`,
+	tokenOddsTitle="Token odds",
+	oddsTitle=h=>`${h} d token odds`,
+	oddsBaseline=k=>{
+		const tvl=oddsMetric(k,"tvl"),delta=oddsMetric(k,"auc")-tvl
+		return tvl+" ("+(finite(delta)?signed((delta<0?"":"+")+delta.toFixed(3)):dash)+")"
+	},
 	families=coverage[wide].family,
 	bandNames=dict(bands,p=>{
 		const rates=vals(coverage[p]).flatMap(({Pooled:{hits,n}})=>n?[round(100*hits/n)]:[])
@@ -40,7 +44,7 @@ const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel
 	rowFailure="Row check failed",netTitle="Expected net",empty="<p class=inset>No matches.",
 	cols={
 	rank:["Rank","rank","asc"],name:["Protocol","name","asc"],
-	value:["Implied value","score"],odds:["Token-likeness","tokenOdds"],tvl:["TVL","tvl_usd"],
+	value:["Implied value","score"],odds:[tokenOddsTitle,"tokenOdds"],tvl:["TVL","tvl_usd"],
 	growth:["7d TVL","change_7d"],days:["Tokenless d","ageDays"],
 	verdict:["Action",p=>grades.indexOf(p.plan.verdict),"asc"],
 	net:[netTitle,({plan:p})=>+usd(priced(p).net).replace(/[$,]/g,"")]
@@ -115,22 +119,25 @@ ${table(th(["Term","Date","Family","Decision"]),html(keys(oddsTerms),term=>{
 const kpis=st=>`<section class=kpis>
 ${card(`Snapshot <strong>${total}</strong>`,tokenGroups+small("Cap → ID/symbol → exclude → rank."))}
 ${card(missTitle,misses+calLink(st)+coverageLine)}
-${card("Token odds",table(th(["Split","AUC","TVL AUC","Brier"]),
-	html(keys(oddsNames),k=>factRow([oddsNames[k],...["auc","tvl","brier"].map(m=>oddsMetric(k,m))])),
-	" class=odds-tests")+`<p>${aucBasis}.<br>${curve.exponential?"Constant hazard":"Weibull baseline"}<br>Holdout n ${vals(validation).map(v=>v.n).join(" / ")}`)}
+${card(tokenOddsTitle,table(th(["Split","AUC","TVL AUC (Δ)","Brier"]),
+	html(keys(oddsNames),k=>factRow([oddsNames[k],oddsMetric(k,"auc"),oddsBaseline(k),oddsMetric(k,"brier")])),
+	" class=odds-tests")+`<p>Held-out token odds.<br>${curve.exponential?"Constant hazard":"Weibull baseline"}<br>Holdout n ${vals(validation).map(v=>v.n).join(" / ")}`)}
 ${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist floor ${short(snap.floor_usd)}`)}</section>`,
 	option=(v,lbl,selected)=>`<option value="${esc(v)}"${selected?" selected":""}>${esc(lbl)}`,
 	select=(lbl,k,opts)=>`<label>${lbl}<select name=${k}>${opts}</select></label>`,
 	optName=(k,v,name)=>name??(k==="tvl"?short(v)+"+":k==="verdict"?stages[v]:v)
 function plans(st,rows){
-	const best=rows.filter(p=>p.plan.capital).sort((a,b)=>b.plan.net-a.plan.net).slice(0,5)
+	const best=rows.filter(p=>p.plan.capital).sort((a,b)=>b.plan.net-a.plan.net).slice(0,5),
+		firstFarm=ranked.find(p=>isFarm(p.plan)),
+		caption=firstFarm&&ranked[0].plan.trial&&rows.includes(ranked[0])
+			?`<p class=plan-caption>A ${short(tickets.at(-2))} share of a large TVL earns little. Farm plans cluster at ranks ≥ ${firstFarm.rank}.`:""
 	return inset("Top plans by net "+small(tallyOf(byGrade(plansOf(rows)))),
-		html(best,p=>{
+		caption+(html(best,p=>{
 			const f=p.plan
 			return`<div><b class=pos>${net(f)} net</b>${rowLink(p,st)}
 ${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${perHour(f)}`,`${money(f.cost)} cost · via ${esc(f.chain.name)}`],planSmall)}</div>`
 		})
-		||"<p>No funded plans."," plans")
+		||"<p>No funded plans.")," plans")
 }
 const listing=({q},head,opts="",aside="")=>`<section class=panel><div class=bar>${head}<small id=shown role=status></small></div>
 <div class=filters><label>Search<input id=search type=search value="${esc(q)}" autocomplete=off></label>${opts}</div>
@@ -162,9 +169,10 @@ const valRange=(r,p=wide)=>bandNames[p]+" "+r[p].map(short).join("–"),
 		const change=sig(sig(n)*100-100)
 		return signed((change<0?"":"+")+change+"%")
 	},
+	oddsFactor=r=>`(1−${weight}×(1−${pct(r.tokenOdds,1)} token odds @${integer(r.ageDays??curve.age)} d${r.ageDays==null?" median":""}))`,
 	eqText=(r,compact,[base,tvl,slope,...parts]=r.equation)=>{
 		const format=n=>sig(n,compact?3:4)
-		return `$${format(base)}M × (${format(tvl)}M/${refM}M)^${format(slope)}${html(parts,([lbl,n])=>` × ${compact?`(1${effect(n)} ${lbl})`:`${lbl} ${format(n)}`}${lbl==="growth"&&clipped(r)?" (clipped)":""}`)} ≈ ${(compact?short:whole)(r.score)}`
+		return `$${format(base)}M × (${format(tvl)}M/${refM}M)^${format(slope)}${html(parts,([lbl,n])=>` × ${compact?lbl==="odds factor"?oddsFactor(r):`(1${effect(n)} ${lbl})`:`${lbl} ${format(n)}`}${lbl==="growth"&&clipped(r)?" (clipped)":""}`)} ≈ ${(compact?short:whole)(r.score)}`
 	},
 	equation=(r,compact)=>`<small class=equation>${eqText(r,compact)}</small>`
 function rankRow(r,st){
@@ -207,7 +215,7 @@ ${anchor("board",{...base,sort,dir,picked},"Reset filters"," class=btn")}`:"")
 	const heads=html(pairs(cols),([k,[lbl]])=>{
 		const active=k===sort,nextDir=active?(dir==="asc"?"desc":"asc"):order(k)
 		if(k==="rank"&&chips.length) lbl=`Rank (of ${rankCount})`
-		return`<th${active?" aria-sort="+ariaSort(dir):""}>
+		return`<th${active?" aria-sort="+ariaSort(dir):""}${k==="odds"?' title="Chance it would already trade by now; raises value"':""}>
 ${anchor("board",{...st,sort:k,dir:nextDir},lbl+(active?` <span aria-hidden=true>${nextDir==="desc"?"↑":"↓"}</span>`:"")," id=sort-"+k)}`
 	})
 	put("#results",rows.length?scroll("ranks",heads,html(rows,r=>rankRow(r,st))," role=region aria-label=Rankings"):empty)
@@ -255,7 +263,7 @@ ${trial?`<div>${watch(action)}</div>`:""}
 <p>${costLine(p)}
 <p>${timeLine(p)} at ${whole(hourlyUsd)}/h · net capital cost at ${pct(riskFreeRate-fp.baseYield,0)}/yr for ${hold} d
 <p>${breakEven(pStar)} · ${badge(verdict)}
-<p><b>${trial?"Net before extra cash reward":netTitle} ${net(p)}</b> = scenario odds × token outcome + (1 − odds) × no-token outcome.</div>
+<p><b>${trial?"Net before extra cash reward":netTitle} ${net(p)}</b> = token odds × token outcome + (1 − odds) × no-token outcome.</div>
 <p>${gasLabel} on ${name} = ${money(gas)}
 <p>Token reward ${money(drop)} − claim &amp; sell ${money(claim)}
 <p class=half-q>Halved ${oddsTitle(h)} (${pct(q/2,1)}) · ${net(half)} · ${badge(half.verdict)}
@@ -285,7 +293,7 @@ ${pStar!=null&&pStar<=top?`<path d="M2 ${y(pStar)}H298"/>`:""}
 <polyline points="${html(points,([d,p])=>x(d)+","+y(p)," ")}"/>
 <circle cx=${x(age)} cy=${y(q)} r=2 /></svg>
 </div><div><span>1 d</span><span>${integer(end)} d</span></div>
-<figcaption><b class=projection>90 d if tokenless · ${pct(r.plan.chances[90],1)} · projection · not back-tested</b><br>${timing}</figcaption>`
+<figcaption><b class=projection>90 d if tokenless · ${pct(r.plan.chances[90],1)} · projection · not back-tested</b><br>${timing}<br>Held-out test · Weibull shape ${comparisons.age.decision}</figcaption>`
 }
 const list=(items,attrs="")=>`<ul${attrs}>${html(items,s=>"<li>"+esc(s))}</ul>`,
 	tree=({steps,trigger,asset,site})=>`<ol class=steps>${html(steps,([lbl,body,terms],i)=>
@@ -315,7 +323,7 @@ ${small(rangeCoverage)}
 ${small(`${kind}: ${hits}/${n} wide family hits`)}
 ${equation(r)}
 <div class=sources><p>${forms[form]} · ${r.ageDays==null?"Median age":days(r)+" tokenless d"}
-<p>Status = 1 − ${weight} × (1 − token-likeness).
+<p>Odds factor = 1 − ${weight} × (1 − token odds).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}
 <p>Farm payoff at cap · ${capValue(r)}<br>Farm gate (${esc(r.flags.join(" · "))||"no flags"})
 <p>${calLink(st)}</div>`," valuation")}

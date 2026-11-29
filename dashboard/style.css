@@ -109,6 +109,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .plans div,.steps li,.sources{border-top:var(--line)}
 .plans{
 	line-height:1.2;
+	.plan-caption{margin:4px 0 8px}
 	div{padding-block:8px}
 	b{float:right}
 }

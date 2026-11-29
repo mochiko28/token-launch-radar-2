@@ -2,7 +2,7 @@ import { cpSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:f
 import { join } from "node:path";
 import { buildDossier } from "./vendor/makefun-board.ts";
 import modelApi from "./dashboard/model.js";
-import { assetChecks } from "./tools/check-board.mjs";
+import { assetChecks, boardChecks } from "./tools/check-board.mjs";
 
 function options(args: string[]) {
   let input = "/input/snapshot.json";
@@ -26,7 +26,8 @@ function run() {
   const exported = JSON.parse(boardText);
   const boardDigest = modelApi.digest(exported.rows);
   const manifest = modelApi.exportManifest(exported.rows);
-  requirePass(modelApi.boardChecks(exported, snapshot, Buffer.byteLength(boardText)), "Board gate");
+  const fileChecks = boardChecks(exported, snapshot, Buffer.byteLength(boardText));
+  requirePass(fileChecks, "Board gate");
   requirePass(modelApi.selfChecks(model, snapshot, boardDigest), "Model checks");
   if (manifest.some((entry, i) => entry[3] !== model.rows[i].plan.verdict)) {
     throw new Error("Published checklist verdict differs from the model.");
@@ -41,7 +42,7 @@ function run() {
   if (dossier.byteLength > 1.5 * 1024 * 1024) throw new Error("Dossier exceeds the gate's 1.5 MiB limit.");
   const dossierText = JSON.parse(new TextDecoder().decode(dossier)).text;
   if (/^\[Cut at 65536 bytes:/m.test(dossierText)) throw new Error("Dashboard source exceeds the dossier text budget.");
-  const data = JSON.stringify({ snapshot, boardDigest, manifest });
+  const data = JSON.stringify({ snapshot, boardDigest, manifest, fileChecks });
   writeFileSync(join(output, "board.json"), boardText);
   writeFileSync(join(output, "data.js"), `globalThis.LaunchRadarData = ${data};\n`);
   writeFileSync(join(output, "dossier.json"), dossier);

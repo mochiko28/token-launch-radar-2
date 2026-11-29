@@ -1,5 +1,5 @@
 "use strict";
-const {entries:pairs,fromEntries:object,groupBy,hasOwn,keys,values:vals}=Object,{isFinite:finite,isInteger:isInt}=Number,
+const {entries:pairs,fromEntries:object,groupBy,hasOwn,keys,values:vals}=Object,finite=Number.isFinite,
 	parse=(n,table,defaults=[])=>object(table.trim().split("\n").map(line=>{
 	const [k,...xs]=line.split("|")
 	return[k,xs.map((v,i)=>i<n?+(v||defaults[i]):v)]
@@ -119,7 +119,7 @@ const products=["Bridge","Canonical Bridge","Cross Chain Bridge","Restaked BTC"]
 	score=(cap,age,issuer=1)=>max(1,round(cap*age*issuer)),
 	moneyFmt=opts=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",...opts}).format,usd=moneyFmt(),
 	compactUsd=moneyFmt({notation:"compact",maximumFractionDigits:2}),
-	capValue=p=>`${compactUsd(p.launchCap)} cap × ${p.valueAge.toFixed(3)} status factor ≈ ${compactUsd(p.score)} implied value`,
+	capValue=p=>`${compactUsd(p.launchCap)} cap × ${p.valueAge.toFixed(3)} odds factor ≈ ${compactUsd(p.score)} implied value`,
 	integer=n=>round(n).toLocaleString("en-US"),whole=n=>"$"+integer(n),
 	pct=(n,d=2)=>(n*100).toFixed(d)+"%",
 	breakEven=(n,top=1)=>n==null||n>1?"Ticket cannot break even":
@@ -250,7 +250,7 @@ function coverageFor(folds,groups,i){
 	}
 	return result
 }
-const forms={current:"Full token-likeness",direct:"Age power on cap",pooled:"Family-pooled age power",shrink:"Shrunk token-likeness"},
+const forms={current:"Full token odds",direct:"Age power on cap",pooled:"Family-pooled age power",shrink:"Shrunk token odds"},
 	testNames={walk:"Walk-forward",family:"Leave-one-family-out"},
 	modes=keys(testNames),terms=["tvl","growth","age"],
 	byTest=read=>dict(modes,read),
@@ -260,8 +260,8 @@ const forms={current:"Full token-likeness",direct:"Age power on cap",pooled:"Fam
 	ageMul=(s,w)=>1-w*(1-s)
 const capForms=keys(forms).slice(0,-1),variants=[...capForms,...weights]
 function rescore({inputs,rows},cap,weight,key){
-	inputs.forEach(([p,status,issuer],i)=>{
-		rows[i][key]=p.response-log(score(capFor(cap,p),ageMul(status,weight),issuer))
+	inputs.forEach(([p,odds,issuer],i)=>{
+		rows[i][key]=p.response-log(score(capFor(cap,p),ageMul(odds,weight),issuer))
 	})
 }
 function fitFold(fold,kinds){
@@ -387,7 +387,7 @@ function equationFor(fit,p){
 	const [offset,slope]=fit.coefs
 	return [exp(offset)/1e6,p.tvl_usd/1e6,slope,
 		["growth",exp((p.size-p.rawSize)*slope)],
-		fit.age?["age",exp(dot(capX(fit,p).slice(2),fit.coefs.slice(2)))]:["status",p.valueAge]]
+		fit.age?["age",exp(dot(capX(fit,p).slice(2),fit.coefs.slice(2)))]:["odds factor",p.valueAge]]
 }
 function aucTest(splits,dropped,exponential,baseline){
 	const scored=splits.flatMap(([train,test])=>{
@@ -553,32 +553,11 @@ function digest(rs){
 	for(const byte of jsonBytes(rs)) hash=Math.imul(hash^byte,16777619)
 	return(hash>>>0).toString(16).padStart(8,"0")
 }
-function boardChecks(board,{protocols,watchlist},bytes){
-	const rs=board?.rows??board
-	if(!Array.isArray(rs)) return checks({board_file:false})
-	const known=slugSet(protocols),slugs=slugSet(rs),n=rs.length
-	return checks({
-		board_file:(bytes??jsonBytes(board).length)<=8*1024*1024
-			&&n>=100&&n<=4000&&slugs.size===n&&rs.every(p=>{
-			const {slug,name,rank,implied_value_usd:v,farm_steps:steps}=p??{}
-			return known.has(slug)&&/^\S{1,128}$/u.test(slug)&&typeof name==="string"&&name.trim()
-				&&isInt(rank)&&rank>0&&isInt(v)&&v>0&&v<=1e14&&Array.isArray(steps)
-		}),
-		sorted_by_value:new Set(rs.map(p=>p?.implied_value_usd)).size>1&&rs.toSorted((a,b)=>a?.rank-b?.rank)
-			.every((p,i,rows)=>p?.rank===i+1&&(!i||p.implied_value_usd<=rows[i-1]?.implied_value_usd)),
-		coverage:watchlist.every(slug=>slugs.has(slug)),
-		farm_steps:rs.every(p=>{
-			const steps=p?.farm_steps
-			return Array.isArray(steps)&&steps.length>=3&&steps.length<=12
-				&&steps.every(s=>typeof s==="string"&&/^.{20,600}$/s.test(s.trim())&&/\$\d.*\d+ min/u.test(s))
-		})
-	})
-}
 function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:caps,value,odds:{fit:curve}},snap,hash){
 	const {rows}=board,{total,ranked,byReason}=counts,{fit,weight,ranges,tests}=value,
 		plans=plansOf(rs),prices=plans.map(priced),replay=rangeCoverage(tests,byFamily(caps)),
 		close=(a,b)=>abs(a-b)<1e-8
-	return[...boardChecks(board,snap),...checks({
+	return checks({
 		"calibration caps":caps.every(p=>hasCap(p)&&!p.excludedCap),
 		"token screen":all.length===total&&total===snap.protocols.length&&slugSet(all).size===total&&ranked===rs.length
 			&&all.every((p,i)=>p.slug===snap.protocols[i].slug&&reasons[p.reason]?.[0]===p.status)
@@ -595,7 +574,7 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 		"range coverage":same(ranges.coverage,replay),
 		"range summary":ranges.summary===rangeSummary(replay[wide]),
 		"flagged plans":plans.every(p=>!p.flagged||!isFarm(p)),
-		"scenario odds":rs.every(p=>vals(p.plan.chances).every((q,i,qs)=>
+		"conditional token odds":rs.every(p=>vals(p.plan.chances).every((q,i,qs)=>
 			q===launch(curve,p,rules.horizons[i])&&q>=(qs[i-1]??0)&&q<=1)),
 		"age chart":rs.every((p,i)=>{
 			const {horizon,q}=prices[i],{age,points}=series(curve,p,horizon)
@@ -622,7 +601,7 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 		"expected net":prices.every(({q,tokenNet,noToken,net})=>close(net,q*tokenNet+(1-q)*noToken)),
 		"stress counts":same(stress,stressCounts(plans)),
 		"board digest":digest(rows)===hash&&same(rows,boardRows(rs))
-	})]
+	})
 }
 const stressCounts=plans=>dict(stressIds,k=>dict(["all","farm"],kind=>
 	byGrade(kind==="all"?plans:plans.filter(isFarm),p=>p.stress[k].verdict)))
@@ -661,6 +640,6 @@ const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or 
 		`Capital cost ${pct(riskFreeRate,0)}/yr. Base yield ${pct(baseYield,0)} for vaults/lending/staking/RWA, 0% otherwise. Watch APR is extra.`,
 		`Depositor share ${pct(depositorShare,0)}. Competing TVL ${pct(tvlShare,0)}.`,
 		"Excludes tax and price moves."]}
-if(typeof module==="object") module.exports={buildModel,boardChecks,selfChecks,boardRows,digest,exportManifest,rules,
+if(typeof module==="object") module.exports={buildModel,selfChecks,boardRows,digest,exportManifest,rules,
 	priceFarm,chooseFarm,firstAction,actionCounts:tallyOf,forms,
 	fitCap,rescore,capX,oddsX,oddsAt,fitOdds,testValue,oddsSplits,oddsTerms,screened,bestMix,mixFor,pickForm,scoresFor,confirmed,bandsFor,aprLabel,aprCeil,targets}

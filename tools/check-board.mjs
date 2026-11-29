@@ -9,6 +9,32 @@ const decoder = new TextDecoder("utf-8", { fatal: true });
 const url = /https?:\/\//i;
 const remoteImport = /\b(?:(?:import|require)\s*\(\s*|(?:from|import)\s*)["'`]https?:\/\//i;
 
+export function boardChecks(board, { protocols, watchlist }, bytes) {
+  const rows = board?.rows ?? board;
+  if (!Array.isArray(rows)) return [{ name: "board_file", pass: false }];
+  const known = new Set(protocols.map(row => row.slug));
+  const slugs = new Set(rows.map(row => row?.slug));
+  const value = row => row?.implied_value_usd;
+  const results = {
+    board_file: bytes <= 8 * KIB * KIB && rows.length >= 100 && rows.length <= 4000
+      && slugs.size === rows.length && rows.every(row => {
+        const { slug, name, rank, implied_value_usd: amount, farm_steps: steps } = row ?? {};
+        return known.has(slug) && /^\S{1,128}$/u.test(slug) && typeof name === "string" && name.trim()
+          && Number.isInteger(rank) && rank > 0 && Number.isInteger(amount) && amount > 0 && amount <= 1e14
+          && Array.isArray(steps);
+      }),
+    sorted_by_value: new Set(rows.map(value)).size > 1 && rows.toSorted((a, b) => a?.rank - b?.rank)
+      .every((row, i, sorted) => row?.rank === i + 1 && (!i || value(row) <= value(sorted[i - 1]))),
+    coverage: watchlist.every(slug => slugs.has(slug)),
+    farm_steps: rows.every(row => {
+      const steps = row?.farm_steps;
+      return Array.isArray(steps) && steps.length >= 3 && steps.length <= 12
+        && steps.every(step => typeof step === "string" && /^.{20,600}$/s.test(step.trim()) && /\$\d.*\d+ min/u.test(step));
+    })
+  };
+  return Object.entries(results).map(([name, pass]) => ({ name, pass: Boolean(pass) }));
+}
+
 function filesUnder(root, dir = root) {
   const files = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -125,21 +151,21 @@ export function assetChecks(output) {
 }
 
 function validate(output, snapshot) {
-  let boardChecks;
+  let fileChecks;
   let actualBoard;
   try {
     const bytes = readFileSync(join(output, "board.json"));
     actualBoard = JSON.parse(decoder.decode(bytes));
-    boardChecks = api.boardChecks(actualBoard, snapshot, bytes.length);
+    fileChecks = boardChecks(actualBoard, snapshot, bytes.length);
   } catch (error) {
-    boardChecks = [{ name: "board_file", pass: false, detail: error.message }];
+    fileChecks = [{ name: "board_file", pass: false, detail: error.message }];
   }
   const dossierCheck = checked("dossier_matches", () => {
     const actual = readFileSync(join(output, "dossier.json"));
     const rebuilt = Buffer.from(buildDossier(output, { text_max_bytes: 65536 }));
     if (actual.length > 1.5 * KIB * KIB || !actual.equals(rebuilt)) throw new Error("wrong bytes or exceeds 1.5 MiB");
   });
-  return { actualBoard, checks: [...assetChecks(output), ...boardChecks, dossierCheck] };
+  return { actualBoard, fileChecks, checks: [...assetChecks(output), ...fileChecks, dossierCheck] };
 }
 
 function replayChecks(model) {
@@ -294,7 +320,7 @@ function replayChecks(model) {
 
 function report(output, input) {
   const snapshot = JSON.parse(decoder.decode(readFileSync(input)));
-  const { actualBoard, checks } = validate(output, snapshot);
+  const { actualBoard, fileChecks, checks } = validate(output, snapshot);
   for (const { name, pass, detail } of checks) console.log(`${pass ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
   if (checks.some(check => !check.pass)) {
     process.exitCode = 1;
@@ -303,7 +329,7 @@ function report(output, input) {
 
   const model = api.buildModel(snapshot);
   const actualRows = Array.isArray(actualBoard) ? actualBoard : actualBoard.rows;
-  const self = api.selfChecks(model, snapshot, api.digest(actualRows));
+  const self = [...fileChecks, ...api.selfChecks(model, snapshot, api.digest(actualRows))];
   const passed = self.filter(check => check.pass).length;
   console.log(`${passed}/${self.length} model self-checks pass (including board digest)`);
   const { traded, recorded, setAside, ranked, watchCovered, watchTotal, total } = model.counts;
@@ -319,7 +345,7 @@ function report(output, input) {
   console.table(Object.entries(candidates).map(([key, { walk, family, pooled }]) => ({
     form: api.forms[key] ?? "Flat ratio", walk: show(walk), family: show(family), pooled: show(pooled)
   })));
-  console.log(`Ranked equation factors: TVL × growth × ${fit.age ? "age" : "status"}`);
+  console.log(`Ranked equation factors: TVL × growth × ${fit.age ? "age" : "odds factor"}`);
   console.log("Form and weight chosen inside each training fold");
   for (const [key, label] of [["walk", "Walk-forward"], ["family", "Leave-one-family-out"]]) {
     const { miss, flat, n } = headline[key];
