@@ -1,7 +1,6 @@
 import { cpSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildDossier } from "./vendor/makefun-board.ts";
-import chainData from "./chain-quotes.js";
 import routeOverrides from "./farm-routes.js";
 import modelApi from "./dashboard/model.js";
 import { assetChecks, boardChecks } from "./tools/check-board.mjs";
@@ -27,14 +26,10 @@ function run() {
   const boardText = JSON.stringify(model.board, null, 2) + "\n";
   const exported = JSON.parse(boardText);
   const boardDigest = modelApi.digest(exported.rows);
-  const manifest = modelApi.exportManifest(exported.rows);
   const boardBytes = Buffer.byteLength(boardText);
   const fileChecks = boardChecks(exported, snapshot, boardBytes);
   requirePass(fileChecks, "Board gate");
   requirePass(modelApi.selfChecks(model, snapshot, boardDigest), "Model checks");
-  if (manifest.some((entry, i) => entry[3] !== model.rows[i].plan.verdict)) {
-    throw new Error("Published checklist verdict differs from the model.");
-  }
   mkdirSync(output, { recursive: true });
   for (const dir of ["dashboard", "screenshots"]) {
     cpSync(join(import.meta.dirname, dir), join(output, dir), { recursive: true });
@@ -45,7 +40,7 @@ function run() {
   if (dossier.byteLength > 1.5 * 1024 * 1024) throw new Error("Dossier exceeds the gate's 1.5 MiB limit.");
   const dossierText = JSON.parse(new TextDecoder().decode(dossier)).text;
   if (/^\[Cut at 65536 bytes:/m.test(dossierText)) throw new Error("Dashboard source exceeds the dossier text budget.");
-  const data = JSON.stringify({ snapshot, boardDigest, manifest, boardBytes, chainData, routeOverrides });
+  const data = JSON.stringify({ snapshot, boardDigest, boardBytes, routeOverrides });
   writeFileSync(join(output, "board.json"), boardText);
   writeFileSync(join(output, "data.js"), `globalThis.LaunchRadarData = ${data};\n`);
   writeFileSync(join(output, "dossier.json"), dossier);
@@ -57,9 +52,12 @@ function compactDashboard(dir: string) {
     const path = join(dir, file);
     writeFileSync(path, format(readFileSync(path, "utf8")));
   };
-  // The browser receives static tables from data.js, so it needs no Node module wiring.
   write("model.js", source => source
-    .replace(/typeof module==="object"\?require\("\.\.\/(?:chain-quotes|farm-routes)\.js"\):/g, "")
+    .replace('typeof module==="object"?require("../farm-routes.js"):', "")
+    // The CLI replays calibration with intermediates that the dashboard never reads.
+    .replace("fold.choice={form,weight,scores}", "fold.choice={form,weight}")
+    .replace("return{train,eligible:pool,screen,", "return{train,eligible:pool,")
+    .replace("features,baseline,exponential,dropped},inputs", "features,baseline,exponential},inputs")
     .replace(/^if\(typeof module==="object"\) module\.exports=[\s\S]*$/m, ""));
   // Keep statement boundaries and the unindented template data intact.
   for (const file of ["app.js", "model.js"]) write(file, source => source

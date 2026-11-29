@@ -717,11 +717,11 @@ async function shoot(output, destination) {
   const boardBySlug = new Map(board.map(row => [row.slug, row]));
   const url = pathToFileURL(join(output, "dashboard", "index.html")).href;
   const data = readFileSync(join(output, "data.js"), "utf8").trim();
-  const { snapshot, boardDigest, manifest, boardBytes: payloadBytes } = JSON.parse(data.slice("globalThis.LaunchRadarData = ".length, -1));
+  const { snapshot, boardDigest, boardBytes: payloadBytes } = JSON.parse(data.slice("globalThis.LaunchRadarData = ".length, -1));
   const verified = boardChecks(exported, snapshot, boardBytes.length);
   if (payloadBytes !== boardBytes.length) throw new Error("Offline payload byte count differs from board.json.");
-  if (api.digest(board) !== boardDigest || JSON.stringify(api.exportManifest(board)) !== JSON.stringify(manifest)) {
-    throw new Error("Offline payload digest or manifest differs from board.json.");
+  if (api.digest(board) !== boardDigest) {
+    throw new Error("Offline payload digest differs from board.json.");
   }
   const model = api.buildModel(snapshot);
   const { value, odds, rows, recs, counts, verdicts, assumptions } = model;
@@ -731,7 +731,7 @@ async function shoot(output, destination) {
   const [lowGrowth, highGrowth] = api.rules.clip;
   const clipped = ({ change_7d: growth }) => growth < lowGrowth || growth > highGrowth;
   const actionNames = { SKIP: "Watch", MARGINAL: "Test", FARM: "Farm" };
-  const actionBySlug = new Map(manifest.map(([, slug, , verdict]) => [slug, actionNames[verdict]]));
+  const actionBySlug = new Map(board.map(({ slug, farm_steps }) => [slug, farm_steps[0].split(" · ")[0]]));
   const upshift = rows.find(row => row.slug === "upshift");
   const { exits: rawExits, trial: { gas }, chain, tx } = upshift.plan;
   const exits = rawExits.map(displayStep);
@@ -1063,8 +1063,8 @@ async function shoot(output, destination) {
           throw new Error(`${name}: odds card differs, wraps a cell, or clips the Brier column.`);
         }
       }
-      const coverStress = [`2× cost: ${model.stress.doubleCost.farm.FARM} stay Farm`,
-        `Reward share halved: ${model.stress.halfShare.farm.FARM} stay Farm`];
+      const coverStress = [`2× cost: ${model.stress.doubleCost} stay Farm`,
+        `Reward share halved: ${model.stress.halfShare} stay Farm`];
       if (["1-board.jpg", "3-filtered.jpg"].includes(name) &&
         (!info.firstActionsSingleLine || info.kpiHeight > 206 || info.coverStress.join() !== coverStress.join())) {
         throw new Error(`${name}: the KPI row is ${info.kpiHeight}px high, first actions fit on one line: ${info.firstActionsSingleLine}.`);

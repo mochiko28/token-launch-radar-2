@@ -1,6 +1,6 @@
 "use strict";
 {
-const {snapshot:snap,boardDigest:hash,manifest,boardBytes}=LaunchRadarData,model=buildModel(snap),
+const {snapshot:snap,boardDigest:hash,boardBytes}=LaunchRadarData,model=buildModel(snap),
 	$=(sel,root=document)=>root.querySelector(sel),$$=sel=>[...document.querySelectorAll(sel)],
 	html=(xs,fn,sep="")=>xs.map(fn).join(sep),view=$("#view"),check=$("#checks"),
 	small=body=>`<small>${body}</small>`,
@@ -17,19 +17,20 @@ const {snapshot:snap,boardDigest:hash,manifest,boardBytes}=LaunchRadarData,model
 	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%",
 	esc=value=>String(value??"").replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`),
 	{rows:ranked,recs:all,counts,verdicts,stress,value:{headline:report,candidates:fits,fit:capFit,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation,comparisons},assumptions:{timing,notes},board:{rows:board}}=model,
-	hashOk=digest(board)===hash&&same(manifest,exportManifest(board)),
+	hashOk=digest(board)===hash,
 	checks=[...boardChecks(model.board,snap,boardBytes).map(c=>({...c,pass:c.pass&&hashOk})),...selfChecks(model,snap,hash)],
 	passed=count(checks,c=>c.pass),n=checks.length,allPass=passed===n,selfLine=`${passed}/${n} self-checks pass`,
 	{total,ranked:rankCount,traded,recorded,setAside,byReason,watchCovered:covered,watchTotal:watchN}=counts,
 	oddsMetric=(k,m)=>validation[k][m]?.toFixed(3)??dash,
 	dateOdds=validation.walk,
-	dateBrierWin=finite(dateOdds.brier)&&finite(dateOdds.tvlBrier)&&dateOdds.brier<dateOdds.tvlBrier,
-	dateOddsNote=dateBrierWin?"":finite(dateOdds.auc)&&finite(dateOdds.tvl)&&dateOdds.auc<dateOdds.tvl?"Date: TVL-only ahead on AUC":"Date: no Brier gain over TVL-only",
+	dateBrierWin=lower(dateOdds.brier,dateOdds.tvlBrier),
+	dateOddsNote=dateBrierWin?"":"Date: "+(lower(dateOdds.auc,dateOdds.tvl)?"TVL-only ahead on AUC":"no Brier gain over TVL-only"),
 	tokenOddsTitle="Token odds",
 	oddsTitle=h=>`${h} d token odds`,
+	plus=n=>n<0?"":"+",
 	oddsBaseline=k=>{
 		const tvl=oddsMetric(k,"tvl"),delta=oddsMetric(k,"auc")-tvl
-		return tvl+" ("+(finite(delta)?signed((delta<0?"":"+")+delta.toFixed(3)):dash)+")"
+		return `${tvl} (${finite(delta)?signed(plus(delta)+delta.toFixed(3)):dash})`
 	},
 	families=coverage[wide].family,
 	bandNames=dict(bands,p=>{
@@ -66,11 +67,8 @@ function readURL(){
 	const [path,query]=hashParts(location),[route,slug]=path.split("/"),qs=new URLSearchParams(query),
 		key=qs.get("sort"),dir=qs.get("dir"),sort=hasOwn(cols,key)?key:"rank",
 		picked=unique(qs.getAll("compare").filter(slug=>bySlug.has(slug))).slice(0,3),
-		st={...base,route:hasOwn(pages,route)?route:"board",slug,sort,q:qs.get("q")??"",dir:dir==="asc"||dir==="desc"?dir:order(sort),picked}
-	for(const [,k,opts] of filters){
-		const v=qs.get(k)
-		if(opts.includes(v)) st[k]=v
-	}
+		st={...base,route:hasOwn(pages,route)?route:"board",slug,sort,q:qs.get("q")??"",dir:["asc","desc"].includes(dir)?dir:order(sort),picked}
+	for(const [,k,opts] of filters) if(opts.includes(qs.get(k))) st[k]=qs.get(k)
 	return st
 }
 function link(route,st,slug=""){
@@ -81,7 +79,7 @@ function link(route,st,slug=""){
 }
 function compareURL(path,qs,picked){
 	qs.delete("compare")
-	picked.forEach(slug=>qs.append("compare",slug))
+	for(const slug of picked) qs.append("compare",slug)
 	return "#"+path+(qs.size?"?"+qs:"")
 }
 const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"${attrs}>${body}</a>`,
@@ -125,7 +123,7 @@ ${card(missTitle,misses+calLink(st)+coverageLine)}
 ${card(tokenOddsTitle,"<div class=scroll>"+table(th(["Split","AUC","TVL AUC (Δ)",dateBrierWin?"Brier / TVL":"Brier"]),
 	html(keys(oddsNames),k=>factRow([k==="loo"?`<abbr title="${oddsNames[k]}">LOO</abbr>`:oddsNames[k],oddsMetric(k,"auc"),oddsBaseline(k),oddsMetric(k,"brier")+(k==="walk"&&dateBrierWin?" / "+oddsMetric(k,"tvlBrier"):"")])),
 	" class=odds-tests")+`</div><p>Held-out token odds.<br>${curve.exponential?"Constant hazard":"Weibull baseline"}<br>Holdout n ${vals(validation).map(v=>v.n).join(" / ")}${dateOddsNote?"<br>"+dateOddsNote:""}`)}
-${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist floor ${short(snap.floor_usd)}${html(stressIds,(k,i)=>`<br>${scenarios[i]}: ${stress[k].farm.FARM} stay Farm`)}`)}</section>`,
+${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist floor ${short(snap.floor_usd)}${html(stressIds,(k,i)=>`<br>${scenarios[i]}: ${stress[k]} stay Farm`)}`)}</section>`,
 	option=(v,lbl,selected)=>`<option value="${esc(v)}"${selected?" selected":""}>${esc(lbl)}`,
 	select=(lbl,k,opts)=>`<label>${lbl}<select name=${k}>${opts}</select></label>`,
 	optName=(k,v,name)=>name??(k==="tvl"?short(v)+"+":k==="verdict"?stages[v]:v)
@@ -170,7 +168,7 @@ const valRange=(r,p=wide)=>bandNames[p]+" "+r[p].map(short).join("–"),
 	sig=(n,digits=3)=>+n.toPrecision(digits),
 	effect=n=>{
 		const change=sig(sig(n)*100-100)
-		return signed((change<0?"":"+")+change+"%")
+		return signed(plus(change)+change+"%")
 	},
 	oddsFactor=r=>`(1−${weight}×(1−${pct(r.tokenOdds,1)} token odds @${integer(r.ageDays??curve.age)} d${r.ageDays==null?" median":""}))`,
 	eqText=(r,compact,[base,tvl,slope,...parts]=r.equation)=>{
@@ -188,18 +186,19 @@ function rankRow(r,st){
 ${td([pct(tokenOdds,1),short(tvl_usd),`<b class="${d>0?"pos":d<0?"neg":""}">${chg(d)}</b>`,days(r),
 	badge(fp.verdict),planRow(fp)])}<tr><td colspan=2 class=category>${small(esc(r.category||r.family))}<td colspan=7>${equation(r,true)}`
 }
-const exported=(rank,slug,value,verdict,fmt,[n,s,v,a]=manifest[rank-1]??[])=>
-	n===rank&&s===slug&&fmt(v)===value&&stages[a]===verdict
-function rowCheck(rows,st){
+const exported=(rank,slug,value,verdict,fmt,row=board[rank-1])=>
+	row?.rank===rank&&row.slug===slug&&fmt(row.implied_value_usd)===value
+		&&row.farm_steps[0].startsWith(verdict+" · ")
+function rowCheck(rows,{sort,dir}){
 	const trs=$$("tr[data-slug]"),total=rows.length,pass=hashOk&&trs.length===total&&trs.every((tr,i)=>{
-		const [rank,,value,odds]=tr.cells,n=+rank.textContent,{slug}=tr.dataset,r=rows[i]
-		return slug===r.slug&&exported(n,slug,text("b",value),text(".badge",tr),short)
-			&&odds.textContent===pct(board[n-1].token_odds,1)
+		const [rank,,value,odds]=tr.cells,r=rows[i],{slug}=tr.dataset
+		return slug===r.slug&&exported(+rank.textContent,slug,text("b",value),text(".badge",tr),short)
+			&&odds.textContent===pct(r.tokenOdds,1)
 			&&text(".equation",tr.nextElementSibling)===eqText(r,true)
 			&&tr.lastElementChild.innerHTML===planRow(r.plan)
-	})&&$(`#sort-${st.sort}`)?.parentNode.ariaSort===ariaSort(st.dir)
+	})&&$(`#sort-${sort}`)?.parentNode.ariaSort===ariaSort(dir)
 	put(".integrity",html([
-		[total?pass:null,!total?"No rows to verify":pass?`${total}/${total} ranks and values match board.json`:rowFailure],
+		[total?pass:null,total?pass?`${total}/${total} ranks and values match board.json`:rowFailure:"No rows to verify"],
 		[hashOk&&covered===watchN,`${covered}/${watchN} watchlist rows exported`],
 		[allPass,selfLine]
 	],([ok,lbl])=>chip(lbl,ok)))
@@ -233,13 +232,10 @@ const scroll=(kind,head,body,attrs="")=>`<div class=scroll tabindex=0${attrs}>${
 function compare(st){
 	const {picked}=st,rows=picked.map(slug=>bySlug.get(slug)),n=picked.length
 	$("#compare-count").textContent=`Compare ${n}/3`
-	put("#compare",n?facts(["Compare",...rows.map(r=>rowLink(r,st)+pick(r))],[
-		[cols.value[0],(_,r)=>whole(r.score)],
-		["First action",p=>units(firstAction(p))],
-		[cols.verdict[0],p=>badge(p.verdict)],
-		[netTitle,p=>p.trial?units(watch(p)):net(p)],
-		["Time / cost",p=>p.trial?dash:units(`${handsOn(p)} · ${money(p.cost)}`)]
-	].map(([label,read])=>[label,...rows.map(r=>read(r.plan,r))])):"")
+	const columns=rows.map(({score,plan:p})=>[whole(score),units(firstAction(p)),badge(p.verdict),
+		p.trial?units(watch(p)):net(p),p.trial?dash:units(`${handsOn(p)} · ${money(p.cost)}`)])
+	put("#compare",n?facts(["Compare",...rows.map(r=>rowLink(r,st)+pick(r))],
+		["Implied value","First action","Action",netTitle,"Time / cost"].map((label,i)=>[label,...columns.map(col=>col[i])])):"")
 	for(const box of $$("[name=compare]")){
 		box.checked=picked.includes(box.value)
 		box.disabled=n===3&&!box.checked
@@ -251,7 +247,7 @@ const fields=[
 ],
 	planLine=p=>firstAction(p)+(p.trial?"":` · ${netTitle} ${net(p)}`)
 function flows(fp,quote=fp.quote,action=fp,edited){
-	const {trial}=action,p=priced(action),
+	const p=priced(action),{trial}=action,
 		{horizon:h,q,capital,noToken,tokenNet,pStar,gas,hold,drop,claimCost:claim,verdict}=p,
 		{chain,tx,quote:base}=fp,name=esc(chain.name),gasLabel=quote.entryGas===base.entryGas&&quote.exitGas===base.exitGas
 			?`${tx} tx × ${money(chain.gas)}`:"Quoted gas",

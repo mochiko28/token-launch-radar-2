@@ -354,8 +354,13 @@ function report(output, input) {
   }
   console.log(model.assumptions.timing);
   console.log(api.actionCounts(model.verdicts));
-  for (const [scenario, { all, farm }] of Object.entries(model.stress)) {
-    console.log(`${scenario}, all rows (base FARM): ${Object.entries(all).map(([verdict, count]) => `${verdict} ${count} (${farm[verdict]})`).join(" | ")}`);
+  for (const scenario of Object.keys(model.stress)) {
+    const plans = model.rows.map(row => row.plan);
+    const counts = Object.keys(model.verdicts).map(verdict => {
+      const matching = plans.filter(plan => plan.stress[scenario].verdict === verdict);
+      return `${verdict} ${matching.length} (${matching.filter(plan => plan.verdict === "FARM").length})`;
+    });
+    console.log(`${scenario}, all rows (base FARM): ${counts.join(" | ")}`);
   }
   console.table(model.rows.slice(0, 10).map(p => ({
     name: p.name, value_usd: p.score, token_odds: p.tokenOdds.toFixed(4), verdict: p.plan.verdict

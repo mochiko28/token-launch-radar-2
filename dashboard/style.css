@@ -77,7 +77,7 @@ small,.sources,#plans,.back,.kpi,.chip,.term-tests{font-size:.8rem}
 #results .scroll{max-height:645px}
 table{width:100%;border-collapse:collapse}
 th{text-align:left}
-thead,.ranks td small{font-size:.75rem}
+thead,td small{font-size:.75rem}
 .ranks{
 	min-width:1020px;font-size:.88rem;line-height:1.15;
 	tbody{vertical-align:top}
@@ -86,7 +86,7 @@ thead,.ranks td small{font-size:.75rem}
 	tr[data-slug]>*{padding-block:3px}
 	td,tbody th{white-space:nowrap}
 	tr>:first-child{text-align:center}
-	tr>:nth-child(n+4):nth-child(-n+5){text-align:right;padding-right:9px}
+	tr>:nth-child(4),tr>:nth-child(5){text-align:right;padding-right:9px}
 	.badge{display:inline-block;min-width:8ch;text-align:center;border:1px solid;font-size:11px}
 	tr:has(.Watch)>:last-child{
 		font-size:85%;
