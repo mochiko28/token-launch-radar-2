@@ -185,7 +185,7 @@ function encodeJpeg(png, work, candidates = []) {
   throw new Error(`No JPEG met the byte budget. ${candidates.join(", ")}`);
 }
 
-const filteredComparison = "compare=tori-finance&compare=gami-labs";
+const filteredComparison = "compare=re7-labs&compare=yuzu-money";
 const filteredHash = `#board?chain=Ethereum&verdict=MARGINAL&${filteredComparison}`;
 const shots = [
   { name: "1-board.jpg", hash: "#board", viewHeight: boardHeight },
@@ -214,7 +214,7 @@ function readPage() {
   const section = title => [...document.querySelectorAll("section > h2")]
     .find(heading => heading.textContent === title)?.parentElement;
   const peers = section("Nearest traded peers");
-  const stress = section("Same ticket · snapshot defaults");
+  const stress = section("Same ticket · defaults");
   const candidates = section("Outer-fold scores");
   const bands = section("Held-out range coverage");
   const likeness = section("Token-likeness");
@@ -360,7 +360,7 @@ function readPage() {
         .map(input => [input.name, input.valueAsNumber])),
       decision: decision(),
       headline: read(".intro p b"),
-      editedAction: quoteLead("With edited inputs"),
+      editedAction: quoteLead("Edited inputs"),
       watchTerms: document.querySelector(".decision > div")?.innerText,
       conditional: quoteLead("Conditional ticket"),
       pay: read(".pay"),
@@ -443,6 +443,7 @@ function readPage() {
     checks: read("#checks"), checksPass: document.querySelector("#checks")?.dataset.pass,
     integrity, integrityPass, integrityLines, title: read("h1"), count: read("#shown"), first: read("tbody tr th a"),
     tokenLinks, laneHeadings, snapshotHeading: read(".kpi h2"), tokenRows, tokenSearch,
+    projection: read(".projection"), projectionVisible: visible(".projection"),
     tokenDetail: read(".intro p:has(br) span"), tokenDetailVisible: visible(".intro p:has(br) span"),
     activeFilters: [...document.querySelectorAll("#active-filters .chip")].map(node => node.textContent),
     reset: document.querySelector("#active-filters a")?.getAttribute("href"),
@@ -522,7 +523,7 @@ function readPage() {
       const value = row.cells[2];
       return [row.dataset.slug, Number(row.cells[0].textContent), value.querySelector("b").textContent,
         row.nextElementSibling.querySelector(".equation").textContent, row.querySelector(".badge").textContent, watchlist.has(row.dataset.slug),
-        row.lastElementChild.querySelector("b")?.textContent, row.lastElementChild.innerText, read("[title='Issuer flag blocks Farm']", row)];
+        row.lastElementChild.querySelector("b")?.textContent, row.lastElementChild.innerText, read("[title='Issuer flag bars Farm']", row)];
     }),
     completeRows, incompleteNames, planHeadingFits, tableBottom, tableOverflow,
     fourteenthRowBottom: rows[13]?.nextElementSibling.getBoundingClientRect().bottom,
@@ -686,7 +687,7 @@ async function shoot(output, destination) {
   const watchDate = new Date(snapshot.as_of);
   watchDate.setUTCDate(watchDate.getUTCDate() + checkDays);
   const watchDay = watchDate.toISOString().slice(0, 10);
-  const review = `${watchDay} (snapshot + ${checkDays} d, weekly check)`;
+  const review = `${watchDay} (snapshot + ${checkDays} d, weekly)`;
   const waiting = `$0.00 · 0 min to wait. Review ${review}.`;
   for (const { slug, chains, plan } of rows) {
     const { name } = plan.chain;
@@ -726,7 +727,7 @@ async function shoot(output, destination) {
   const actionCounts = api.actionCounts(verdicts);
   const chance = value => `${(100 * value).toFixed(1)}%`;
   const threshold = (value, top = 1) => value == null || value > 1
-    ? "No break-even odds for this ticket" : `Break-even ${value > top ? "↑ " : ""}${chance(value)}`;
+    ? "Ticket cannot break even" : `Break-even ${value > top ? "↑ " : ""}${chance(value)}`;
   const needed = (value, q) => value == null || value > 1 ? `unreachable at ${chance(q)}` : `needs ${chance(value)} vs ${chance(q)}`;
   const gasLine = `${tx} tx × ${money(chain.gas)} on ${chain.name} = ${money(gas)}`;
   const oddsMetric = (key, metric) => odds.validation[key][metric]?.toFixed(3) ?? "—";
@@ -736,13 +737,13 @@ async function shoot(output, destination) {
     ...Object.entries(oddsLabels).map(([key, label]) =>
       [label, ...["auc", "tvl", "brier"].map(metric => oddsMetric(key, metric))])];
   const oddsCounts = `Holdout n · ${Object.keys(oddsLabels).map(key => odds.validation[key].n).join(" / ")}`;
-  const ageNote = "age → token odds: AUC " + ["loo", "family", "walk"].map(key => {
+  const ageNote = "AUC vs TVL-only " + ["loo", "family", "walk"].map(key => {
     const { auc, tvl } = odds.validation[key];
     const change = auc === null || tvl === null ? null : auc - tvl;
     const delta = change === null ? "—" : (change > 0 ? "+" : "") + displaySigns(change.toFixed(3));
     return `${delta} ${oddsLabels[key].toLowerCase()}`;
   }).join(", ");
-  const aucBasis = "Held-out ranking of recorded-token vs pre-token";
+  const aucBasis = "Held-out status";
   const likenessTest = `${aucBasis}. Walk-forward AUC ${auc("walk")}.`;
   const oddsTitle = horizon => `${horizon} d scenario odds`;
   const mult = miss => miss == null ? "—" : `${miss.toFixed(3)}×`;
@@ -767,17 +768,19 @@ async function shoot(output, destination) {
     return [scheme, tallies];
   }));
   const [foldCoverage, middleCoverage] = [coverageFor(0), coverageFor(2)];
+  const conditional = (row, horizon, day = row.ageDays ?? odds.fit.age) => {
+    const [intercept, tvl, growth, shape] = odds.fit.beta;
+    const hazard = age => Math.exp(intercept + tvl * row.rawSize + growth * Math.log1p(row.growth / 100))
+      * (age / api.rules.year) ** shape;
+    return -Math.expm1(-(hazard(day + horizon) - hazard(day)));
+  };
+  const projection = row => `90 d if tokenless · ${chance(conditional(row, 90))} · projection · not back-tested`;
   const verifyAgeGraph = (graph, row, { horizon, q, pStar }) => {
     const age = row.ageDays ?? odds.fit.age;
     const end = Math.max(1000, Math.ceil(age / 80) * 100);
     const days = [...new Set([...Array.from({ length: 41 }, (_, i) => 1 + (end - 1) * (i / 40) ** 2), age])]
       .sort((a, b) => a - b);
-    const [intercept, tvl, listingAge] = odds.fit.beta;
-    const score = day => {
-      const logit = intercept + row.rawSize * tvl + Math.log(day / api.rules.year) * listingAge;
-      return 1 / (1 + Math.exp(-Math.min(35, Math.max(-35, logit))));
-    };
-    const probabilities = days.map(day => Math.max(0, (score(day + horizon) - score(day)) / (1 - score(day))));
+    const probabilities = days.map(day => conditional(row, horizon, day));
     const top = Math.min(1, Math.ceil(220 * Math.max(.005, ...probabilities)) / 200);
     const x = day => (2 + 296 * (day - 1) / (end - 1)).toFixed(2);
     const y = chance => (92 - 84 * chance / top).toFixed(2);
@@ -785,7 +788,7 @@ async function shoot(output, destination) {
     const curve = days.map((day, i) => `${x(day)},${y(probabilities[i])}`).join(" ");
     return graph.visible && graph.height >= 100
       && graph.title === `${oddsTitle(horizon)} by days without a token`
-      && graph.caption === assumptions.timing
+      && graph.caption === projection(row) + assumptions.timing
       && graph.current === `${Math.round(age).toLocaleString("en-US")} d${row.ageDays == null ? " (median)" : ""} · ${chance(q)}`
       && graph.ticks.join() === [top, top / 2, 0].map(p => `${Number((p * 100).toFixed(2))}%`).join()
       && graph.grid === "M2 8H298M2 50H298M2 92H298"
@@ -831,10 +834,10 @@ async function shoot(output, destination) {
     }
     const rowProof = "ranks and values match board.json";
     const lanes = {
-      ranked: ["Pre-token · ranked", "No token evidence. Products/exchanges must be watchlisted."],
+      ranked: ["Pre-token · ranked", "Watchlist products/exchanges. No token evidence."],
       traded: ["Token trades · market cap", "Positive market cap."],
-      recorded: ["Token recorded · no cap", "CoinGecko ID or symbol, no positive cap."],
-      setAside: ["Set aside · products/exchanges", "Product/exchange category or name, no token evidence, off watchlist."]
+      recorded: ["Token recorded · no cap", "CoinGecko ID or symbol, no cap."],
+      setAside: ["Set aside · products/exchanges", "Tokenless product/exchange by name/category, off watchlist."]
     };
     const reasonNames = {
       cap: "Positive market cap", id: "Token ID or symbol recorded", product: "Wrapped, staked or bridged product",
@@ -885,12 +888,16 @@ async function shoot(output, destination) {
       if (page.hash.startsWith("#detail/")) {
         const p = modelBySlug.get(decodeURIComponent(page.hash.slice(8)));
         const reason = p.reason === "watch" ? `watchlist exception — kept despite ${p.nameRule || p.category}`
-          : `no CoinGecko ID, token symbol or ${p.mcap_usd == null ? "" : "positive "}market cap in the snapshot`;
+          : `no CoinGecko ID, symbol or ${p.mcap_usd == null ? "" : "positive "}market cap in snapshot`;
+        if (!info.projectionVisible
+          || info.projection !== projection(p)) {
+          throw new Error(`${name}: 90-day conditional projection differs or clips.`);
+        }
         if (info.tokenDetail !== `Token screen · ${lanes[p.status][0]} · ${reason}`) {
           throw new Error(`${name}: detail token lane or reason differs.`);
         }
       }
-      if (info.ageVisible !== page.hash.startsWith("#detail/") || (!info.ageVisible && info.familyCoverage)) {
+      if (info.ageVisible !== page.hash.startsWith("#detail/") || (!info.ageVisible && (info.familyCoverage || info.projection))) {
         throw new Error(`${name}: age chart and family coverage belong only on the detail page.`);
       }
       if (info.width !== width || info.height !== (page.viewHeight ?? height) || info.dpr !== 1) {
@@ -946,7 +953,7 @@ async function shoot(output, destination) {
           const outcome = miss !== null && miss >= flat ? "Flat ratio ties or wins." : "";
           return info.heldOut?.includes(`${label}${mult(miss)} / ${mult(flat)}${outcome}`);
         })
-        || !info.coverageVisible || info.coverage !== coverage || info.nested !== "Form and weight chosen on training rows"
+        || !info.coverageVisible || info.coverage !== coverage || info.nested !== "Training rows select form and weight"
         || info.termHeading !== termHeading
         || info.ageNote !== ageNote
         || JSON.stringify(info.termColumns) !== JSON.stringify(termColumns)
@@ -958,8 +965,8 @@ async function shoot(output, destination) {
           throw new Error(`The full board did not render with 14 complete rows in view (${info.completeRows}; row 14 ends at ${info.fourteenthRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
         }
         if (!info.termsVisible) throw new Error("The four paired term results must fit inside the validation card.");
-        if (info.screenNote !== "First match: cap > 0 → traded, CoinGecko ID or symbol → recorded, off-watchlist product/exchange → set aside, else ranked."
-          || info.chainNote !== "Plan uses the cheapest priced listed chain.") {
+        if (info.screenNote !== "First match: cap > 0 → traded, ID/symbol → recorded, unwatchlisted product/exchange → set aside, else ranked."
+          || info.chainNote !== "Cheapest priced chain.") {
           throw new Error("The token-screen order or chain-route note differs from the board rules.");
         }
         if (!info.coverageSingleLine) throw new Error("The held-out range coverage must fit on one line.");
@@ -969,6 +976,7 @@ async function shoot(output, destination) {
       }
       if (["1-board.jpg", "3-filtered.jpg"].includes(name)) {
         if (!info.oddsVisible || !info.oddsCard?.startsWith("Token-status odds")
+          || !info.oddsCard.includes("Λ(a) = (a/λ)^k · e^(β·x)")
           || !info.oddsCard.includes(aucBasis) || !info.oddsCard.includes(oddsCounts)
           || JSON.stringify(info.oddsRows) !== JSON.stringify(oddsRows)) {
           throw new Error(`${name}: odds card differs or clips the Brier column.`);
@@ -1016,7 +1024,7 @@ async function shoot(output, destination) {
         const row = modelBySlug.get(slug);
         const { name: protocol, plan, score, flags, family } = row;
         const site = [row.website || row.url].find(value => /^https?:\/\/\S+$/i.test(value));
-        const venue = `Entry asset is ${plan.asset} · ${site ?? "verify the official venue URL first ($0 committed)"}`;
+        const venue = `Entry asset is ${plan.asset} · ${site ?? "verify official URL ($0 committed)"}`;
         const rate = ["Vault", "Lending", "Staking", "RWA"].includes(family) ? 1 : 4;
         const hourly = api.rules.hourlyUsd;
         if (!info.decisionVisible || !info.quotePass || info.quotes.length !== 10 || info.route !== plan.route
@@ -1035,7 +1043,7 @@ async function shoot(output, destination) {
         }
         const payoff = `Farm payoff cap ${compact(plan.grossCap)} · Farm gate (${flags.join(" · ") || "no flags"})`;
         const listingAge = row.ageDays == null ? "median age" : `${Math.round(row.ageDays).toLocaleString("en-US")} d listed`;
-        const statusBasis = `${api.forms[value.form]} · Token-likeness uses TVL and listing age (${listingAge}).`;
+        const statusBasis = `${api.forms[value.form]} · Token-likeness: TVL, growth, age (${listingAge}).`;
         if (!showsValue(info.equation, score, info.amount, row) || !info.sourcesVisible || !info.equationVisible
           || info.sources[0] !== statusBasis
           || info.sources[1] !== `Status = 1 − ${value.weight} × (1 − token-likeness).`
@@ -1056,7 +1064,7 @@ async function shoot(output, destination) {
           const flips = extremes.flatMap(({ verdict }, i) => verdict === plan.verdict ? [] :
             [`flips to ${actionNames[verdict]} at ${i ? "high" : "low"} end`]);
           const expected = `Expected net ${extremes.map(plan => signedMoney(plan.net)).join(" / ")} · `
-            + (flips.join(" · ") || `same action at both ends of ${rangeLabel}`);
+            + (flips.join(" · ") || `same action at both ${rangeLabel} ends`);
           if (info.edgePlans !== expected) throw new Error(`${name}: the valuation range verdict differs from the plan.`);
         }
         const stresses = plan.capital ? Object.values(plan.stress).map(({ verdict, net }, i) =>
@@ -1087,7 +1095,7 @@ async function shoot(output, destination) {
           }
           if (state.decision.join("\n") !== expected.join("\n")
             || state.headline !== actionLine(plan)
-            || state.editedAction !== (edited ? `With edited inputs · ${actionLine(action)}` : undefined)
+            || state.editedAction !== (edited ? `Edited inputs · ${actionLine(action)}` : undefined)
             || state.watchTerms !== (action.trial ? watchTerms(action).join("\n") : undefined)
             || state.conditional !== (action.trial
               ? `Conditional ticket · ${plan.ticketFor(capital)} · ${horizon} d`
@@ -1099,7 +1107,7 @@ async function shoot(output, destination) {
             || state.gas !== `${gasLabel} on ${chain.name} = ${money(gas)}`
             || state.halfChance !== `Halved ${oddsTitle(horizon)} (${chance(q / 2)}) · ${signedMoney(half.net)} · ${actionNames[half.verdict]}`
             || state.context.join() !== info.quotes[0].context.join()
-            || state.context.filter(Boolean).some(text => !text.includes("snapshot defaults"))) {
+            || state.context.filter(Boolean).some(text => !text.includes(" · defaults"))) {
             const { age, context, ...readouts } = state;
             throw new Error(`${name}: inconsistent quote at ${horizon} d. ${JSON.stringify({
               readouts, expected, action: actionLine(action), watch: action.trial && watchTerms(action),
@@ -1146,7 +1154,7 @@ async function shoot(output, destination) {
         || !info.steps[1].startsWith(`Enter only if ${upshift.plan.trigger.rule}.`)
         || !info.steps[3].includes("put in $80 USDC and withdraw it")
         || !info.steps[4].startsWith("If entry trigger is met and rehearsal passes")
-        || !info.steps.at(-1).includes(`the model assumes sale at ~${money(Math.round(upshift.launchCap)).replace(/\.\d{2}$/, "")} implied circulating cap`)
+        || !info.steps.at(-1).includes(`assume sale at ~${money(Math.round(upshift.launchCap)).replace(/\.\d{2}$/, "")} implied circulating cap`)
         || !info.payVisible || !info.pay?.includes(`What would make it pay · ${chain.name} ·`))) {
         const { quotes, ...detail } = info;
         throw new Error(`Upshift detail checks failed: ${JSON.stringify(detail)}`);

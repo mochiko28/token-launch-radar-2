@@ -14,7 +14,7 @@ h1{font:700 clamp(2.4rem,4vw,3.9rem)/1 FreeSerif,serif;letter-spacing:-.035em}
 h2{font-size:1.14rem;line-height:1.25}
 .frame{width:min(1376px,95%);margin:auto}
 body>header{background:var(--ink);color:var(--sheet);border-bottom:2px solid var(--gold)}
-.chip,.panel,dialog,.dialog-top,:is(.filters,.quotes) :is(input,select){background:var(--sheet)}
+.chip,.panel,dialog,.dialog-top{background:var(--sheet)}
 .brand,.mast,.bar,.dialog-top,#active-filters{display:flex;align-items:center}
 .intro,.integrity,nav,.age div,.validation{display:flex}
 .mast{min-height:56px;gap:32px}
@@ -70,7 +70,7 @@ small,.sources,#plans,.back,.kpi,.chip,.term-tests{font-size:.8rem}
 .filters>small{grid-column:1/-1}
 :is(.filters,.quotes){
 	label{font-size:.75rem;font-weight:700}
-	input,select{width:100%;height:34px;padding:4px 8px;border:var(--line)}
+	input,select{width:100%;height:34px;padding:4px 8px;border:var(--line);background:var(--sheet)}
 }
 .scroll{overflow:auto}
 #active-filters,.quotes{gap:6px}

@@ -57,6 +57,8 @@ function compactDashboard(dir: string) {
   write("model.js", source => source.replace(/^if\(typeof module==="object"\) module\.exports=[\s\S]*$/m, ""));
   // Keep statement boundaries and the unindented template data intact.
   for (const file of ["app.js", "model.js"]) write(file, source => source
+    .replace(/^\t*\/\/[^\n]*\n/gm, "")
+    .replace(/(?<=>)\n(?=<)/g, "")
     .replace(/(?<=[({[,]|=>)\n\t+|\n\t*(?=[\]})])/g, "")
     .replace(/(?<=[?:])\n\t+|\n\t+(?=&&|\|\||\.(?:map|sort|filter)\()/g, "")
     .replace(/^\t+|\n(?=\n)/gm, "").trimEnd());

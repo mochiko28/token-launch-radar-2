@@ -208,7 +208,7 @@ function replayChecks(model) {
           const miss = Math.exp((errors[Math.floor(middle)] + errors[Math.ceil(middle)]) / 2);
           return [scheme, miss - headline[scheme].miss];
         }));
-        const decision = term === "age" ? "kept · time without a token required"
+        const decision = term === "age" ? "kept · tokenless time required"
           : term === "issuer" ? `dropped · ${Object.values(deltas).some(Boolean) ? "held-out effect" : "no held-out effect"} (${flagged.walk} date / ${flagged.family} family flagged peers)`
             : Object.values(deltas).every(delta => delta > 0) ? "kept · both splits" : "kept by design";
         require(eq(deltas, paired[term].deltas) && decision === paired[term].decision, `${term}: delta or decision differs`);
@@ -217,8 +217,8 @@ function replayChecks(model) {
     checked("held_out_odds_replay", () => {
       for (const [split, folds] of Object.entries(api.oddsSplits(recs.filter(api.screened)))) {
         const predictions = folds.flatMap(([train, test]) => {
-          const full = api.fitOdds(train), tvl = api.fitOdds(train, ["age"]);
-          require(!tvl.useAge && tvl.useTvl, "TVL baseline uses another feature");
+          const full = api.fitOdds(train), tvl = api.fitOdds(train, [], true);
+          require(eq(tvl.dropped, ["growth", "age"]), "TVL baseline uses another feature");
           return test.map(peer => [peer.recorded, api.oddsAt(full, peer), api.oddsAt(tvl, peer)]);
         });
         const positives = predictions.filter(([recorded]) => recorded);
@@ -235,8 +235,8 @@ function replayChecks(model) {
           tvl: auc(2)
         };
         require(eq(odds.validation[split], replay), `${split}: odds metrics differ`);
-        const ageLift = replay.auc === null || replay.tvl === null ? null : replay.auc - replay.tvl;
-        require(api.ageLift(odds.validation[split]) === ageLift, `${split}: age AUC change differs`);
+        const oddsLift = replay.auc === null || replay.tvl === null ? null : replay.auc - replay.tvl;
+        require(api.oddsLift(odds.validation[split]) === oddsLift, `${split}: AUC change differs`);
       }
     }),
     checked("shipped_band_replay", () => {
@@ -250,7 +250,9 @@ function replayChecks(model) {
     }),
     checked("watch_conditional_entry", () => {
       require(plans.filter(p => p.verdict === "SKIP").every(p =>
-        p.steps.slice(2).every(([, body]) => /^If (entry trigger is met|position )/.test(body))),
+        p.steps.slice(2).every(([label, body]) => label === "Sale assumption"
+          ? body.startsWith("If eligible, assume sale at ")
+          : /^If (entry trigger is met|position )/.test(body))),
         "Watch checklist enables entry before the trigger");
     }),
     checked("hands_on_total_replay", () => {
