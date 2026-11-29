@@ -309,12 +309,21 @@ function replayChecks(model) {
     }),
     checked("capital_cost_replay", () => {
       const { riskFreeRate, year, stressCost } = api.rules;
-      for (const { family, plan } of rows) {
+      const yieldCategories = new Set(["Lending", "Uncollateralized Lending", "Liquid Staking", "Staking Pool",
+        "Restaking", "Liquid Restaking", "RWA", "Yield", "Yield Aggregator", "Risk Curators", "Onchain Capital Allocator"]);
+      for (const { category, plan } of rows) {
         const { capital, horizon } = plan.trial ?? plan;
         const quote = { ...plan.quote, lockup: horizon + 20, delay: 5 };
         const priced = api.priceFarm(plan, capital, { horizon, quote, cost: stressCost });
-        const netRate = ["Vault", "Lending", "Staking", "RWA"].includes(family) ? 0.01 : 0.04;
-        require(Math.abs(riskFreeRate - plan.baseYield - netRate) < 1e-8, `${family}: unexpected net capital rate`);
+        const netRate = yieldCategories.has(category) ? 0.01 : 0.04;
+        require(Math.abs(riskFreeRate - plan.baseYield - netRate) < 1e-8, `${category}: unexpected net capital rate`);
+        if (category === "Indexes") {
+          const step = label => plan.steps.find(([name]) => name === label)[1];
+          require(step("Entry").includes(`on ${plan.chain.name}, buy `)
+            && step("Entry").includes("index token") && step("Exit").includes("sell or redeem the index token")
+            && step("Rehearse").includes("test a buy and sale with")
+            && step("Claim").includes("claim incentive tokens"), "Index checklist does not match the index position");
+        }
         const carry = capital * netRate * (horizon + 25) / year * stressCost;
         require(Math.abs(priced.carry - carry) < 1e-8, "Net capital cost differs for delayed exit under stress");
       }

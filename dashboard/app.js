@@ -136,7 +136,7 @@ function plans(st,rows){
 	const best=rows.filter(p=>p.plan.capital).sort((a,b)=>byNet(a.plan,b.plan)).slice(0,5),
 		span=value=>`<span>${value}</span>`,
 		firstFarm=ranked.find(p=>isFarm(p.plan)),
-		caption=firstFarm&&ranked[0].plan.trial&&rows.includes(ranked[0])
+		caption=firstFarm?.rank>1&&rows.includes(ranked[0])
 			?`<p class=plan-caption>Farms start at rank ${firstFarm.rank}.`:""
 	return inset("Top plans by net "+small(tallyOf(byGrade(plansOf(rows)))),
 		caption+(html(best,p=>{
@@ -262,8 +262,6 @@ const fields=[
 	["entryGas","Entry gas $"],["exitGas","Exit gas $"],["slippage","Slippage %",100],
 	["delay","Exit delay (d)",36500],["lockup","Lockup days",36500]
 ],
-	cashBasis=pct(riskFreeRate,0)+" cash",yieldNote=pct(baseYield,0)+" assumed vault yield",
-	carryBasis=cashBasis+" − "+yieldNote,
 	planLine=p=>firstAction(p)+(p.trial?"":` · ${netTitle} ${net(p)} · ${yearly(p)} over ${cashBasis} (${p.baseYield?yieldNote:"0% assumed yield"})`)
 function shortest(n,fits){
 	let d=0,s=n.toFixed(d)
@@ -436,7 +434,7 @@ function render(){
 }
 
 check.title=html(checks,c=>mark(c.pass)+c.name,"\n")
-put(".drawer",`<ul>${html(notes,(s,i)=>"<li>"+(i===1?`1%/yr (${carryBasis}) for vaults/lending/staking/RWA. 4%/yr otherwise. Watch APR is extra.`:s))}</ul>`)
+put(".drawer",`<ul>${html(notes,s=>"<li>"+s)}</ul>`)
 el("#open").onclick=()=>el("#assumptions").showModal()
 view.oninput=({target})=>{
 	if(target.id==="search"){

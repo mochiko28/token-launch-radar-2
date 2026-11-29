@@ -70,20 +70,21 @@ ZIGChain||||ZIG`,[NaN,1.5,12]),
 		peerCount:3,categoryGap:1,familyGap:.45
 	},
 	{hourlyUsd,refTvl,haircut,year,claimTx,claimMins,riskFreeRate,depositorShare,farmRatio,tickets,tvlShare,exitTvlShare,weeklyMins,testUsd,horizons,checkDays}=rules,
-	baseYield=.03,baseYieldFor=family=>["Vault","Lending","Staking","RWA"].includes(family)?baseYield:0,
+	{routePlays,carryYieldCategories,rehearsals}=typeof module==="object"?require("../farm-routes.js"):LaunchRadarData.routeOverrides,
+	baseYield=.03,baseYieldFor=category=>carryYieldCategories.includes(category)?baseYield:0,
 	// Family | setup tx | slippage bps | entry minutes | entry | instructions | checks | categories
 	methods=parse(3,`
 Lending|3|4|9|supply|to deepest stablecoin market. If borrowing, <30% LTV|utilization, LTV|Lending|Uncollateralized Lending|Collateral Markets|Collateral Management
-Vault|3|12|12|deposit|in liquid vault. Hold shares|share price, exits|Yield|Farm|Indexes|Options Vault|CeDeFi
+Vault|3|12|12|enter|if eligible|exits|Yield|Farm|Indexes|Options Vault|CeDeFi
 LP|4|30|14|pair|in deepest pool. Stay in range|depth, range|Dexs
 Perps|4|25|14|post|as margin. 1 unlevered min-size round trip/wk if needed|fills, margin|Derivatives|Synthetics|Options|Interest Rate Derivatives
-Staking|3|12|11|stake|in pool. Hold receipt|slashing, unbonding|Liquid Staking|Staking Pool|Token Locker|Governance Incentives
-RWA|3|25|16|subscribe with|in KYC fund with open redemptions|NAV, redemption dates|RWA
+Staking|3|12|11|stake|in eligible pool|slashing, unbonding|Liquid Staking|Staking Pool|Token Locker|Governance Incentives
+RWA|3|25|16|subscribe with|in eligible product with open redemptions|NAV, redemption dates|RWA
 Stablecoin|4|18|13|supply|to deepest reserve|peg, liquidity|Algo-Stables|Dual-Token Stablecoin|Stablecoin Issuer|Reserve Currency
 Network|3|15|13|deposit|and verify settlement|return liquidity|Chain|Payments|Decentralized BTC|Anchor BTC|Cross Chain Bridge
 Insurance|3|25|14|supply|to underwriting pool|claims, exit queue|Insurance
 Other|3|20|13|deposit|in the rewards product|eligible balance`),
-	plays=parse(0,typeof module==="object"?require("../farm-routes.js"):LaunchRadarData.routeOverrides),
+	plays=parse(0,routePlays),
 	{abs,ceil,exp,expm1,floor,log,log1p,max,min,round,sqrt}=Math,
 	dict=(ks,read)=>object(ks.map(k=>[k,read(k)])),unique=items=>[...new Set(items)],
 	same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),
@@ -544,7 +545,7 @@ function farmPlan(p,review,curve,exitCut){
 		{verifyMinutes:verify,exitMins}=rules,
 		prep=rules.routeMins+rules.testMinutes,slippage=bps/100,
 		quote={entryGas:gas*(actions-1),exitGas:gas,slippage,delay:0,lockup:0},
-		fp={chain,quote,baseYield:baseYieldFor(family),probeGas:gas*actions,chances:dict(horizons,h=>launch(curve,p,h)),
+		fp={chain,quote,baseYield:baseYieldFor(cat),probeGas:gas*actions,chances:dict(horizons,h=>launch(curve,p,h)),
 			rivalTvl:tvl*tvlShare,grossCap:p.launchCap*p.issuer,
 			prepMins:verify+prep+entryMin,exitMins,flagged:!!p.flags.length},
 		result=chooseFarm(fp),price=priced(result),
@@ -567,13 +568,13 @@ function farmPlan(p,review,curve,exitCut){
 			trigger?`${noFee} to wait. Review ${reviewLine(review)}.`:`${costLine(price)} · ${handsOn(price)} (${workSplit(price)} + ${claimMins} claim & sell)`],
 		["Verify",`${trigger?gate+", confirm":"Confirm"} ${protocol} venue, rewards, assets, KYC, caps and withdrawals. Wait if unverified or ineligible.`,stepFee(verify,verifyCost)],
 		["Fund",`${gate} and venue verified, ${name==="Ethereum"?"withdraw from exchange to Ethereum":`bridge from Ethereum to ${name}`}.`,stepFee(fundWait,fundCost)+" wait"],
-		["Rehearse",`Once funded, deposit and withdraw ${ticket(testUsd)}. Stop on failure or delay.`,stepFee(prep,probeCost)],
+		["Rehearse",`Once funded, ${hasOwn(rehearsals,cat)?rehearsals[cat]:rehearsals.default} ${ticket(testUsd)}. Stop on failure or delay.`,stepFee(prep,probeCost)],
 		["Entry",`${gate} and rehearsal passes on ${name}, ${verb} ${ticket(cap)} ${entry}.`,
 			`${stepFee(entryMin,entryCost)} + capital cost ${cash(cents(price.carry))} over ${price.hold} d`],
 		["Monitor",`${opens}, log points, TVL, ${monitor} weekly.`,stepFee(price.checkMins,monitorCost)],
-		["Exit",`${opens} on ${name}, exit on ${exits.join(", or ")}.`,stepFee(exitMins,exitCost)],
-		["Claim",`If eligible, submit ${txPerStep} claim tx on ${name}.`,stepFee(claimTime,claim)],
-		["Sell",`If claimed, sell in the deepest available pool on ${name} (${txPerStep} tx, ${pct(slippage/100)} slippage at assumed cap).`,stepFee(claimTime,cents(price.claimCost)-claim)]
+		["Exit",`${opens} on ${name}, ${cat==="Indexes"?"sell or redeem the index token":"exit"} on ${exits.join(", or ")}.`,stepFee(exitMins,exitCost)],
+		["Claim",`If eligible, claim incentive tokens on ${name} (${txPerStep} tx).`,stepFee(claimTime,claim)],
+		["Sell",`If claimed, sell rewards in the deepest pool on ${name} (${txPerStep} tx, ${pct(slippage/100)} slippage at assumed cap).`,stepFee(claimTime,cents(price.claimCost)-claim)]
 	]
 	if(trigger) steps.splice(1,0,["Entry trigger",`Enter only if ${trigger.rule}.`,noFee])
 	const stress=dict(stressIds,k=>trigger?result:priceFarm(fp,cap,{horizon:h,...stresses[k]}))
@@ -641,9 +642,9 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 			const {horizon,q}=priced(p.plan),{age,points}=series(curve,p,horizon)
 			return points.some(([d,s])=>d===age&&s===q)
 		}),
-		"farm outcomes replay":rs.every(({family,plan},i)=>{
+		"farm outcomes replay":rs.every(({category,plan},i)=>{
 			const {capital,horizon}=prices[i],quote=priceFarm(plan,capital,{horizon})
-			return plan.baseYield===baseYieldFor(family)&&pairs(quote).every(([k,v])=>k==="verdict"||v===prices[i][k])
+			return plan.baseYield===baseYieldFor(category)&&pairs(quote).every(([k,v])=>k==="verdict"||v===prices[i][k])
 		}),
 		"actions and reviews":plans.every((p,i)=>{
 			const next=chooseFarm(p),review=p.trigger?.review
@@ -694,8 +695,10 @@ const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or 
 	statuses=unique(vals(reasons).map(r=>r[0])),
 	countBy=(rs,ks,field)=>dict(ks,k=>count(rs,p=>p[field]===k)),
 	timing="Fixed TVL/growth, no launch dates.",
+	cashBasis=pct(riskFreeRate,0)+" cash",yieldNote=pct(baseYield,0)+" assumed base yield",
+	carryBasis=cashBasis+" − "+yieldNote,
 	assumptions={timing,notes:[`Farm ≥ ${farmRatio}× cost, no flags. Test net ≥ $0 up to ${whole(tickets.at(-2))}. Otherwise Watch.`,
-		`Capital ${pct(riskFreeRate,0)}/yr. Yield ${pct(baseYield,0)} in vaults/lending/staking/RWA only. Watch APR is extra.`,
+		`1%/yr (${carryBasis}) for ${carryYieldCategories.join(", ")}. 4%/yr otherwise. Watch APR is extra.`,
 		`Depositors ${pct(depositorShare,0)} · rival TVL ${pct(tvlShare,0)}.`,
 		`Issuer flag ⚑ cuts value and farm reward by ${pct(1-haircut,0)} (×${haircut}).`,
 		"Excludes tax and price moves."]}

@@ -763,6 +763,9 @@ async function shoot(output, destination) {
     { ...shots[0], name: "board-1200", viewWidth: 1200, probeOnly: true },
     { ...shots[0], name: "board-1439", viewWidth: 1439, probeOnly: true },
     { ...shots[3], name: "filtered-1200", viewWidth: 1200, probeOnly: true },
+    ...rows.filter(row => row.category === "Indexes").slice(0, 1).map(({ slug }) => ({
+      name: "index-detail", hash: `#detail/${encodeURIComponent(slug)}`, viewHeight: detailHeight, probeOnly: true
+    })),
     { name: "mezzanine", hash: "#detail/mezzanine", viewHeight: detailHeight, probeOnly: true },
     { name: "alphagrowth", hash: "#detail/alphagrowth", viewHeight: detailHeight, probeOnly: true },
     { name: "liquid-collective", hash: "#detail/liquid-collective", viewHeight: detailHeight, probeOnly: true },
@@ -793,13 +796,14 @@ async function shoot(output, destination) {
   const watchDay = watchDate.toISOString().slice(0, 10);
   const review = `${watchDay} (snapshot + ${checkDays} d, weekly)`;
   const waiting = `$0.00 · 0 min to wait. Review ${review}.`;
-  for (const { slug, chains, plan } of rows) {
+  for (const { slug, chains, category, plan } of rows) {
     const { name } = plan.chain;
     const steps = boardBySlug.get(slug).farm_steps;
     const chainCount = new Set(chains).size;
     const route = chainCount > 1 ? `cheapest of ${chainCount} listed` : "only listed chain";
+    const exit = category === "Indexes" ? "sell or redeem the index token" : "exit";
     if (!chains.includes(name) || !steps[0].includes(`Plan route: ${name} (${route})`)
-      || !steps.some(step => step.includes(name === "Ethereum" ? "withdraw from exchange to Ethereum." : `bridge from Ethereum to ${name}.`)) || !steps.some(step => step.includes(`position opens on ${name}, exit`))
+      || !steps.some(step => step.includes(name === "Ethereum" ? "withdraw from exchange to Ethereum." : `bridge from Ethereum to ${name}.`)) || !steps.some(step => step.includes(`position opens on ${name}, ${exit}`))
       || JSON.stringify(steps) !== JSON.stringify(plan.steps.map(([label, body, terms]) => [body, label === "Verify" && plan.site, terms].filter(Boolean).join(" ")))
       || steps[0].endsWith(waiting) !== !!plan.trigger) {
       throw new Error(`${slug}: checklist differs from priced chain ${name}.`);
@@ -822,7 +826,7 @@ async function shoot(output, destination) {
   const partCost = value => money(cents(value) / 100);
   const totalCost = p => `${money(displayCost(p))} total (gas ${partCost(p.gas)} + funding ${partCost(p.funding)} + slippage ${partCost(p.slip)} + time ${partCost(p.labor)} + capital cost ${partCost(p.carry)})`;
   const cashBasis = `${100 * api.rules.riskFreeRate}% cash`;
-  const yieldNote = "3% assumed vault yield";
+  const yieldNote = "3% assumed base yield";
   const carryBasis = `${cashBasis} − ${yieldNote}`;
   const actionLine = p => api.firstAction(p) + (p.trial ? "" : ` · Expected net ${signedMoney(planNet(p))} · ${yearlyNet(p)} over ${cashBasis} (${p.baseYield ? yieldNote : "0% assumed yield"})`);
   const aprBasis = trial => {
@@ -1167,7 +1171,7 @@ async function shoot(output, destination) {
       if (info.farms) {
         const visibleRows = info.rows.map(([slug]) => modelBySlug.get(slug));
         const firstFarm = rows.find(row => row.plan.verdict === "FARM");
-        const caption = firstFarm && rows[0].plan.verdict === "SKIP" && visibleRows.includes(rows[0])
+        const caption = firstFarm?.rank > 1 && visibleRows.includes(rows[0])
           ? `Farms start at rank ${firstFarm.rank}.`
           : undefined;
         const scopedCounts = api.actionCounts(Object.fromEntries(Object.keys(actionNames).map(key =>
@@ -1198,7 +1202,7 @@ async function shoot(output, destination) {
           ?? (snapshot.source?.startsWith("DefiLlama ")
             ? `https://defillama.com/protocol/${encodeURIComponent(slug)}` : undefined);
         const venue = `Entry asset is ${plan.asset}`;
-        const rate = ["Vault", "Lending", "Staking", "RWA"].includes(family) ? 1 : 4;
+        const rate = Math.round(100 * (api.rules.riskFreeRate - plan.baseYield));
         const hourly = api.rules.hourlyUsd;
         if (!info.decisionVisible || !info.quotePass || info.quotes.length !== 10 || info.route !== plan.route
           || info.summary !== actionLine(plan)
@@ -1314,7 +1318,7 @@ async function shoot(output, destination) {
             `${oddsTitle(horizon)} ${quoteChance(result)} · Token outcome ${signedMoney(drop - claimCost - cost)}`,
             `No-token outcome ${signedMoney(-cost)}`,
             totalCost(result),
-            `${totalTime(result)} · net capital cost at ${rate}%/yr${rate === 1 ? ` (${carryBasis})` : ""} for ${hold} d`,
+            `${totalTime(result)} · net capital cost at ${rate}%/yr${plan.baseYield ? ` (${carryBasis})` : ""} for ${hold} d`,
             `${threshold(result, pStar)} · ${actionNames[verdict]}`,
             `${action.trial ? "Net before extra cash reward" : "Expected net"} ${signedMoney(planNet(result))} = launch odds × token outcome + (1 − odds) × no-token outcome.`
           ];
@@ -1369,7 +1373,7 @@ async function shoot(output, destination) {
           throw new Error("Model range coverage differs from the held-out residuals.");
         }
         if (JSON.stringify(info.bandRows) !== JSON.stringify(bandRows)) throw new Error("Range coverage differs from the outer tests.");
-        const notes = assumptions.notes.with(1, `1%/yr (${carryBasis}) for vaults/lending/staking/RWA. 4%/yr otherwise. Watch APR is extra.`);
+        const { notes } = assumptions;
         if (!notes.every(note => info.assumptions?.includes(note))) throw new Error("Missing farm or issuer rules in Assumptions.");
         if (info.assumptionTables.length) {
           throw new Error("Assumptions unexpectedly include a quote table.");
