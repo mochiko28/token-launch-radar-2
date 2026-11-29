@@ -391,6 +391,7 @@ function readPage() {
       halfChance: halfOdds(),
       age: {
         title: read(".age h3"), caption: read(".age figcaption"),
+        axis: read(".plot + div"),
         ticks: [...graph.querySelectorAll(".ticks small")].map(tick => tick.textContent),
         current: read(".age b"), threshold: graph.querySelector("b").nextSibling.textContent.trim(),
         height: graph.querySelector("svg").getBoundingClientRect().height, visible: visible(".age"),
@@ -498,6 +499,7 @@ function readPage() {
     farmCosts: railCards.map(([,, cost]) => cost),
     farmNets: [...document.querySelectorAll(".plans .pos")].map(line => line.textContent),
     labels, steps, venue, venueHref,
+    fees: stepItems.map(li => li.querySelector("small").textContent),
     gas: document.querySelector(".decision + p")?.innerText.replace("\n", " · "), gasVisible: visible(".decision + p"),
     planVisible: visible(".steps"),
     quoteVisible: visible(form?.closest("section")), quotePass, quotes,
@@ -526,7 +528,6 @@ function readPage() {
     chainNote: read(".filters > small"),
     oddsCard: document.querySelector(".kpi:nth-child(3)")?.innerText.trim(),
     oddsHeading: read("#sort-odds"),
-    oddsTooltip: document.querySelector("#sort-odds")?.closest("th").title,
     oddsRows: [...document.querySelectorAll(".odds tr")].map(row => [...row.cells].map(cell => cell.textContent)),
     looLabel: document.querySelector(".odds abbr")?.title,
     oddsVisible: [...document.querySelectorAll(".odds :is(th,td)")].every(cell =>
@@ -583,7 +584,7 @@ function readPage() {
       const value = row.cells[2];
       return [row.dataset.slug, Number(row.cells[0].textContent), value.querySelector("b").textContent,
         row.nextElementSibling.querySelector(".equation").textContent, row.querySelector(".badge").textContent, watchlist.has(row.dataset.slug),
-        boardNet(row.lastElementChild), row.lastElementChild.innerText, read("[title='Issuer flag: lower value, no Farm']", row), row.cells[6].textContent];
+        boardNet(row.lastElementChild), row.lastElementChild.innerText, [...row.cells[1].querySelectorAll("small")].find(node => node.textContent === "⚑")?.textContent, row.cells[6].textContent];
     }),
     clippedRow: rows.some(row => {
       const bottom = Math.min(tableBottom, innerHeight);
@@ -826,7 +827,7 @@ async function shoot(output, destination) {
   const partCost = value => money(cents(value) / 100);
   const totalCost = p => `${money(displayCost(p))} total (gas ${partCost(p.gas)} + funding ${partCost(p.funding)} + slippage ${partCost(p.slip)} + time ${partCost(p.labor)} + capital cost ${partCost(p.carry)})`;
   const cashBasis = `${100 * api.rules.riskFreeRate}% cash`;
-  const yieldNote = "3% assumed base yield";
+  const yieldNote = `${Math.max(...rows.map(row => row.plan.baseYield)) * 100}% assumed base yield`;
   const carryBasis = `${cashBasis} − ${yieldNote}`;
   const actionLine = p => api.firstAction(p) + (p.trial ? "" : ` · Expected net ${signedMoney(planNet(p))} · ${yearlyNet(p)} over ${cashBasis} (${p.baseYield ? yieldNote : "0% assumed yield"})`);
   const aprBasis = trial => {
@@ -843,8 +844,14 @@ async function shoot(output, destination) {
     api.rules.horizons.map(horizon => api.priceFarm(plan, capital, { horizon })))
     .reduce((cheapest, ticket) => ticket.cost < cheapest.cost ? ticket : cheapest);
   const watchNext = p => `Check ≥${watchMinimum(p)} · $0.00 · ${watchCheckMins} min · review ${review}`;
-  const detailSteps = (slug, plan) => boardBySlug.get(slug).farm_steps.map((step, i) =>
-    displayStep(!i && plan.trigger ? step.replace(waiting, watchNext(plan)) : step));
+  const detailSteps = (slug, plan) => boardBySlug.get(slug).farm_steps.map((step, i) => {
+    if (i) return displayStep(step);
+    const active = plan.mins - api.rules.claimMins;
+    const summary = `${money(displayCost(plan))} · ${active} min hands-on up front + ${partCost(plan.claimCost)} · ${api.rules.claimMins} min claim & sell from reward`;
+    return displayStep(plan.trigger ? step.replace(waiting, watchNext(plan)) : step.replace(
+      `${totalCost(plan)} · ${plan.mins} min hands-on (${plan.prepMins} setup + ${plan.exitMins} exit + ${plan.checkMins} checking + ${api.rules.claimMins} claim & sell)`,
+      summary));
+  });
   const actionCounts = api.actionCounts(verdicts);
   const chance = (value, digits = 1) => `${(100 * value).toFixed(digits)}%`;
   const quoteChance = (plan, value = plan.q) => chance(value,
@@ -904,7 +911,7 @@ async function shoot(output, destination) {
   };
   const ageText = row => `${Math.round(row.ageDays ?? odds.fit.age).toLocaleString("en-US")} d${row.ageDays == null ? " (median)" : ""}`;
   const projection = row => `90 d launch odds if tokenless · ${chance(conditional(row, 90))}`;
-  const chartValidation = `Held-out date AUC ${oddsMetric("walk", "auc")} on recorded token status · Brier ${oddsMetric("walk", "brier")}`;
+  const chartValidation = `Recorded token status · held-out date AUC ${oddsMetric("walk", "auc")} · Brier ${oddsMetric("walk", "brier")}`;
   const verifyAgeGraph = (graph, row, plan) => {
     const { horizon, q } = plan, pStar = planOdds(plan);
     const age = row.ageDays ?? odds.fit.age;
@@ -919,9 +926,10 @@ async function shoot(output, destination) {
     const dot = `${x(age)},${y(q)}`;
     const curve = days.map((day, i) => `${x(day)},${y(probabilities[i])}`).join(" ");
     return graph.visible && graph.height >= 100
-      && graph.title === `Launch odds · Tokened by age: ${chance(row.tokenOdds)}`
-      && graph.caption === projection(row) + chartValidation + assumptions.timing
-      && graph.current === `${ageText(row)} · next ${horizon} d launch odds ${quoteChance(plan)}`
+      && graph.title === oddsTitle(horizon)
+      && graph.axis === `1 dTokenless age${end.toLocaleString("en-US")} d`
+      && graph.caption === projection(row) + `Tokened by age ${chance(row.tokenOdds)}` + chartValidation + assumptions.timing
+      && graph.current === `${ageText(row)} · ${quoteChance(plan)}`
       && graph.ticks.join() === ticks.map(p => `${p}%`).join()
       && graph.grid === ticks.map(p => `M2 ${y(p / 100)}H298`).join("")
       && graph.threshold === threshold(plan, pStar, top / 100)
@@ -1131,7 +1139,7 @@ async function shoot(output, destination) {
         }
         if (info.chainNote !== undefined) throw new Error("Unexpected chain-route note on the board.");
         if (!info.snapshotLanesSingleLine) throw new Error("The Snapshot lane labels must each fit on one line.");
-        if (info.oddsHeading !== "Tokened by age" || info.oddsTooltip !== "Odds a peer has a token by this age") {
+        if (info.oddsHeading !== "Tokened by age") {
           throw new Error("Missing odds by age heading or tooltip.");
         }
         if (!(info.loadMs > 0)) throw new Error("Missing DOM ready timing.");
@@ -1210,6 +1218,23 @@ async function shoot(output, destination) {
           || info.venue !== venue || info.venueHref !== site
           || JSON.stringify(info.steps) !== JSON.stringify(detailSteps(slug, plan))) {
           throw new Error(`${name}: Decision mismatch or out of view (${info.decision.join(" | ")}).`);
+        }
+        if (!plan.trigger) {
+          const sumFees = (labels, pattern, number) => labels.reduce((sum, label) => {
+            const matches = info.fees[info.labels.indexOf(label)].match(pattern);
+            return sum + matches.reduce((lineSum, match) => lineSum + number(match), 0);
+          }, 0);
+          const active = ["Verify", "Rehearse", "Entry", "Monitor", "Exit"];
+          const reward = ["Claim", "Sell"];
+          const dollars = /[−-]?\$[\d,.]+/g;
+          const minutes = /\d+(?= min)/g;
+          const centAmount = text => cents(readCash(text));
+          if (sumFees([...active, "Fund"], dollars, centAmount) !== displayTotal(plan)
+            || sumFees(reward, dollars, centAmount) !== cents(plan.claimCost)
+            || sumFees(active, minutes, Number) !== plan.mins - api.rules.claimMins
+            || sumFees(reward, minutes, Number) !== api.rules.claimMins) {
+            throw new Error(`${name}: checklist costs or hands-on times do not add up.`);
+          }
         }
         if (plan.trigger) {
           const [minimum, basis] = watchTerms(plan);
@@ -1310,7 +1335,7 @@ async function shoot(output, destination) {
           const { chain, tx } = plan;
           const [, poolShare] = / × ([\d.]+)% pool share/.exec(state.reward ?? "") ?? [];
           const reproducesDrop = share => Math.abs(api.rules.depositorShare * readCash(money(plan.grossCap)) * share / 100 - readCash(money(drop))) <= .5;
-          const reward = `Reward = ${100 * api.rules.depositorShare}% × ${money(plan.grossCap)} TVL-scaled cap${plan.flagged ? " after issuer factor" : ""} before odds factor × ${poolShare}% pool share ≈ ${money(drop)} · claim & sell ${money(claimCost)}`;
+          const reward = `Reward = ${100 * api.rules.depositorShare}% × ${money(plan.grossCap)} TVL-scaled cap${plan.flagged ? " after issuer factor" : ""} before odds factor × ${poolShare}% pool share (${money(capital)} / (${money(plan.rivalTvl)} rivals + ${money(capital)})) ≈ ${money(drop)} · claim & sell ${money(claimCost)}`;
           const half = api.priceFarm(plan, capital, { quote, horizon, q: q / 2 });
           const quotedGas = quote.entryGas !== plan.quote.entryGas || quote.exitGas !== plan.quote.exitGas;
           const gasLabel = quotedGas ? "Quoted gas" : `${tx} tx × ${money(chain.gas)}`;
@@ -1351,12 +1376,13 @@ async function shoot(output, destination) {
           const [noToken] = state.decision[1].match(/[+−]?\$[\d,.]+/);
           const [shownNet] = state.decision[5].match(/[+−]?\$[\d,.]+/);
           const [breakEven] = state.decision[4].match(/[\d.]+%/) ?? [];
-          const [share, cap, pool, dropShown] = state.reward.match(/[\d.]+%|\$[\d,.]+/g);
+          const [share, cap, pool, stake, rivals, repeatedStake, dropShown] = state.reward.match(/[\d.]+%|\$[\d,.]+/g);
           const odds = parseFloat(launch) / 100, tokenNet = readCash(token), noTokenNet = readCash(noToken);
           const recomputedNet = odds * tokenNet + (1 - odds) * noTokenNet;
           const breakEvenNet = parseFloat(breakEven) / 100 * (tokenNet - noTokenNet) + noTokenNet;
           const recomputedDrop = parseFloat(share) / 100 * readCash(cap) * parseFloat(pool) / 100;
-          if (Math.abs(recomputedNet - readCash(shownNet)) > .5 || (breakEven && Math.abs(breakEvenNet) > .5)
+          if (stake !== repeatedStake || !least(pool.slice(0, -1), 100 * readCash(stake) / (readCash(rivals) + readCash(stake)), reproducesDrop)
+            || Math.abs(recomputedNet - readCash(shownNet)) > .5 || (breakEven && Math.abs(breakEvenNet) > .5)
             || Math.abs(recomputedDrop - readCash(dropShown)) > .5) {
             throw new Error(`${name}: displayed quote arithmetic does not reproduce at ${horizon} d.`);
           }

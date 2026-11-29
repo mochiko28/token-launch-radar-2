@@ -698,7 +698,7 @@ const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or 
 	cashBasis=pct(riskFreeRate,0)+" cash",yieldNote=pct(baseYield,0)+" assumed base yield",
 	carryBasis=cashBasis+" − "+yieldNote,
 	assumptions={timing,notes:[`Farm ≥ ${farmRatio}× cost, no flags. Test net ≥ $0 up to ${whole(tickets.at(-2))}. Otherwise Watch.`,
-		`1%/yr (${carryBasis}) for ${carryYieldCategories.join(", ")}. 4%/yr otherwise. Watch APR is extra.`,
+		`${pct(riskFreeRate-baseYield,0)}/yr (${carryBasis}) for ${carryYieldCategories.join(", ")}. ${pct(riskFreeRate,0)}/yr otherwise (${pct(baseYieldFor(),0)} yield). Watch APR is extra.`,
 		`Depositors ${pct(depositorShare,0)} · rival TVL ${pct(tvlShare,0)}.`,
 		`Issuer flag ⚑ cuts value and farm reward by ${pct(1-haircut,0)} (×${haircut}).`,
 		"Excludes tax and price moves."]}
