@@ -73,14 +73,14 @@ function compareURL(path,qs,picked){
 }
 const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"${attrs}>${body}</a>`,
 	badge=v=>`<span class="badge ${stages[v]}">${stages[v]}</span>`,
-	rowLink=(p,st)=>anchor("detail",st,esc(p.name)," class=protocol",encodeURIComponent(p.slug)),
+	rowLink=({name,slug},st)=>anchor("detail",st,esc(name),` class=protocol title="${esc(name)}"`,encodeURIComponent(slug)),
 	calLink=st=>anchor("calibration",st,"Calibration →"," class=evidence"),
 	days=({ageDays:n})=>n==null?dash:integer(n),
 	rowName=({category,family})=>esc(category||family),
 	watch=({trial})=>watchText(trial,short).join("<br>"),
 	watchRow=({trial,trigger})=>{
 		const [,basis,ticket]=watchText(trial,short)
-		return ticket+small(basis)+small(watchNext(trigger))
+		return small(ticket+" · "+basis)+small(watchNext(trigger))
 	},
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
 	missTitle="Median miss · full model vs flat",

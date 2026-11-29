@@ -8,7 +8,7 @@ import api from "../dashboard/model.js";
 
 const width = 1440;
 const height = 980;
-const boardHeight = 1300;
+const boardHeight = 1200;
 const detailHeight = 1440;
 const minimum = 300_000;
 const maximum = 320_000;
@@ -224,7 +224,8 @@ function readPage() {
     const comparedNets = [...document.querySelectorAll("#compare tr:nth-child(4) td")];
     comparePass &&= comparedNets.length === 3 && comparedNets.every((cell, i) => {
       const boardCell = inputs[i].closest("tr").lastElementChild;
-      const [ticket, basis, next] = boardCell.innerText.split("\n");
+      const [terms, next] = boardCell.innerText.split("\n");
+      const [ticket, basis] = terms.split(" · ");
       const minimum = /^Check ≥(.+ APR) · /.exec(next)?.[1];
       return minimum && cell.innerText === [`Watch · needs ${minimum}`, basis, ticket].join("\n");
     });
@@ -245,7 +246,14 @@ function readPage() {
     comparePass &&= read("#compare-count") === "Compare 0/3" && !picked().length && location.hash === "#board";
   }
   const rows = [...document.querySelectorAll("#results tr[data-slug]")];
-  const tableBottom = document.querySelector("#results .scroll")?.getBoundingClientRect().bottom;
+  const tableScroll = document.querySelector("#results .ranks")?.parentElement;
+  const tableBottom = tableScroll?.getBoundingClientRect().bottom;
+  const tableOverflow = tableScroll && tableScroll.scrollWidth - tableScroll.clientWidth;
+  const wrappedNames = [...document.querySelectorAll(".board .protocol")].flatMap(name => {
+    const text = document.createRange();
+    text.selectNodeContents(name);
+    return text.getClientRects().length === 1 && name.title === name.textContent ? [] : [name.textContent];
+  });
   const rangesInline = rows.every(row => {
     const value = row.cells[2].querySelector("b")?.getBoundingClientRect();
     const range = row.cells[2].querySelector(".range")?.getBoundingClientRect();
@@ -450,7 +458,8 @@ function readPage() {
         row.nextElementSibling.querySelector(".equation").textContent, row.querySelector(".badge").textContent, watchlist.has(row.dataset.slug),
         row.lastElementChild.querySelector("b")?.textContent, row.lastElementChild.innerText];
     }),
-    completeRows, tableBottom, tenthRowBottom: rows[9]?.nextElementSibling.getBoundingClientRect().bottom,
+    completeRows, wrappedNames, tableBottom, tableOverflow,
+    eleventhRowBottom: rows[10]?.nextElementSibling.getBoundingClientRect().bottom,
     rangesInline, equationOverflow, width: innerWidth, height: innerHeight, dpr: devicePixelRatio,
     scrollbar: innerWidth - document.documentElement.clientWidth
   };
@@ -467,8 +476,8 @@ function startFirefox(work, args, prefs = "") {
     }, stdio: ["ignore", "pipe", "pipe"], detached: true
   });
   const output = { stdout: "", stderr: "" };
-  child.stdout.on("data", chunk => { output.stdout += chunk; });
-  child.stderr.on("data", chunk => { output.stderr = (output.stderr + chunk).slice(-4000); });
+  child.stdout.setEncoding("utf8").on("data", chunk => { output.stdout += chunk; });
+  child.stderr.setEncoding("utf8").on("data", chunk => { output.stderr = (output.stderr + chunk).slice(-4000); });
   child.on("error", error => { output.stderr += error.message; });
   const stopped = new Promise(ready => {
     child.once("exit", ready);
@@ -820,7 +829,7 @@ async function shoot(output, destination) {
           : `${first} · expected net ${net}`;
         const terms = plan.trial ? (() => {
           const [, basis, trial] = watchTerms(plan);
-          return `${trial}\n${basis}\n${watchNext(plan)}`;
+          return `${trial} · ${basis}\n${watchNext(plan)}`;
         })() : `${compact(plan.capital)} ${net}\n${plan.horizon} d · runs on ${plan.chain.name}`;
         const previous = info.rows[i - 1];
         const order = previous && netOrder * (displayedNet(info.rows[i]) - displayedNet(previous));
@@ -836,9 +845,13 @@ async function shoot(output, destination) {
         throw new Error(`${name}: ${info.rowCheck}`);
       }
       if (info.rows.length) {
+        if (info.wrappedNames.length) throw new Error(`${name}: wrapped protocol names or missing titles: ${info.wrappedNames.join(", ")}`);
         if (!info.rangesInline) throw new Error(`${name}: implied-value range moved off the figure's line`);
         if (info.equationOverflow.length) throw new Error(`${name}: board equation layout ${JSON.stringify(info.equationOverflow)}`);
         console.log(`${name} · ${info.rowCheck} · equations and first actions pass`);
+      }
+      if (["1-board.jpg", "3-filtered.jpg"].includes(name) && info.tableOverflow) {
+        throw new Error(`${name}: the rankings table overflows horizontally by ${info.tableOverflow}px.`);
       }
       if (["1-board.jpg", "calibration"].includes(name) && (
         !Object.entries(scheme).every(([key, label]) => {
@@ -855,8 +868,8 @@ async function shoot(output, destination) {
         throw new Error(`${name}: calibration summary is incomplete.`);
       }
       if (name === "1-board.jpg") {
-        if (info.rows.length !== board.length || info.completeRows < 10) {
-          throw new Error(`The full board did not render with 10 complete rows in view (${info.completeRows}; row 10 ends at ${info.tenthRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
+        if (info.rows.length !== board.length || info.completeRows < 11) {
+          throw new Error(`The full board did not render with 11 complete rows in view (${info.completeRows}; row 11 ends at ${info.eleventhRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
         }
         if (!info.termsVisible) throw new Error("The four paired term results must fit inside the validation card.");
         if (info.screenNote !== "First match: cap > 0 → traded, CoinGecko ID or symbol → recorded, off-watchlist product/exchange → set aside, else ranked."
@@ -1085,7 +1098,7 @@ async function shoot(output, destination) {
       writeFileSync(join(destination, name), bytes);
       const content = [info.title, info.count, info.rowCheck, info.first, info.farmHeading, info.summary, info.defaultHalfOdds, ...info.activeFilters].filter(Boolean).join(" · ");
       console.log(`${name} · ${dimensions.join("×")} · ${bytes.length} bytes · ${encoder} · ${info.checks}\n  ${content}`);
-      if (name === "1-board.jpg") console.log(`  ${info.completeRows} complete rows in view · DOM ready in ${info.loadMs} ms · ${info.coverage} · ${info.nested}\n  ${info.rows[0][3]}`);
+      if (name === "1-board.jpg") console.log(`  ${info.completeRows} complete rows in view · DOM ready in ${info.loadMs} ms · ${info.coverage} · ${info.nested}\n  ${info.rows[0][7]}\n  ${info.rows[0][3]}`);
       if (name === "3-filtered.jpg") console.log(`  ${info.completeRows} complete rows in view`);
       if (name === "upshift") console.log(`  ${info.tokenDetail}\n  ${info.equation}\n  ${info.gas}\n  ${info.exits.join("\n  ")}`);
       if (info.valueRange) console.log(`  ${[info.valueRange, info.familyCoverage, info.edgePlans].filter(Boolean).join(" · ")}
