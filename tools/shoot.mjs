@@ -207,32 +207,6 @@ function encodeJpeg(png, work, candidates = []) {
   throw new Error(`No JPEG met the byte budget. ${candidates.join(", ")}`);
 }
 
-const filteredComparison = "compare=re7-labs&compare=yuzu-money";
-const filteredHash = `#board?chain=Ethereum&verdict=MARGINAL&${filteredComparison}`;
-const shots = [
-  { name: "1-board.jpg", hash: "#board", viewHeight: boardHeight },
-  { name: "2-detail.jpg", hash: "#detail/loopscale-curation", viewHeight: detailHeight },
-  { name: "upshift", hash: "#detail/upshift", viewHeight: detailHeight, probeOnly: true },
-  { name: "3-filtered.jpg", hash: filteredHash, viewHeight: boardHeight }
-];
-const pages = [...shots,
-  { ...shots[0], name: "board-1200", viewWidth: 1200, probeOnly: true },
-  { ...shots[3], name: "filtered-1200", viewWidth: 1200, probeOnly: true },
-  { name: "mezzanine", hash: "#detail/mezzanine", viewHeight: detailHeight, probeOnly: true },
-  { name: "alphagrowth", hash: "#detail/alphagrowth", viewHeight: detailHeight, probeOnly: true },
-  { name: "liquid-collective", hash: "#detail/liquid-collective", viewHeight: detailHeight, probeOnly: true },
-  { name: "calibration", hash: "#calibration", probeOnly: true },
-  { name: "ethereum", hash: "#board?chain=Ethereum", viewHeight: boardHeight, probeOnly: true },
-  { name: "net-desc", hash: "#board?sort=net", viewHeight: boardHeight, probeOnly: true },
-  { name: "net-asc", hash: "#board?sort=net&dir=asc", viewHeight: boardHeight, probeOnly: true },
-  { name: "watchlist-skip", hash: "#board?scope=watchlist&verdict=SKIP", viewHeight: boardHeight, probeOnly: true },
-  { name: "empty-board", hash: "#board?q=__no_protocol__", viewHeight: boardHeight, probeOnly: true },
-  { name: "compare-validation", hash: "#board?compare=unknown-slug&compare=august-digital&compare=august-digital&compare=nuva&compare=gauntlet&compare=veda", viewHeight: boardHeight, probeOnly: true },
-  ...["", "ranked", "traded", "recorded", "setAside"].map(group => ({
-    name: "tokens-" + group, hash: "#tokens" + (group ? "/" + group : ""), probeOnly: true
-  }))
-];
-
 function readPage() {
   const read = (selector, root = document) => root?.querySelector(selector)?.textContent.trim();
   const section = title => [...document.querySelectorAll("section > h2")]
@@ -474,6 +448,7 @@ function readPage() {
     tokenLinks, laneHeadings, snapshotHeading: read(".kpi h2"), tokenRows, tokenSearch,
     projection: read(".projection"), projectionVisible: visible(".projection"),
     tokenDetail: tokenDetail?.toString().trim(), tokenDetailVisible: visible(tokenDetail),
+    routeChains: [...document.querySelectorAll("[name=chain] option")].map(option => option.value),
     activeFilters: [...document.querySelectorAll("#active-filters .chip")].map(node => node.textContent),
     reset: document.querySelector("#active-filters a")?.getAttribute("href"),
     rankLabel: read("#sort-rank"),
@@ -623,7 +598,7 @@ function startFirefox(work, args, prefs = "") {
   return { child, output, stop };
 }
 
-async function shootBidi(url, work, port, verify) {
+async function shootBidi(url, work, port, pages, verify) {
   const browser = startFirefox(work, ["--remote-debugging-port", String(port)]);
   let socket;
   try {
@@ -641,7 +616,7 @@ async function shootBidi(url, work, port, verify) {
     for (const { name, hash, probeOnly, viewWidth = width, viewHeight = height } of pages) {
       await call("browsingContext.setViewport", { context, viewport: { width: viewWidth, height: viewHeight }, devicePixelRatio: 1 });
       await call("browsingContext.navigate", { context, url: url + hash, wait: "complete" });
-      if (hash === filteredHash) await call("browsingContext.reload", { context, wait: "complete" });
+      if (name === "3-filtered.jpg" || name === "filtered-1200") await call("browsingContext.reload", { context, wait: "complete" });
       const info = await evaluate(`(async () => {
         document.documentElement.style.scrollbarWidth = "none";
         await document.fonts.ready;
@@ -679,7 +654,7 @@ function installProbe() {
   });
 }
 
-async function shootCli(output, work, verify) {
+async function shootCli(output, work, pages, verify) {
   const dashboard = join(work, "dashboard");
   cpSync(join(output, "dashboard"), dashboard, { recursive: true });
   cpSync(join(output, "data.js"), join(work, "data.js"));
@@ -729,6 +704,36 @@ async function shoot(output, destination) {
   }
   const model = api.buildModel(snapshot);
   const { value, odds, rows, recs, counts, verdicts, assumptions } = model;
+  const farms = rows.filter(row => row.plan.verdict === "FARM");
+  const bestFarm = farms.reduce((best, row) => row.plan.net > best.plan.net ? row : best);
+  const minTvl = 1e7;
+  const filteredRows = farms.filter(row => row.tvl_usd >= minTvl);
+  const compared = filteredRows.slice(0, 2);
+  const filteredComparison = new URLSearchParams(compared.map(row => ["compare", row.slug]));
+  const filteredHash = `#board?verdict=FARM&tvl=${minTvl}&${filteredComparison}`;
+  const shots = [
+    { name: "1-board.jpg", hash: "#board", viewHeight: boardHeight },
+    { name: "2-detail.jpg", hash: `#detail/${encodeURIComponent(bestFarm.slug)}`, viewHeight: detailHeight },
+    { name: "upshift", hash: "#detail/upshift", viewHeight: detailHeight, probeOnly: true },
+    { name: "3-filtered.jpg", hash: filteredHash, viewHeight: boardHeight }
+  ];
+  const pages = [...shots,
+    { ...shots[0], name: "board-1200", viewWidth: 1200, probeOnly: true },
+    { ...shots[3], name: "filtered-1200", viewWidth: 1200, probeOnly: true },
+    { name: "mezzanine", hash: "#detail/mezzanine", viewHeight: detailHeight, probeOnly: true },
+    { name: "alphagrowth", hash: "#detail/alphagrowth", viewHeight: detailHeight, probeOnly: true },
+    { name: "liquid-collective", hash: "#detail/liquid-collective", viewHeight: detailHeight, probeOnly: true },
+    { name: "calibration", hash: "#calibration", probeOnly: true },
+    { name: "ethereum", hash: "#board?chain=Ethereum", viewHeight: boardHeight, probeOnly: true },
+    { name: "net-desc", hash: "#board?sort=net", viewHeight: boardHeight, probeOnly: true },
+    { name: "net-asc", hash: "#board?sort=net&dir=asc", viewHeight: boardHeight, probeOnly: true },
+    { name: "watchlist-skip", hash: "#board?scope=watchlist&verdict=SKIP", viewHeight: boardHeight, probeOnly: true },
+    { name: "empty-board", hash: "#board?q=__no_protocol__", viewHeight: boardHeight, probeOnly: true },
+    { name: "compare-validation", hash: "#board?compare=unknown-slug&compare=august-digital&compare=august-digital&compare=nuva&compare=gauntlet&compare=veda", viewHeight: boardHeight, probeOnly: true },
+    ...["", "ranked", "traded", "recorded", "setAside"].map(group => ({
+      name: "tokens-" + group, hash: "#tokens" + (group ? "/" + group : ""), probeOnly: true
+    }))
+  ];
   const checks = [...verified, ...api.selfChecks(model, snapshot, boardDigest)];
   const checkCount = `${checks.filter(check => check.pass).length}/${checks.length}`;
   const exportedWatchlist = snapshot.watchlist.filter(slug => boardBySlug.has(slug)).length;
@@ -769,7 +774,7 @@ async function shoot(output, destination) {
   const hourlyNet = p => `${signedMoney(p.net / p.mins * 60)}/h`;
   const totalTime = p => `${p.mins} min hands-on (${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking)`;
   const totalCost = p => `${money(p.cost)} total (gas ${money(p.gas)} + funding ${money(p.funding)} + slippage ${money(p.slip)} + time ${money(p.labor)} + capital cost ${money(p.carry)})`;
-  const actionLine = p => api.firstAction(p) + (p.trial ? "" : ` · Expected net ${signedMoney(p.net)}`);
+  const actionLine = p => api.firstAction(p) + (p.trial ? "" : ` · Expected net ${signedMoney(p.net)} · ${yearlyNet(p)}`);
   const aprBasis = trial => {
     const contribution = trial.q * (trial.drop - trial.claimCost);
     return contribution === 0 ? "cash APR alone" : `after token EV ${signedMoney(contribution)}`;
@@ -804,7 +809,7 @@ async function shoot(output, destination) {
     ...Object.entries(oddsLabels).map(([key, label]) =>
       [label, oddsMetric(key, "auc"), oddsMetric(key, "tvl"),
         delta(odds.validation[key].auc, odds.validation[key].tvl), oddsMetric(key, "brier")])];
-  const oddsTitle = horizon => `${horizon} d token odds`;
+  const oddsTitle = horizon => `${horizon} d launch odds`;
   const mult = miss => miss == null ? "—" : `${miss.toFixed(3)}×`;
   const { headline, ranges, candidates } = value;
   const showsValue = (line, score, displayed, row, compact) => provesValue(line, score, displayed, clipped(row),
@@ -836,7 +841,7 @@ async function shoot(output, destination) {
     const hazard = age => scale * (age / api.rules.year) ** shape;
     return -Math.expm1(-(hazard(day + horizon) - hazard(day)));
   };
-  const projection = row => `90 d if tokenless · ${chance(conditional(row, 90))} · projection · not back-tested`;
+  const projection = row => `90 d launch odds if tokenless · ${chance(conditional(row, 90))} · not back-tested`;
   const verifyAgeGraph = (graph, row, { horizon, q, pStar }) => {
     const age = row.ageDays ?? odds.fit.age;
     const end = Math.max(1000, Math.ceil(age / 80) * 100);
@@ -1031,7 +1036,7 @@ async function shoot(output, destination) {
           const outcome = miss !== null && miss >= flat ? "Flat ratio matches or wins." : "";
           return info.heldOut?.includes(`${label}${mult(miss)} / ${mult(flat)}${outcome}`);
         })
-        || (name === "calibration" && (!info.coverageVisible || info.coverage !== coverage)) || info.nested !== "Training selects form and weight")) {
+        || (name === "calibration" && (!info.coverageVisible || info.coverage !== coverage)) || info.nested !== "Fit on training data")) {
         throw new Error(`${name}: calibration summary is incomplete.`);
       }
       if (["1-board.jpg", "3-filtered.jpg", "board-1200", "filtered-1200"].includes(name)
@@ -1102,7 +1107,7 @@ async function shoot(output, destination) {
         }
       }
       if (page.hash.startsWith("#detail/")) {
-        const slug = page.hash.slice(8);
+        const slug = decodeURIComponent(page.hash.slice(8));
         const row = modelBySlug.get(slug);
         const { name: protocol, plan, score, flags, family } = row;
         const site = [row.website, row.url].find(value => /^https?:\/\/\S+$/i.test(value))
@@ -1134,7 +1139,7 @@ async function shoot(output, destination) {
         const oddsAge = `${Math.round(row.ageDays ?? odds.fit.age).toLocaleString("en-US")} d${row.ageDays == null ? " (median)" : ""}`;
         if (!showsValue(info.equation, score, info.amount, row) || !info.sourcesVisible || !info.equationVisible
           || info.sources[0] !== statusBasis
-          || info.sources[1] !== `Odds factor = 1 − ${value.weight} × (1 − ${chance(row.tokenOdds)} odds a peer has a token by ${oddsAge}).`
+          || info.sources[1] !== `Odds factor = 1 − ${value.weight} × (1 − ${chance(row.tokenOdds)} token odds at ${oddsAge}).`
           || ![payoff, "7-day growth", "Calibration →"].every(label => info.sources.some(line => line.includes(label)))) {
           throw new Error(`${name}: value equation or held-out evidence is incomplete.`);
         }
@@ -1187,7 +1192,7 @@ async function shoot(output, destination) {
             totalCost(result),
             `${totalTime(result)} at $${hourly}/h · net capital cost at ${rate}%/yr for ${hold} d`,
             `${threshold(pStar)} · ${actionNames[verdict]}`,
-            `${action.trial ? "Net before extra cash reward" : "Expected net"} ${signedMoney(net)} = token odds × token outcome + (1 − odds) × no-token outcome.`
+            `${action.trial ? "Net before extra cash reward" : "Expected net"} ${signedMoney(net)} = launch odds × token outcome + (1 − odds) × no-token outcome.`
           ];
           if (!verifyAgeGraph(state.age, row, result)) {
             throw new Error(`${name}: age chart differs from its ${horizon}-day Decision readout: ${JSON.stringify(state.age)}`);
@@ -1204,7 +1209,7 @@ async function shoot(output, destination) {
             || !state.pay.includes(`Farm ${needed(pStar == null ? null : 2 * pStar, q)}`)
             || !state.pay.includes(`all-in cost ≤ ${q * (drop - claimCost) < 0 ? "unreachable" : money(q * (drop - claimCost))}`)
             || state.gas !== `${gasLabel} on ${chain.name} = ${money(gas)}`
-            || state.halfChance !== `Stress · ${horizon} d odds halved to ${chance(q / 2)} · ${signedMoney(half.net)} · ${actionNames[half.verdict]}`
+            || state.halfChance !== `Stress · ${oddsTitle(horizon)} halved to ${chance(q / 2)} · ${signedMoney(half.net)} · ${actionNames[half.verdict]}`
             || state.context.join() !== info.quotes[0].context.join()
             || state.context.filter(Boolean).some(text => !text.includes(" · defaults"))) {
             const { age, context, ...readouts } = state;
@@ -1255,8 +1260,6 @@ async function shoot(output, destination) {
         throw new Error(`Upshift detail checks failed: ${JSON.stringify(detail)}`);
       }
       if (name === "3-filtered.jpg" || name === "filtered-1200") {
-        const expected = rows.filter(row => row.chains.includes("Ethereum") && row.plan.verdict === "MARGINAL");
-        const compared = expected.slice(0, 2);
         const [values, actions, verdicts, nets, plans] = info.compareRows;
         if (!info.compareVisible || info.compareSlugs.join() !== compared.map(row => row.slug).join()
           || info.compareRows.length !== 5 || compared.some(({ rank, plan }, i) => {
@@ -1266,9 +1269,9 @@ async function shoot(output, destination) {
               || plans[col] !== displayUnits(`${plan.mins} min hands-on · ${money(plan.cost)}`);
           })) throw new Error("The side-by-side comparison differs from the ranked rows.");
         console.log("Compare selection limit, filtering, removal and displayed values pass.");
-        if (info.completeRows !== 9 || expected.length >= board.length || info.rows.length !== expected.length
-          || expected.some(row => !slugs.has(row.slug)) || !info.rankLabel.startsWith(`Rank (of ${board.length})`)
-          || info.activeFilters.join() !== "Action: Test,Listed on: Ethereum"
+        if (info.completeRows < 9 || filteredRows.length >= board.length || info.rows.length !== filteredRows.length
+          || filteredRows.some(row => !slugs.has(row.slug)) || !info.rankLabel.startsWith(`Rank (of ${board.length})`)
+          || info.activeFilters.join() !== `Action: Farm,Min TVL: ${compact(minTvl)}+`
           || info.reset !== `#board?${filteredComparison}`) {
           throw new Error(`${name}: ${info.completeRows} complete filtered rows in view, row 9 ends at ${info.ninthRowBottom}px, table at ${info.tableBottom}px.`);
         }
@@ -1277,20 +1280,22 @@ async function shoot(output, destination) {
         throw new Error("The Watch-only rail check did not use the selected watchlist rows.");
       }
       if (name === "ethereum") {
-        const expected = rows.filter(row => row.chains.includes("Ethereum"));
-        if (info.rows.length !== expected.length || expected.some(row => !slugs.has(row.slug))) {
-          throw new Error("The Ethereum rail check did not use the selected rows.");
+        const expected = rows.filter(row => row.plan.chain.name === "Ethereum");
+        const choices = ["", ...new Set(rows.map(row => row.plan.chain.name))].sort();
+        if (info.rows.length !== expected.length || expected.some(row => !slugs.has(row.slug))
+          || info.routeChains.join() !== choices.join() || info.activeFilters.join() !== "Route chain: Ethereum") {
+          throw new Error("The route-chain choices or Ethereum results differ from the priced routes.");
         }
         console.log(info.farmHeading);
       }
     };
-    const images = port ? await shootBidi(url, work, port, verify) : await shootCli(output, work, verify);
+    const images = port ? await shootBidi(url, work, port, pages, verify) : await shootCli(output, work, pages, verify);
     mkdirSync(destination, { recursive: true });
     for (const { name, info, bytes, encoder } of images) {
       const dimensions = jpegSize(bytes);
       if (dimensions[0] !== width || dimensions[1] !== info.height) throw new Error("Unexpected screenshot dimensions.");
       writeFileSync(join(destination, name), bytes);
-      const content = [info.title, info.count, info.rowCheck, info.first, info.farmHeading, info.summary, info.defaultHalfOdds, ...info.activeFilters].filter(Boolean).join(" · ");
+      const content = [info.title, info.count, info.rowCheck, info.first, info.farmHeading, info.summary, info.route, info.defaultHalfOdds, ...info.activeFilters].filter(Boolean).join(" · ");
       console.log(`${name} · ${dimensions.join("×")} · ${bytes.length} bytes · ${encoder} · ${info.checks}\n  ${content}`);
       if (name === "1-board.jpg") for (const row of info.termTables.flat()) console.log(row.join(" | "));
       if (name === "1-board.jpg") console.log(`  ${info.oddsCard}\n  ${info.farmCaption}\n  ${info.completeRows} complete rows in view · DOM ready in ${info.loadMs} ms · ${info.nested}\n  ${info.firstRowText.join(" | ")}\n  ${info.rows[0][3]}`);

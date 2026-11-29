@@ -587,7 +587,7 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 		"range coverage":same(ranges.coverage,replay),
 		"range summary":ranges.summary===rangeSummary(replay[wide]),
 		"flagged plans":plans.every(p=>!p.flagged||!isFarm(p)),
-		"conditional token odds":rs.every(p=>vals(p.plan.chances).every((q,i,qs)=>
+		"launch odds":rs.every(p=>vals(p.plan.chances).every((q,i,qs)=>
 			q===launch(curve,p,rules.horizons[i])&&q>=(qs[i-1]??0)&&q<=1)),
 		"age chart":rs.every(p=>{
 			const {horizon,q}=priced(p.plan),{age,points}=series(curve,p,horizon)

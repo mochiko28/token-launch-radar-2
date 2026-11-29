@@ -28,7 +28,7 @@ const sign=n=>n<0?"−":"+",
 	dateWins=[lower(tvl,auc)&&"AUC",lower(brier,tvlBrier)&&"Brier"].filter(Boolean),
 	dateOddsNote=`Date: AUC ${delta(auc,tvl)}, Brier ${delta(brier,tvlBrier)} <br>→ ${dateWins.length?dateWins.join(" & ")+" better":"TVL baseline wins or ties"}`,
 	tokenOddsTitle="Token odds",
-	oddsTitle=h=>`${h} d token odds`
+	oddsTitle=h=>`${h} d launch odds`
 const families=coverage[wide].family,
 	bandNames=dict(bands,p=>{
 		const rates=vals(coverage[p]).flatMap(({Pooled:{hits,n}})=>n?[round(100*hits/n)]:[])
@@ -54,7 +54,7 @@ const choices=items=>["",...unique(items).sort()],
 	["Scope","scope",["all","watchlist"],"All ranked","Watchlist"],
 	["Family","family",choices(ranked.map(familyKey)),"All families"],
 	["Action","verdict",["",...grades],"All actions"],
-	["Listed on","chain",choices(ranked.flatMap(p=>p.chains)),"All chains"],
+	["Route chain","chain",choices(ranked.map(p=>p.plan.chain.name)),"All chains"],
 	["Min TVL","tvl",["",1e7,5e7,1e8,5e8].map(String),"Any TVL"],
 	["Issuer","flag",["","flagged","clear"],"Any issuer","Flagged","No flags"]
 ]
@@ -97,7 +97,7 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 const table=(head,body,attrs="")=>`<table${attrs}><thead><tr>${head}<tbody>${body}</table>`,
 	th=labels=>"<th>"+labels.join("<th>"),td=cells=>"<td>"+cells.join("<td>"),
 	factRow=([label,...cells])=>`<tr><th scope=row>${label}${td(cells)}`,
-	misses=`<p>Training selects form and weight
+	misses=`<p>Fit on training data
 <div class=misses>${html(pairs(report),([k,{miss,flat}])=>
 	`<div><span>${testNames[k]}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!=null&&miss>=flat?small("Flat ratio matches or wins."):""}</div>`)}</div>`,
 	termGroup=terms=>table(th(["Term","Role","Date Δ","Family Δ"]),html(terms,term=>{
@@ -145,7 +145,7 @@ function filtered({scope,family,chain,verdict,flag,tvl,q,sort,dir}){
 	const field=cols[sort][1],read=typeof field==="string"?p=>p[field]:field,sign=dir==="asc"?1:-1
 	return ranked.filter(p=>matches(p,q)
 		&&(scope!=="watchlist"||p.watchlist)&&(!family||p.family===family)
-		&&(!chain||p.chains.includes(chain))&&(!verdict||p.plan.verdict===verdict)
+		&&(!chain||p.plan.chain.name===chain)&&(!verdict||p.plan.verdict===verdict)
 		&&p.tvl_usd>=+tvl&&(!flag||!!p.flags.length===(flag==="flagged"))).sort((a,b)=>{
 		const x=read(a),y=read(b),cmp=x==null||y==null?+(x==null)-+(y==null)
 			:(typeof x==="string"?x.localeCompare(y):x-y)*sign
@@ -238,7 +238,7 @@ const fields=[
 	["entryGas","Entry gas $"],["exitGas","Exit gas $"],["slippage","Slippage %",100],
 	["delay","Exit delay (d)",36500],["lockup","Lockup days",36500]
 ],
-	planLine=p=>firstAction(p)+(p.trial?"":` · ${netTitle} ${net(p)}`)
+	planLine=p=>firstAction(p)+(p.trial?"":` · ${netTitle} ${net(p)} · ${yearly(p)}`)
 function flows(fp,quote=fp.quote,action=fp,edited){
 	const p=priced(action),{trial}=action,
 		{horizon:h,q,capital,noToken,tokenNet,pStar,gas,hold,drop,claimCost:claim,verdict}=p,
@@ -255,10 +255,10 @@ ${trial?`<div>${watch(action)}</div>`:""}
 <p>${costLine(p)}
 <p>${timeLine(p)} at ${whole(hourlyUsd)}/h · net capital cost at ${pct(riskFreeRate-fp.baseYield,0)}/yr for ${hold} d
 <p>${breakEven(pStar)} · ${badge(verdict)}
-<p><b>${trial?"Net before extra cash reward":netTitle} ${net(p)}</b> = token odds × token outcome + (1 − odds) × no-token outcome.</div>
+<p><b>${trial?"Net before extra cash reward":netTitle} ${net(p)}</b> = launch odds × token outcome + (1 − odds) × no-token outcome.</div>
 <p>${gasLabel} on ${name} = ${money(gas)}
 <p>Token reward ${money(drop)} − claim &amp; sell ${money(claim)}
-<p class=half-q>Stress · ${h} d odds halved to ${pct(q/2,1)} · ${net(half)} · ${badge(half.verdict)}
+<p class=half-q>Stress · ${oddsTitle(h)} halved to ${pct(q/2,1)} · ${net(half)} · ${badge(half.verdict)}
 <p class=pay><b>What would make it pay</b> · ${name} · ${h} d
 <br>Test ${test} · all-in cost ≤ ${money(pay.maxCost)}<br>Farm ${farm}`
 }
@@ -285,7 +285,7 @@ ${pStar!=null&&pStar<=top?`<path d="M2 ${y(pStar)}H298"/>`:""}
 <polyline points="${html(points,([d,p])=>x(d)+","+y(p)," ")}"/>
 <circle cx=${x(age)} cy=${y(q)} r=2 /></svg>
 </div><div><span>1 d</span><span>${integer(end)} d</span></div>
-<figcaption><b class=projection>90 d if tokenless · ${pct(r.plan.chances[90],1)} · projection · not back-tested</b><br>${timing}</figcaption>`
+<figcaption><b class=projection>${oddsTitle(90)} if tokenless · ${pct(r.plan.chances[90],1)} · not back-tested</b><br>${timing}</figcaption>`
 }
 const list=(items,attrs="")=>`<ul${attrs}>${html(items,s=>"<li>"+esc(s))}</ul>`,
 	tree=({steps,trigger,asset,site})=>`<ol class=steps>${html(steps,([lbl,body,terms],i)=>
@@ -315,7 +315,7 @@ ${small(rangeCoverage)}
 ${small(`${kind}: ${hits}/${n} wide family hits`)}
 ${equation(r)}
 <div class=sources><p>${forms[form]} · ${r.ageDays==null?"Median age":days(r)+" tokenless d"}
-<p>Odds factor = 1 − ${weight} × (1 − ${pct(r.tokenOdds,1)} odds a peer has a token by ${oddsAge(r)}).
+<p>Odds factor = 1 − ${weight} × (1 − ${pct(r.tokenOdds,1)} token odds at ${oddsAge(r)}).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}
 <p>Farm payoff at cap · ${capValue(r)}<br>Farm gate (${esc(r.flags.join(" · "))||"no flags"})
 <p>${anchor("calibration",st,"Calibration →")}</div>`," valuation")}
