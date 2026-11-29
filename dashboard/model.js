@@ -495,7 +495,8 @@ const fee=(mins,fees=0)=>`${usd(wage(mins)+fees)} · ${mins} min`,
 	actionTerms=p=>p.trial?watchText(p.trial).join(" · "):
 		`${firstAction(p)} · expected net ${netUsd(p.net)}`
 const watchNext=trigger=>trigger?
-	`Next: check ≥${aprLabel(trigger.apr)} by ${trigger.review} · ${weeklyMins} min`:"",
+	`Check ≥${aprLabel(trigger.apr)} · ${usd(0)} · ${weeklyMins} min · review ${reviewLine(trigger.review)}`:"",
+	reviewLine=date=>`${date} (snapshot + ${rules.checkDays} d, weekly check)`,
 	venueFor=p=>p.website||p.url
 function farmPlan(p,review,curve,exitCut){
 	const {name:protocol,category:cat,family,tvl_usd:tvl}=p,[actions,bps,entryMin,...cols]=methods[family],
@@ -525,7 +526,7 @@ function farmPlan(p,review,curve,exitCut){
 	if(exitCut!=null) exits.push(`7d TVL growth < ${exitCut.toFixed(2)}% (${cat}, bottom 10% cutoff) two weeks running`)
 	const steps=[
 		["First action",`${actionTerms(result)}. ${route}.`,
-			trigger?`${fee(0)} to wait. Review ${review} (snapshot + ${rules.checkDays} d, weekly check).`:`${costLine(price)} · ${timeLine(price)}`],
+			trigger?`${fee(0)} to wait. Review ${reviewLine(trigger.review)}.`:`${costLine(price)} · ${timeLine(price)}`],
 		["Verify",`${trigger?gate+", confirm":"Confirm"} ${protocol} venue, reward rules, assets, KYC, caps and withdrawals. Wait if unverified or ineligible.${site?" "+site:""}`,fee(verify)],
 		["Rehearse",`${gate} and venue is verified, fund ${name}, put in ${ticket(testUsd)} and withdraw it. Stop on failure or delay.`,
 			`${fee(prep,probeFees)} + ${2*bridgeMins} min funding wait`],
@@ -613,7 +614,7 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 				&&(payoff<=0?pStar===null:close(pStar,loss/payoff))
 		}),
 		"first actions and review dates":plans.every((p,i)=>{
-			const next=chooseFarm(p),date=watchNext(p.trigger).match(/ by (\S+) /)?.[1],
+			const next=chooseFarm(p),date=watchNext(p.trigger).match(/ review (\S+) /)?.[1],
 				review=p.steps[0][2].match(/Review (\S+) /)?.[1]
 			return ["verdict","capital","horizon","net"].every(k=>p[k]===next[k])
 				&&rows[i].farm_steps[0].startsWith(actionTerms(p)+".")

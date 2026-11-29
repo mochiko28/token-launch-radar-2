@@ -96,6 +96,7 @@ const misses=`<p class=nested>Form and weight chosen on training rows
 		return`<div><span>${lbl}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!==null&&miss>=flat?small("Flat ratio ties or wins."):""}</div>`
 	})}</div>`,
 	coverageLine=`<p class=coverage>${rangeCoverage}`,
+	termNote=`<p>Rank keeps all four terms. Age tracks tokenless time${vals(paired.age.deltas).every(n=>n<0)?", despite better held-out fit without it":""}.`,
 	delta=n=>n>0?"+"+mult(n):signed(mult(n)),
 	termTable=`<div class=term-tests><b>Δ when dropped (+ = worse)</b>
 ${table(th(["Term",`Date (n=${report.walk.n})`,`Family (n=${report.family.n})`,"Decision"]),
@@ -109,8 +110,8 @@ ${table(th(["Term",`Date (n=${report.walk.n})`,`Family (n=${report.family.n})`,"
 	search=({q})=>`<label>Search<input id=search type=search value="${esc(q)}" autocomplete=off></label>`,
 	matches=(p,q)=>`${p.name} ${p.slug}`.toLowerCase().includes(q.trim().toLowerCase())
 const kpis=st=>`<section class=kpis>
-${card(`Snapshot <strong>${total}</strong>`,"<div class=groups id=token-groups></div>")}
-${card(missTitle,`<div class=validation><div>${misses}${calLink(st)}</div>${termTable}${coverageLine}</div>`)}
+${card(`Snapshot <strong>${total}</strong>`,`<div class=groups id=token-groups></div><small>First match: cap > 0 → traded, CoinGecko ID or symbol → recorded, off-watchlist product/exchange → set aside, else ranked.</small>`)}
+${card(missTitle,`<div class=validation><div>${misses}${calLink(st)}</div>${termTable}${termNote}${coverageLine}</div>`)}
 ${card("Token-status AUC",`<div class=stats>${html([["loo","Leave-one-out"],["walk",testNames.walk]],([k,lbl])=>
 	`<div><strong>${auc(k)}</strong><span>${lbl}</span></div>`)}</div><p>${aucBasis}.`)}
 ${card(`First actions · all ${counts.ranked}`,`<b>${actions}</b><p>Watchlist floor ${short(snap.floor_usd)}`)}</section>`
@@ -134,7 +135,7 @@ const listing=(st,head,opts="",aside="")=>`<section class=panel><div class=bar>$
 <div class=integrity role=group aria-label=Checks></div>
 ${kpis(st)}
 <div class=board>${listing(st,`<h2>Protocols</h2><small class=grid-key>Amber bar: range · Tick: estimate · <b class=watch>◆</b> Watchlist</small><small id=compare-count role=status></small>`,
-	html(filters,f=>filter(f,st)),"<div id=active-filters></div><div id=compare></div>")}<aside class=rail id=plans></aside></div>`
+	html(filters,f=>filter(f,st))+"<small>Plan uses the cheapest priced listed chain.</small>","<div id=active-filters></div><div id=compare></div>")}<aside class=rail id=plans></aside></div>`
 function filtered({scope,family,chain,verdict,flag,tvl,q,sort,dir}){
 	const field=cols[sort][1],read=typeof field==="string"?p=>p[field]:field,sign=dir==="asc"?1:-1
 	return ranked.filter(p=>matches(p,q)
@@ -284,8 +285,8 @@ ${pStar!=null&&pStar<=top?`<path d="M2 ${y(pStar)}H298"/>`:""}
 </div><div><span>1 d</span><span>${integer(end)} d</span></div>
 <figcaption>${timing}</figcaption>`
 }
-const list=(items,attrs="")=>`<ul${attrs}>${html(items,s=>"<li>"+esc(s))}</ul>`,tree=(steps,venue)=>`<ol class=steps>${html(steps,([lbl,body,terms],i)=>
-	`<li><div><h3>${lbl}</h3><p>${esc(signed(body))}${i?"":venue}</div><small>${esc(signed(terms))}</small>`)}</ol>`
+const list=(items,attrs="")=>`<ul${attrs}>${html(items,s=>"<li>"+esc(s))}</ul>`,tree=({steps,trigger},venue)=>`<ol class=steps>${html(steps,([lbl,body,terms],i)=>
+	`<li><div><h3>${lbl}</h3><p>${esc(signed(body))}${i?"":venue}</div><small>${esc(signed(!i&&trigger?watchNext(trigger):terms))}</small>`)}</ol>`
 function detail(st,r){
 	const back=anchor("board",st,"← Rankings"," class=back")
 	if(!r) return back+intro("Unavailable")
@@ -316,7 +317,7 @@ ${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],
 </div><div>
 <figure class="panel age">${chart(r,fp)}</figure>
 ${inset("Farm checklist · snapshot defaults",`${fp.capital?`<p class=range-net>${netTitle} ${edges.map(net).join(" / ")} · ${flips.join(" · ")||`same action at both ends of ${bandName}`}`:""}
-<h3>Exit triggers</h3>${list(fp.exits.map(signed)," class=exits")}${tree(fp.steps,venue)}`)}
+<h3>Exit triggers</h3>${list(fp.exits.map(signed)," class=exits")}${tree(fp,venue)}`)}
 ${fp.capital?inset("Same ticket · snapshot defaults",facts(["Scenario","Action","Net"],stressRows)," stress"):""}
 </div></div>`
 }
@@ -331,7 +332,7 @@ function calibration(){
 	return`${intro("Trading-token calibration")}
 ${inset(missTitle,misses+coverageLine)}
 ${inset("Outer-fold scores",scores," candidates")}
-${inset("Paired held-out tests",termTable)}
+${inset("Paired held-out tests",termTable+termNote)}
 ${inset("Held-out range coverage",bandTable," bands")}
 ${inset(oddsLabel,`<p class=likeness>${aucBasis}. Walk-forward AUC ${auc("walk")}. ${timing}`)}`
 }
@@ -350,13 +351,14 @@ function drawTokens(st){
 					...[p.gecko_id,p.symbol,p.category,p.nameRule].map(v=>esc(v||dash))])):empty)
 	}))
 }
-function detailCheck(){
-	const rank=parseInt(text(".kicker").slice(1)),i=rank-1,{plan}=ranked[i],
-		{implied_value_ranges_usd:ranges,farm_steps:steps}=board[i]
+function detailCheck({rank,plan}){
+	const {implied_value_ranges_usd:ranges,farm_steps:steps}=board[rank-1],
+		terms=watchNext(plan.trigger)
 	return hashOk&&exported(rank,$("#quote").dataset.slug,text(".amount"),stages[plan.verdict],whole)
 		&&text(".route")===planLine(plan)
 		&&text(".value-range")===detailRange(ranges)
-		&&same($$(".steps li").map(li=>li.querySelector("p").firstChild.textContent+" "+li.lastElementChild.textContent),steps.map(signed))
+		&&same($$(".steps li").map(li=>li.querySelector("p").firstChild.textContent+" "+li.lastElementChild.textContent),
+			steps.map((step,i)=>signed(!i&&terms?step.replace(plan.steps[0][2],terms):step)))
 }
 const pages={board:rankPage,tokens,calibration,detail},draws={board:draw,tokens:drawTokens}
 let last
@@ -367,7 +369,7 @@ function render(){
 	view.innerHTML=pages[route](st,r)
 	document.title=text("h1")+" · Launch Radar"
 	draws[route]?.(st)
-	const match=r&&detailCheck()
+	const match=r&&detailCheck(r)
 	check.hidden=route==="board"
 	check.textContent=selfLine+(r?` · ${match?"Rank, value, range and checklist match board.json":rowFailure}`:"")
 	check.dataset.pass=allPass&&(route!=="detail"||!!match)

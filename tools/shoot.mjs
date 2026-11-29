@@ -8,7 +8,7 @@ import api from "../dashboard/model.js";
 
 const width = 1440;
 const height = 980;
-const boardHeight = 1200;
+const boardHeight = 1300;
 const detailHeight = 1440;
 const minimum = 300_000;
 const maximum = 320_000;
@@ -225,7 +225,7 @@ function readPage() {
     comparePass &&= comparedNets.length === 3 && comparedNets.every((cell, i) => {
       const boardCell = inputs[i].closest("tr").lastElementChild;
       const [ticket, basis, next] = boardCell.innerText.split("\n");
-      const minimum = /^Next: check ≥(.+ APR) by /.exec(next)?.[1];
+      const minimum = /^Check ≥(.+ APR) · /.exec(next)?.[1];
       return minimum && cell.innerText === [`Watch · needs ${minimum}`, basis, ticket].join("\n");
     });
     const search = document.querySelector("#search");
@@ -407,6 +407,9 @@ function readPage() {
     peersVisible: visible(".peers"), peersBounds: document.querySelector(".peers")?.getBoundingClientRect().toJSON(),
     heldOut: read(".misses"), likeness: read(".likeness"),
     termHeading: read(".term-tests b"),
+    termNote: read(".term-tests + p"),
+    screenNote: read(".kpi .groups + small"),
+    chainNote: read(".filters > small"),
     termColumns: [...document.querySelectorAll(".term-tests thead th")].map(node => node.textContent),
     aucCard: read(".kpi:nth-child(3)"),
     termsVisible: visible(".term-tests")
@@ -608,7 +611,8 @@ async function shoot(output, destination) {
   const watchDate = new Date(snapshot.as_of);
   watchDate.setUTCDate(watchDate.getUTCDate() + checkDays);
   const watchDay = watchDate.toISOString().slice(0, 10);
-  const review = `Review ${watchDay} (snapshot + ${checkDays} d, weekly check).`;
+  const review = `${watchDay} (snapshot + ${checkDays} d, weekly check)`;
+  const waiting = `$0.00 · 0 min to wait. Review ${review}.`;
   for (const { slug, chains, plan } of rows) {
     const { name } = plan.chain;
     const steps = boardBySlug.get(slug).farm_steps;
@@ -616,7 +620,7 @@ async function shoot(output, destination) {
     if (!chains.includes(name) || !steps[0].includes(`Plan route: ${name} (cheapest priced of ${chainCount} listed)`)
       || !steps.some(step => step.includes(`fund ${name},`)) || !steps.some(step => step.includes(`position opens on ${name}, exit`))
       || JSON.stringify(steps) !== JSON.stringify(plan.steps.map(([, body, terms]) => body + " " + terms))
-      || steps[0].endsWith(review) !== !!plan.trigger) {
+      || steps[0].endsWith(waiting) !== !!plan.trigger) {
       throw new Error(`${slug}: checklist differs from priced chain ${name}.`);
     }
   }
@@ -639,6 +643,10 @@ async function shoot(output, destination) {
     const apr = Math.ceil((-net / (capital * horizon / assumptions.parameters.year) * 100) * 10) / 10;
     return [`Watch · needs ${apr.toFixed(1)}% APR`, aprBasis(p.trial), `${signedMoney(net)} at ${format(capital)}, ${horizon} d`];
   };
+  const watchMinimum = p => watchTerms(p)[0].replace("Watch · needs ", "");
+  const watchNext = p => `Check ≥${watchMinimum(p)} · $0.00 · ${watchCheckMins} min · review ${review}`;
+  const detailSteps = (slug, plan) => boardBySlug.get(slug).farm_steps.map((step, i) =>
+    displayStep(!i && plan.trigger ? step.replace(waiting, watchNext(plan)) : step));
   const actionCounts = api.actionCounts(verdicts);
   const chance = value => `${(100 * value).toFixed(1)}%`;
   const threshold = (value, top = 1) => value == null || value > 1
@@ -811,8 +819,8 @@ async function shoot(output, destination) {
         const checklist = plan.trial ? watchTerms(plan, capital => `$${capital.toLocaleString("en-US")}`).join(" · ")
           : `${first} · expected net ${net}`;
         const terms = plan.trial ? (() => {
-          const [apr, basis, trial] = watchTerms(plan);
-          return `${trial}\n${basis}\nNext: check ≥${apr.replace("Watch · needs ", "")} by ${watchDay} · ${watchCheckMins} min`;
+          const [, basis, trial] = watchTerms(plan);
+          return `${trial}\n${basis}\n${watchNext(plan)}`;
         })() : `${compact(plan.capital)} ${net}\n${plan.horizon} d · runs on ${plan.chain.name}`;
         const previous = info.rows[i - 1];
         const order = previous && netOrder * (displayedNet(info.rows[i]) - displayedNet(previous));
@@ -840,6 +848,8 @@ async function shoot(output, destination) {
         })
         || !info.coverageVisible || info.coverage !== coverage || info.nested !== "Form and weight chosen on training rows"
         || info.termHeading !== termHeading
+        || info.termNote !== "Rank keeps all four terms. Age tracks tokenless time"
+          + (Object.values(value.paired.age.deltas).every(delta => delta < 0) ? ", despite better held-out fit without it." : ".")
         || JSON.stringify(info.termColumns) !== JSON.stringify(termColumns)
         || JSON.stringify(info.termRows) !== JSON.stringify(termRows))) {
         throw new Error(`${name}: calibration summary is incomplete.`);
@@ -849,6 +859,10 @@ async function shoot(output, destination) {
           throw new Error(`The full board did not render with 10 complete rows in view (${info.completeRows}; row 10 ends at ${info.tenthRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
         }
         if (!info.termsVisible) throw new Error("The four paired term results must fit inside the validation card.");
+        if (info.screenNote !== "First match: cap > 0 → traded, CoinGecko ID or symbol → recorded, off-watchlist product/exchange → set aside, else ranked."
+          || info.chainNote !== "Plan uses the cheapest priced listed chain.") {
+          throw new Error("The token-screen order or chain-route note differs from the board rules.");
+        }
         if (!info.coverageSingleLine) throw new Error("The held-out range coverage must fit on one line.");
         if (!info.snapshotLanesSingleLine) throw new Error("The Snapshot lane labels must each fit on one line.");
         if (!info.aucCard?.includes(`Token-status AUC${auc("loo")}Leave-one-out${auc("walk")}Walk-forward`)
@@ -905,13 +919,13 @@ async function shoot(output, destination) {
           || info.summary !== actionLine(plan)
           || !info.checks.endsWith(" · Rank, value, range and checklist match board.json")
           || info.venue !== venue || info.venueHref !== site
-          || JSON.stringify(info.steps) !== JSON.stringify(boardBySlug.get(slug).farm_steps.map(displayStep))) {
+          || JSON.stringify(info.steps) !== JSON.stringify(detailSteps(slug, plan))) {
           throw new Error(`${name}: Decision mismatch or out of view (${info.decision.join(" | ")}).`);
         }
         if (plan.trigger) {
           const [minimum, basis] = watchTerms(plan);
           if (!info.steps[1].includes(`≥ ${minimum.replace("Watch · needs ", "")}`)
-            || !info.steps[1].includes(`(${basis})`) || !info.steps[0].endsWith(review)) {
+            || !info.steps[1].includes(`(${basis})`) || !info.steps[0].endsWith(watchNext(plan))) {
             throw new Error(`${name}: checklist threshold or review date differs from the board.`);
           }
         }
@@ -1023,7 +1037,7 @@ async function shoot(output, destination) {
         || !info.steps.some(step => step.includes("allocator vault. Hold shares"))
         || !info.gasVisible || info.gas !== gasLine || !info.exitsVisible
         || JSON.stringify(info.exits) !== JSON.stringify(exits) || !info.steps.some(step => step.includes(exits[0]))
-        || JSON.stringify(info.steps) !== JSON.stringify(boardBySlug.get("upshift")?.farm_steps.map(displayStep))
+        || JSON.stringify(info.steps) !== JSON.stringify(detailSteps("upshift", upshift.plan))
         || !info.planVisible || !info.quoteVisible || !info.quotePass || !info.peersVisible
         || !info.steps[1].startsWith(`Enter only if ${upshift.plan.trigger.rule}.`)
         || !info.steps[3].includes("put in $80 USDC and withdraw it")
