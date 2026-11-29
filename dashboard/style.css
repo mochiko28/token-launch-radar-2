@@ -32,28 +32,28 @@ small{color:#4f5e66}
 .intro,.bar,.dialog-top,.age div{justify-content:space-between}
 .integrity,#active-filters{flex-wrap:wrap}
 .intro{align-items:end;margin:12px 0 24px}
-.integrity{gap:4px;margin:-17px 0 8px}
+.integrity{gap:4px;margin:-17px 0 6px}
 .chip{padding:2px 6px}
 .back{margin-top:16px}
 .kpis,.kpi #token-groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age,.plot,.misses{display:grid}
-.kpis{grid:auto/248fr 360fr 315fr 210fr;margin-bottom:8px}
+.kpis{grid:auto/238fr 306fr 260fr 300fr;margin-bottom:6px}
 .kpi,.btn,.age{padding:4px 12px}
 .kpi{
 	strong{font-size:1.94rem}
-	:is(p,small,#token-groups a){text-wrap:balance}
 	.misses{
-		gap:3px;margin-block:4px;
+		gap:2px;margin-block:2px;
 		span{margin-right:5px}
-		strong{font-size:1.1rem}
+		strong{font-size:1rem}
 	}
 }
-.odds-tests{
+.kpi table{
 	font-size:.75rem;white-space:nowrap;
-	th,td{padding:2px 0}
+	th,td{padding:1px 2px}
 	:is(td,th+th){text-align:right}
 }
-.term-tests,.date-verdict{font-size:.72rem}
-.kpi p{margin:4px 0}
+.term-tests tr>:nth-child(2){text-align:left}
+.odds-tests td:nth-child(4){font-weight:700}
+.kpi p{margin:2px 0}
 .kpi h2,.filters label,.kicker{text-transform:uppercase}
 #token-groups a,.sources a,.steps a,a:hover{text-decoration:underline}
 .board,.detail{gap:1rem;align-items:start}
@@ -142,12 +142,13 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 dialog{margin:0 0 0 auto;height:100%;max-height:none;width:min(640px,100%)}
 .dialog-top,#results thead{position:sticky;top:0;z-index:1}
 @media(max-width:1320px){.board{grid:auto/1fr}#compare:not(:empty){margin-bottom:1rem}}
+@media(max-width:1080px){.kpis{grid:auto/1fr 1fr}}
 @media(max-width:780px){
 	.mast{flex-wrap:wrap;gap:5px 12px}
 	nav{order:3;width:100%}
 	.intro{align-items:start;flex-direction:column}
-	.kpis,.filters{grid:auto/1fr 1fr}
-	.kpi:nth-child(2),.filters label:first-child{grid-column:1/-1}
+	.filters{grid:auto/1fr 1fr}
+	.filters label:first-child{grid-column:1/-1}
 	.detail{grid:auto/1fr}
 }
 @media(max-width:500px){.kpis,.steps li{grid:auto/1fr}}

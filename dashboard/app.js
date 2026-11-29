@@ -15,7 +15,7 @@ const shown=(n,total)=>put("#shown",`${n}/${total} shown`),
 const signed=s=>s.replace(/(?<=^|[\s$(,])-(?=\$?\d)/g,"−"),
 	money=n=>n==null?"unreachable":signed(usd(n)),short=compactUsd,
 	net=p=>netUsd(p.net),yearly=p=>signed(pct(p.net/p.capital/p.horizon*year))+"/yr",dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
-	perHour=p=>netUsd(p.net/p.mins*60)+"/h",
+	fixed=n=>n?.toFixed(3)??dash,perHour=p=>netUsd(p.net/p.mins*60)+"/h",
 	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%"
 const {rows:ranked,recs:all,counts,verdicts,stress,value:{headline:report,candidates:fits,fit:capFit,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation,comparisons},assumptions:{timing,notes},board:{rows:board}}=model
 const {total,ranked:rankCount,traded,recorded,setAside,byReason,watchCovered:covered,watchTotal:watchN}=counts
@@ -26,7 +26,7 @@ const sign=n=>n<0?"−":"+",
 	delta=(a,b)=>finite(a)&&finite(b)?sign(a-b)+abs(a-b).toFixed(3):dash,
 	{auc,brier,tvl,tvlBrier}=validation.walk,
 	dateWins=[lower(tvl,auc)&&"AUC",lower(brier,tvlBrier)&&"Brier"].filter(Boolean),
-	dateOddsNote=`Date: AUC ${delta(auc,tvl)}, Brier ${delta(brier,tvlBrier)} → ${dateWins.length?dateWins.join(" & ")+" better":"TVL baseline wins or ties"}`,
+	dateOddsNote=`Date: AUC ${delta(auc,tvl)}, Brier ${delta(brier,tvlBrier)} <br>→ ${dateWins.length?dateWins.join(" & ")+" better":"TVL baseline wins or ties"}`,
 	tokenOddsTitle="Token odds",
 	oddsTitle=h=>`${h} d token odds`
 const families=coverage[wide].family,
@@ -100,23 +100,23 @@ const table=(head,body,attrs="")=>`<table${attrs}><thead><tr>${head}<tbody>${bod
 	misses=`<p>Training selects form and weight
 <div class=misses>${html(pairs(report),([k,{miss,flat}])=>
 	`<div><span>${testNames[k]}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!=null&&miss>=flat?small("Flat ratio matches or wins."):""}</div>`)}</div>`,
-	termGroup=terms=>`<div class=term-tests>${html(terms,term=>{
+	termGroup=terms=>table(th(["Term","Role","Date Δ","Family Δ"]),html(terms,term=>{
 		const {with:a,without:b,decision}=comparisons[term]
-		return `<div>${termNames[term]} · ${decision} · ${modes.map(k=>(k==="walk"?"date":k)+" "+delta(a[k].miss,b[k].miss)+"×").join(", ")}</div>`
-	})}</div>`,
+		return factRow([termNames[term],decision,...modes.map(k=>delta(a[k].miss,b[k].miss)+"×")])
+	})," class=term-tests"),
 	laneLinks=(st,sep)=>html(pairs(lanes),([k,[lbl]])=>
 	anchor("tokens",st,`<b>${counts[k]}</b> ${lbl}`,st.slug===k?" aria-current=page":"",k),sep),
 	matches=(p,q)=>`${p.name} ${p.slug}`.toLowerCase().includes(q.trim().toLowerCase())
-const kpis=st=>`<section class=kpis>
+const kpis=`<section class=kpis>
 ${card(`Snapshot <strong>${total}</strong>`,tokenGroups+small("Cap → ID/symbol → exclude → rank."))}
 ${card(missTitle,misses+"<p>Miss Δ · with − without"+termGroup(valueTerms))}
-${card(tokenOddsTitle,table(th(["Split","AUC","TVL AUC","Brier"]),
+${card(tokenOddsTitle,table(th(["Split","AUC","TVL AUC","AUC Δ","Brier"]),
 	html(pairs(validation),([k,{auc,tvl,brier}])=>factRow([
 		{loo:'<abbr title="Leave-one-out">LOO</abbr>',walk:"Date",family:"Family"}[k],
-		...[auc,tvl,brier].map(n=>n?.toFixed(3)??dash)
+		fixed(auc),fixed(tvl),delta(auc,tvl),fixed(brier)
 	]))," class=odds-tests")+
-	`<p class=date-verdict>${dateOddsNote}<p>Value miss Δ`+termGroup(oddsChoices))}
-${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist floor ${short(snap.floor_usd)}${html(stressIds,(k,i)=>`<br>${scenarios[i]}: ${stress[k]} stay Farm`)}`)}</section>`,
+	"<p>"+dateOddsNote)}
+${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist floor ${short(snap.floor_usd)}${html(stressIds,(k,i)=>`<br>${scenarios[i]}: ${stress[k]} stay Farm`)}<p>Value miss Δ`+termGroup(oddsChoices))}</section>`,
 	option=(v,lbl,selected)=>`<option value="${esc(v)}"${selected?" selected":""}>${esc(lbl)}`,
 	select=(lbl,k,opts)=>`<label>${lbl}<select name=${k}>${opts}</select></label>`,
 	optName=(k,v,name)=>name??(k==="tvl"?short(v)+"+":k==="verdict"?stages[v]:v)
@@ -138,7 +138,7 @@ const listing=({q},head,opts="",aside="")=>`<section class=panel><div class=bar>
 ${aside}<div id=results></div></section>`,
 	rankPage=st=>`${intro("Pre-token rankings","30–365 d farms · "+ledger)}
 <div class=integrity role=group aria-label=Checks></div>
-${kpis(st)}
+${kpis}
 <div class=board>${listing(st,`<h2>Protocols</h2><small>Amber bar: range · Tick: estimate · <b class=watch>◆</b> Watchlist · ⚑ Issuer flag · ${short(sig(capBase(capFit)))} = fitted cap at ${short(refTvl)} TVL · ${forms[form]}</small><small id=compare-count role=status></small>`,
 	html(filters,([lbl,k,opts,...names])=>select(lbl,k,html(opts,(v,i)=>option(v,optName(k,v,names[i]),v===st[k])))),"<div id=active-filters></div><div id=compare></div>")}<aside id=plans></aside></div>`
 function filtered({scope,family,chain,verdict,flag,tvl,q,sort,dir}){
@@ -287,7 +287,7 @@ ${pStar!=null&&pStar<=top?`<path d="M2 ${y(pStar)}H298"/>`:""}
 </div><div><span>1 d</span><span>${integer(end)} d</span></div>
 <figcaption><b class=projection>90 d if tokenless · ${pct(r.plan.chances[90],1)} · projection · not back-tested</b><br>${timing}</figcaption>`
 }
-const list=(items,attrs="")=>`<ul${attrs}>${items.map(s=>"<li>"+esc(s)).join("")}</ul>`,
+const list=(items,attrs="")=>`<ul${attrs}>${html(items,s=>"<li>"+esc(s))}</ul>`,
 	tree=({steps,trigger,asset,site})=>`<ol class=steps>${html(steps,([lbl,body,terms],i)=>
 	`<li><div><h3>${lbl}</h3><p>${esc(signed(body))}${!i?`<span> Entry asset is ${esc(asset)}</span>`:lbl==="Verify"&&site?` <a href="${esc(site)}">${esc(site)}</a>`:""}</div><small>${esc(signed(!i&&trigger?watchNext(trigger):terms))}</small>`)}</ol>`
 function detail(st,r){

@@ -507,12 +507,19 @@ function readPage() {
     sourcesVisible: visible(".sources"),
     peersVisible: visible(peers), peersBounds: peers?.getBoundingClientRect().toJSON(),
     heldOut: read(".misses"),
-    termLines: [...document.querySelectorAll(".term-tests div")].map(node => {
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      return [node.textContent, visible(node) && range.getClientRects().length === 1];
+    termTables: [...document.querySelectorAll(".term-tests")].map(table =>
+      [...table.rows].map(row => [...row.cells].map(cell => cell.textContent))),
+    termsFit: [...document.querySelectorAll(".term-tests tr")].every(row => {
+      const tops = [...row.cells].flatMap(cell => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return [...range.getClientRects()].map(rect => rect.top);
+      });
+      return new Set(tops).size === 1 && visible(row) &&
+        row.getBoundingClientRect().right <= row.closest(".kpi").getBoundingClientRect().right &&
+        [...row.cells].slice(2).every(cell => getComputedStyle(cell).textAlign === "right");
     }),
-    dateVerdict: read(".date-verdict"),
+    dateVerdict: read(".odds-tests + p"),
     screenNote: read(".kpi #token-groups + small"),
     chainNote: read(".filters > small"),
     oddsCard: document.querySelector(".kpi:nth-child(3)")?.innerText.trim(),
@@ -793,9 +800,10 @@ async function shoot(output, destination) {
     ? (a < b ? "−" : "+") + Math.abs(a - b).toFixed(3) : "—";
   const dateWins = [dateOdds.auc > dateOdds.tvl && "AUC", dateOdds.brier < dateOdds.tvlBrier && "Brier"].filter(Boolean);
   const dateVerdict = `Date: AUC ${delta(dateOdds.auc, dateOdds.tvl)}, Brier ${delta(dateOdds.brier, dateOdds.tvlBrier)} → ${dateWins.length ? dateWins.join(" & ") + " better" : "TVL baseline wins or ties"}`;
-  const oddsRows = [["Split", "AUC", "TVL AUC", "Brier"],
+  const oddsRows = [["Split", "AUC", "TVL AUC", "AUC Δ", "Brier"],
     ...Object.entries(oddsLabels).map(([key, label]) =>
-      [label, ...["auc", "tvl", "brier"].map(metric => oddsMetric(key, metric))])];
+      [label, oddsMetric(key, "auc"), oddsMetric(key, "tvl"),
+        delta(odds.validation[key].auc, odds.validation[key].tvl), oddsMetric(key, "brier")])];
   const oddsTitle = horizon => `${horizon} d token odds`;
   const mult = miss => miss == null ? "—" : `${miss.toFixed(3)}×`;
   const { headline, ranges, candidates } = value;
@@ -878,8 +886,10 @@ async function shoot(output, destination) {
     const { with: included, without, decision } = odds.comparisons[term];
     const date = delta(included.walk.miss, without.walk.miss);
     const family = delta(included.family.miss, without.family.miss);
-    return [`${label} · ${decision} · date ${date}×, family ${family}×`, true];
+    return [label, decision, `${date}×`, `${family}×`];
   });
+  const termHead = ["Term", "Role", "Date Δ", "Family Δ"];
+  const termTables = [[termHead, ...termLines.slice(0, 5)], [termHead, ...termLines.slice(5)]];
   const work = mkdtempSync("/work/.tmp/rw-firefox-");
   try {
     let port;
@@ -1025,8 +1035,8 @@ async function shoot(output, destination) {
         throw new Error(`${name}: calibration summary is incomplete.`);
       }
       if (["1-board.jpg", "3-filtered.jpg", "board-1200", "filtered-1200"].includes(name)
-        && JSON.stringify(info.termLines) !== JSON.stringify(termLines)) {
-        throw new Error(`${name}: paired held-out terms are missing or wrapped: ${JSON.stringify(info.termLines)}`);
+        && (!info.termsFit || JSON.stringify(info.termTables) !== JSON.stringify(termTables))) {
+        throw new Error(`${name}: paired held-out terms are missing, misaligned, clipped or wrapped: ${JSON.stringify(info.termTables)}`);
       }
       if (name === "1-board.jpg" || name === "board-1200") {
         if (info.rows.length !== board.length || info.completeRows !== 14) {
@@ -1282,7 +1292,7 @@ async function shoot(output, destination) {
       writeFileSync(join(destination, name), bytes);
       const content = [info.title, info.count, info.rowCheck, info.first, info.farmHeading, info.summary, info.defaultHalfOdds, ...info.activeFilters].filter(Boolean).join(" · ");
       console.log(`${name} · ${dimensions.join("×")} · ${bytes.length} bytes · ${encoder} · ${info.checks}\n  ${content}`);
-      if (name === "1-board.jpg") for (const [line] of info.termLines) console.log(line);
+      if (name === "1-board.jpg") for (const row of info.termTables.flat()) console.log(row.join(" | "));
       if (name === "1-board.jpg") console.log(`  ${info.oddsCard}\n  ${info.farmCaption}\n  ${info.completeRows} complete rows in view · DOM ready in ${info.loadMs} ms · ${info.nested}\n  ${info.firstRowText.join(" | ")}\n  ${info.rows[0][3]}`);
       if (name === "2-detail.jpg") console.log(`  ${info.steps.at(-1)}\n  ${info.farmFloor}`);
       if (name === "3-filtered.jpg") console.log(`  ${info.completeRows} complete rows in view`);
