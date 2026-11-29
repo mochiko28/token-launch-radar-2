@@ -486,7 +486,8 @@ function readPage() {
       const node = document.querySelector(coverageSelector);
       return node.getBoundingClientRect().height <= parseFloat(getComputedStyle(node).lineHeight);
     })(),
-    valueRange: read(".value-range"), edgePlans: read(".range-net"),
+    valueRange: read(".value-range"), middleRange: document.querySelector(".value-range")?.title,
+    edgePlans: read(".range-net"),
     farmFloor: read(".range-net + .range-net"),
     ageVisible: Boolean(graph), familyCoverage: read(".value-range+small+small"),
     pay: read(".pay"), payVisible: visible(".pay"),
@@ -851,7 +852,7 @@ async function shoot(output, destination) {
     return graph.visible && graph.height >= 100
       && graph.title === `Next ${horizon} d launch odds by days without a token`
       && graph.caption === projection(row) + assumptions.timing + `Held-out test · Weibull shape ${odds.comparisons.age.decision}`
-      && graph.current === `${Math.round(age).toLocaleString("en-US")} d${row.ageDays == null ? " (median)" : ""} · ${chance(q)}`
+      && graph.current === `${Math.round(age).toLocaleString("en-US")} d${row.ageDays == null ? " (median)" : ""} · next ${horizon} d launch odds ${chance(q)}`
       && graph.ticks.join() === [top, top / 2, 0].map(p => `${Number((p * 100).toFixed(2))}%`).join()
       && graph.grid === "M2 8H298M2 50H298M2 92H298"
       && graph.threshold === threshold(pStar, top)
@@ -863,9 +864,8 @@ async function shoot(output, destination) {
   const bandLabel = split => {
     const rates = [...new Set(Object.values(split).map(({ Pooled }) => coveragePct(Pooled)))]
       .filter(rate => rate !== "—").map(parseFloat).sort((a, b) => a - b);
-    return rates.length ? `held-out ${rates.join("–")}% range` : "—";
+    return rates.length ? `held-out ${rates.join("–")}%` : "—";
   };
-  const rangeLabel = bandLabel(foldCoverage);
   const [date, familyTest] = [foldCoverage.walk.Pooled, foldCoverage.family.Pooled];
   const narrow = [date, familyTest].some(({ n, hits }) => n && hits / n < .7);
   const coverage = `Range held ${coveragePct(date)} (n ${date.n}) date · ${coveragePct(familyTest)} (n ${familyTest.n}) family · nominal 80%`
@@ -1051,7 +1051,7 @@ async function shoot(output, destination) {
         }
         if (!info.coverageSingleLine) throw new Error("The held-out range coverage must fit on one line.");
         if (!info.snapshotLanesSingleLine) throw new Error("The Snapshot lane labels must each fit on one line.");
-        if (info.oddsTooltip !== "Chance it would already trade by now; raises value") throw new Error("Missing Token odds tooltip.");
+        if (info.oddsTooltip !== "Odds a peer has a token by this age") throw new Error("Missing Token odds tooltip.");
         if (!(info.loadMs > 0)) throw new Error("Missing DOM ready timing.");
         if (info.loadMs >= 3000) console.log(`DOM ready in ${Math.round(info.loadMs)} ms, above the 3000 ms target.`);
       }
@@ -1135,9 +1135,10 @@ async function shoot(output, destination) {
         }
         const listingAge = row.ageDays == null ? "Median age" : `${Math.round(row.ageDays).toLocaleString("en-US")} tokenless d`;
         const statusBasis = `${api.forms[value.form]} · ${listingAge}`;
+        const oddsAge = `${Math.round(row.ageDays ?? odds.fit.age).toLocaleString("en-US")} d${row.ageDays == null ? " (median)" : ""}`;
         if (!showsValue(info.equation, score, info.amount, row) || !info.sourcesVisible || !info.equationVisible
           || info.sources[0] !== statusBasis
-          || info.sources[1] !== `Odds factor = 1 − ${value.weight} × (1 − ${chance(row.tokenOdds)} token odds now).`
+          || info.sources[1] !== `Odds factor = 1 − ${value.weight} × (1 − ${chance(row.tokenOdds)} odds a peer has a token by ${oddsAge}).`
           || ![payoff, "7-day growth", "Calibration →"].every(label => info.sources.some(line => line.includes(label)))) {
           throw new Error(`${name}: value equation or held-out evidence is incomplete.`);
         }
@@ -1147,15 +1148,17 @@ async function shoot(output, destination) {
           throw new Error(`${name}: family coverage differs from the held-out family rows.`);
         }
         const [wide, middle] = bandPcts.map(p => boardBySlug.get(slug).implied_value_ranges_usd[p].map(compact).join("–"));
-        if (info.valueRange !== `${rangeLabel} ${wide} · ${bandLabel(middleCoverage)} ${middle}` || !info.coverageVisible || info.coverage !== coverage) {
+        if (info.valueRange !== `80% range (${bandLabel(foldCoverage)}) ${wide}`
+          || info.middleRange !== `50% range (${bandLabel(middleCoverage)}) ${middle}`
+          || !info.coverageVisible || info.coverage !== coverage) {
           throw new Error(`${name}: valuation ranges differ from board.json.`);
         }
         if (plan.capital) {
           const extremes = row.ranges[80].map(value => api.priceFarm(plan, plan.capital, { share: value / row.score }));
           const flips = extremes.flatMap(({ verdict }, i) => verdict === plan.verdict ? [] :
             [`flips to ${actionNames[verdict]} at ${i ? "high" : "low"} end`]);
-          const expected = `Expected net ${extremes.map(plan => signedMoney(plan.net)).join(" / ")} · `
-            + (flips.join(" · ") || `same action at ${rangeLabel} ends`);
+          const expected = `Range-end net ${extremes.map(plan => signedMoney(plan.net)).join(" / ")} · `
+            + (flips.join(" · ") || "same action at both ends");
           if (info.edgePlans !== expected) throw new Error(`${name}: the valuation range verdict differs from the plan.`);
           if (plan.verdict === "FARM" && extremes[0].verdict === "SKIP") {
             const { drop } = api.targets(plan, plan.quote).targets[1];
@@ -1205,7 +1208,7 @@ async function shoot(output, destination) {
             || !state.pay.includes(`Farm ${needed(pStar == null ? null : 2 * pStar, q)}`)
             || !state.pay.includes(`all-in cost ≤ ${q * (drop - claimCost) < 0 ? "unreachable" : money(q * (drop - claimCost))}`)
             || state.gas !== `${gasLabel} on ${chain.name} = ${money(gas)}`
-            || state.halfChance !== `Halved ${oddsTitle(horizon)} (${chance(q / 2)}) · ${signedMoney(half.net)} · ${actionNames[half.verdict]}`
+            || state.halfChance !== `Stress · ${horizon} d odds halved to ${chance(q / 2)} · ${signedMoney(half.net)} · ${actionNames[half.verdict]}`
             || state.context.join() !== info.quotes[0].context.join()
             || state.context.filter(Boolean).some(text => !text.includes(" · defaults"))) {
             const { age, context, ...readouts } = state;

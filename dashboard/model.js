@@ -4,7 +4,7 @@ const {entries:pairs,fromEntries:object,groupBy,hasOwn,keys,values:vals}=Object,
 	const [k,...xs]=line.split("|")
 	return[k,Array.from({length:Math.max(n,xs.length)},(_,i)=>i<n?+(xs[i]||defaults[i]):xs[i])]
 })),
-	/* Chain | gas USD | bridge USD | bridge minutes | native asset */
+	// Chain | gas USD | bridge USD | bridge minutes | native asset
 	chainQuotes=parse(3,`
 Ethereum|4.5|9|25|ETH
 Bitcoin|3|9|60|BTC
@@ -71,7 +71,7 @@ ZIGChain||||ZIG`,[NaN,1.5,12]),
 	}
 const {hourlyUsd,refTvl,haircut,year,claimTx,riskFreeRate,depositorShare,farmRatio,tickets,tvlShare,exitTvlShare,weeklyMins,testUsd}=rules,
 	baseYield=.03,baseYieldFor=family=>["Vault","Lending","Staking","RWA"].includes(family)?baseYield:0,
-	/* Family | setup tx | slippage bps | entry minutes | entry | instructions | checks | categories */
+	// Family | setup tx | slippage bps | entry minutes | entry | instructions | checks | categories
 	methods=parse(3,`
 Lending|3|4|9|supply|to deepest stablecoin market. If borrowing, <30% LTV|utilization, LTV|Lending|Uncollateralized Lending|Collateral Markets|Collateral Management
 Vault|3|12|12|deposit|in liquid vault. Hold shares|share price, exits|Yield|Farm|Indexes|Options Vault|CeDeFi
@@ -569,9 +569,9 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 			&&same(all.map(slugOf),snap.protocols.map(slugOf))&&all.every(p=>reasons[p.reason]?.[0]===p.status)
 			&&statuses.every(k=>count(all,p=>p.status===k)===counts[k]),
 		"snapshot counts":same(byReason,countBy(all,keys(reasons),"reason")),
-		"value factors":rs.every(p=>{
+		"value factors":rs.every((p,i)=>{
 			const cap=capFor(fit,{...p,size:grownSize(p.tvl_usd,growthFor(p))}),odds=oddsAt(curve,p),factor=ageMul(odds,weight)
-			return p.launchCap===cap&&p.tokenOdds===odds&&p.valueAge===factor
+			return p.rank===i+1&&p.launchCap===cap&&p.tokenOdds===odds&&p.valueAge===factor
 				&&p.score===score(cap,factor)&&p.plan.grossCap===cap
 		}),
 		"value equation":rs.every(p=>scoreEq(p.equation)===p.score),
