@@ -63,7 +63,7 @@ ZIGChain||||ZIG`,[NaN,1.5,12]),
 		oddsRidge:1,capWarmup:25,oddsWarmup:60,
 		hourlyUsd:20,depositorShare:.05,tvlShare:.2,
 		tickets:[1000,2500,5000,10000,25000,50000],farmRatio:2,
-		stressCost:2,stressShare:.5,checkDays:7,weeklyMins:2,routeMins:6,verifyMinutes:8,
+		stressCost:2,stressShare:.5,stressNet:25,checkDays:7,weeklyMins:2,routeMins:6,verifyMinutes:8,
 		exitTvlShare:.75,exitMins:10,exitQ:.1,
 		horizons:[30,90,180,365],riskFreeRate:.04,testUsd:80,testMinutes:6,
 		claimMins:8,claimTx:2,
@@ -609,7 +609,7 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 		"board digest":digest(rows)===hash
 	})
 }
-const stressCounts=plans=>dict(stressIds,k=>count(plans,p=>isFarm(p)&&isFarm(p.stress[k])))
+const stressCounts=plans=>dict(stressIds,k=>count(plans,p=>isFarm(p)&&p.stress[k].net>=rules.stressNet))
 function buildModel(snap){
 	const all=prepare(snap),groups=groupBy(all,laneOf),pts=peers(groups.traded??[]),
 		cats=Map.groupBy(all,p=>p.category),

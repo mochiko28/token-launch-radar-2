@@ -217,7 +217,7 @@ function readPage() {
   const candidates = section("Outer-fold scores");
   const bands = section("Held-out range coverage");
   const boardNet = cell => cell.closest("tr").querySelector(".Watch")
-    ? read("small", cell).split(" at ")[0].slice(2) : read("b", cell);
+    ? cell.lastElementChild.textContent.split(" at ")[0].slice(2) : read("b", cell);
   const picked = () => [...document.querySelectorAll("#compare input")];
   const selection = hash => new URLSearchParams(hash.split("?")[1]).getAll("compare").join();
   let comparePass;
@@ -1003,7 +1003,7 @@ async function shoot(output, destination) {
           : `${first} · expected net ${net}`;
         const terms = plan.trial ? (() => {
           const { capital, horizon, mins, cost } = cheapestTest(plan);
-          return `needs ${watchMinimum(plan)} · ${signedMoney(plan.trial.net)} at ${compact(plan.trial.capital)} · Test ${compact(capital)}, ${horizon} d, ${mins} min, ${money(cost)} cost`;
+          return `Test ${compact(capital)}, ${horizon} d, ${mins} min, ${money(cost)} cost · needs ${watchMinimum(plan)} · ${signedMoney(plan.trial.net)} at ${compact(plan.trial.capital)}`;
         })() : `${compact(plan.capital)} ${net} · ${yearlyNet(plan)}\n${plan.horizon} d · ${plan.chain.name} · ${hourlyNet(plan)}`;
         const previous = info.rows[i - 1];
         const order = previous && netOrder * (displayedNet(info.rows[i]) - displayedNet(previous));
@@ -1071,8 +1071,10 @@ async function shoot(output, destination) {
           throw new Error(`${name}: odds card differs, wraps a cell, or clips the Brier column.`);
         }
       }
-      const coverStress = [`2× cost: ${model.stress.doubleCost} stay Farm`,
-        `Reward share halved: ${model.stress.halfShare} stay Farm`];
+      const { stressNet } = api.rules;
+      const stressCount = key => farms.filter(({ plan }) => plan.stress[key].net >= stressNet).length;
+      const coverStress = [`Farm net ≥ $${stressNet}`,
+        `2× cost: ${stressCount("doubleCost")} · Reward share halved: ${stressCount("halfShare")}`];
       if (["1-board.jpg", "3-filtered.jpg"].includes(name) &&
         (!info.firstActionsSingleLine || info.kpiHeight > 206 || info.coverStress.join() !== coverStress.join())) {
         throw new Error(`${name}: the KPI row is ${info.kpiHeight}px high, first actions fit on one line: ${info.firstActionsSingleLine}.`);

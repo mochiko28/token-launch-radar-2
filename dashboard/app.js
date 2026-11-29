@@ -87,7 +87,7 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	rowLink=({name,slug},st,label=esc(name))=>anchor("detail",st,label,` class=protocol title="${label}"`,encodeURIComponent(slug)),
 	days=({ageDays:n})=>n==null?dash:integer(n),
 	watch=({trial})=>watchText(trial,short).join("<br>"),
-	watchRow=(fp,{capital,horizon,mins,cost}=fp.cheapestTest)=>`<b title="${actionTerms(fp)}">needs ${aprLabel(fp.trigger.apr)}</b> ${planSmall(`· ${net(fp.trial)} at ${short(fp.trial.capital)} · Test ${short(capital)}, ${horizon} d, ${mins} min, ${usd(cost)} cost`)}`,
+	watchRow=(fp,{capital,horizon,mins,cost}=fp.cheapestTest)=>`${planSmall(`Test ${short(capital)}, ${horizon} d, ${mins} min, ${usd(cost)} cost ·`)} <b title="${actionTerms(fp)}">needs ${aprLabel(fp.trigger.apr)}</b> ${small(`· ${net(fp.trial)} at ${short(fp.trial.capital)}`)}`,
 	fundedRow=p=>`${short(p.capital)} <b>${net(p)}</b> · ${yearly(p)}${planSmall(`${p.horizon} d · ${esc(p.chain.name)} · ${perHour(p)}`)}`,
 	planRow=p=>p.trial?watchRow(p):fundedRow(p),
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
@@ -118,7 +118,7 @@ ${card(tokenOddsTitle,table(th(["Split","AUC","TVL AUC","AUC Δ","Brier"]),
 		fixed(auc),fixed(tvl),delta(auc,tvl),fixed(brier)
 	]))," class=odds-tests")+
 	"<p>"+dateOddsNote)}
-${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist floor ${short(snap.floor_usd)}${html(stressIds,(k,i)=>`<br>${scenarios[i]}: ${stress[k]} stay Farm`)}<p>Value miss Δ`+termGroup(oddsChoices))}</section>`,
+${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist floor ${short(snap.floor_usd)}<br>Farm net ≥ ${whole(rules.stressNet)}<br>${html(stressIds,(k,i)=>`${scenarios[i]}: ${stress[k]}`," · ")}<p>Value miss Δ`+termGroup(oddsChoices))}</section>`,
 	option=(v,lbl,selected)=>`<option value="${esc(v)}"${selected?" selected":""}>${esc(lbl)}`,
 	select=(lbl,k,opts)=>`<label>${lbl}<select name=${k}>${opts}</select></label>`,
 	optName=(k,v,name)=>name??(k==="tvl"?short(v)+"+":k==="verdict"?stages[v]:v)
