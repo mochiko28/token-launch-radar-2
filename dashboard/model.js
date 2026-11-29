@@ -239,7 +239,7 @@ function folds(pts,walk,warm=A.capWarmup){
 }
 
 const medMiss=es=>es.length?exp(quant(es.map(abs))):null,
-	shipped=r=>r.shipped,bandPct=80,levels=[.1,.9,.25,.75],familyKey=p=>p.family,byFamily=rs=>groupBy(rs,familyKey),
+	shipped=r=>r.shipped,bandPct=80,bandPcts=[bandPct,50],levels=[.1,.9,.25,.75],familyKey=p=>p.family,byFamily=rs=>groupBy(rs,familyKey),
 	bandKind=(groups,f)=>groups[f]?.length>=8?f:"Other",
 	bandFor=(bounds,f)=>bounds[f]??bounds.Pooled
 function fitBands(rows){
@@ -251,21 +251,21 @@ function fitBands(rows){
 		})
 	return{...record(keys(groups),f=>local[kind(f)]),Pooled:pooled}
 }
-function coverageFor(folds,groups){
+function coverageFor(folds,groups,i){
 	const pooled={n:0,hits:0},result={Pooled:pooled}
 	for(const {inner,rows,bounds} of folds) if(inner.length) for(const {family,shipped} of rows){
-		const [lo,hi]=bandFor(bounds,family),kind=bandKind(groups,family)
+		const band=bandFor(bounds,family),kind=bandKind(groups,family)
 		for(const s of [pooled,result[kind]??={n:0,hits:0}]){
 			s.n++
-			s.hits+=lo<=shipped&&shipped<=hi
+			s.hits+=band[i]<=shipped&&shipped<=band[i+1]
 		}
 	}
 	return result
 }
 const forms={current:"Full token-likeness",direct:"Age power on cap",pooled:"Family-pooled age power",shrink:"Shrunk token-likeness"},
-	outerTerms={tvl:"TVL",growth:"7d growth",age:"Age"},
+	outerTerms={tvl:"TVL",growth:"7d growth",age:"Age",issuer:"Issuer"},
 	outerTests={walk:"Walk-forward",family:"Leave-one-family-out"},
-	schemes=keys(outerTests),terms=keys(outerTerms),
+	schemes=keys(outerTests),terms=keys(outerTerms).slice(0,-1),
 	byTest=read=>record(schemes,read),
 	weights=[.125,.25,.5,.75,1],
 	mixFor=(form,w)=>form==="current"?1:form==="shrink"?w:0,
@@ -290,7 +290,7 @@ function capFolds(pts,recs,cache,warm){
 const capForms=keys(forms).slice(0,-1)
 function scoreRows({inputs,rows,odds},fit,w,key){
 	const screen=odds[fit.omit]
-	inputs.forEach(([p,s,h],i)=>rows[i][key]=errFor(fit,p,screen?oddsFor(screen,p):s,h,w))
+	inputs.forEach(([p,s,h],i)=>rows[i][key]=errFor(fit,p,screen?oddsFor(screen,p):s,key==="issuer"?1:h,w))
 }
 function scoreFold(fold,kinds,omit){
 	const {train}=fold,base=fitCap(train,"current",omit)
@@ -318,10 +318,15 @@ const bestMix=(scores,k)=>scores[weights[0]]?.[k]==null?.5:
 function confirm(fold,scores,omit){
 	const w=bestMix(scores,"pooled"),{current,direct,pooled,flat}=scores,
 		form=chooseForm({current,direct,pooled,flat,shrink:scores[w]})??"current",
-		fit=fitCap(fold.train,form,omit)
+		fit=fitCap(fold.train,form,omit),weight=mixFor(form,w)
 	if(omit) (fold.drop??={})[omit]=fit
-	scoreRows(fold,fit,mixFor(form,w),omit??"confirmed")
+	else{
+		fold.confirmed=[fit,weight]
+		scoreRows(fold,fit,weight,"issuer")
+	}
+	scoreRows(fold,fit,weight,omit??"confirmed")
 }
+const issuerTest=tests=>foldRows(allFolds(tests)).some(r=>r.issuer!==r.confirmed)?confirmed(tests,"issuer"):null
 function valueTest(pts,recs){
 	const cache=new Map,foldsFor=(pts,recs,warm)=>capFolds(pts,recs,cache,warm),tests=foldsFor(pts,recs)
 	for(const [k,folds] of entries(tests)) for(const fold of folds){
@@ -337,7 +342,7 @@ function valueTest(pts,recs){
 		inner=foldsFor(pts,recs,12),
 		weight=form==="shrink"?bestMix(innerScores(inner),"pooled"):mixFor(form,0),
 		fit=fitCap(pts,form),summary=k=>confirmed(tests,k),headline=summary(),
-		ablation=record(terms,summary),groups=byFamily(pts),
+		ablation={...record(terms,summary),issuer:issuerTest(tests)},groups=byFamily(pts),
 		ship=f=>scoreRows(f,f.bandFit=fitCap(f.train,form),weight,"shipped")
 	for(const f of allFolds(tests)){
 		[f,...f.inner].forEach(ship)
@@ -346,7 +351,8 @@ function valueTest(pts,recs){
 	const {family}=inner
 	family.forEach(ship)
 	return{tests,candidates,form,winner,weight,fit,headline,ablation,ranges:{
-		bounds:fitBands(foldRows(family)),coverage:byTest(k=>coverageFor(tests[k],groups))}}
+		bounds:fitBands(foldRows(family)),
+		coverage:record(bandPcts,p=>byTest(k=>coverageFor(tests[k],groups,2*bandPcts.indexOf(p))))}}
 }
 const confirmed=(tests,term="confirmed")=>byTest(k=>misses(foldRows(tests[k]),term)),
 	sigmoid=x=>1/(1+exp(-limit(x,-35,35))),
@@ -575,11 +581,8 @@ function selfChecks({rows:rs,board,counts,recs,verdicts,stress,calibration:caps,
 					rows[i].shipped===errFor(bandFit,p,s,h,weight)))
 				&&same(bounds,fitBands(foldRows(inner)))
 		}),
-		"family coverage sums":schemes.every(k=>{
-			const {Pooled:pool,...kinds}=coverage[k]
-			return pool.n===foldRows(tests[k].filter(f=>f.inner.length)).length
-				&&["n","hits"].every(key=>pool[key]===values(kinds).reduce((n,g)=>n+g[key],0))
-		}),
+		"held-out range coverage":bandPcts.every((p,i)=>schemes.every(k=>
+			same(coverage[p][k],coverageFor(tests[k],byFamily(caps),2*i)))),
 		"flagged plans":rs.every(p=>p.haircut===issuer(p)
 			&&(!p.flags.length||!isFarm(p.plan))),
 		"launch chance":plans.every(p=>values(p.chances).every((q,i,curve)=>q>=(curve[i-1]??0)&&q<=1)),
@@ -628,6 +631,11 @@ function selfChecks({rows:rs,board,counts,recs,verdicts,stress,calibration:caps,
 					q={...p,...(t==="age"?{ageDays:1}:t==="tvl"?{rawSize:2,size:3}:{growth:20,size:3})}
 				return cap.omit===t&&same(capX(cap,p),capX(cap,q))&&same(oddsX(screen,p),oddsX(screen,q))
 			})),
+		"drop-one issuer replay":same(ablation.issuer,issuerTest(tests))&&outer.every(f=>{
+			const [fit,w]=f.confirmed
+			return f.inputs.every(([p,s,h],i)=>f.rows[i].confirmed===errFor(fit,p,s,h,w)
+				&&f.rows[i].issuer===errFor(fit,p,s,1,w))
+		}),
 		"board digest":digest(boardRows(rs))===hash
 	})]
 }

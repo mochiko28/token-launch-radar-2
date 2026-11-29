@@ -177,15 +177,19 @@ function report(output, input) {
   }
   console.table([["Full model", headline], ...Object.entries(api.outerTerms).map(([key, label]) =>
     [`Without ${label}`, ablation[key]])].map(([model, result]) => ({
-      model, ...Object.fromEntries(Object.entries(result).map(([scheme, { miss, n }]) =>
-        [scheme, `${show(miss)} (n=${n})`]))
+      model, ...(result ? Object.fromEntries(Object.entries(result).map(([scheme, { miss, n }]) =>
+        [scheme, `${show(miss)} (n=${n})`])) : { note: "no traded peer carries an issuer flag: untestable" })
     })));
-  console.table(Object.entries(ranges.coverage.family).map(([family]) => ({
-    family, ...Object.fromEntries(Object.entries(ranges.coverage).map(([scheme, groups]) => {
-      const { hits, n } = groups[family] ?? {};
-      return [scheme, n ? `${(100 * hits / n).toFixed(0)}% (${hits}/${n})` : "unavailable"];
-    }))
-  })));
+  for (const band of [80, 50]) {
+    const coverage = ranges.coverage[band];
+    console.log(`${band}% held-out range coverage`);
+    console.table(Object.keys(coverage.family).map(family => ({
+      group: family, ...Object.fromEntries(Object.entries(coverage).map(([scheme, groups]) => {
+        const { hits, n } = groups[family] ?? {};
+        return [scheme, n ? `${(100 * hits / n).toFixed(0)}% (${hits}/${n})` : "unavailable"];
+      }))
+    })));
+  }
   for (const [key, label] of [["loo", "Leave-one-out"], ["walk", "Walk-forward"]]) {
     const { auc, n } = model.odds.validation[key];
     console.log(`${label} token-screen ranking accuracy (AUC) ${auc?.toFixed(3) ?? "unavailable"} (n=${n} of ${oddsFit})`);

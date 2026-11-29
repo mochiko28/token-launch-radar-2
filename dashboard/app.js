@@ -19,7 +19,7 @@ const {rows:rs,recs,counts:ns,verdicts,value:{headline,ablation,candidates,form,
 	auc=k=>validation[k].auc?.toFixed(3)??dash,
 	aucLabel="Token-screen ranking accuracy (AUC)",
 	aucLine=`${aucLabel} ${auc("walk")} walk-forward`,
-	famBands=coverage.family,
+	bands80=coverage[bandPct],famBands=bands80.family,
 	bandName=famBands.Pooled.n?bandPct+"% range":"Uncalibrated range",
 	covPct=({n,hits})=>n?pct(hits/n,0):dash,
 	groups={traded:"traded",setAside:"set aside",recorded:"token, no cap",ranked:"ranked"},
@@ -77,9 +77,11 @@ const misses=`<p class=nested>Misses: form chosen inside each training fold</p>
 		const {miss,flat,n}=headline[k]
 		return`<div><span>${lbl} · n=${n}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!==null&&miss>=flat?"<small>Flat ratio ties or wins.</small>":""}</div>`
 	})}</div>
-<p class=coverage>${bandName} · Coverage ${covPct(coverage.walk.Pooled)} date / ${covPct(famBands.Pooled)} family</p>`
-const drops=entries(outerTerms).map(([k,label])=>[label,...schemes.map(s=>mult(ablation[k][s].miss))]),
-	kept=t=>["kept","mixed: kept","dropped"][count(schemes,s=>ablation[t][s].miss<headline[s].miss)],
+<p class=coverage>${bandName} · Coverage ${covPct(bands80.walk.Pooled)} date / ${covPct(famBands.Pooled)} family</p>`
+const dropMiss=t=>schemes.map(s=>mult(ablation[t]?.[s].miss)),
+	drops=terms.map(t=>[outerTerms[t],...dropMiss(t)]),
+	kept=t=>ablation[t]?["kept","mixed: kept","dropped"][count(schemes,s=>ablation[t][s].miss<headline[s].miss)]:
+		"no traded peer carries an issuer flag: untestable",
 	dropLine=`<p class=drop>Held out without · ${html(drops,([lbl,...miss])=>lbl+" "+miss.join("/")," · ")}</p>`
 const groupLinks=(st,sep)=>html(entries(groups),([k,lbl])=>
 	anchor("tokens",st,`<b>${ns[k]}</b> ${lbl}`,
@@ -128,6 +130,7 @@ function filtered({scope,family,chain,verdict,flag,tvl,q,sort,dir}){
 	})
 }
 const valRange=r=>`${bandName} ${r[bandPct].map(short).join("–")}`,
+	detailRange=r=>`${valRange(r)} · 50% range ${r[50].map(short).join("–")}`,
 	ends=rs.flatMap(({score,ranges})=>[score,...ranges[bandPct]]),
 	logMin=log(min(...ends)),logSpan=log(max(...ends))-logMin||1,
 	barX=n=>1+40*(log(n)-logMin)/logSpan,
@@ -283,8 +286,8 @@ function detail(st,r){
 <div class=detail><div>
 ${ticket(r)}
 ${inset("Implied token value",`<div class=amount>${whole(score)}</div>
-<small class=value-range>${valRange(ranges)}</small>
-<small>${kind}: ${hits}/${n} family-test values in range</small>
+<small class=value-range>${detailRange(ranges)}</small>
+<small>${kind}: ${hits}/${n} family-test values in 80% range</small>
 ${equation(r,whole)}${sources(r,st)}`," valuation")}
 ${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],
 		r.peers.map(p=>[esc(p.name),short(p.tvl_usd),short(p.mcap_usd)]))," peers")}
@@ -301,16 +304,16 @@ function calibration(){
 			[label+(f===form?" · deployed":""),...tests.map(k=>mult(candidates[f][k]))])),
 		table=facts(["Model",...schemes.map(k=>`${outerTests[k]} · n=${headline[k].n}`),"Tests improved without it → verdict"],[
 			["Full model",...schemes.map(k=>mult(headline[k].miss)),dash],
-			...drops.map(([label,...miss],i)=>["Without "+label,...miss,kept(terms[i])])]),
-		bands=facts(["Family",...heads],keys(famBands).map(f=>[f,...schemes.map(k=>{
-			const b=coverage[k][f]
+			...entries(outerTerms).map(([t,label])=>["Without "+label,...dropMiss(t),kept(t)])]),
+		bands=facts(["Family",...bandPcts.flatMap(p=>[`${p}% date`,`${p}% family`])],keys(famBands).map(f=>[f,...bandPcts.flatMap(p=>schemes.map(k=>{
+			const b=coverage[p][k][f]
 			return b?.n?`${covPct(b)} (${b.hits}/${b.n})`:dash
-		})]))
+		}))]))
 	return`${intro("Trading-token calibration")}
 ${inset(missTitle,misses+`<p>Flat uses median training cap/TVL.`)}
 ${inset("Reference scores on outer folds",scores," candidates")}
 ${inset("Held-out median miss by omitted term",table," ablation")}
-${inset("80% range coverage",`<p>Fixed deployed formula. Training-only residuals, families under 8 pooled as Other, widths shrunk toward pooled.</p>`+bands," bands")}
+${inset("Held-out range coverage",`<p>Fixed deployed formula. Training-only residuals, families under 8 pooled as Other, widths shrunk toward pooled.</p>`+bands," bands")}
 ${inset(oddsLabel,`<p class=likeness>${aucLine}. ${timing}`)}`
 }
 const tokens=st=>`${intro("Token screen","Pre-token means no token recorded.")}
@@ -329,7 +332,7 @@ function detailCheck(){
 		{implied_value_ranges_usd:ranges,farm_steps:steps}=board[i]
 	return hashOk&&exported(rank,$("#quote").dataset.slug,text(".amount"),stages[fp.verdict],whole)
 		&&text(".route")===planLine(fp)
-		&&text(".value-range")===valRange(ranges)
+		&&text(".value-range")===detailRange(ranges)
 		&&same($$(".steps li").map(li=>li.querySelector("p").textContent+" "+li.lastElementChild.textContent),steps.map(signed))
 }
 const pages={board:rankPage,tokens,calibration,detail},draws={board:draw,tokens:drawTokens}

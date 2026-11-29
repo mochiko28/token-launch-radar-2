@@ -21,6 +21,8 @@ body>header{background:var(--ink);color:var(--sheet);border-bottom:2px solid var
 .mast{min-height:56px;gap:32px}
 .brand{gap:8px;font-weight:700}
 .brand span,nav [aria-current]{color:var(--gold)}
+.brand span{width:12px;height:12px;border:1px solid;border-radius:50%;position:relative}
+.brand span::after{content:"";position:absolute;left:1px;top:1px;width:4px;height:4px;border:solid;border-width:0 1px 1px 0}
 nav{gap:24px;margin-right:auto}
 [aria-sort] a,.watch,.back,.kicker,.steps h3{color:#873a10}
 .panel{border:var(--line)}

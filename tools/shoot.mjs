@@ -389,7 +389,7 @@ function readPage() {
       .map(tr => [...tr.cells].map(cell => cell.textContent.trim())),
     termRows: [...document.querySelectorAll(".ablation tr")]
       .map(tr => [...tr.cells].map(cell => cell.textContent.trim())),
-    bandRows: [...document.querySelectorAll(".bands tbody tr")]
+    bandRows: [...document.querySelectorAll(".bands tr")]
       .map(tr => [...tr.cells].map(cell => cell.textContent.trim())),
     comparePass, compareVisible: visible("#compare"), compareRanks: picked().map(input => Number(input.value)),
     compareRows: [...document.querySelectorAll("#compare tbody tr")]
@@ -604,15 +604,16 @@ async function shoot(output, destination) {
   const mult = miss => miss == null ? "—" : `${miss.toFixed(3)}×`;
   const { headline, ranges, candidates, form } = value;
   const countsByFamily = Object.groupBy(model.calibration, p => p.family);
-  const foldCoverage = Object.fromEntries(Object.entries(value.tests).map(([scheme, folds]) => {
-    const tallies = { Pooled: { hits: 0, n: 0 } };
+  const bandPcts = [80, 50];
+  const coverageFor = offset => Object.fromEntries(Object.entries(value.tests).map(([scheme, folds]) => {
+    const tallies = { Pooled: { n: 0, hits: 0 } };
     for (const { inner, rows, bounds } of folds) {
       if (!inner.length) continue;
       for (const { family, shipped } of rows) {
         const key = countsByFamily[family]?.length >= 8 ? family : "Other";
-        const [low, high] = bounds[family] ?? bounds.Pooled;
-        const hit = low <= shipped && shipped <= high;
-        for (const bucket of [tallies.Pooled, tallies[key] ??= { hits: 0, n: 0 }]) {
+        const band = bounds[family] ?? bounds.Pooled;
+        const hit = band[offset] <= shipped && shipped <= band[offset + 1];
+        for (const bucket of [tallies.Pooled, tallies[key] ??= { n: 0, hits: 0 }]) {
           bucket.hits += Number(hit);
           bucket.n++;
         }
@@ -620,6 +621,7 @@ async function shoot(output, destination) {
     }
     return [scheme, tallies];
   }));
+  const [foldCoverage, middleCoverage] = [coverageFor(0), coverageFor(2)];
   const verifyAgeGraph = (graph, row, { horizon, q, pStar }) => {
     const age = row.ageDays ?? odds.fit.age;
     const end = Math.max(1000, Math.ceil(age / 80) * 100);
@@ -649,24 +651,39 @@ async function shoot(output, destination) {
   const coveragePct = ({ hits, n } = {}) => n ? `${(100 * hits / n).toFixed(0)}%` : "—";
   const rangeLabel = foldCoverage.family.Pooled.n ? "80% range" : "Uncalibrated range";
   const coverage = `${rangeLabel} · Coverage ${coveragePct(foldCoverage.walk.Pooled)} date / ${coveragePct(foldCoverage.family.Pooled)} family`;
-  const bandRows = Object.keys(ranges.coverage.family).map(family => [family, ...["walk", "family"].map(scheme => {
-    const bucket = foldCoverage[scheme][family];
-    return bucket?.n ? `${coveragePct(bucket)} (${bucket.hits}/${bucket.n})` : "—";
-  })]);
+  const bandRows = [
+    ["Family", ...bandPcts.flatMap(p => [`${p}% date`, `${p}% family`])],
+    ...Object.keys(foldCoverage.family).map(family => [family, ...[foldCoverage, middleCoverage].flatMap(band =>
+      ["walk", "family"].map(scheme => {
+        const bucket = band[scheme][family];
+        return bucket?.n ? `${coveragePct(bucket)} (${bucket.hits}/${bucket.n})` : "—";
+      })
+    )])
+  ];
   const comparisons = ["walk", "family", "pooled"];
   const candidateRows = Object.entries(api.forms).map(([key, label]) => [
     label + (key === form ? " · deployed" : ""), ...comparisons.map(test => mult(candidates[key][test]))
   ]);
   const tests = Object.keys(scheme);
-  const dropPairs = Object.entries(api.outerTerms).map(([term, label]) =>
-    [label, ...tests.map(key => mult(value.ablation[term][key].miss))]);
-  const kept = Object.keys(api.outerTerms).map(term =>
-    ["kept", "mixed: kept", "dropped"][tests.filter(key => value.ablation[term][key].miss < headline[key].miss).length]);
-  const dropLine = "Held out without · " + dropPairs.map(([label, ...miss]) => `${label} ${miss.join("/")}`).join(" · ");
+  const issuerRows = Object.fromEntries(tests.map(key => [key, value.tests[key].flatMap(fold => fold.rows)]));
+  const issuerMiss = Object.values(issuerRows).flat().some(row => row.issuer !== row.confirmed)
+    ? Object.fromEntries(tests.map(key => {
+      const errors = issuerRows[key].map(row => Math.abs(row.issuer)).sort((a, b) => a - b);
+      const center = (errors.length - 1) / 2;
+      return [key, errors.length ? Math.exp((errors[Math.floor(center)] + errors[Math.ceil(center)]) / 2) : null];
+    })) : null;
+  const dropPairs = Object.entries(api.outerTerms).map(([term, label]) => {
+    const misses = tests.map(key => term === "issuer" ? issuerMiss?.[key] : value.ablation[term][key].miss);
+    const verdict = term === "issuer" && !issuerMiss ? "no traded peer carries an issuer flag: untestable"
+      : ["kept", "mixed: kept", "dropped"][misses.filter((miss, i) => miss < headline[tests[i]].miss).length];
+    return { term, label, misses: misses.map(mult), verdict };
+  });
+  const dropLine = "Held out without · " + dropPairs.filter(({ term }) => term !== "issuer")
+    .map(({ label, misses }) => `${label} ${misses.join("/")}`).join(" · ");
   const termRows = [
     ["Model", ...tests.map(key => `${scheme[key]} · n=${headline[key].n}`), "Tests improved without it → verdict"],
     ["Full model", ...tests.map(key => mult(headline[key].miss)), "—"],
-    ...dropPairs.map(([label, ...miss], i) => [`Without ${label}`, ...miss, kept[i]])
+    ...dropPairs.map(({ label, misses, verdict }) => [`Without ${label}`, ...misses, verdict])
   ];
   const work = mkdtempSync("/work/.tmp/rw-firefox-");
   try {
@@ -830,8 +847,12 @@ async function shoot(output, destination) {
         }
         const key = foldCoverage.family[family] ? family : "Other";
         const { hits, n } = foldCoverage.family[key] ?? { hits: 0, n: 0 };
-        if (info.familyCoverage !== `${key}: ${hits}/${n} family-test values in range`) {
+        if (info.familyCoverage !== `${key}: ${hits}/${n} family-test values in 80% range`) {
           throw new Error(`${name}: family coverage differs from the held-out family rows.`);
+        }
+        const [wide, middle] = bandPcts.map(p => boardBySlug.get(slug).implied_value_ranges_usd[p].map(compact).join("–"));
+        if (info.valueRange !== `${rangeLabel} ${wide} · 50% range ${middle}`) {
+          throw new Error(`${name}: valuation ranges differ from board.json.`);
         }
         if (plan.capital) {
           const extremes = row.ranges[80].map(value => api.priceFarm(plan, plan.capital, { share: value / row.score }));
@@ -893,6 +914,10 @@ async function shoot(output, destination) {
           throw new Error("Reference candidate rows differ from the outer tests.");
         }
         if (JSON.stringify(info.termRows) !== JSON.stringify(termRows)) throw new Error("Ablation rows differ from the outer tests.");
+        if (JSON.stringify(ranges.coverage[50]) !== JSON.stringify(middleCoverage)
+          || JSON.stringify(ranges.coverage[80]) !== JSON.stringify(foldCoverage)) {
+          throw new Error("Model range coverage differs from the held-out residuals.");
+        }
         if (JSON.stringify(info.bandRows) !== JSON.stringify(bandRows)) throw new Error("Range coverage differs from the outer tests.");
         if (!info.assumptions?.includes("Issuer haircut is fixed.")) throw new Error("Missing issuer rule in Assumptions.");
         if (info.assumptionTables.length) {
@@ -902,11 +927,12 @@ async function shoot(output, destination) {
         for (const row of info.candidateRows) console.log(`  ${row.join(" | ")}`);
         console.log("Held-out median miss by omitted term:");
         for (const row of info.termRows) console.log(`  ${row.join(" | ")}`);
+        console.log("Held-out range coverage:");
+        for (const row of info.bandRows) console.log(`  ${row.join(" | ")}`);
       }
       if (name === "upshift" && (info.steps.length < 3
         || !info.tokenDetailVisible
         || info.tokenDetail !== "Token screen · no CoinGecko ID, token symbol or market cap in the snapshot"
-        || !info.valueRange.startsWith(`${rangeLabel} $`) || info.valueRange.includes(" · ")
         || info.labels.join() !== "First action,Entry trigger,Verify,Rehearse,Entry,Monitor,Exit,Sale assumption"
         || !info.quotes[0]?.age.caption.includes("no launch dates") || !info.oddsNote?.includes(likenessTest)
         || !info.steps.every(step => /\d+ min/.test(step) && /\$\d/.test(step))
