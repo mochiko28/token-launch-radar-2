@@ -144,10 +144,9 @@ function validate(output, snapshot) {
 
 function replayChecks(model) {
   const { value, rows } = model;
-  const { tests, candidates, headline, paired, form, deployedForm, weight } = value;
+  const { tests, candidates, headline, paired, form, weight } = value;
   const outer = Object.values(tests).flat();
   const terms = Object.keys(api.outerTerms);
-  const dropped = terms.filter(term => paired[term].decision !== "kept");
   const eq = (actual, expected) => JSON.stringify(actual) === JSON.stringify(expected);
   const plans = rows.map(row => row.plan);
   const samples = plans.filter(plan => {
@@ -195,7 +194,6 @@ function replayChecks(model) {
             };
             require(eq(api.capX(refit.cap, peer), api.capX(refit.cap, probe))
               && (!refit.odds || eq(api.oddsX(refit.odds, peer), api.oddsX(refit.odds, probe)))
-              && (term !== "status" || refit.weight === 0)
               && (term !== "issuer" || !refit.useIssuer), `${term}: omitted feature still active`);
             return rows.map(row => Math.abs(row[term]));
           }).sort((a, b) => a - b);
@@ -207,8 +205,11 @@ function replayChecks(model) {
           const miss = Math.exp((errors[Math.floor(middle)] + errors[Math.ceil(middle)]) / 2);
           return [scheme, miss - headline[scheme].miss];
         }));
-        const results = Object.values(deltas);
-        const decision = results.includes(null) ? "assumption" : results.every(delta => delta > 0) ? "kept" : "dropped";
+        const missing = Object.keys(deltas).filter(scheme => deltas[scheme] === null);
+        const decision = term === "age" ? "kept by design · time without a token is a required input; held-out cost shown"
+          : missing.length ? "assumption · " + missing.map(scheme =>
+            `no ${headline[scheme].n ? "flagged " : ""}${scheme === "walk" ? "date" : "family"}-test peers`).join(" · ")
+            : Object.values(deltas).every(delta => delta > 0) ? "kept · both splits" : "kept by design";
         require(eq(deltas, paired[term].deltas) && decision === paired[term].decision, `${term}: delta or decision differs`);
       }
     }),
@@ -216,7 +217,7 @@ function replayChecks(model) {
       for (const fold of outer) {
         const train = new Set(fold.train);
         require(fold.inner.every(f => f.train.every(p => train.has(p)) && f.inputs.every(([p]) => train.has(p)))
-          && [fold, ...fold.inner].every(f => rescore(f, api.fitValue(f.train, f.screen, deployedForm, weight, dropped), "shipped"))
+          && [fold, ...fold.inner].every(f => rescore(f, api.fitValue(f.train, f.screen, form, weight), "shipped"))
           && eq(fold.bounds, api.bandsFor(fold.inner)), "band residuals or training boundaries differ");
       }
     }),
@@ -270,25 +271,24 @@ function report(output, input) {
   console.log(`${traded} traded with cap + ${recorded} token recorded without cap + ${setAside} set aside + ${ranked} pre-token ranked = ${total} | watchlist ${watchCovered}/${watchTotal}`);
   const replay = replayChecks(model);
   for (const { name, pass, detail } of replay) console.log(`${pass ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
-  const { deployed: { cap: fit }, headline, tests, paired, ranges, candidates } = model.value;
+  const { fit, headline, tests, paired, ranges, candidates } = model.value;
   const curve = fit.coefs.map(coefficient => coefficient.toFixed(6)).join(", ");
   console.log(`Log market-cap fit (${valueFit} tokens, TVL divided by $100M): ${curve}`);
   const show = miss => miss == null ? "unavailable" : `${miss.toFixed(3)}x`;
   console.table(Object.entries(candidates).map(([key, { walk, family, pooled }]) => ({
     form: api.forms[key] ?? "Flat ratio", walk: show(walk), family: show(family), pooled: show(pooled)
   })));
-  console.log("Deployed terms " + Object.keys(paired).filter(term => paired[term].decision === "kept")
-    .map(term => api.outerTerms[term]).join(", "));
+  console.log("Ranked equation factors: TVL × growth × status × issuer");
   console.log("Form and weight chosen inside each training fold");
   for (const [key, label] of [["walk", "Walk-forward"], ["family", "Leave-one-family-out"]]) {
     const { miss, flat, n } = headline[key];
     const outcome = miss !== null && miss >= flat ? " · Flat ratio ties or wins." : "";
     console.log(`${label} median miss ${show(miss)} vs ${show(flat)} flat (n=${n} across ${tests[key].length} folds)${outcome}`);
   }
-  console.table(Object.entries(paired).map(([term, { deltas, decision, reason }]) => ({
+  console.table(Object.entries(paired).map(([term, { deltas, decision }]) => ({
     term: api.outerTerms[term], ...Object.fromEntries(Object.entries(deltas).map(([scheme, delta]) =>
       [scheme, `${delta > 0 ? "+" : ""}${show(delta)} (n=${headline[scheme].n})`])),
-    decision, reason
+    decision
   })));
   for (const band of [80, 50]) {
     const coverage = ranges.coverage[band];

@@ -14,7 +14,7 @@ const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel
 	net=p=>netUsd(p.net),dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
 	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%",
 	esc=value=>String(value??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]),
-	{rows:ranked,recs:all,counts,verdicts,value:{headline:report,paired,candidates:fits,deployed,ranges:{coverage}},odds:{fit:curve,validation},assumptions:{timing,notes},board:{rows:board}}=model,
+	{rows:ranked,recs:all,counts,verdicts,value:{headline:report,paired,candidates:fits,ranges:{coverage}},odds:{fit:curve,validation},assumptions:{timing,notes},board:{rows:board}}=model,
 	hashOk=digest(board)===hash&&same(manifest,exportManifest(board)),
 	{total,watchCovered:covered,watchTotal:watchN}=counts,
 	auc=k=>validation[k].auc?.toFixed(3)??dash,
@@ -92,12 +92,15 @@ const misses=`<p class=nested>Form and weight chosen on training rows</p>
 	})}</div>
 <p class=coverage>${bandName} · ${covPct(dates.Pooled)} date / ${covPct(families.Pooled)} family</p>`,
 	delta=n=>n>0?"+"+mult(n):signed(mult(n)),
-	termTable=`<div class=term-tests><b>Date Δ (n=${report.walk.n}) · Family Δ (n=${report.family.n})</b>
+	ageDeltas=vals(paired.age.deltas),
+	termNote=`<p class=term-note>Rank uses all four${ageDeltas.every(n=>n<0)?
+		"; dropping age would improve held-out miss by "+ageDeltas.map(n=>mult(-n)).join("/")+" but ignore time without a token.":"."}</p>`,
+	termTable=`<div class=term-tests><b>Δ when dropped (+ = worse)</b>
+<table aria-label="Paired held-out tests"><thead><tr><th>Term<th>Date (n=${report.walk.n})<th>Family (n=${report.family.n})<th>Decision<tbody>
 ${html(pairs(termNames),([term,label])=>{
 		const {deltas,decision}=paired[term]
-		return`<div class=term>${label} · ${delta(deltas.walk)} · ${delta(deltas.family)} · ${decision}</div>`
-	})}
-${html(terms.filter(t=>paired[t].reason),t=>small(termNames[t]+" · "+paired[t].reason))}</div>`,
+		return`<tr class=term><th scope=row>${label}<td>${delta(deltas.walk)}<td>${delta(deltas.family)}<td>${decision}`
+	})}</table></div>`,
 	laneLinks=(st,sep)=>html(pairs(lanes),([k,[lbl]])=>
 	anchor("tokens",st,`<b>${counts[k]}</b> ${lbl}`,
 		st.slug===k&&st.route==="tokens"?" aria-current=page":"",k),sep),
@@ -106,7 +109,7 @@ ${html(terms.filter(t=>paired[t].reason),t=>small(termNames[t]+" · "+paired[t].
 const kpis=st=>`<section class=kpis>
 ${card(`Snapshot <strong>${total}</strong>`,`<div class=groups id=token-groups></div>
 <small>First match: cap > 0 → trades, CoinGecko ID or symbol → recorded, product/exchange off watchlist → set aside, else ranked.</small>`)}
-${card(missTitle,`<div class=validation><div>${misses}${calLink(st)}</div>${termTable}</div>`)}
+${card(missTitle,`<div class=validation><div>${misses}${calLink(st)}</div>${termTable}${termNote}</div>`)}
 ${card(aucLabel,`<div class=stats>${html([["loo","Leave-one-out"],["walk",testNames.walk]],([k,lbl])=>
 	`<div><strong>${auc(k)}</strong><span>${lbl}</span></div>`)}</div><p>${aucBasis}. TVL and listing age.`)}
 ${card(`First actions · all ${counts.ranked}`,`<b>${actions}</b><p>Watchlist floor ${short(snap.floor_usd)}`)}</section>`
@@ -153,7 +156,7 @@ const rangeText=(r,p)=>r[p].map(short).join("–"),
 	clipped=r=>r.growth!==(r.change_7d??0)
 function equation(r,fmt){
 	const [base,tvl,slope,...parts]=r.equation,cut=clipped(r)
-	return`<small class=equation>$${base}M${deployed.cap.useTvl?` × (${tvl}M/${refM}M)^${slope}`:""}${html(parts,([lbl,n])=>` × ${lbl} ${n}${lbl==="growth"&&cut?" (clipped)":""}`)} = ${fmt(r.score)}</small>`
+	return`<small class=equation>$${base}M × (${tvl}M/${refM}M)^${slope}${html(parts,([lbl,n])=>` × ${lbl} ${n}${lbl==="growth"&&cut?" (clipped)":""}`)} = ${fmt(r.score)}</small>`
 }
 function rankRow(r,st){
 	const {slug,score,tokenOdds,ranges,rank,plan:fp,watchlist,tvl_usd,change_7d:d}=r,
@@ -227,7 +230,7 @@ function compare(st){
 }
 const sources=(r,st)=>`<div class=sources><p>Ranked value is rounded to dollars (min $1).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""} · ${days(r)} d listed
-<p>Farm payoff cap ${short(r.plan.grossCap)} · Issuer factor ${r.farmIssuer} (${html(r.flags,esc," · ")||"no flags"})
+<p>Farm payoff cap ${short(r.plan.grossCap)} · Issuer factor ${r.haircut} (${html(r.flags,esc," · ")||"no flags"})
 <p>${calLink(st)}</div>`,
 	fields=[
 	["entryGas","Entry gas $"],["exitGas","Exit gas $"],["slippage","Slippage %",100],
@@ -324,7 +327,7 @@ function calibration(){
 	return`${intro("Trading-token calibration")}
 ${inset(missTitle,misses)}
 ${inset("Reference scores on outer folds",scores," candidates")}
-${inset("Paired tests · change in median miss when dropped",termTable)}
+${inset("Paired tests · change in median miss when dropped",termTable+termNote)}
 ${inset("Held-out range coverage",bandTable," bands")}
 ${inset(oddsLabel,`<p class=likeness>${aucBasis}. Walk-forward AUC ${auc("walk")}. ${timing}`)}`
 }
