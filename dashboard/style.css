@@ -34,37 +34,33 @@ small,.validation>p{color:#4f5e66}
 .integrity{gap:4px;margin:-17px 0 8px}
 .chip{padding:2px 6px}
 .back{margin-top:16px}
-.kpis,.kpi #token-groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age,.age .plot,.stats{display:grid}
-.kpis{grid:auto/290fr 657fr 179fr 206fr;margin-bottom:8px}
+.kpis,.kpi #token-groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age,.age .plot{display:grid}
+.kpis{grid:auto/232fr 650fr 245fr 205fr;margin-bottom:8px}
 .kpi,.btn,.age{padding:4px 12px}
 .kpi{
 	line-height:1.25;
 	strong{font-size:1.94rem}
 	:is(p,small,#token-groups a){text-wrap:balance}
-	.stats{grid-template-columns:1fr 1fr;column-gap:8px}
-	.misses{grid-template-columns:1fr;gap:3px;margin-block:4px}
+	.misses{display:grid;gap:3px;margin-block:4px}
 	.misses strong{font-size:1.2rem}
 	&:nth-child(2){padding-inline:8px}
-	&:nth-child(3) .stats strong{font-size:1.65rem}
 }
 .validation{
 	column-gap:12px;
-	>div{flex:1 1 170px}
-	>.term-tests{flex:4 1 365px;border-left:var(--line);padding-left:8px}
+	>div{flex:1 1 138px}
+	>.term-tests{flex:4 1 366px;border-left:var(--line);padding-left:8px}
 	>p{flex-basis:100%}
 }
+.odds-tests :is(td,th+th){text-align:right}
 .term-tests{
 	table{margin-top:2px}
-	th,td{
-		padding:1px 4px;vertical-align:top;
-		&:not(:last-child){white-space:nowrap}
-	}
-	td:last-child{text-wrap:balance}
+	th,td{padding:1px 4px;vertical-align:top}
+	th,td:not(:last-child){white-space:nowrap}
 }
 .kpi h2,.filters label,.kicker{text-transform:uppercase}
 #token-groups a,.evidence,a:hover{text-decoration:underline}
 .board,.detail{gap:1rem;align-items:start}
-small,.stats span,.back{display:block}
+small,.misses span,.back{display:block}
 small,.sources,#plans,.back,.kpi,.chip,.term-tests{font-size:.8rem}
 .valuation,.decision,.steps small,thead,.rank,.range,.age svg,#active-filters .chip{background:var(--wash)}
 .board{grid:auto/1fr 215px}
