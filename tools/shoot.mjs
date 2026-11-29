@@ -198,7 +198,7 @@ function encodeJpeg(png, work, candidates = []) {
   throw new Error(`No JPEG met the byte budget. ${candidates.join(", ")}`);
 }
 
-const filteredComparison = "compare=re7-labs&compare=yuzu-money";
+const filteredComparison = "compare=doppler-finance&compare=ipor-fusion";
 const filteredHash = `#board?chain=Ethereum&verdict=MARGINAL&${filteredComparison}`;
 const shots = [
   { name: "1-board.jpg", hash: "#board", viewHeight: boardHeight },
@@ -234,7 +234,7 @@ function readPage() {
   const bands = section("Held-out range coverage");
   const likeness = section("Token-likeness");
   const boardNet = cell => cell.closest("tr").querySelector(".Watch")
-    ? read("small", cell).split(" · ")[0].slice(2) : read("b", cell);
+    ? read("small", cell).split(" at ")[0].slice(2) : read("b", cell);
   const picked = () => [...document.querySelectorAll("#compare input")];
   const selection = hash => new URLSearchParams(hash.split("?")[1]).getAll("compare").join();
   let comparePass;
@@ -420,9 +420,9 @@ function readPage() {
   }
   const stepItems = [...document.querySelectorAll(".steps li")];
   const labels = stepItems.map(li => li.querySelector("h3").textContent);
-  const steps = stepItems.map(li => li.querySelector("p").firstChild.textContent + " " + li.querySelector("small").textContent);
+  const steps = stepItems.map(li => li.querySelector("p").textContent.replace(li.querySelector("p span")?.textContent ?? "", "") + " " + li.querySelector("small").textContent);
   const venue = read(".steps li:first-child p span");
-  const venueHref = document.querySelector(".steps li:first-child p a")?.getAttribute("href");
+  const venueHref = stepItems[labels.indexOf("Verify")]?.querySelector("a")?.getAttribute("href");
   const chips = [...document.querySelectorAll(".integrity .chip")];
   const railCards = [...document.querySelectorAll(".plans div")].map(card =>
     [...card.querySelectorAll("small")].map(line => line.textContent));
@@ -479,9 +479,9 @@ function readPage() {
     farmLinks: [...document.querySelectorAll(".plans a")].map(a => a.getAttribute("href")),
     farmRanks: railCards.map(([line]) => line.split(" · ")[0]),
     farmActions: railCards.map(([line]) => line.split(" · ").slice(1).join(" · ")),
-    farmRoutes: railCards.map(([, route]) => route),
-    farmTimes: railCards.map(([,, time]) => time),
-    farmCosts: railCards.map(([,,, cost]) => cost),
+    farmRoutes: railCards.flat().filter(line => line.startsWith("Plan route:")),
+    farmTimes: railCards.map(([, time]) => time),
+    farmCosts: railCards.map(([,, cost]) => cost),
     farmNets: [...document.querySelectorAll(".plans .pos")].map(line => line.textContent),
     labels, steps, venue, venueHref,
     gas: document.querySelector(".decision + p")?.innerText.replace("\n", " · "), gasVisible: visible(".decision + p"),
@@ -495,7 +495,6 @@ function readPage() {
     peersVisible: visible(peers), peersBounds: peers?.getBoundingClientRect().toJSON(),
     heldOut: read(".misses"), likeness: read("p", likeness),
     termHeading: read(".term-tests b"),
-    ageNote: read(".age-note"),
     screenNote: read(".kpi #token-groups + small"),
     chainNote: read(".filters > small"),
     termColumns: [...document.querySelectorAll(".term-tests thead th")].map(node => node.textContent),
@@ -723,7 +722,7 @@ async function shoot(output, destination) {
     const route = chainCount > 1 ? `cheapest of ${chainCount} listed` : "only listed chain";
     if (!chains.includes(name) || !steps[0].includes(`Plan route: ${name} (${route})`)
       || !steps.some(step => step.includes(`fund ${name},`)) || !steps.some(step => step.includes(`position opens on ${name}, exit`))
-      || JSON.stringify(steps) !== JSON.stringify(plan.steps.map(([, body, terms]) => body + " " + terms))
+      || JSON.stringify(steps) !== JSON.stringify(plan.steps.map(([label, body, terms]) => [body, label === "Verify" && plan.site, terms].filter(Boolean).join(" ")))
       || steps[0].endsWith(waiting) !== !!plan.trigger) {
       throw new Error(`${slug}: checklist differs from priced chain ${name}.`);
     }
@@ -769,17 +768,11 @@ async function shoot(output, destination) {
     ...Object.entries(oddsLabels).map(([key, label]) =>
       [label, ...["auc", "tvl", "brier"].map(metric => oddsMetric(key, metric))])];
   const oddsCounts = `Holdout n ${Object.keys(oddsLabels).map(key => odds.validation[key].n).join(" / ")}`;
-  const ageNote = "AUC vs TVL-only " + ["loo", "family", "walk"].map(key => {
-    const { auc, tvl } = odds.validation[key];
-    const change = auc === null || tvl === null ? null : auc - tvl;
-    const delta = change === null ? "—" : (change > 0 ? "+" : "") + displaySigns(change.toFixed(3));
-    return `${delta} ${oddsLabels[key].toLowerCase()}`;
-  }).join(", ");
   const aucBasis = "Held-out status";
   const likenessTest = `${aucBasis}. Walk-forward AUC ${auc("walk")}.`;
   const oddsTitle = horizon => `${horizon} d scenario odds`;
   const mult = miss => miss == null ? "—" : `${miss.toFixed(3)}×`;
-  const { headline, ranges, candidates, paired } = value;
+  const { headline, ranges, candidates } = value;
   const showsValue = (line, score, displayed, row, compact) => provesValue(line, score, displayed, clipped(row), row.equation, compact);
   const countsByFamily = Object.groupBy(model.calibration, p => p.family);
   const bandPcts = [80, 50];
@@ -801,9 +794,11 @@ async function shoot(output, destination) {
   }));
   const [foldCoverage, middleCoverage] = [coverageFor(0), coverageFor(2)];
   const conditional = (row, horizon, day = row.ageDays ?? odds.fit.age) => {
-    const [intercept, tvl, growth, shape] = odds.fit.beta;
-    const hazard = age => Math.exp(intercept + tvl * row.rawSize + growth * Math.log1p(row.growth / 100))
-      * (age / api.rules.year) ** shape;
+    const { beta, features, exponential } = odds.fit;
+    const covariates = { tvl: row.rawSize, growth: Math.log1p(row.growth / 100), age: 0 };
+    const scale = Math.exp(features.reduce((sum, key, i) => sum + beta[i + 1] * covariates[key], beta[0]));
+    const shape = exponential ? 1 : beta.at(-1);
+    const hazard = age => scale * (age / api.rules.year) ** shape;
     return -Math.expm1(-(hazard(day + horizon) - hazard(day)));
   };
   const projection = row => `90 d if tokenless · ${chance(conditional(row, 90))} · projection · not back-tested`;
@@ -830,13 +825,18 @@ async function shoot(output, destination) {
   };
   const scheme = { walk: "Walk-forward", family: "Leave-one-family-out" };
   const coveragePct = ({ hits, n } = {}) => n ? `${(100 * hits / n).toFixed(0)}%` : "—";
-  const rangeLabel = foldCoverage.family.Pooled.n ? "80% range" : "Uncalibrated range";
+  const bandLabel = split => {
+    const rates = [...new Set(Object.values(split).map(({ Pooled }) => coveragePct(Pooled)))]
+      .filter(rate => rate !== "—").map(parseFloat).sort((a, b) => a - b);
+    return rates.length ? `held-out ${rates.join("–")}% range` : "—";
+  };
+  const rangeLabel = bandLabel(foldCoverage);
   const [date, familyTest] = [foldCoverage.walk.Pooled, foldCoverage.family.Pooled];
   const narrow = [date, familyTest].some(({ n, hits }) => n && hits / n < .7);
   const coverage = `Range held ${coveragePct(date)} (n ${date.n}) date · ${coveragePct(familyTest)} (n ${familyTest.n}) family · nominal 80%`
     + (narrow ? " · ranges run narrow" : "");
   const bandRows = [
-    ["Family", ...bandPcts.flatMap(p => [`${p}% date`, `${p}% family`])],
+    ["Family", "Wide date", "Wide family", "Mid date", "Mid family"],
     ...Object.keys(foldCoverage.family).map(family => [family, ...[foldCoverage, middleCoverage].flatMap(band =>
       ["walk", "family"].map(scheme => {
         const bucket = band[scheme][family];
@@ -848,12 +848,12 @@ async function shoot(output, destination) {
   const candidateRows = Object.entries(api.forms).map(([key, label]) => [
     label, ...comparisons.map(test => mult(candidates[key][test]))
   ]);
-  const delta = n => n > 0 ? "+" + mult(n) : displaySigns(mult(n));
-  const termHeading = "Δ when dropped (+ = worse)";
-  const termColumns = ["Term", `Date (n=${headline.walk.n})`, `Family (n=${headline.family.n})`, "Decision"];
-  const termRows = Object.entries(api.outerTerms).map(([term, label]) => {
-    const { deltas, decision } = paired[term];
-    return [label, delta(deltas.walk), delta(deltas.family), decision];
+  const termHeading = "AUC / Brier · with → without";
+  const termColumns = ["Term", "Date", "Family", "Decision"];
+  const termRows = Object.entries(api.oddsTerms).map(([term, label]) => {
+    const { with: included, without, decision } = odds.comparisons[term];
+    const metrics = result => [result.auc, result.brier].map(n => n?.toFixed(5) ?? "—").join(" / ");
+    return [label, ...["walk", "family"].map(k => `${metrics(included[k])} → ${metrics(without[k])}`), decision];
   });
   const work = mkdtempSync("/work/.tmp/rw-firefox-");
   try {
@@ -953,7 +953,7 @@ async function shoot(output, destination) {
           : `${first} · expected net ${net}`;
         const terms = plan.trial ? (() => {
           const { capital, horizon, mins, cost } = cheapestTest(plan);
-          return `needs ${watchMinimum(plan)} · ${signedMoney(plan.trial.net)} · Test ${compact(capital)} · ${horizon} d · ${mins} min · ${money(cost)} cost`;
+          return `needs ${watchMinimum(plan)} · ${signedMoney(plan.trial.net)} at ${compact(plan.trial.capital)} · Test ${compact(capital)} · ${horizon} d · ${mins} min · ${money(cost)} cost`;
         })() : `${compact(plan.capital)} ${net}\n${plan.horizon} d · ${plan.chain.name} · ${hourlyNet(plan)}`;
         const previous = info.rows[i - 1];
         const order = previous && netOrder * (displayedNet(info.rows[i]) - displayedNet(previous));
@@ -998,7 +998,6 @@ async function shoot(output, destination) {
         throw new Error(`${name}: calibration summary is incomplete.`);
       }
       if (name === "calibration" && (!info.termsVisible || info.termHeading !== termHeading
-        || info.ageNote !== ageNote
         || JSON.stringify(info.termColumns) !== JSON.stringify(termColumns)
         || JSON.stringify(info.termRows) !== JSON.stringify(termRows))) {
         throw new Error(`${name}: paired held-out tests are incomplete.`);
@@ -1007,8 +1006,8 @@ async function shoot(output, destination) {
         if (info.rows.length !== board.length || info.completeRows !== 14) {
           throw new Error(`The full board did not render with 14 complete rows in view (${info.completeRows}; row 14 ends at ${info.fourteenthRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
         }
-        if (info.screenNote !== "Order: cap, ID/symbol, off-list product/exchange, ranked."
-          || info.chainNote !== "Cheapest priced chain.") {
+        if (info.screenNote !== "Cap → ID/symbol → exclude → rank."
+          || info.chainNote !== undefined) {
           throw new Error("The token-screen order or chain-route note differs from the board rules.");
         }
         if (!info.coverageSingleLine) throw new Error("The held-out range coverage must fit on one line.");
@@ -1018,7 +1017,7 @@ async function shoot(output, destination) {
       }
       if (["1-board.jpg", "3-filtered.jpg"].includes(name)) {
         if (!info.oddsVisible || !info.oddsCard?.startsWith("Token odds")
-          || !info.oddsCard.includes("Λ(a) = (a/λ)^k · e^(β·x)")
+          || !info.oddsCard.includes(odds.fit.exponential ? "Constant hazard" : "Weibull baseline")
           || !info.oddsCard.includes(aucBasis) || !info.oddsCard.includes(oddsCounts)
           || JSON.stringify(info.oddsRows) !== JSON.stringify(oddsRows)) {
           throw new Error(`${name}: odds card differs or clips the Brier column.`);
@@ -1053,7 +1052,7 @@ async function shoot(output, destination) {
           || info.farmNets.join() !== best.map(({ plan }) => `${signedMoney(plan.net)} net`).join()
           || info.farmTimes.join() !== best.map(({ plan }) => displayUnits(`${plan.mins} min hands-on · ${hourlyNet(plan)}`)).join()
           || info.farmCosts.join() !== best.map(({ plan }) => `${money(plan.cost)} total cost`).join()
-          || info.farmRoutes.join() !== best.map(row => row.plan.route).join()
+          || info.farmRoutes.length
           || (!best.length && !info.farms.includes("No funded plans."))) {
           throw new Error(`${name}: the break-even panel differs from the visible rows. ${JSON.stringify({
             visible: info.farmsVisible, bounds: info.farmBounds, links: info.farmLinks, expected: best.map(row => row.slug),
@@ -1065,8 +1064,10 @@ async function shoot(output, destination) {
         const slug = page.hash.slice(8);
         const row = modelBySlug.get(slug);
         const { name: protocol, plan, score, flags, family } = row;
-        const site = [row.website || row.url].find(value => /^https?:\/\/\S+$/i.test(value));
-        const venue = `Entry asset is ${plan.asset} · ${site ?? "find the official site · $0"}`;
+        const site = [row.website, row.url].find(value => /^https?:\/\/\S+$/i.test(value))
+          ?? (snapshot.source?.startsWith("DefiLlama ")
+            ? `https://defillama.com/protocol/${encodeURIComponent(slug)}` : undefined);
+        const venue = `Entry asset is ${plan.asset}`;
         const rate = ["Vault", "Lending", "Staking", "RWA"].includes(family) ? 1 : 4;
         const hourly = api.rules.hourlyUsd;
         if (!info.decisionVisible || !info.quotePass || info.quotes.length !== 10 || info.route !== plan.route
@@ -1087,8 +1088,8 @@ async function shoot(output, destination) {
         if (!info.steps.at(-1).startsWith(`If eligible, sell at the assumed circulating cap. ${capValue(row)}.`)) {
           throw new Error(`${name}: the Sale step must explain circulating cap and implied value.`);
         }
-        const listingAge = row.ageDays == null ? "median age" : `${Math.round(row.ageDays).toLocaleString("en-US")} d listed`;
-        const statusBasis = `${api.forms[value.form]} · Token-likeness: TVL, growth, age (${listingAge}).`;
+        const listingAge = row.ageDays == null ? "Median age" : `${Math.round(row.ageDays).toLocaleString("en-US")} tokenless d`;
+        const statusBasis = `${api.forms[value.form]} · ${listingAge}`;
         if (!showsValue(info.equation, score, info.amount, row) || !info.sourcesVisible || !info.equationVisible
           || info.sources[0] !== statusBasis
           || info.sources[1] !== `Status = 1 − ${value.weight} × (1 − token-likeness).`
@@ -1097,11 +1098,11 @@ async function shoot(output, destination) {
         }
         const key = foldCoverage.family[family] ? family : "Other";
         const { hits, n } = foldCoverage.family[key] ?? { hits: 0, n: 0 };
-        if (info.familyCoverage !== `${key}: ${hits}/${n} family-test values in 80% range`) {
+        if (info.familyCoverage !== `${key}: ${hits}/${n} wide family hits`) {
           throw new Error(`${name}: family coverage differs from the held-out family rows.`);
         }
         const [wide, middle] = bandPcts.map(p => boardBySlug.get(slug).implied_value_ranges_usd[p].map(compact).join("–"));
-        if (info.valueRange !== `${rangeLabel} ${wide} · 50% range ${middle}` || !info.coverageVisible || info.coverage !== coverage) {
+        if (info.valueRange !== `${rangeLabel} ${wide} · ${bandLabel(middleCoverage)} ${middle}` || !info.coverageVisible || info.coverage !== coverage) {
           throw new Error(`${name}: valuation ranges differ from board.json.`);
         }
         if (plan.capital) {

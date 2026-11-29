@@ -49,10 +49,10 @@ small{color:#4f5e66}
 .odds-tests :is(td,th+th){text-align:right}
 .term-tests{
 	th,td{padding:1px 4px;vertical-align:top}
-	th,td:not(:last-child){white-space:nowrap}
+	th{white-space:nowrap}
 }
 .kpi h2,.filters label,.kicker{text-transform:uppercase}
-#token-groups a,.evidence,a:hover{text-decoration:underline}
+#token-groups a,.evidence,.steps a,a:hover{text-decoration:underline}
 .board,.detail{gap:1rem;align-items:start}
 small,.misses span,.back{display:block}
 small,.sources,#plans,.back,.kpi,.chip,.term-tests{font-size:.8rem}
@@ -61,7 +61,6 @@ small,.sources,#plans,.back,.kpi,.chip,.term-tests{font-size:.8rem}
 .kpis,.detail>div{gap:12px}
 .bar{padding:12px 16px 8px}
 .filters{grid:auto/1.4fr repeat(6,1fr);padding:0 16px 8px}
-.filters>small{grid-column:1/-1}
 .filters,.quotes{
 	label{font-size:.75rem;font-weight:700}
 	:is(input,select){width:100%;height:34px;padding:4px 8px}
@@ -80,12 +79,12 @@ thead,.ranks td small{font-size:.75rem}
 		vertical-align:top;
 		th{white-space:nowrap;small{display:inline;font-weight:400}}
 	}
-	th,td{padding:1px}
+	th,td{padding:1px .25px}
 	tr[data-slug]>*{padding-block:3px}
 	td{white-space:nowrap}
 	tr>:first-child{text-align:center}
 	.badge{display:inline-block;min-width:8ch;text-align:center;border:1px solid;font-size:11px}
-	tr:has(.Watch) td:last-child small{display:inline}
+	tr:has(.Watch) td:last-child small{display:inline;font-size:.7rem}
 	.category{text-align:right;padding-right:.6em}
 }
 .btn,dialog{border:0}
@@ -136,7 +135,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .facts :is(td,th){padding:7px}
 dialog{margin:0 0 0 auto;height:100%;max-height:none;width:min(640px,100%)}
 .dialog-top,#results thead{position:sticky;top:0;z-index:1}
-@media(max-width:1320px){.board{grid:auto/1fr}}
+@media(max-width:1320px){.board{grid:auto/1fr}#compare:not(:empty){margin-bottom:1rem}}
 @media(max-width:780px){
 	.mast{flex-wrap:wrap;gap:5px 12px}
 	nav{order:3;width:100%}
