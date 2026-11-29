@@ -39,7 +39,7 @@ const {snapshot:snap,boardDigest:hash,boardBytes}=LaunchRadarData,
 	families=coverage[wide].family,
 	bandNames=dict(bands,p=>{
 		const rates=vals(coverage[p]).flatMap(({Pooled:{hits,n}})=>n?[round(100*hits/n)]:[])
-		return rates.length?"held-out "+unique(rates.sort(asc)).join("–")+"%":"—"
+		return rates.length?"held-out "+unique(rates.sort(asc)).join("–")+"%":dash
 	}),
 
 	lanes={
@@ -52,11 +52,11 @@ const {snapshot:snap,boardDigest:hash,boardBytes}=LaunchRadarData,
 	scenarios=["2× cost","Reward share halved"],
 	rowFailure="Row check failed",netTitle="Expected net",empty="<p class=inset>No matches.",
 	cols={
-		rank:["Rank","rank","asc"],name:["Protocol","name","asc"],
-		value:["Implied value","score"],odds:["Tokened by age","tokenOdds"],tvl:["TVL","tvl_usd"],
-		growth:["7d Δ","change_7d"],days:["Tokenless d",r=>r.ageDays??curve.age],
+		rank:["Rank",r=>r.rank,"asc"],name:["Protocol",r=>r.name,"asc"],
+		value:["Implied value",r=>r.score],odds:["Tokened by age",r=>r.tokenOdds],tvl:["TVL",r=>r.tvl_usd],
+		growth:["7d Δ",r=>r.change_7d],days:["Tokenless d",r=>r.ageDays??curve.age],
 		verdict:["Action",p=>grades.indexOf(p.plan.verdict),"asc"],
-		net:[netTitle,({plan:p})=>readMoney(net(priced(p)))]
+		net:[netTitle,r=>readMoney(net(priced(r.plan)))]
 	},
 	order=k=>cols[k][2]||"desc",filters=[
 		["Scope","scope",["all","watchlist"],"All ranked","Watchlist"],
@@ -72,11 +72,8 @@ function readURL(){
 	const [path,query]=hashParts(location),[route,slug]=path.split("/"),qs=new URLSearchParams(query),
 		key=qs.get("sort"),dir=qs.get("dir"),sort=hasOwn(cols,key)?key:"rank",
 		picked=unique(qs.getAll("compare").filter(slug=>bySlug.has(slug))).slice(0,3),
-		st={route:hasOwn(pages,route)?route:"board",slug,sort,q:qs.get("q")??"",dir:dir==="asc"||dir==="desc"?dir:order(sort),picked}
-	for(const [,k,opts] of filters){
-		const value=qs.get(k)
-		st[k]=opts.includes(value)?value:base[k]
-	}
+		st={...base,route:hasOwn(pages,route)?route:"board",slug,sort,q:qs.get("q")??"",dir:dir==="asc"||dir==="desc"?dir:order(sort),picked}
+	for(const [,k,opts] of filters) if(opts.includes(qs.get(k))) st[k]=qs.get(k)
 	return st
 }
 function link(route,st,slug=""){
@@ -93,7 +90,7 @@ function compareURL(path,qs,picked){
 const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"${attrs}>${body}</a>`,
 	badge=(v,label=stages[v])=>`<span class="badge ${label}">${label}</span>`,
 	rowLink=({name,slug},st,label=esc(name))=>anchor("detail",st,label,` class=protocol title="${label}"`,encodeURIComponent(slug)),
-	days=({ageDays:n},unit="",missing=" med.")=>integer(n??curve.age)+unit+(n==null?missing:""),
+	days=({ageDays:n},detail)=>integer(n??curve.age)+(detail?n==null?" d (median)":" d":n==null?" med.":""),
 	watch=({trial})=>watchText(trial,short).join("<br>"),
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
 	missTitle="Median miss / flat",
@@ -152,7 +149,7 @@ ${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${span(perHour(
 function watchCell(fp){
 	const {trial,cheapestTest:p=fp}=fp,{capital,horizon,mins}=p
 	if(!trial) return `${short(capital)} <b>${net(fp)}</b> · ${yearly(fp)}${small(`${horizon} d · ${esc(fp.chain.name)} · ${perHour(fp)}`)}`
-	return `${small(`Probe ${short(capital)}, ${horizon} d, ${mins} min, ${usd(displayCost(p))} cost ·`)} <b>needs ${watchApr(trial)}</b> ${small(`· ${net(trial)} net at ${short(trial.capital)}/${trial.horizon} d`)}`
+	return `${small(`Probe ${short(capital)}, ${horizon} d, ${mins} min, ${usd(displayCost(p))} cost ·`)} <b title="${actionTerms(fp)}">needs ${watchApr(trial)}</b> ${small(`· ${net(trial)} net at ${short(trial.capital)}/${trial.horizon} d`)}`
 }
 const listing=({q},head,opts="",aside="")=>`<section class=panel><div class=bar>${head}<small id=shown role=status></small></div>
 <div class=filters><label>Search<input id=search type=search value="${esc(q)}" placeholder="Name or slug" autocomplete=off></label>${opts}</div>
@@ -162,24 +159,23 @@ ${aside}<div id=results></div></section>`,
 <div class=board>${listing(st,`<h2>Protocols</h2><small>Amber bar: range · Tick: estimate · <b class=watch>◆</b> Watchlist · ⚑ Issuer flag · ${short(sig(capBase(capFit),3))} = fitted cap at ${short(refTvl)} TVL before growth & odds factor · ${forms[form]}</small><small id=compare-size role=status></small>`,
 	html(filters,([lbl,k,opts,...names])=>select(lbl,k,html(opts,(v,i)=>option(v,optName(k,v,names[i]),v===st[k])))),"<div id=tags></div><div id=compare></div>")}${kpis}<aside id=plans></aside></div>`
 function filtered({scope,family,chain,verdict,flag,tvl,q,sort,dir}){
-	const field=cols[sort][1],read=typeof field==="string"?p=>p[field]:field,sign=dir==="asc"?1:-1
+	const [,read]=cols[sort],sign=dir==="asc"?1:-1
 	return ranked.filter(p=>matches(p,q)
 		&&(scope!=="watchlist"||p.watchlist)&&(!family||p.family===family)
 		&&(!chain||p.plan.chain.name===chain)&&(!verdict||p.plan.verdict===verdict)
 		&&p.tvl_usd>=+tvl&&(!flag||!!p.flags.length===(flag==="flagged"))).sort((a,b)=>{
-		const x=read(a),y=read(b),cmp=x==null||y==null?(x==null)-(y==null)
+		const x=read(a),y=read(b)
+		return x==null||y==null?(x==null)-(y==null)
 			:(typeof x==="string"?x.localeCompare(y):x-y)*sign
-		return cmp||a.rank-b.rank
 	})
 }
 const detailRange=(r,p=wide)=>`${p}% range (${bandNames[p]}) ${html(r[p],short,"–")}`,
 	ends=ranked.flatMap(({score,ranges})=>[score,...ranges[wide]]),
-	logMin=log(min(...ends)),logSpan=log(max(...ends))-logMin||1,
+	logMin=log(min(...ends)),logSpan=log(max(...ends))-logMin,
 	barX=n=>1+40*(log(n)-logMin)/logSpan,
 	clipped=r=>r.growth!==(r.change_7d??0),
 	sig=(n,digits=10)=>+n.toPrecision(digits),
 	growthSlope=capFit.omit.tiedGrowth?capFit.coefs[2]:null,
-	oddsAge=r=>days(r," d"," (median)"),
 	equationText=(r,compact,[base,tvl,slope,[,growth],...parts]=r.equation)=>{
 		const fmt=compact?n=>sig(n,5):sig,
 			projection=growthSlope===null?"1-wk TVL projection":"Growth",
@@ -192,7 +188,7 @@ function rankRow(r,st){
 		[lo,hi]=ranges[wide].map(barX)
 	return`<tr data-slug="${esc(slug)}">
 <td class=rank>${rank} ${pick(r)}
-<th scope=row>${rowLink(r,st)}${watchlist?"<small class=watch> ◆</small>":""}${r.flags.length?" <small>⚑</small>":""}
+<th scope=row>${rowLink(r,st)}${watchlist?"<small class=watch title=Watchlist> ◆</small>":""}${r.flags.length?' <small title="Issuer flag: lower value, no Farm">⚑</small>':""}
 <td class=value title="${detailRange(ranges)}"><b>${short(score)}</b><svg class=range aria-hidden=true><path d="M${lo} 4H${hi}"/><path d="M${barX(score)} 0v8"/></svg>
 ${td([pct(tokenOdds,1),short(tvl_usd),`<b class="${d>0?"pos":d<0?"neg":""}">${chg(d)}</b>`,days(r),
 	badge(fp.verdict),watchCell(fp)])}<tr><td><td class=category>${small(esc(r.category||r.family))}<td colspan=7>${equation(r,true)}`
@@ -218,13 +214,13 @@ function draw(st){
 	}),q=st.q.trim()
 	if(q) chips.unshift(`Search: ${q}`)
 	put("#lanes",laneLinks(st))
-	put("#tags",chips.length?`${html(chips,s=>chip(esc(s)))}
-${anchor("board",{...base,sort,dir,picked},"Reset filters"," class=btn")}`:"")
+	put("#tags",chips.length?html(chips,s=>chip(esc(s)))
+		+anchor("board",{...base,sort,dir,picked},"Reset filters"," class=btn"):"")
 	shown(rows.length,st.scope==="watchlist"?covered:rankCount)
 	const heads=html(pairs(cols),([k,[lbl]])=>{
 		const active=k===sort,nextDir=active?(dir==="asc"?"desc":"asc"):order(k)
 		if(k==="rank"&&chips.length) lbl+=` (of ${rankCount})`
-		return`<th${active?" aria-sort="+ariaSort(dir):""}>${anchor("board",{...st,sort:k,dir:nextDir},lbl+(active?` <span aria-hidden=true>${nextDir==="desc"?"↑":"↓"}</span>`:"")," id=sort-"+k)}`
+		return`<th${active?" aria-sort="+ariaSort(dir):""}${k==="odds"?' title="Odds of a recorded token by this age"':""}>${anchor("board",{...st,sort:k,dir:nextDir},lbl+(active?` <span aria-hidden=true>${dir==="asc"?"↑":"↓"}</span>`:"")," id=sort-"+k)}`
 	})
 	put("#results",rows.length?scroll("ranks",heads,html(rows,r=>rankRow(r,st))," role=region aria-label=Rankings"):empty)
 	put("#plans",plans(st,rows))
@@ -249,7 +245,7 @@ function compare(st){
 	const {picked}=st,rows=picked.map(slug=>bySlug.get(slug)),n=rows.length
 	put("#compare-size",`Compare ${n}/3`)
 	const columns=rows.map(({score,plan:p})=>[whole(score),units(firstAction(p)),badge(p.verdict),
-		p.trial?units(watch(p)):net(p),p.trial?dash:units(`${handsOn(p)} · ${money(displayCost(p))}`)])
+		...(p.trial?[units(watch(p)),dash]:[net(p),units(`${handsOn(p)} · ${money(displayCost(p))}`)])])
 	put("#compare",n?facts(["Compare",...rows.map(r=>rowLink(r,st)+pick(r))],
 		["Implied value","First action","Action",netTitle,"Time / cost"].map((label,i)=>[label,...columns.map(col=>col[i])])):"")
 	sizeResults()
@@ -264,7 +260,7 @@ const fields=[
 ],
 	planLine=p=>firstAction(p)+(p.trial?"":` · ${netTitle} ${net(p)} · ${yearly(p)} over ${cashBasis} (${p.baseYield?yieldNote:"0% assumed yield"})`)
 function shortest(n,fits){
-	let d=0,s=n.toFixed(d)
+	let d=0,s=n.toFixed()
 	while(d<20&&!fits(+s)) s=n.toFixed(++d)
 	return s
 }
@@ -297,7 +293,7 @@ ${trial?`<div>${watch(action)}</div>`:""}
 const ticket=({plan:fp,slug})=>inset("Ticket economics",`
 <div id=math aria-live=polite>${flows(fp)}</div>
 <form id=quote data-slug="${esc(slug)}" class=quotes>
-${select("Horizon","horizon",option(0,"Auto")+html(horizons,h=>option(h,h+" days")))}
+${select("Horizon","horizon",html([0,...horizons],h=>option(h,h?h+" days":"Auto")))}
 ${html(fields,([k,lbl,max=1e6])=>`<label>${lbl}
 <input name=${k} type=number step=any min=0 max=${max} placeholder=${fp.quote[k]}>
 ${small("Default")}</label>`)}
@@ -305,10 +301,10 @@ ${small("Default")}</label>`)}
 function chart(r,p){
 	const quote=priced(p),{horizon,q}=quote,pStar=displayOdds(quote),{age,end,points}=series(curve,r,horizon),
 		top=min(100,5*ceil(22*max(.005,...points.map(([,p])=>p)))),
-		ticks=Array.from({length:top/5+1},(_,i)=>top-5*i),
+		ticks=zero(top/5+1).map((_,i)=>top-5*i),
 		x=d=>(2+296*(d-1)/(end-1)).toFixed(2),y=p=>(92-8400*p/top).toFixed(2)
 	return`<h3>${oddsTitle(horizon)}</h3>
-<div><b>${oddsAge(r)} · ${quotePct(quote)}</b>
+<div><b>${days(r,true)} · next ${oddsTitle(horizon)} ${quotePct(quote)}</b>
 ${breakEven(quote,top/100)}</div>
 <div class=plot style="height:${max(100,14*ticks.length)}px"><div class=ticks>${html(ticks,n=>small(n+"%"))}</div>
 <svg viewBox="0 0 300 100" preserveAspectRatio=none aria-hidden=true>
@@ -335,7 +331,7 @@ function detail(st,r){
 	const {plan:fp,ranges,edgePlans:edges,family,score,watchlist}=r,
 		kind=families[family]?family:"Other",{hits=0,n=0}=families[kind]??{},
 		tokenLine=r.reason==="watch"?`watchlist exception for ${r.nameRule||r.category}`:"no CoinGecko ID, symbol or positive cap",
-		summary=`${esc(r.category||r.family)} · ${short(r.tvl_usd)} TVL · ${chg(r.change_7d)} 7d · ${oddsAge(r)} tokenless<br>Token screen · ${lanes[r.status][0]} · ${esc(tokenLine)}`,
+		summary=`${esc(r.category||r.family)} · ${short(r.tvl_usd)} TVL · ${chg(r.change_7d)} 7d · ${days(r,true)} tokenless<br>Token screen · ${lanes[r.status][0]} · ${esc(tokenLine)}`,
 		lbl=`<p class=kicker>#${r.rank}/${rankCount}${watchlist?" · ◆ Watchlist":""}`,
 		lead=`<p><b>${planLine(fp)}</b> · ${esc(fp.route)}`,
 		stressRows=vals(fp.stress).map((p,i)=>[scenarios[i],badge(p.verdict),net(p)]),
@@ -354,7 +350,7 @@ ${small(`${kind}: ${hits}/${n} wide family hits`)}
 ${equation(r)}
 ${valueMoves(r)}
 <div class=sources><p>${forms[form]} · ${r.ageDays==null?"Median age":days(r)+" tokenless d"}
-<p>Odds factor = 1 − ${weight} × (1 − ${odds}% tokened by age ${oddsAge(r)}).
+<p>Odds factor = 1 − ${weight} × (1 − ${odds}% tokened by age ${days(r,true)}).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}
 <p>${cap} cap × ${factor} odds factor${r.issuer===1?"":` × ${r.issuer} ${issuerLabel}`} ≈ ${whole(score)} implied value
 <p>Farm gate (${esc(r.flags.join(" · "))||"no flags"})
@@ -404,15 +400,16 @@ function detailCheck(r){
 			steps.map((step,i)=>signed(i?step:step.replace(plan.steps[0][2],firstTerms(plan)))))
 }
 function checkTicket(){
-	const lines=els(".decision > p"),
-		[[token],[noToken],[total,...costs],,,[expected]]=lines.map(p=>(p.textContent.match(/[+−]?\$[\d,.]+/g)??[]).map(readMoney)),
-		q=+lines[0].textContent.match(/[\d.]+(?=%)/)?.[0]/100
+	const lines=els(".decision > p").map(p=>p.textContent),
+		[[token],[noToken],[total,...costs],,,[expected]]=lines.map(line=>line.match(/[+−]?\$[\d,.]+/g)?.map(readMoney)??[]),
+		q=+lines[0].match(/[\d.]+(?=%)/)?.[0]/100
 	return costs.length===5&&sum(costs.map(cents))===cents(total)&&q>=0&&q<=1&&abs(q*token+(1-q)*noToken-expected)<=.5
 }
-function detailStatus(r,detail=true){
-	const match=!!r&&detailCheck(r),ok=match&&checkTicket()
+function detailStatus(r){
+	const match=r&&detailCheck(r),ok=match&&checkTicket()
 	check.textContent=selfLine+(r?` · ${!match?rowFailure:ok?"Rank, value, range and checklist match board.json · Ticket math passes":"Ticket math failed"}`:"")
-	check.dataset.pass=allPass&&(!detail||ok)
+	// A missing detail row fails this check. Other pages pass false for the row.
+	check.dataset.pass=allPass&&(r===false||!!ok)
 }
 const pages={board:rankPage,tokens:st=>intro("Token screen")+listing(st,tokenGroups),calibration,detail},draws={board:draw,tokens:drawTokens}
 let last
@@ -421,10 +418,10 @@ function render(){
 		r=route==="detail"&&ranked.find(p=>encodeURIComponent(p.slug)===slug)
 	nav(st)
 	view.innerHTML=pages[route](st,r)
-	document.title=text("h1")
+	document.title=text("h1")+" · Launch Radar"
 	draws[route]?.(st)
 	check.hidden=route==="board"
-	detailStatus(r,route==="detail")
+	detailStatus(r)
 	document.getElementById(focus)?.focus()
 	if(last!==route) scrollTo(0,0)
 	last=route

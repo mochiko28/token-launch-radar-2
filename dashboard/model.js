@@ -1,8 +1,9 @@
 "use strict";
 const {entries:pairs,fromEntries:object,groupBy,hasOwn,keys,values:vals}=Object,finite=Number.isFinite,
+	zero=n=>Array(n).fill(0),
 	parse=(n,table,defaults=[])=>object(table.trim().split("\n").map(line=>{
 	const [k,...xs]=line.split("|")
-	return[k,Array.from({length:Math.max(n,xs.length)},(_,i)=>i<n?+(xs[i]||defaults[i]):xs[i])]
+	return[k,zero(Math.max(n,xs.length)).map((_,i)=>i<n?+(xs[i]||defaults[i]):xs[i])]
 })),
 	// Chain | gas USD | funding USD | funding wait minutes | native asset
 	chainQuotes=parse(3,`
@@ -166,7 +167,6 @@ function solve({matrix,target}){
 	return rs.map(r=>r[n])
 }
 const dot=(row,coef)=>row.reduce((sum,x,i)=>sum+x*coef[i],0),
-	zero=n=>Array(n).fill(0),
 	normal=pen=>{
 	const target=zero(pen.length)
 	return{target,matrix:pen.map((v,i)=>target.with(i,v))}
@@ -222,11 +222,10 @@ const wide=80,bands=[wide,50],levels=[.1,.9,.25,.75],familyKey=p=>p.family,laneO
 	covPct=({n,hits})=>n?pct(hits/n,0):"—",
 	rangeSummary=split=>"Range held "+pairs(split).map(([k,{Pooled:b}])=>`${covPct(b)} (n ${b.n}) ${k==="walk"?"date":k}`).join(" · ")+
 		` · nominal ${wide}%`+(vals(split).some(({Pooled:{hits,n}})=>100*hits<(wide-10)*n)?" · ranges run narrow":""),
-	byFamily=rs=>groupBy(rs,familyKey),
 	bandClass=(groups,f)=>groups[f]?.length>=8?f:"Other",
 	bandFor=(bounds,f)=>bounds[f]??bounds.Pooled
 function bandsFor(folds){
-	const rows=rowsOf(folds),groups=byFamily(rows),kind=f=>bandClass(groups,f),kinds=groupBy(rows,r=>kind(r.family)),
+	const rows=rowsOf(folds),groups=groupBy(rows,familyKey),kind=f=>bandClass(groups,f),kinds=groupBy(rows,r=>kind(r.family)),
 		errors=rows.map(r=>r.shipped),pooled=levels.map(q=>quant(errors,q)??0),
 		local=dict(keys(kinds),k=>{
 			const es=kinds[k].map(r=>r.shipped),n=es.length
@@ -316,7 +315,7 @@ function testValue(pts,all,config,cache=new Map){
 		weight=form==="shrink"?bestMix(innerMiss(inner,omit),"pooled"):mixFor(form,0),
 		fit=fitCap(pts,form,omit)
 	ship(inner.family,form,weight)
-	const coverage=rangeCoverage(tests,byFamily(pts))
+	const coverage=rangeCoverage(tests,groupBy(pts,familyKey))
 	return{tests,candidates:fits,form,weight,fit,headline:confirmed(tests),ranges:{
 		bounds:bandsFor(inner.family),coverage,summary:rangeSummary(coverage[wide])}}
 }
@@ -375,7 +374,7 @@ const oddsIndex=(fit,p,d=p.ageDays??fit.age)=>dot(oddsX(fit,p,d),fit.beta)+(fit.
 	launch=(fit,p,h,d=p.ageDays??fit.age)=>chanceAt(exp(oddsIndex(fit,p,d))*expm1(oddsShape(fit)*log1p(h/d)))
 function series(fit,p,h){
 	const age=p.ageDays??fit.age,end=max(1000,ceil(age/80)*100),
-		days=unique([age,...Array.from({length:41},(_,i)=>1+(end-1)*(i/40)**2)]).sort(asc)
+		days=unique([age,...zero(41).map((_,i)=>1+(end-1)*(i/40)**2)]).sort(asc)
 	return{age,end,points:days.map(d=>[d,launch(fit,p,h,d)])}
 }
 const refM=refTvl/1e6,
@@ -616,7 +615,7 @@ function boardChecks(board,{protocols,watchlist},bytes){
 }
 function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:caps,value,odds:{fit:curve}},snap,hash){
 	const {rows}=board,{total,ranked,byReason}=counts,{fit,weight,ranges,tests}=value,
-		plans=plansOf(rs),prices=plans.map(priced),replay=rangeCoverage(tests,byFamily(caps))
+		plans=plansOf(rs),prices=plans.map(priced),replay=rangeCoverage(tests,groupBy(caps,familyKey))
 	return checks({
 		"calibration caps":caps.every(p=>hasCap(p)&&!p.excludedCap),
 		"token screen":slugSet(all).size===total&&ranked===rs.length

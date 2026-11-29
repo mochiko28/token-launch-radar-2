@@ -6,8 +6,8 @@ font-variant-numeric:tabular-nums;color:var(--ink);background:#f2eade
 }
 *{box-sizing:border-box}
 body,h1,h2,h3,p,.age{margin:0}
-a{color:inherit;text-decoration:none}
-button,select,input{font:inherit;color:inherit}
+a{text-decoration:none}
+a,button,select,input{font:inherit;color:inherit}
 button,select{cursor:pointer}
 :focus-visible{outline:2px solid}
 h1{font:700 clamp(2.4rem,4vw,3.9rem)/1 FreeSerif,serif;letter-spacing:-.035em}
@@ -52,11 +52,8 @@ small,.back,.plans b{display:block}
 		:is(td,th+th){text-align:right}
 	}
 }
-.terms{
-	tr>:nth-child(2){text-align:left}
-	/* Long roles use the gap after short term names without moving the delta columns. */
-	span{display:flex;justify-content:end;contain:inline-size}
-}
+/* Long roles use the gap after short term names without moving the delta columns. */
+.terms span{display:flex;justify-content:end;contain:inline-size}
 .ranks,.kpi tbody,.plans span{white-space:nowrap}
 .kpi h2,.filters label,.kicker{text-transform:uppercase}
 #lanes a,:is(.sources,.steps) a,a:hover{text-decoration:underline}
@@ -76,7 +73,7 @@ small,.sources,#plans,.back,.kpi,.chip{font-size:.8rem}
 #tags:not(:empty){margin:0 16px 8px}
 #tags .chip{padding:2px 8px}
 table{width:100%;border-collapse:collapse}
-th{text-align:left}
+th,.terms tr>:nth-child(2){text-align:left}
 thead,td small{font-size:.75rem}
 .ranks{
 	font-size:.88rem;line-height:1.15;
@@ -112,6 +109,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .badge.Watch{border-color:#0000}
 .inset,.dialog-top,.drawer{padding:12px}
 .plans div,.steps li,.sources{border-top:var(--line)}
+.steps li,.sources{padding:4px 0}
 .plans{
 	line-height:1.2;
 	.plan-caption{margin:4px 0 8px}
@@ -121,8 +119,8 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .age{
 	.ticks{flex-direction:column;height:84%;align-self:center;line-height:0}
 	svg{width:100%;height:100%;stroke:currentColor}
-	path{stroke:var(--loss);stroke-dasharray:4 3}
-	.grid{stroke:#c4b8a3;stroke-dasharray:none}
+	path:not(.grid){stroke:var(--loss);stroke-dasharray:4 3}
+	.grid{stroke:#c4b8a3}
 	polyline{fill:none}
 	circle{fill:var(--gold)}
 }
@@ -130,7 +128,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .filters,.brand,.steps li{gap:8px}
 .steps{
 	list-style:none;margin:6px 0 0;padding:0;
-	li{grid:auto/7fr 3fr;padding:4px 0}
+	li{grid:auto/7fr 3fr}
 	small{align-self:center;padding:4px 6px}
 }
 .detail h3,:is(.steps,.quote) p,.facts,.kpi h2,.range-net,.age{font-size:.85rem}
@@ -139,7 +137,6 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .decision,.plot{margin-block:4px}
 .quotes{grid:auto/repeat(auto-fit,minmax(80px,1fr))}
 .amount{font-size:2.8rem}
-.sources{padding:4px 0}
 .facts{td,th{padding:7px}}
 dialog{margin:0 0 0 auto;height:100%;max-height:none;width:min(640px,100%)}
 .dialog-top,#results thead{position:sticky;top:0;z-index:1}

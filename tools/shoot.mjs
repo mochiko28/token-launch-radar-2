@@ -319,6 +319,7 @@ function readPage() {
       categoryAligned: Math.abs(categoryLine.left - nameLine.left) < 1 && categoryLine.right <= cell.getBoundingClientRect().right,
       slug: row.dataset.slug,
       diamondJoined: diamond ? sameLine(nameLine, diamond.getBoundingClientRect()) : null,
+      watchlistTitle: diamond?.title,
       nameSingleLine: !secondLine,
       category: category.textContent,
     };
@@ -528,6 +529,7 @@ function readPage() {
     chainNote: read(".filters > small"),
     oddsCard: document.querySelector(".kpi:nth-child(3)")?.innerText.trim(),
     oddsHeading: read("#sort-odds"),
+    oddsTooltip: document.querySelector("#sort-odds")?.closest("th").title,
     oddsRows: [...document.querySelectorAll(".odds tr")].map(row => [...row.cells].map(cell => cell.textContent)),
     looLabel: document.querySelector(".odds abbr")?.title,
     oddsVisible: [...document.querySelectorAll(".odds :is(th,td)")].every(cell =>
@@ -584,7 +586,9 @@ function readPage() {
       const value = row.cells[2];
       return [row.dataset.slug, Number(row.cells[0].textContent), value.querySelector("b").textContent,
         row.nextElementSibling.querySelector(".equation").textContent, row.querySelector(".badge").textContent, watchlist.has(row.dataset.slug),
-        boardNet(row.lastElementChild), row.lastElementChild.innerText, [...row.cells[1].querySelectorAll("small")].find(node => node.textContent === "⚑")?.textContent, row.cells[6].textContent];
+        boardNet(row.lastElementChild), row.lastElementChild.innerText,
+        read("[title='Issuer flag: lower value, no Farm']", row), row.cells[6].textContent,
+        row.lastElementChild.querySelector("b").getAttribute("title")];
     }),
     clippedRow: rows.some(row => {
       const bottom = Math.min(tableBottom, innerHeight);
@@ -929,7 +933,7 @@ async function shoot(output, destination) {
       && graph.title === oddsTitle(horizon)
       && graph.axis === `1 dTokenless age${end.toLocaleString("en-US")} d`
       && graph.caption === projection(row) + `Tokened by age ${chance(row.tokenOdds)}` + chartValidation + assumptions.timing
-      && graph.current === `${ageText(row)} · ${quoteChance(plan)}`
+      && graph.current === `${ageText(row)} · next ${oddsTitle(horizon)} ${quoteChance(plan)}`
       && graph.ticks.join() === ticks.map(p => `${p}%`).join()
       && graph.grid === ticks.map(p => `M2 ${y(p / 100)}H298`).join("")
       && graph.threshold === threshold(plan, pStar, top / 100)
@@ -1076,7 +1080,7 @@ async function shoot(output, destination) {
       const slugs = new Set(info.rows.map(([slug]) => slug));
       const netOrder = name === "net-asc" ? 1 : name === "net-desc" ? -1 : 0;
       const displayedNet = ([,,,,,, net]) => Number(net.replace(/[$,]/g, "").replace("−", "-"));
-      if (slugs.size !== info.rows.length || info.rows.some(([slug, rank, value, equation, verdict, , net, ticket, flag, age], i) => {
+      if (slugs.size !== info.rows.length || info.rows.some(([slug, rank, value, equation, verdict, , net, ticket, flag, age, watchTitle], i) => {
         const row = boardBySlug.get(slug), modelRow = modelBySlug.get(slug), { plan } = modelRow;
         const first = api.firstAction(plan);
         const checklist = plan.trial ? watchTerms(plan, capital => `$${capital.toLocaleString("en-US")}`).join(" · ")
@@ -1091,6 +1095,7 @@ async function shoot(output, destination) {
         return age !== days + (modelRow.ageDays == null ? " med." : "") || row?.rank !== rank || value !== compact(row.implied_value_usd)
           || !showsValue(equation, row.implied_value_usd, value, modelRow, true) || actionBySlug.get(slug) !== verdict
           || (flag ?? "") !== (modelRow.flags.length ? "⚑" : "")
+          || watchTitle !== (plan.trial ? checklist : null)
           || net !== signedMoney(planNet(plan.trial ?? plan)) || ticket !== displayUnits(terms)
           || !row.farm_steps[0].startsWith(`${checklist}.`)
           || (previous && (order < 0 || (!order && previous[1] >= rank)));
@@ -1108,9 +1113,10 @@ async function shoot(output, destination) {
       if (info.incompleteNames.length) {
         throw new Error(`${name}: clipped protocol names, oversized name rows or missing titles: ${info.incompleteNames.join(", ")}`);
       }
-      const badNames = info.nameLayout.filter(({ slug, diamondJoined, nameSingleLine, category, categoryAligned }) => {
+      const badNames = info.nameLayout.filter(({ slug, diamondJoined, watchlistTitle, nameSingleLine, category, categoryAligned }) => {
         const row = modelBySlug.get(slug);
-        return diamondJoined !== (row.watchlist ? true : null) || !nameSingleLine || !categoryAligned || category !== (row.category || row.family);
+        return diamondJoined !== (row.watchlist ? true : null) || watchlistTitle !== (row.watchlist ? "Watchlist" : undefined)
+          || !nameSingleLine || !categoryAligned || category !== (row.category || row.family);
       });
       if (badNames.length) throw new Error(`${name}: protocol name, watchlist diamond or category ${JSON.stringify(badNames)}`);
       if (info.watchTicketOverflows.length) throw new Error(`${name}: Watch ticket overflows ${JSON.stringify(info.watchTicketOverflows.slice(0, 5))}.`);
@@ -1139,7 +1145,7 @@ async function shoot(output, destination) {
         }
         if (info.chainNote !== undefined) throw new Error("Unexpected chain-route note on the board.");
         if (!info.snapshotLanesSingleLine) throw new Error("The Snapshot lane labels must each fit on one line.");
-        if (info.oddsHeading !== "Tokened by age") {
+        if (info.oddsHeading !== "Tokened by age" || info.oddsTooltip !== "Odds of a recorded token by this age") {
           throw new Error("Missing odds by age heading or tooltip.");
         }
         if (!(info.loadMs > 0)) throw new Error("Missing DOM ready timing.");
