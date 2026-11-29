@@ -230,7 +230,7 @@ function readPage() {
     const inputs = [...document.querySelectorAll("#results input[name=compare]")];
     inputs.slice(0, 4).forEach(input => input.click());
     const slugs = inputs.slice(0, 3).map(input => input.closest("tr").dataset.slug);
-    comparePass = read("#compare-count") === "Compare 3/3" && picked().map(input => input.value).join() === slugs.join()
+    comparePass = read("#compare-size") === "Compare 3/3" && picked().map(input => input.value).join() === slugs.join()
       && selection(location.hash) === slugs.join()
       && selection(document.querySelector("#sort-net").hash) === slugs.join()
       && selection(inputs[0].closest("tr").querySelector(".protocol").hash) === slugs.join()
@@ -250,14 +250,14 @@ function readPage() {
     };
     searchFor("__no_protocol__");
     comparePass &&= picked().length === 3 && selection(location.hash) === slugs.join()
-      && selection(document.querySelector("#active-filters a").hash) === slugs.join() && !document.querySelector("#results input");
+      && selection(document.querySelector("#tags a").hash) === slugs.join() && !document.querySelector("#results input");
     searchFor("");
     picked().at(-1).click();
-    comparePass &&= read("#compare-count") === "Compare 2/3"
+    comparePass &&= read("#compare-size") === "Compare 2/3"
       && selection(location.hash) === slugs.slice(0, 2).join()
       && [...document.querySelectorAll("#results input")].slice(2, 4).every(input => !input.checked && !input.disabled);
     document.querySelectorAll("#results input:checked").forEach(input => input.click());
-    comparePass &&= read("#compare-count") === "Compare 0/3" && !picked().length && location.hash === "#board";
+    comparePass &&= read("#compare-size") === "Compare 0/3" && !picked().length && location.hash === "#board";
   }
   const rows = [...document.querySelectorAll("#results tr[data-slug]")];
   const tableScroll = document.querySelector("#results .ranks")?.parentElement;
@@ -364,9 +364,9 @@ function readPage() {
     tokenDetail.setStartAfter(tokenDetailBreak);
   }
   const kpis = document.querySelector(".kpis");
-  const coverageSelector = ".valuation .value-range + small, .kpi .evidence + p, .inset .misses + p";
+  const coverageSelector = ".valuation .band + small, .kpi .evidence + p, .inset .misses + p";
   const decision = () => [...document.querySelectorAll(".decision p")].map(p => p.textContent.trim());
-  const quoteLead = prefix => [...document.querySelectorAll("#quote-result > p:has(~ .decision)")]
+  const quoteLead = prefix => [...document.querySelectorAll("#math > p:has(~ .decision)")]
     .find(node => node.textContent.startsWith(prefix))?.textContent.trim();
   const halfOdds = () => read(".half-q");
   let quotePass, defaultHalfOdds;
@@ -445,7 +445,7 @@ function readPage() {
   const integrityLines = new Set(chips.map(chip => chip.offsetTop)).size;
   const integrityPass = chips.length === 3 && visible(".integrity") && integrityLines === 1
     && chips.every(chip => chip.dataset.pass === "true" && chip.textContent.startsWith("✓ "));
-  const tokenLinks = [...document.querySelectorAll("#token-groups a")].map(a => [a.textContent, a.getAttribute("href")]);
+  const tokenLinks = [...document.querySelectorAll("#lanes a")].map(a => [a.textContent, a.getAttribute("href")]);
   const laneHeadings = [...document.querySelectorAll("#results .inset")].map(node =>
     [...node.children].map(child => child.textContent));
   const tokenTable = () => [...document.querySelectorAll("#results tbody tr")].map(tr => [...tr.cells].map(cell => cell.textContent));
@@ -474,8 +474,8 @@ function readPage() {
     projection: read(".projection"), projectionVisible: visible(".projection"),
     tokenDetail: tokenDetail?.toString().trim(), tokenDetailVisible: visible(tokenDetail),
     routeChains: [...document.querySelectorAll("[name=chain] option")].map(option => option.value),
-    activeFilters: [...document.querySelectorAll("#active-filters .chip")].map(node => node.textContent),
-    reset: document.querySelector("#active-filters a")?.getAttribute("href"),
+    activeFilters: [...document.querySelectorAll("#tags .chip")].map(node => node.textContent),
+    reset: document.querySelector("#tags a")?.getAttribute("href"),
     rankLabel: read("#sort-rank"),
     jargon: (`${document.querySelector("#view").textContent}\n${read("#assumptions .drawer")}`
       .match(/\bp\*|\bx\d+(?:\.\d+)?\s+q\b|\bq\s*(?:=|\(|≥|\d)|½\s*q\b|F walk-forward|\bp10\b|circ\. cap|gecko_id|\bcarry\b|Board F\/M\/S/giu) ?? []),
@@ -483,10 +483,10 @@ function readPage() {
     header: read(".intro p:has(br)"),
     decision: decision(), decisionVisible: visible(".decision"),
     coverage: read(coverageSelector), coverageVisible: visible(coverageSelector),
-    valueRange: read(".value-range"), middleRange: document.querySelector(".value-range")?.title,
+    valueRange: read(".band"), middleRange: document.querySelector(".band")?.title,
     edgePlans: read(".range-net"),
     farmFloor: read(".range-net + .range-net"),
-    ageVisible: Boolean(graph), familyCoverage: read(".value-range+small+small"),
+    ageVisible: Boolean(graph), familyCoverage: read(".band+small+small"),
     pay: read(".pay"), payVisible: visible(".pay"),
     farms: read(".plans"), farmsVisible: visible(".plans"), farmBounds: document.querySelector(".plans")?.getBoundingClientRect().toJSON(),
     farmHeading: read(".plans h2"),
@@ -507,10 +507,10 @@ function readPage() {
     sourcesVisible: visible(".sources"),
     peersVisible: visible(peers), peersBounds: peers?.getBoundingClientRect().toJSON(),
     heldOut: read(".misses"),
-    termCaptions: [...document.querySelectorAll(".term-tests")].map(table => table.previousElementSibling.textContent),
-    termTables: [...document.querySelectorAll(".term-tests")].map(table =>
+    termCaptions: [...document.querySelectorAll(".terms")].map(table => table.previousElementSibling.textContent),
+    termTables: [...document.querySelectorAll(".terms")].map(table =>
       [...table.rows].map(row => [...row.cells].map(cell => cell.textContent))),
-    termsFit: [...document.querySelectorAll(".term-tests tr")].every(row => {
+    termsFit: [...document.querySelectorAll(".terms tr")].every(row => {
       const tops = [...row.cells].flatMap(cell => {
         const range = document.createRange();
         range.selectNodeContents(cell.firstElementChild ?? cell);
@@ -520,25 +520,25 @@ function readPage() {
         row.getBoundingClientRect().right <= row.closest(".kpi").getBoundingClientRect().right &&
         [...row.cells].slice(2).every(cell => getComputedStyle(cell).textAlign === "right");
     }),
-    dateVerdict: document.querySelector(".odds-tests + p")?.innerText.trim(),
-    oddsLead: read(".odds-tests + p b"),
+    dateVerdict: document.querySelector(".odds + p")?.innerText.trim(),
+    oddsLead: read(".odds + p b"),
     searchPlaceholder: document.querySelector("#search")?.placeholder,
     chainNote: read(".filters > small"),
     oddsCard: document.querySelector(".kpi:nth-child(3)")?.innerText.trim(),
     oddsHeading: read("#sort-odds"),
     oddsTooltip: document.querySelector("#sort-odds")?.closest("th").title,
-    oddsRows: [...document.querySelectorAll(".odds-tests tr")].map(row => [...row.cells].map(cell => cell.textContent)),
-    looLabel: document.querySelector(".odds-tests abbr")?.title,
-    oddsVisible: [...document.querySelectorAll(".odds-tests tr > :last-child")].every(cell =>
+    oddsRows: [...document.querySelectorAll(".odds tr")].map(row => [...row.cells].map(cell => cell.textContent)),
+    looLabel: document.querySelector(".odds abbr")?.title,
+    oddsVisible: [...document.querySelectorAll(".odds tr > :last-child")].every(cell =>
       visible(cell) && cell.getBoundingClientRect().right <= cell.closest("section").getBoundingClientRect().right),
-    oddsSingleLine: [...document.querySelectorAll(".odds-tests :is(th,td)")].every(cell => {
+    oddsSingleLine: [...document.querySelectorAll(".odds :is(th,td)")].every(cell => {
       const range = document.createRange();
       range.selectNodeContents(cell);
       return new Set([...range.getClientRects()].map(rect => rect.top)).size === 1;
     }),
     kpiHeight: kpis?.getBoundingClientRect().height,
     kpiBounds: kpis?.getBoundingClientRect().toJSON(),
-    snapshotLanesSingleLine: [...document.querySelectorAll(".kpi #token-groups a")].every(node =>
+    snapshotLanesSingleLine: [...document.querySelectorAll(".kpi #lanes a")].every(node =>
       node.getBoundingClientRect().height <= parseFloat(getComputedStyle(node).lineHeight)),
     firstActionsSingleLine: [".kpi:last-child h2", ".kpi:last-child b"].every(selector => {
       const node = document.querySelector(selector);

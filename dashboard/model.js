@@ -103,7 +103,7 @@ const products=["Bridge","Canonical Bridge","Cross Chain Bridge","Restaked BTC"]
 	hasCap=p=>p.mcap_usd>0,hasToken=p=>hasCap(p)||!!(p.gecko_id||p.symbol),
 	score=(cap,age=1,issuer=1)=>max(1,round(cap*age*issuer)),
 	moneyFmt=opts=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",...opts}).format,usd=moneyFmt(),
-	compactUsd=moneyFmt({notation:"compact",maximumFractionDigits:2}),
+	short=moneyFmt({notation:"compact",maximumFractionDigits:2}),
 	integer=n=>round(n).toLocaleString("en-US"),whole=n=>"$"+integer(n),
 	pct=(n,d=2)=>(n*100).toFixed(d)+"%",
 	wage=mins=>mins*hourlyUsd/60,
@@ -489,22 +489,23 @@ const stages={SKIP:"Watch",MARGINAL:"Test",FARM:"Farm"},
 	firstAction=({verdict,capital,horizon})=>stages[verdict]+(capital?` · ${whole(capital)} · ${horizon} d`:""),
 	tallyOf=counts=>pairs(stages).map(([v,label])=>counts[v]+" "+label).join(" / ")
 function targets(p,{slippage},cost=p.cost){
-	const {q,drop,claimCost:claim}=p,pStar=breakEvenOdds(cost,drop-claim)
+	const {q,drop,claimCost:claim}=p,reward=payoff(p),pStar=breakEvenOdds(cost,reward)
 	slippage/=100
-	const maxCost=q*(drop-claim)
+	const maxCost=q*reward
 	return{maxCost:maxCost<0?null:maxCost,targets:[1,farmRatio].map(m=>({
 		odds:pStar===null?null:m*pStar,
 		drop:q&&slippage<1?(m*cost/q+(claim-drop*slippage))/(1-slippage):null
 	}))}
 }
-const cents=n=>round(n*100),cash=n=>usd(n/100),
+const payoff=p=>p.drop-p.claimCost,
+	cents=n=>round(n*100),cash=n=>usd(n/100),
 	costParts=({gas,funding,slip,labor,carry})=>[gas,funding,slip,labor,carry].map(cents),
 	displayCost=p=>sum(costParts(p))/100,
-	displayNet=p=>p.q*(p.drop-p.claimCost)-displayCost(p),
+	netEV=p=>p.q*payoff(p)-displayCost(p),
 	breakEvenOdds=(cost,payoff)=>payoff>0?cost/payoff:null,
-	displayOdds=p=>breakEvenOdds(displayCost(p),p.drop-p.claimCost),
+	displayOdds=p=>breakEvenOdds(displayCost(p),payoff(p)),
 	// Keep the effect of rounding the odds below a quarter dollar.
-	quotePct=(p,q=p.q)=>pct(q,min(20,max(2,ceil(Math.log10(2*abs(p.drop-p.claimCost)))-2))),
+	quotePct=(p,q=p.q)=>pct(q,min(20,max(2,ceil(Math.log10(2*abs(payoff(p))))-2))),
 	breakEven=(p,top=1,n=displayOdds(p))=>n==null||n>1?"Ticket cannot break even":
 		`Break-even ${n>top?"↑ ":""}${quotePct(p,n)}`,
 	needs=(n,p)=>(n==null||n>1?"unreachable at ":`needs ${quotePct(p,n)} vs `)+quotePct(p),
@@ -512,17 +513,18 @@ const cents=n=>round(n*100),cash=n=>usd(n/100),
 	handsOn=p=>p.mins+" min hands-on",
 	workSplit=p=>`${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking`,
 	costLine=p=>{
-		const [gas,funding,slip,labor,carry]=costParts(p).map(cash)
-		return `${usd(displayCost(p))} total (gas ${gas} + funding ${funding} + slippage ${slip} + time ${labor} + capital cost ${carry})`
+		const parts=costParts(p),[gas,funding,slip,labor,carry]=parts.map(cash)
+		return `${cash(sum(parts))} total (gas ${gas} + funding ${funding} + slippage ${slip} + time ${labor} + capital cost ${carry})`
 	},
-	netUsd=n=>(n<0?"−":n>0?"+":"")+usd(abs(n)),
+	sign=n=>n<0?"−":"+",
+	netUsd=n=>(n?sign(n):"")+usd(abs(n)),
 	readMoney=s=>+s.replace(/[$,]/g,"").replace("−","-"),
-	net=p=>netUsd(displayNet(p)),
-	quoteNumbers=(p,cost=displayCost(p))=>[quotePct(p),netUsd(p.drop-p.claimCost-cost),netUsd(-cost),net(p)],
+	net=p=>netUsd(netEV(p)),
+	quoteMath=(p,cost=displayCost(p))=>[quotePct(p),netUsd(payoff(p)-cost),netUsd(-cost),net(p)],
 	cashApr=(p,net=p.net)=>-net/(p.capital*p.horizon/year)*100,
 	aprCeil=apr=>ceil(apr*10)/10,aprLabel=apr=>aprCeil(apr).toFixed(1)+"% APR",
-	watchApr=p=>aprLabel(cashApr(p,displayNet(p))),
-	aprBasis=({q,drop,claimCost:claim})=>q&&drop!==claim?`after token EV ${netUsd(q*(drop-claim))}`:"cash APR alone",
+	watchApr=p=>aprLabel(cashApr(p,netEV(p))),
+	aprBasis=p=>p.q&&payoff(p)?`after token EV ${netUsd(p.q*payoff(p))}`:"cash APR alone",
 	watchText=(p,format=whole)=>[`Watch · needs ${watchApr(p)}`,aprBasis(p),`${net(p)} at ${format(p.capital)}, ${p.horizon} d`],
 	actionTerms=p=>p.trial?watchText(p.trial).join(" · "):
 		`${firstAction(p)} · expected net ${net(p)}`,
@@ -653,7 +655,7 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 		}),
 		"action counts replay":same(verdicts,byGrade(plans)),
 		"displayed expected net":prices.every(p=>{
-			const [odds,...outcomes]=quoteNumbers(p),[token,noToken,expected]=outcomes.map(readMoney),
+			const [odds,...outcomes]=quoteMath(p),[token,noToken,expected]=outcomes.map(readMoney),
 				q=parseFloat(odds)/100
 			return abs(q*token+(1-q)*noToken-expected)<=.5
 		}),
@@ -666,7 +668,7 @@ function buildModel(snap){
 	const all=prepare(snap),groups=groupBy(all,laneOf),pts=peers(groups.traded??[]),
 		cats=Map.groupBy(all,p=>p.category),
 		review=reviewDate(snap.as_of)
-	if(pts.length<3) throw new Error("Need 3 trading caps.")
+	if(pts.length<3) throw new Error("Need 3 caps.")
 	const {value,...odds}=testOdds(pts,all),curve=odds.fit,{fit,weight,ranges:{bounds}}=value,
 		rs=(groups.ranked??[]).map(p=>{
 			const launchCap=capFor(fit,p),tokenOdds=oddsAt(curve,p),valueAge=ageMul(tokenOdds,weight),
