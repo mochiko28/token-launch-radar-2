@@ -53,29 +53,10 @@ function compactDashboard(dir: string) {
     const path = join(dir, file);
     writeFileSync(path, format(readFileSync(path, "utf8")));
   };
-  const scripts = ["model.js", "app.js"].map(file => [file, readFileSync(join(dir, file), "utf8")] as const);
-  const reserved = new Set(scripts.flatMap(([, source]) => source.match(/\$[\w$]+/g) ?? []));
-  const aliases = new Map<string, string>();
-  const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  let next = 0;
-  // The $_ prefix is reserved for private value bindings, including in templates.
-  // Keep those bindings descriptive in source and shorten them only in the browser build.
-  for (const [file, source] of scripts) {
-    const compact = source.replace(/\$_[A-Za-z]\w*/g, name => {
-      let alias = aliases.get(name);
-      if (alias) return alias;
-      do {
-        alias = "$" + (alphabet[next] ?? next.toString(36));
-        next++;
-      } while (reserved.has(alias));
-      aliases.set(name, alias);
-      return alias;
-    });
-    // Keep statement boundaries and the unindented template data intact.
-    writeFileSync(join(dir, file), compact
-      .replace(/(?<=[({[,]|=>)\n\t+|\n\t*(?=[\]})])/g, "")
-      .replace(/^\t+|\n(?=\n)/gm, ""));
-  }
+  // Keep statement boundaries and the unindented template data intact.
+  for (const file of ["app.js", "model.js"]) write(file, source => source
+    .replace(/(?<=[({[,]|=>)\n\t+|\n\t*(?=[\]})])/g, "")
+    .replace(/^\t+|\n(?=\n)/gm, ""));
   write("style.css", source => source.replace(/(?<=[{};])\n\t*(?=\S)/g, ""));
   write("index.html", source => source.replace(/(?<=>)\n(?=<)/g, ""));
 }
