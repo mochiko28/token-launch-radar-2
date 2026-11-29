@@ -87,8 +87,8 @@ thead,td small{font-size:.75rem}
 	tr>:last-child{padding-right:8px}
 	#sort-verdict{margin-left:5px}
 	tr>:first-child{text-align:center}
-	tr>:nth-child(4),tr>:nth-child(5){text-align:right;padding-right:9px}
-	.badge{display:inline-block;min-width:8ch;text-align:center;border:1px solid;font-size:11px}
+	tr>:nth-child(4),tr>:nth-child(5){text-align:right;padding-right:3px}
+	.badge{display:inline-block;min-width:7ch;text-align:center;border:1px solid;font-size:11px}
 	tr:has(.Watch)>:last-child{
 		font-size:.69rem;
 		small{display:inline;font-size:.64rem}
@@ -144,7 +144,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 dialog{margin:0 0 0 auto;height:100%;max-height:none;width:min(640px,100%)}
 .dialog-top,#results thead{position:sticky;top:0;z-index:1}
 @media(width<=1439px){
-	.frame{width:97%}
+	.frame{width:min(1400px,99%)}
 	.board{grid:auto/1fr}
 	.kpi{padding:4px 5px}
 	#compare:not(:empty){margin-bottom:1rem}

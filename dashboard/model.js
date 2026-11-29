@@ -106,9 +106,6 @@ const products=["Bridge","Canonical Bridge","Cross Chain Bridge","Restaked BTC"]
 	compactUsd=moneyFmt({notation:"compact",maximumFractionDigits:2}),
 	integer=n=>round(n).toLocaleString("en-US"),whole=n=>"$"+integer(n),
 	pct=(n,d=2)=>(n*100).toFixed(d)+"%",
-	breakEven=(n,top=1)=>n==null||n>1?"Ticket cannot break even":
-		`Break-even ${n>top?"↑ ":""}${pct(n,1)}`,
-	needs=(n,q)=>(n==null||n>1?"unreachable at ":`needs ${pct(n,1)} vs `)+pct(q,1),
 	wage=mins=>mins*hourlyUsd/60,
 	reviewDate=asOf=>new Date(Date.parse(asOf)+checkDays*DAY).toISOString().slice(0,10),
 	checks=checks=>pairs(checks).map(([name,pass])=>({name,pass:!!pass}))
@@ -504,6 +501,11 @@ const cents=n=>round(n*100),cash=n=>usd(n/100),
 	displayNet=p=>p.q*(p.drop-p.claimCost)-displayCost(p),
 	breakEvenOdds=(cost,payoff)=>payoff>0?cost/payoff:null,
 	displayOdds=p=>breakEvenOdds(displayCost(p),p.drop-p.claimCost),
+	// Keep the effect of rounding the odds below a quarter dollar.
+	quotePct=(p,q=p.q)=>pct(q,min(20,max(2,ceil(Math.log10(2*abs(p.drop-p.claimCost)))-2))),
+	breakEven=(p,top=1,n=displayOdds(p))=>n==null||n>1?"Ticket cannot break even":
+		`Break-even ${n>top?"↑ ":""}${quotePct(p,n)}`,
+	needs=(n,p)=>(n==null||n>1?"unreachable at ":`needs ${quotePct(p,n)} vs `)+quotePct(p),
 	stepFee=(mins,amount)=>`${cash(amount)} · ${mins} min`,noFee=stepFee(0,0),
 	handsOn=p=>p.mins+" min hands-on",
 	timeLine=p=>`${handsOn(p)} (${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking + ${rules.claimMins} claim & sell)`,
@@ -512,6 +514,8 @@ const cents=n=>round(n*100),cash=n=>usd(n/100),
 		return `${usd(displayCost(p))} total (gas ${gas} + funding ${funding} + slippage ${slip} + time ${labor} + capital cost ${carry})`
 	},
 	netUsd=n=>(n<0?"−":n>0?"+":"")+usd(abs(n)),
+	readMoney=s=>+s.replace(/[$,]/g,"").replace("−","-"),
+	quoteNumbers=(p,cost=displayCost(p))=>[quotePct(p),netUsd(p.drop-p.claimCost-cost),netUsd(-cost),netUsd(displayNet(p))],
 	cashApr=(p,net=p.net)=>-net/(p.capital*p.horizon/year)*100,
 	aprCeil=apr=>ceil(apr*10)/10,aprLabel=apr=>aprCeil(apr).toFixed(1)+"% APR",
 	watchApr=p=>aprLabel(cashApr(p,displayNet(p))),
@@ -608,15 +612,14 @@ function boardChecks(board,{protocols,watchlist},bytes){
 }
 function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:caps,value,odds:{fit:curve}},snap,hash){
 	const {rows}=board,{total,ranked,byReason}=counts,{fit,weight,ranges,tests}=value,
-		plans=plansOf(rs),prices=plans.map(priced),replay=rangeCoverage(tests,byFamily(caps)),
-		close=(a,b)=>abs(a-b)<1e-8
+		plans=plansOf(rs),prices=plans.map(priced),replay=rangeCoverage(tests,byFamily(caps))
 	return checks({
 		"calibration caps":caps.every(p=>hasCap(p)&&!p.excludedCap),
 		"token screen":slugSet(all).size===total&&ranked===rs.length
 			&&all.length===snap.protocols.length
 			&&all.every((p,i)=>p.slug===snap.protocols[i].slug&&reasons[p.reason]?.[0]===p.status)
 			&&statuses.every(k=>count(all,p=>p.status===k)===counts[k]),
-		"snapshot counts":same(byReason,countBy(all,keys(reasons),"reason")),
+		"snapshot counts determinism":same(byReason,countBy(all,keys(reasons),"reason")),
 		"value factors":rs.every((p,i)=>{
 			const cap=capFor(fit,{...p,...valueInputs(p)}),odds=oddsAt(curve,p),factor=ageMul(odds,weight)
 			return p.rank===i+1&&p.launchCap===cap&&p.tokenOdds===odds&&p.valueAge===factor
@@ -625,16 +628,16 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 		}),
 		"value equation":rs.every(p=>scoreEq(p.equation)===p.score),
 		"token odds bounds":oddsShape(curve)>=0&&rs.every(p=>p.tokenOdds>=0&&p.tokenOdds<=1),
-		"range coverage":same(ranges.coverage,replay),
-		"range summary":ranges.summary===rangeSummary(replay[wide]),
+		"range coverage determinism":same(ranges.coverage,replay),
+		"range summary determinism":ranges.summary===rangeSummary(replay[wide]),
 		"flagged plans":plans.every(p=>!p.flagged||!isFarm(p)),
-		"launch odds":rs.every(p=>vals(p.plan.chances).every((q,i,qs)=>
+		"launch odds determinism and bounds":rs.every(p=>vals(p.plan.chances).every((q,i,qs)=>
 			q===launch(curve,p,horizons[i])&&q>=(qs[i-1]??0)&&q<=1)),
-		"age chart":rs.every(p=>{
+		"age chart determinism":rs.every(p=>{
 			const {horizon,q}=priced(p.plan),{age,points}=series(curve,p,horizon)
 			return points.some(([d,s])=>d===age&&s===q)
 		}),
-		"farm outcomes":rs.every(({family,plan},i)=>{
+		"farm outcomes determinism":rs.every(({family,plan},i)=>{
 			const {capital,horizon}=prices[i],quote=priceFarm(plan,capital,{horizon})
 			return plan.baseYield===baseYieldFor(family)&&pairs(quote).every(([k,v])=>k==="verdict"||v===prices[i][k])
 		}),
@@ -644,13 +647,17 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 				&&rows[i].farm_steps[0].startsWith(actionTerms(p)+".")
 				&&(next.trial?review===reviewDate(snap.as_of)&&p.steps[0][2].includes(reviewLine(review)):!review)
 		}),
-		"action counts":same(verdicts,byGrade(plans)),
-		"expected net":prices.every(({q,tokenNet,noToken,net})=>close(net,q*tokenNet+(1-q)*noToken)),
-		"stress counts":same(stress,stressCounts(plans)),
+		"action counts determinism":same(verdicts,byGrade(plans)),
+		"displayed expected net":prices.every(p=>{
+			const [odds,...outcomes]=quoteNumbers(p),[token,noToken,net]=outcomes.map(readMoney),
+				q=parseFloat(odds)/100
+			return abs(q*token+(1-q)*noToken-net)<=.5
+		}),
+		"stress counts determinism":same(stress,stressCounts(plans)),
 		"board digest":digest(rows)===hash
 	})
 }
-const stressCounts=plans=>dict(stressIds,k=>count(plans,p=>isFarm(p)&&p.stress[k].net>=rules.stressNet))
+const stressCounts=plans=>dict(stressIds,k=>count(plans,p=>isFarm(p)&&isFarm(p.stress[k])&&p.stress[k].net>=rules.stressNet))
 function buildModel(snap){
 	const all=prepare(snap),groups=groupBy(all,laneOf),pts=peers(groups.traded??[]),
 		cats=Map.groupBy(all,p=>p.category),
