@@ -28,7 +28,7 @@ nav{gap:24px;margin-right:auto}
 .panel,input,select{border:var(--line)}
 .btn,dialog{border:0}
 .btn{background:var(--gold);color:var(--ink)}
-#checks,.rank,.kicker{font:.76rem monospace}
+.rank,.kicker{font:.76rem monospace}
 small{color:#4f5e66}
 .intro,.bar,.dialog-top,.age div{justify-content:space-between}
 .integrity,#active-filters{flex-wrap:wrap}
@@ -62,7 +62,7 @@ small{color:#4f5e66}
 .board,.detail{gap:1rem;align-items:start}
 small,.back{display:block}
 small,.sources,#plans,.back,.kpi,.chip{font-size:.8rem}
-.valuation,.decision,.steps small,thead,.rank,.range,.age svg,#active-filters .chip{background:var(--wash)}
+.valuation,.decision,.steps small,thead,.range,.age svg{background:var(--wash)}
 .board{grid:auto/1fr 180px}
 .kpis,.detail>div{gap:12px}
 .bar{padding:6px 16px 8px}
@@ -74,9 +74,7 @@ small,.sources,#plans,.back,.kpi,.chip{font-size:.8rem}
 .scroll{overflow:auto}
 #active-filters,.quotes{gap:6px}
 #active-filters:not(:empty){margin:0 16px 8px}
-#active-filters .chip{padding-inline:8px}
-#results .scroll{max-height:645px}
-#compare:has(table)+div .scroll{max-height:463px}
+#active-filters .chip{background:var(--wash);padding-inline:8px}
 table{width:100%;border-collapse:collapse}
 th{text-align:left}
 thead,td small{font-size:.75rem}
@@ -95,7 +93,7 @@ thead,td small{font-size:.75rem}
 		font-size:.69rem;
 		small{display:inline;font-size:.64rem}
 	}
-	.category{text-align:right;padding-right:.6em}
+	.category{padding-right:.6em}
 }
 .range,[name=compare]{vertical-align:middle}
 .range{
@@ -111,7 +109,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .badge{padding:3px 6px;font:700 .7rem/1.15 monospace;color:var(--mark);background:var(--tint)}
 .Farm{--mark:var(--gain);--tint:#d9ebe1}
 .Test{--mark:#854608;--tint:#ffe3b1}
-.Watch{--mark:#435783;--tint:#e3e8f0}
+.badge.Watch{color:#4f5e66;border-color:transparent}
 .inset,.dialog-top,.drawer{padding:12px}
 .plans div,.steps li,.sources{border-top:var(--line)}
 .plans{

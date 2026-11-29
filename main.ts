@@ -76,7 +76,7 @@ function compactDashboard(dir: string) {
     hourlyUsd: "$hu", watchNext: "$wn", planLine: "$pl", targets: "$tg",
     oddsPlacebo: "$op", launchCap: "$lc", detailRange: "$dr",
     valueAge: "$va", rankCount: "$rn", familyKey: "$fk", exitTvlShare: "$es",
-    rawSize: "$rs", tokenOddsTitle: "$ot", stressIds: "$si", claimMins: "$cj",
+    rawSize: "$rs", stressIds: "$si", claimMins: "$cj",
     farmRatio: "$fr", reviewLine: "$rl", compactUsd: "$cu", stepFee: "$sf",
     weeklyMins: "$wm", baseYieldFor: "$bf", stressCounts: "$sc",
     rangeSummary: "$ry", bySlug: "$bs", tvlBrier: "$tb", netTitle: "$nt",
@@ -99,6 +99,9 @@ function compactDashboard(dir: string) {
     brierDelta: "$bd", aucDelta: "$ac", breakEven: "$be", poolShare: "$psh",
     watchText: "$wt", missTitle: "$mt", laneLinks: "$ll", firstFarm: "$fi",
     scoresFor: "$sfm", innerMiss: "$im", byGrade: "$bg", factRow: "$fw",
+    ageDays: "$ad", tokenOdds: "$to", verdicts: "$vd", fitOdds: "$ft", rankBy: "$rb",
+    eqText: "$eqt", sizeResults: "$sz", planRow: "$pr", termNote: "$te",
+    dateOddsNote: "$od", byText: "$bt", oddsAge: "$da",
   };
   const browserIdentifiers = new RegExp(`\\b(${Object.keys(browserNames).join("|")})\\b`, "g");
   // Top-level function declarations end at an unindented brace.

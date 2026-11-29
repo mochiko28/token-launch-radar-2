@@ -104,7 +104,6 @@ const products=["Bridge","Canonical Bridge","Cross Chain Bridge","Restaked BTC"]
 	score=(cap,age,issuer=1)=>max(1,round(cap*age*issuer)),
 	moneyFmt=opts=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",...opts}).format,usd=moneyFmt(),
 	compactUsd=moneyFmt({notation:"compact",maximumFractionDigits:2}),
-	capValue=p=>`${compactUsd(p.launchCap)} cap × ${p.valueAge.toFixed(3)} odds factor ≈ ${compactUsd(p.score)} implied value`,
 	integer=n=>round(n).toLocaleString("en-US"),whole=n=>"$"+integer(n),
 	pct=(n,d=2)=>(n*100).toFixed(d)+"%",
 	breakEven=(n,top=1)=>n==null||n>1?"Ticket cannot break even":

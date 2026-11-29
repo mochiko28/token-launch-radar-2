@@ -98,15 +98,18 @@ const displayUnits = text => text.replace(/(?<=\d) (?=(?:d|min)\b)/g, "\u00a0");
 const displayStep = text => displaySigns(text).replaceAll(/ p10\)(?= two weeks)/g, ", bottom 10% cutoff)")
   .replaceAll(" + carry ", " + capital cost ");
 
-function provesValue(line, score, displayed, row, compact, growthSlope) {
+function provesValue(line, score, displayed, row, compact, growthSlope, usdCompact) {
   const [product, result] = line.split(" ≈ ");
-  const [base, size, ...factors] = product.split(" × ");
+  const capLabel = ` (= ${usdCompact(row.launchCap)} TVL-scaled cap)`;
+  if (!compact && !product.includes(capLabel)) return false;
+  const [base, size, ...factors] = product.replace(capLabel, "").split(" × ");
   const [, tvl, reference, exponent] = /^\((.+)M\/(.+)M\)\^(.+)$/.exec(size) ?? [];
   const coefficients = [Number(base.slice(1, -1)), Number(tvl), Number(exponent)];
   const [expectedBase, expectedTvl, expectedExponent, ...expectedFactors] = row.equation;
   const rounded = number => Number(number.toPrecision(compact ? 3 : 4));
   if (Number(reference) !== 100 || result !== displayed || factors.length !== expectedFactors.length
-    || [expectedBase, expectedTvl, expectedExponent].some((n, i) => coefficients[i] !== rounded(n))) return false;
+    || [expectedBase, expectedTvl].some((n, i) => coefficients[i] !== rounded(n))
+    || coefficients[2] !== Number(expectedExponent.toPrecision(4))) return false;
   const initial = coefficients[0] * 1e6 * (coefficients[1] / Number(reference)) ** coefficients[2];
   const total = factors.reduce((value, factor, i) => {
     const [label, expected] = expectedFactors[i];
@@ -116,7 +119,7 @@ function provesValue(line, score, displayed, row, compact, growthSlope) {
       const growth = Number(input) * (sign === "−" ? -1 : 1);
       return prefix === (growthSlope == null ? "1-wk TVL projection" : "Growth")
         && growth === Number(row.growth.toPrecision(3))
-        && Number(slope) === Number((growthSlope ?? expectedExponent).toPrecision(3))
+        && Number(slope) === Number((growthSlope ?? expectedExponent).toPrecision(4))
         && Boolean(clipped) === (row.growth !== (row.change_7d ?? 0))
         && multiplier === expected.toFixed(3)
         ? value * Number(multiplier) : NaN;
@@ -304,7 +307,9 @@ function readPage() {
     range.selectNodeContents(name);
     const [nameLine, secondLine] = range.getClientRects();
     range.selectNodeContents(category);
+    const categoryLine = range.getBoundingClientRect();
     return {
+      categoryAligned: Math.abs(categoryLine.left - nameLine.left) < 1 && categoryLine.right <= cell.getBoundingClientRect().right,
       slug: row.dataset.slug,
       diamondJoined: diamond ? sameLine(nameLine, diamond.getBoundingClientRect()) : null,
       nameSingleLine: !secondLine,
@@ -334,7 +339,7 @@ function readPage() {
   }).slice(0, 3);
   const completeRows = rows.filter(row => {
     const box = row.getBoundingClientRect();
-    return box.top >= 0 && row.nextElementSibling.getBoundingClientRect().bottom <= Math.min(tableBottom, innerHeight);
+    return box.top >= 0 && row.nextElementSibling.getBoundingClientRect().bottom <= Math.min(tableBottom, innerHeight) + .1;
   }).length;
   const watchlist = new Set(globalThis.LaunchRadarData.snapshot.watchlist);
   const visible = target => {
@@ -512,6 +517,7 @@ function readPage() {
     searchPlaceholder: document.querySelector("#search")?.placeholder,
     chainNote: read(".filters > small"),
     oddsCard: document.querySelector(".kpi:nth-child(3)")?.innerText.trim(),
+    oddsHeading: read("#sort-odds"),
     oddsTooltip: document.querySelector("#sort-odds")?.closest("th").title,
     oddsRows: [...document.querySelectorAll(".odds-tests tr")].map(row => [...row.cells].map(cell => cell.textContent)),
     looLabel: document.querySelector(".odds-tests abbr")?.title,
@@ -567,6 +573,10 @@ function readPage() {
       return [row.dataset.slug, Number(row.cells[0].textContent), value.querySelector("b").textContent,
         row.nextElementSibling.querySelector(".equation").textContent, row.querySelector(".badge").textContent, watchlist.has(row.dataset.slug),
         boardNet(row.lastElementChild), row.lastElementChild.innerText, read("[title='Issuer flag bars Farm']", row), row.cells[6].textContent];
+    }),
+    clippedRow: rows.some(row => {
+      const bottom = Math.min(tableBottom, innerHeight);
+      return row.getBoundingClientRect().top < bottom - .1 && row.nextElementSibling.getBoundingClientRect().bottom > bottom + .1;
     }),
     completeRows, incompleteNames, planHeadingFits, splitPlanFigures, tableBottom, tableOverflow, rankHeadersFit,
     ninthRowBottom: rows[8]?.nextElementSibling.getBoundingClientRect().bottom,
@@ -814,7 +824,6 @@ async function shoot(output, destination) {
   const cheapestTest = plan => api.rules.tickets.slice(0, -1).flatMap(capital =>
     api.rules.horizons.map(horizon => api.priceFarm(plan, capital, { horizon })))
     .reduce((cheapest, ticket) => ticket.cost < cheapest.cost ? ticket : cheapest);
-  const capValue = row => `${compact(row.launchCap)} cap × ${row.valueAge.toFixed(3)} odds factor ≈ ${compact(row.score)} implied value`;
   const watchNext = p => `Check ≥${watchMinimum(p)} · $0.00 · ${watchCheckMins} min · review ${review}`;
   const detailSteps = (slug, plan) => boardBySlug.get(slug).farm_steps.map((step, i) =>
     displayStep(!i && plan.trigger ? step.replace(waiting, watchNext(plan)) : step));
@@ -843,7 +852,7 @@ async function shoot(output, destination) {
   const mult = miss => miss == null ? "—" : `${miss.toFixed(3)}×`;
   const { headline, ranges, candidates } = value;
   const growthSlope = value.fit.omit.tiedGrowth ? value.fit.coefs[2] : null;
-  const showsValue = (line, score, displayed, row, compact) => provesValue(line, score, displayed, row, compact, growthSlope);
+  const showsValue = (line, score, displayed, row, abbreviated = false) => provesValue(line, score, displayed, row, abbreviated, growthSlope, compact);
   const countsByFamily = Object.groupBy(model.calibration, p => p.family);
   const bandPcts = [80, 50];
   const coverageFor = offset => Object.fromEntries(Object.entries(value.tests).map(([scheme, folds]) => {
@@ -871,6 +880,7 @@ async function shoot(output, destination) {
     const hazard = age => scale * (age / api.rules.year) ** shape;
     return -Math.expm1(-(hazard(day + horizon) - hazard(day)));
   };
+  const ageText = row => `${Math.round(row.ageDays ?? odds.fit.age).toLocaleString("en-US")} d${row.ageDays == null ? " (median)" : ""}`;
   const projection = row => `90 d launch odds if tokenless · ${chance(conditional(row, 90))}`;
   const chartValidation = `Recorded token status · held-out date AUC ${oddsMetric("walk", "auc")} · Brier ${oddsMetric("walk", "brier")}`;
   const verifyAgeGraph = (graph, row, plan) => {
@@ -887,9 +897,9 @@ async function shoot(output, destination) {
     const dot = `${x(age)},${y(q)}`;
     const curve = days.map((day, i) => `${x(day)},${y(probabilities[i])}`).join(" ");
     return graph.visible && graph.height >= 100
-      && graph.title === `Next ${horizon} d launch odds by days without a token`
+      && graph.title === `Next ${horizon} d launch odds by days without a token · Fitted odds by ${ageText(row)} ${chance(row.tokenOdds)}`
       && graph.caption === projection(row) + chartValidation + assumptions.timing
-      && graph.current === `${Math.round(age).toLocaleString("en-US")} d${row.ageDays == null ? " (median)" : ""} · next ${horizon} d launch odds ${chance(q)}`
+      && graph.current === `${ageText(row)} · next ${horizon} d launch odds ${chance(q)}`
       && graph.ticks.join() === ticks.map(p => `${p}%`).join()
       && graph.grid === ticks.map(p => `M2 ${y(p / 100)}H298`).join("")
       && graph.threshold === threshold(pStar, top / 100)
@@ -1068,9 +1078,9 @@ async function shoot(output, destination) {
       if (info.incompleteNames.length) {
         throw new Error(`${name}: clipped protocol names, oversized name rows or missing titles: ${info.incompleteNames.join(", ")}`);
       }
-      const badNames = info.nameLayout.filter(({ slug, diamondJoined, nameSingleLine, category }) => {
+      const badNames = info.nameLayout.filter(({ slug, diamondJoined, nameSingleLine, category, categoryAligned }) => {
         const row = modelBySlug.get(slug);
-        return diamondJoined !== (row.watchlist ? true : null) || !nameSingleLine || category !== (row.category || row.family);
+        return diamondJoined !== (row.watchlist ? true : null) || !nameSingleLine || !categoryAligned || category !== (row.category || row.family);
       });
       if (badNames.length) throw new Error(`${name}: protocol name, watchlist diamond or category ${JSON.stringify(badNames)}`);
       if (!info.watchTicketsInline) throw new Error(`${name}: a Watch APR, net and ticket must fit on one line.`);
@@ -1090,16 +1100,18 @@ async function shoot(output, destination) {
         throw new Error(`${name}: calibration summary is incomplete.`);
       }
       if (boardLayout && (!info.termsFit || JSON.stringify(info.termTables) !== JSON.stringify(termTables)
-          || info.termCaptions.join("|") !== "Miss Δ · with − without (− helps)|Brier Δ · with − without (− helps)")) {
+          || info.termCaptions.join("|") !== "Value error ×. With term minus without. Negative helps. Flat = TVL only.|Brier score. With term minus without. Negative helps.")) {
         throw new Error(`${name}: paired held-out terms are missing, misaligned, clipped or wrapped: ${JSON.stringify(info.termTables)}`);
       }
       if (["1-board.jpg", "board-1200", "board-1439"].includes(name)) {
-        if (info.rows.length !== board.length || info.completeRows !== 14) {
+        if (info.rows.length !== board.length || info.completeRows !== 14 || info.clippedRow) {
           throw new Error(`The full board did not render with 14 complete rows in view (${info.completeRows}; row 14 ends at ${info.fourteenthRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
         }
         if (info.chainNote !== undefined) throw new Error("Unexpected chain-route note on the board.");
         if (!info.snapshotLanesSingleLine) throw new Error("The Snapshot lane labels must each fit on one line.");
-        if (info.oddsTooltip !== "Odds a peer has a token by this age") throw new Error("Missing Token odds tooltip.");
+        if (info.oddsHeading !== "Odds by age" || info.oddsTooltip !== "Odds a peer has a token by this age") {
+          throw new Error("Missing odds by age heading or tooltip.");
+        }
         if (!(info.loadMs > 0)) throw new Error("Missing DOM ready timing.");
         if (info.loadMs >= 3000) console.log(`DOM ready in ${Math.round(info.loadMs)} ms, above the 3000 ms target.`);
       }
@@ -1179,7 +1191,7 @@ async function shoot(output, destination) {
             throw new Error(`${name}: checklist threshold or review date differs from the board.`);
           }
         }
-        const payoff = `${capValue(row)}Farm gate (${flags.join(" · ") || "no flags"})`;
+        const payoff = `Farm gate (${flags.join(" · ") || "no flags"})`;
         const checklistPrices = info.steps.slice(plan.trigger ? 2 : 1, -2).flatMap(step => {
           const terms = step.match(/\$[\d,]+\.\d{2} · \d+ min.*$/)?.[0] ?? "";
           return [...terms.matchAll(/\$([\d,]+)\.(\d{2})/g)].map(([, dollars, pennies]) =>
@@ -1258,7 +1270,7 @@ async function shoot(output, destination) {
           const cost = displayCost(result), pStar = planOdds(result);
           const { chain, tx } = plan;
           const poolShare = (100 * (capital / (plan.rivalTvl + capital))).toFixed(3);
-          const reward = `Reward = ${100 * api.rules.depositorShare}% × ${compact(plan.grossCap)} fitted cap before odds factor × ${poolShare}% pool share ≈ ${money(drop)} · claim & sell ${money(claimCost)}`;
+          const reward = `Reward = ${100 * api.rules.depositorShare}% × ${compact(plan.grossCap)} TVL-scaled cap before odds factor × ${poolShare}% pool share ≈ ${money(drop)} · claim & sell ${money(claimCost)}`;
           const half = api.priceFarm(plan, capital, { quote, horizon, q: q / 2 });
           const quotedGas = quote.entryGas !== plan.quote.entryGas || quote.exitGas !== plan.quote.exitGas;
           const gasLabel = quotedGas ? "Quoted gas" : `${tx} tx × ${money(chain.gas)}`;
@@ -1346,7 +1358,7 @@ async function shoot(output, destination) {
               || plans[col] !== displayUnits(`${plan.mins} min hands-on · ${money(displayCost(plan))}`);
           })) throw new Error("The side-by-side comparison differs from the ranked rows.");
         console.log("Compare selection limit, filtering, removal and displayed values pass.");
-        if (info.completeRows !== 9 || filteredRows.length >= board.length || info.rows.length !== filteredRows.length
+        if (info.completeRows !== 9 || info.clippedRow || filteredRows.length >= board.length || info.rows.length !== filteredRows.length
           || filteredRows.some(row => !slugs.has(row.slug)) || !info.rankLabel.startsWith(`Rank (of ${board.length})`)
           || info.activeFilters.join() !== `Action: Farm,Min TVL: ${compact(minTvl)}+`
           || info.reset !== `#board?${filteredComparison}`) {

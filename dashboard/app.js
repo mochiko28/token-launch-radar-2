@@ -35,7 +35,6 @@ const $=(sel,root=document)=>root.querySelector(sel),$$=sel=>[...document.queryS
 	{auc,brier,tvl,tvlBrier}=validation.walk,
 	aucDelta="AUC "+delta(auc,tvl),brierDelta="Brier "+delta(brier,tvlBrier),
 	dateOddsNote=(lower(brier,tvlBrier)?[`<b>${brierDelta} (better)</b>`,aucDelta]:[aucDelta,brierDelta]).join("<br>"),
-	tokenOddsTitle="Token odds",
 	oddsTitle=h=>`${h} d launch odds`,
 	families=coverage[wide].family,
 	bandNames=dict(bands,p=>{
@@ -54,7 +53,7 @@ const $=(sel,root=document)=>root.querySelector(sel),$$=sel=>[...document.queryS
 	rowFailure="Row check failed",netTitle="Expected net",empty="<p class=inset>No matches.",
 	cols={
 		rank:["Rank","rank","asc"],name:["Protocol","name","asc"],
-		value:["Implied value","score"],odds:[tokenOddsTitle,"tokenOdds"],tvl:["TVL","tvl_usd"],
+		value:["Implied value","score"],odds:["Odds by age","tokenOdds"],tvl:["TVL","tvl_usd"],
 		growth:["7d TVL","change_7d"],days:["Tokenless d",r=>r.ageDays??curve.age],
 		verdict:["Action",p=>grades.indexOf(p.plan.verdict),"asc"],
 		net:[netTitle,({plan:p})=>+usd(displayNet(priced(p))).replace(/[$,]/g,"")]
@@ -109,7 +108,8 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	},
 	misses=`<div class=misses>${html(pairs(report),([k,{miss,flat}])=>
 	`<div><span>${testNames[k]}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!=null&&miss>=flat?small("Flat ties or wins."):""}</div>`)}</div>`,
-	termGroup=(terms,caption)=>`<p>${caption} Δ · with − without (− helps)`+
+	termNote="With term minus without. Negative helps.",
+	termGroup=(terms,caption)=>`<p>${caption}`+
 		table(th(["Term","Role","Date Δ","Family Δ"]),html(terms,term=>{
 			const {with:a,without:b,brier,decision,control,reason}=comparisons[term],
 				errors=brier||modes.map(k=>[a[k].miss,b[k].miss]),
@@ -122,14 +122,14 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	matches=(p,q)=>`${p.name} ${p.slug}`.toLowerCase().includes(q.trim().toLowerCase()),
 	kpis=`<section class=kpis>
 ${card(`Snapshot <strong>${total}</strong>`,tokenGroups)}
-${card(missTitle,misses+termGroup(valueTerms,"Miss"))}
-${card(tokenOddsTitle,table(th(["Split","AUC","TVL AUC","AUC Δ","Brier"]),
+${card(missTitle,misses+termGroup(valueTerms,`Value error ×. ${termNote} Flat = TVL only.`))}
+${card("Token odds",table(th(["Split","AUC","TVL AUC","AUC Δ","Brier"]),
 	html(pairs(validation),([k,{auc,tvl,brier}])=>factRow([
 		{loo:'<abbr title="Leave-one-out">LOO</abbr>',walk:"Date",family:"Family"}[k],
 		fixed(auc),fixed(tvl),delta(auc,tvl),fixed(brier)
 	])),"odds-tests")+
 	"<p>Date vs TVL: "+dateOddsNote)}
-${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist floor ${short(snap.floor_usd)}<br>Farm net ≥ ${whole(rules.stressNet)}<br>${html(stressIds,(k,i)=>`${scenarios[i]}: ${stress[k]}`," · ")}`+termGroup(oddsChoices,"Brier"))}</section>`,
+${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist floor ${short(snap.floor_usd)}<br>Farm net ≥ ${whole(rules.stressNet)}<br>${html(stressIds,(k,i)=>`${scenarios[i]}: ${stress[k]}`," · ")}`+termGroup(oddsChoices,"Brier score. "+termNote))}</section>`,
 	option=(v,lbl,selected)=>`<option value="${esc(v)}"${selected?" selected":""}>${esc(lbl)}`,
 	select=(lbl,k,opts)=>`<label>${lbl}<select name=${k}>${opts}</select></label>`,
 	optName=(k,v,name)=>name??(k==="tvl"?short(v)+"+":k==="verdict"?stages[v]:v)
@@ -178,9 +178,11 @@ const detailRange=(r,p=wide)=>`${p}% range (${bandNames[p]}) ${r[p].map(short).j
 	sig=(n,digits=3)=>+n.toPrecision(digits),
 	growthSlope=capFit.omit.tiedGrowth?capFit.coefs[2]:null,
 	oddsAge=r=>`${integer(r.ageDays??curve.age)} d${r.ageDays==null?" (median)":""}`,
-	eqText=(r,compact,[base,tvl,slope,...parts]=r.equation)=>{
-		const format=n=>sig(n,compact?3:4)
-		return `$${format(base)}M × (${format(tvl)}M/${refM}M)^${format(slope)}${html(parts,([lbl,n])=>` × ${lbl==="growth"?`${growthSlope===null?"1-wk TVL projection":"Growth"} [(1${sign(r.growth)}${sig(abs(r.growth))}%)^${sig(growthSlope??slope)} = ${fixed(n)}]${clipped(r)?" (clipped)":""}`:`${lbl} ${fixed(n)}`}`)} ≈ ${(compact?short:whole)(r.score)}`
+	eqText=(r,compact,[base,tvl,slope,[,growth],...parts]=r.equation)=>{
+		const format=n=>sig(n,compact?3:4),
+			projection=growthSlope===null?"1-wk TVL projection":"Growth",
+			cap=compact?"":` (= ${short(r.launchCap)} TVL-scaled cap)`
+		return `$${format(base)}M × (${format(tvl)}M/${refM}M)^${sig(slope,4)} × ${projection} [(1${sign(r.growth)}${sig(abs(r.growth))}%)^${sig(growthSlope??slope,4)} = ${fixed(growth)}]${clipped(r)?" (clipped)":""}${cap}${html(parts,([lbl,n])=>` × ${lbl} ${fixed(n)}`)} ≈ ${(compact?short:whole)(r.score)}`
 	},
 	equation=(r,compact)=>`<small class=equation>${eqText(r,compact)}</small>`
 function rankRow(r,st){
@@ -191,7 +193,7 @@ function rankRow(r,st){
 <th scope=row>${rowLink(r,st)}${watchlist?"<small class=watch title=Watchlist> ◆</small>":""}${r.flags.length?" <small title='Issuer flag bars Farm'>⚑</small>":""}
 <td class=value title="${detailRange(ranges)}"><b>${short(score)}</b><svg class=range aria-hidden=true><path d="M${lo} 4H${hi}"/><path d="M${barX(score)} 0v8"/></svg>
 ${td([pct(tokenOdds,1),short(tvl_usd),`<b class="${d>0?"pos":d<0?"neg":""}">${chg(d)}</b>`,days(r),
-	badge(fp.verdict),planRow(fp)])}<tr><td colspan=2 class=category>${small(esc(r.category||r.family))}<td colspan=7>${equation(r,true)}`
+	badge(fp.verdict),planRow(fp)])}<tr><td><td class=category>${small(esc(r.category||r.family))}<td colspan=7>${equation(r,true)}`
 }
 const exported=(rank,slug,value,verdict,fmt,row=board[rank-1])=>
 	row?.rank===rank&&row.slug===slug&&fmt(row.implied_value_usd)===value
@@ -231,6 +233,16 @@ ${anchor("board",{...base,sort,dir,picked},"Reset filters"," class=btn")}`:"")
 	compare(st)
 }
 
+function sizeResults(){
+	const table=$(".ranks")
+	if(!table) return
+	// The header takes one row, then each protocol uses a row pair.
+	const rows=$("#compare table")?9:14,scroll=table.parentNode,end=table.rows[2*rows]
+	scroll.style.maxHeight=end?`${end.getBoundingClientRect().bottom-table.getBoundingClientRect().top
+		+scroll.offsetHeight-scroll.clientHeight}px`:""
+}
+addEventListener("resize",sizeResults)
+
 const scroll=(kind,head,body,attrs="")=>`<div class=scroll tabindex=0${attrs}>${table(head,body,kind)}</div>`,
 	facts=(heads,rows)=>scroll("facts",th(heads),html(rows,factRow)),
 	pick=({slug,name})=>`<input type=checkbox name=compare value="${esc(slug)}" aria-label="Compare ${esc(name)}">`
@@ -241,6 +253,7 @@ function compare(st){
 		p.trial?units(watch(p)):net(p),p.trial?dash:units(`${handsOn(p)} · ${money(displayCost(p))}`)])
 	put("#compare",n?facts(["Compare",...rows.map(r=>rowLink(r,st)+pick(r))],
 		["Implied value","First action","Action",netTitle,"Time / cost"].map((label,i)=>[label,...columns.map(col=>col[i])])):"")
+	sizeResults()
 	for(const box of $$("[name=compare]")){
 		box.checked=picked.includes(box.value)
 		box.disabled=n===3&&!box.checked
@@ -269,7 +282,7 @@ ${trial?`<div>${watch(action)}</div>`:""}
 <p>${breakEven(displayOdds(p))} · ${badge(verdict)}
 <p><b>${trial?"Net before extra cash reward":netTitle} ${net(p)}</b> = launch odds × token outcome + (1 − odds) × no-token outcome.</div>
 <p>${gasLabel} on ${name} = ${money(gas)}
-<p class=reward>Reward = ${pct(depositorShare,0)} × ${short(fp.grossCap)} fitted cap before odds factor × ${pct(poolShare(fp,capital),3)} pool share ≈ ${money(drop)} · claim &amp; sell ${money(claim)}
+<p class=reward>Reward = ${pct(depositorShare,0)} × ${short(fp.grossCap)} TVL-scaled cap before odds factor × ${pct(poolShare(fp,capital),3)} pool share ≈ ${money(drop)} · claim &amp; sell ${money(claim)}
 <p class=half-q>Stress · ${oddsTitle(h)} halved to ${pct(q/2,1)} · ${net(half)} · ${badge(half.verdict)}
 <p class=pay><b>What would make it pay</b> · ${name} · ${h} d
 <br>Test ${test} · all-in cost ≤ ${money(pay.maxCost)}<br>Farm ${farm}`
@@ -288,7 +301,7 @@ function chart(r,p){
 		top=min(100,5*ceil(22*max(.005,...points.map(([,p])=>p)))),
 		ticks=Array.from({length:top/5+1},(_,i)=>top-5*i),
 		x=d=>(2+296*(d-1)/(end-1)).toFixed(2),y=p=>(92-8400*p/top).toFixed(2)
-	return`<h3>Next ${oddsTitle(horizon)} by days without a token</h3>
+	return`<h3>Next ${oddsTitle(horizon)} by days without a token · Fitted odds by ${oddsAge(r)} ${pct(r.tokenOdds,1)}</h3>
 <div><b>${oddsAge(r)} · next ${oddsTitle(horizon)} ${pct(q,1)}</b>
 <span>${breakEven(pStar,top/100)}</span></div>
 <div class=plot style="--plot-h:${max(100,14*ticks.length)}px"><div class=ticks>${html(ticks,n=>small(n+"%"))}</div>
@@ -337,7 +350,7 @@ ${valueMoves(r)}
 <div class=sources><p>${forms[form]} · ${r.ageDays==null?"Median age":days(r)+" tokenless d"}
 <p>Odds factor = 1 − ${weight} × (1 − ${pct(r.tokenOdds,1)} token odds at ${oddsAge(r)}).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}
-<p>${capValue(r)}<br>Farm gate (${esc(r.flags.join(" · "))||"no flags"})
+<p>Farm gate (${esc(r.flags.join(" · "))||"no flags"})
 <p>${anchor("calibration",st,"Calibration →")}</div>`," valuation")}
 ${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],
 		r.peers.map(p=>[esc(p.name),short(p.tvl_usd),short(p.mcap_usd)])))}
