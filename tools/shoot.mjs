@@ -334,7 +334,9 @@ function readPage() {
   }
   const stepItems = [...document.querySelectorAll(".steps li")];
   const labels = stepItems.map(li => li.querySelector("h3").textContent);
-  const steps = stepItems.map(li => li.querySelector("p").textContent + " " + li.querySelector("small").textContent);
+  const steps = stepItems.map(li => li.querySelector("p").firstChild.textContent + " " + li.querySelector("small").textContent);
+  const venue = read(".steps li:first-child p span");
+  const venueHref = document.querySelector(".steps li:first-child p a")?.getAttribute("href");
   const chips = [...document.querySelectorAll(".integrity .chip")];
   const railCards = [...document.querySelectorAll(".plans div")].map(card =>
     [...card.querySelectorAll("small")].map(line => line.textContent));
@@ -383,7 +385,7 @@ function readPage() {
     farmTimes: railCards.map(([,, time]) => time),
     farmCosts: railCards.map(([,,, cost]) => cost),
     farmNets: [...document.querySelectorAll(".plans .pos")].map(line => line.textContent),
-    labels, steps,
+    labels, steps, venue, venueHref,
     gas: document.querySelector(".gas")?.innerText.replace("\n", " · "), gasVisible: visible(".gas"),
     exits: [...document.querySelectorAll(".exits li")].map(li => li.textContent),
     exitsVisible: visible(".exits"),
@@ -795,7 +797,7 @@ async function shoot(output, destination) {
         const checklist = plan.trial ? watchTerms(plan, capital => `$${capital.toLocaleString("en-US")}`).join(" · ")
           : `${first} · expected net ${net}`;
         const terms = plan.trial ? watchTerms(plan).join("\n")
-          : `${first.split(" · ")[0]} ${compact(plan.capital)} ${net}\n${plan.horizon} d`;
+          : `${first.split(" · ")[0]} ${compact(plan.capital)} ${net}\n${plan.horizon} d · runs on ${plan.chain.name}`;
         const previous = info.rows[i - 1];
         const order = previous && netOrder * (displayedNet(info.rows[i]) - displayedNet(previous));
         return row?.rank !== rank || value !== compact(row.implied_value_usd)
@@ -878,11 +880,14 @@ async function shoot(output, destination) {
         const slug = page.hash.slice(8);
         const row = modelBySlug.get(slug);
         const { name: protocol, plan, score, haircut, family } = row;
+        const site = [row.website || row.url].find(value => /^https?:\/\/\S+$/i.test(value));
+        const venue = `Entry asset is ${plan.asset} · ${site ?? "venue URL not in snapshot · verify on the official site first ($0 committed)"}`;
         const rate = (100 * assumptions.parameters.riskFreeRate).toFixed(0);
         const hourly = assumptions.parameters.hourlyUsd;
         if (!info.decisionVisible || !info.quotePass || info.quotes.length !== 10 || info.route !== plan.route
           || info.summary !== actionLine(plan) || info.detailCounts !== `All ${board.length} · ${actionCounts}`
           || !info.checks.endsWith(" · Rank, value, range and checklist match board.json")
+          || info.venue !== venue || info.venueHref !== site
           || JSON.stringify(info.steps) !== JSON.stringify(boardBySlug.get(slug).farm_steps.map(displayStep))) {
           throw new Error(`${name}: Decision mismatch or out of view (${info.decision.join(" | ")}).`);
         }
@@ -963,7 +968,7 @@ async function shoot(output, destination) {
             })}`);
           }
         }
-        console.log(`${protocol} · ${info.checks}\n${info.summary}\n${plan.trigger ? info.steps[1] : info.steps[0]}\n${info.decision.join("\n")}`);
+        console.log(`${protocol} · ${info.checks}\n${info.summary}\n${plan.trigger ? info.steps[1] : `${info.steps[0]} · ${info.venue}`}\n${info.decision.join("\n")}`);
       }
       if (name === "calibration") {
         if (!info.likeness?.includes(likenessTest)) throw new Error("Missing token-screen ranking accuracy.");

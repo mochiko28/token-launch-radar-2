@@ -169,7 +169,7 @@ function rankRow(r,st){
 <td>${pct(tokenOdds,1)}<td>${short(tvl_usd)}
 <td><b class="${d>0?"pos":d<0?"neg":""}">${chg(d)}</b>
 <td>${days(r)}
-<td>${badge(fp.verdict)}<td>${fp.trial?watch(fp.trial):`${stages[fp.verdict]} ${short(fp.capital)} <b>${net(fp)}</b>${small(fp.horizon+" d")}`}<tr><td colspan=2><td colspan=7>${equation(r,short)}`
+<td>${badge(fp.verdict)}<td>${fp.trial?watch(fp.trial):`${stages[fp.verdict]} ${short(fp.capital)} <b>${net(fp)}</b>${small(`${fp.horizon} d · runs on ${esc(fp.chain.name)}`)}`}<tr><td colspan=2><td colspan=7>${equation(r,short)}`
 }
 const exported=(rank,slug,value,verdict,fmt,[n,s,v,a]=manifest?.[rank-1]??[])=>
 	n===rank&&s===slug&&fmt(v)===value&&stages[a]===verdict
@@ -286,12 +286,14 @@ ${pStar!=null&&pStar<=top?`<path d="M2 ${y(pStar)}H298"/>`:""}
 <div><span>1 d</span><span>${integer(end)} d</span></div>
 <figcaption>${timing}</figcaption>`
 }
-const li=s=>"<li>"+esc(s),tree=steps=>`<ol class=steps>${html(steps,([lbl,body,terms])=>
-	`<li><div><h3>${lbl}</h3><p>${esc(signed(body))}</div><small>${esc(signed(terms))}</small>`)}</ol>`
+const li=s=>"<li>"+esc(s),tree=(steps,venue)=>`<ol class=steps>${html(steps,([lbl,body,terms],i)=>
+	`<li><div><h3>${lbl}</h3><p>${esc(signed(body))}${i?"":venue}</div><small>${esc(signed(terms))}</small>`)}</ol>`
 function detail(st,r){
 	const back=anchor("board",st,"← Rankings"," class=back")
 	if(!r) return back+intro("Unavailable")
-	const {plan:fp,ranges,edgePlans:edges,family,score,watchlist}=r,
+	const {plan:fp,ranges,edgePlans:edges,family,score,watchlist}=r,site=r.website||r.url,
+		venue=`<span> Entry asset is ${esc(fp.asset)} · ${/^https?:\/\/\S+$/i.test(site)?`<a href="${esc(site)}"><u>${esc(site)}</u></a>`:
+			"venue URL not in snapshot · verify on the official site first ($0 committed)"}</span>`,
 		kind=families[family]?family:"Other",{hits=0,n=0}=families[kind]??{},
 		tokenLine=r.reason==="watch"?`watchlist exception — kept despite ${r.nameRule||r.category}`:
 			`no CoinGecko ID, token symbol or ${r.mcap_usd==null?"":"positive "}market cap in the snapshot`,
@@ -314,7 +316,7 @@ ${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],
 </div><div>
 <figure class="panel age">${chart(r,fp)}</figure>
 ${inset("Farm checklist · snapshot defaults",`${fp.capital?`<p class=range-net>${netTitle} ${edges.map(net).join(" / ")} · ${flips.join(" · ")||`same action at both ends of ${bandName}`}`:""}
-<h3>Exit triggers</h3><ul class=exits>${html(fp.exits,s=>li(signed(s)))}</ul>${tree(fp.steps)}`)}
+<h3>Exit triggers</h3><ul class=exits>${html(fp.exits,s=>li(signed(s)))}</ul>${tree(fp.steps,venue)}`)}
 ${fp.capital?inset("Same ticket · snapshot defaults",facts(["Scenario","Action","Net"],stressRows)," stress"):""}
 </div></div>`
 }
@@ -354,7 +356,7 @@ function detailCheck(){
 	return hashOk&&exported(rank,$("#quote").dataset.slug,text(".amount"),stages[plan.verdict],whole)
 		&&text(".route")===planLine(plan)
 		&&text(".value-range")===detailRange(ranges)
-		&&same($$(".steps li").map(li=>text("p",li)+" "+li.lastElementChild.textContent),steps.map(signed))
+		&&same($$(".steps li").map(li=>li.querySelector("p").firstChild.textContent+" "+li.lastElementChild.textContent),steps.map(signed))
 }
 const pages={board:rankPage,tokens,calibration,detail},draws={board:draw,tokens:drawTokens}
 let last

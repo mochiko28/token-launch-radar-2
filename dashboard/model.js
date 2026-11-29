@@ -533,7 +533,7 @@ function farmPlan(p,review,curve,exitCut){
 	if(trigger) steps.splice(1,0,["Entry trigger",
 		`Enter only if ${trigger.rule}.`,fee(0)])
 	const stress=dict(stressIds,k=>trigger?result:priceFarm(fp,cap,{horizon:h,...stresses[k]}))
-	return{...fp,...result,trigger,route,ticketFor:ticket,steps,exits,tx,stress}
+	return{...fp,...result,trigger,route,asset,ticketFor:ticket,steps,exits,tx,stress}
 }
 const grade=p=>p.verdict,isFarm=p=>grade(p)==="FARM",grades=stageKeys.toReversed(),
 	stresses={doubleCost:{cost:rules.stressCost},halfShare:{share:rules.stressShare}},stressIds=keys(stresses),
