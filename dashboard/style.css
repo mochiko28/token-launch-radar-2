@@ -43,15 +43,15 @@ small{color:#4f5e66}
 .kpi,.btn,.age{padding:4px 12px}
 .kpi:nth-child(2){padding-inline:8px}
 .kpi :is(p,small,.groups a){text-wrap:balance}
-.validation{display:flex;flex-wrap:wrap;gap:4px 12px;line-height:1.25}
-.validation>div:first-child{flex:1 1 170px}
+.validation{display:flex;flex-wrap:wrap;column-gap:12px}
+.validation>div{flex:1 1 170px}
 .validation>.term-tests{flex:4 1 365px;border-left:var(--line);padding-left:8px}
 .term-tests{font-size:.8rem}
 .term-tests table{margin-top:2px}
 .term-tests :is(th,td){padding:1px 4px;text-align:left;vertical-align:top}
 .term-tests :is(th,td):not(:last-child){white-space:nowrap}
 .term-tests td:last-child{text-wrap:balance}
-.validation .term-note{flex-basis:100%;color:#4f5e66}
+.validation>p{flex-basis:100%;color:#4f5e66}
 .kpi .stats{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
 .kpi .stats.misses{grid-template-columns:1fr;gap:3px;margin-block:4px}
 .kpi .misses strong{font-size:1.2rem}
@@ -60,7 +60,6 @@ small{color:#4f5e66}
 #token-groups a,.evidence{text-decoration:underline}
 .stats,.board,.detail{gap:1rem}
 small,.stats span,.back{display:block}
-.misses strong{font-size:1.4rem}
 small,.sources,.rail,.back,.kpi,.chip{font-size:.8rem}
 .valuation,.decision,.steps small,thead,.rank,.range,.age svg{background:var(--wash)}
 .board,.detail{align-items:start}

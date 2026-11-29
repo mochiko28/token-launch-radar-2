@@ -14,16 +14,15 @@ const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel
 	net=p=>netUsd(p.net),dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
 	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%",
 	esc=value=>String(value??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]),
-	{rows:ranked,recs:all,counts,verdicts,value:{headline:report,paired,candidates:fits,form,weight,ranges:{coverage}},odds:{fit:curve,validation},assumptions:{timing,notes},board:{rows:board}}=model,
+	{rows:ranked,recs:all,counts,verdicts,value:{headline:report,paired,candidates:fits,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation},assumptions:{timing,notes},board:{rows:board}}=model,
 	hashOk=digest(board)===hash&&same(manifest,exportManifest(board)),
 	{total,watchCovered:covered,watchTotal:watchN}=counts,
 	auc=k=>validation[k].auc?.toFixed(3)??dash,
 	aucLabel="Token-status AUC",
 	aucBasis="Held-out ranking of recorded-token vs pre-token",
 	oddsTitle=h=>`${h} d scenario odds`,
-	{walk:dates,family:families}=coverage[wide],
+	families=coverage[wide].family,
 	bandName=families.Pooled.n?wide+"% range":"Uncalibrated range",
-	covPct=({n,hits})=>n?pct(hits/n,0):dash,
 	lanes={
 		ranked:["Pre-token · ranked","No token evidence. Products/exchanges must be watchlisted."],
 		traded:["Token trades · market cap","Positive market cap."],
@@ -85,16 +84,16 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	panel=(kind,title,body)=>`<section class="panel ${kind}"><h2>${title}</h2>${body}</section>`,
 	card=(title,body)=>panel("kpi",title,body),inset=(title,body,kind="")=>panel("inset"+kind,title,body)
 
-const misses=`<p class=nested>Form and weight chosen on training rows</p>
+const misses=`<p class=nested>Form and weight chosen on training rows
 <div class="stats misses">${html(pairs(testNames),([k,lbl])=>{
 		const {miss,flat,n}=report[k]
 		return`<div><span>${lbl} · n=${n}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!==null&&miss>=flat?small("Flat ratio ties or wins."):""}</div>`
-	})}</div>
-<p class=coverage>${bandName} · ${covPct(dates.Pooled)} date / ${covPct(families.Pooled)} family</p>`,
+	})}</div>`,
+	coverageLine=`<p class=coverage>${rangeCoverage}`,
 	delta=n=>n>0?"+"+mult(n):signed(mult(n)),
 	ageDeltas=vals(paired.age.deltas),
 	termNote=`<p class=term-note>Rank uses all four${ageDeltas.every(n=>n<0)?
-		"; dropping age would improve held-out miss by "+ageDeltas.map(n=>mult(-n)).join("/")+" but ignore time without a token.":"."}</p>`,
+		"; dropping age would improve held-out miss by "+ageDeltas.map(n=>mult(-n)).join("/")+" but ignore time without a token.":"."}`,
 	termTable=`<div class=term-tests><b>Δ when dropped (+ = worse)</b>
 <table aria-label="Paired held-out tests"><thead><tr><th>Term<th>Date (n=${report.walk.n})<th>Family (n=${report.family.n})<th>Decision<tbody>
 ${html(pairs(termNames),([term,label])=>{
@@ -109,7 +108,7 @@ ${html(pairs(termNames),([term,label])=>{
 const kpis=st=>`<section class=kpis>
 ${card(`Snapshot <strong>${total}</strong>`,`<div class=groups id=token-groups></div>
 <small>First match: cap > 0 → trades, CoinGecko ID or symbol → recorded, product/exchange off watchlist → set aside, else ranked.</small>`)}
-${card(missTitle,`<div class=validation><div>${misses}${calLink(st)}</div>${termTable}${termNote}</div>`)}
+${card(missTitle,`<div class=validation><div>${misses}${calLink(st)}</div>${termTable}${termNote}${coverageLine}</div>`)}
 ${card(aucLabel,`<div class=stats>${html([["loo","Leave-one-out"],["walk",testNames.walk]],([k,lbl])=>
 	`<div><strong>${auc(k)}</strong><span>${lbl}</span></div>`)}</div><p>${aucBasis}. TVL and listing age.`)}
 ${card(`First actions · all ${counts.ranked}`,`<b>${actions}</b><p>Watchlist floor ${short(snap.floor_usd)}`)}</section>`
@@ -309,6 +308,7 @@ ${small(`All ${counts.ranked} · ${actions}`)}`,
 ${ticket(r)}
 ${inset("Implied token value",`<div class=amount>${whole(score)}</div>
 <small class=value-range>${detailRange(ranges)}</small>
+<small class=coverage>${rangeCoverage}</small>
 ${small(`${kind}: ${hits}/${n} family-test values in 80% range`)}
 ${equation(r,whole)}${sources(r,st)}`," valuation")}
 ${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],
@@ -329,7 +329,7 @@ function calibration(){
 			return b?.n?`${covPct(b)} (${b.hits}/${b.n})`:dash
 		}))]))
 	return`${intro("Trading-token calibration")}
-${inset(missTitle,misses)}
+${inset(missTitle,misses+coverageLine)}
 ${inset("Reference scores on outer folds",scores," candidates")}
 ${inset("Paired tests · change in median miss when dropped",termTable+termNote)}
 ${inset("Held-out range coverage",bandTable," bands")}

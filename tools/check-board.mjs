@@ -144,7 +144,7 @@ function validate(output, snapshot) {
 
 function replayChecks(model) {
   const { value, rows } = model;
-  const { tests, candidates, headline, paired, form, weight } = value;
+  const { tests, candidates, headline, paired, form } = value;
   const outer = Object.values(tests).flat();
   const terms = Object.keys(api.outerTerms);
   const eq = (actual, expected) => JSON.stringify(actual) === JSON.stringify(expected);
@@ -216,8 +216,9 @@ function replayChecks(model) {
     checked("shipped_band_replay", () => {
       for (const fold of outer) {
         const train = new Set(fold.train);
+        const { form, weight } = fold.choice;
         require(fold.inner.every(f => f.train.every(p => train.has(p)) && f.inputs.every(([p]) => train.has(p)))
-          && [fold, ...fold.inner].every(f => rescore(f, api.fitValue(f.train, f.screen, form, weight), "shipped"))
+          && fold.inner.every(f => rescore(f, api.fitValue(f.train, f.screen, form, weight), "shipped"))
           && eq(fold.bounds, api.bandsFor(fold.inner)), "band residuals or training boundaries differ");
       }
     }),

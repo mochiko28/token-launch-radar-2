@@ -373,9 +373,11 @@ function readPage() {
       .match(/\bp\*|\bx\d+(?:\.\d+)?\s+q\b|\bq\s*(?:=|\(|≥|\d)|½\s*q\b|F walk-forward|\bp10\b|circ\. cap|gecko_id|\bcarry\b|Board F\/M\/S/giu) ?? []),
     summary: read(".route"), route: read(".plan-route"), defaultHalfOdds,
     decision: decision(), decisionVisible: visible(".decision"),
-    coverage: read(".coverage"), nested: read(".nested"),
+    coverage: read(".coverage"), coverageVisible: visible(".coverage"), nested: read(".nested"),
+    coverageSingleLine: [...document.querySelectorAll(".validation .coverage")].every(node =>
+      node.getBoundingClientRect().height <= parseFloat(getComputedStyle(node).lineHeight)),
     valueRange: read(".value-range"), edgePlans: read(".range-net"),
-    oddsNote: read(".timing"), ageVisible: Boolean(graph), familyCoverage: read(".value-range+small"),
+    oddsNote: read(".timing"), ageVisible: Boolean(graph), familyCoverage: read(".value-range+small+small"),
     pay: read(".pay"), payVisible: visible(".pay"),
     farms: read(".plans"), farmsVisible: visible(".plans"), farmBounds: document.querySelector(".plans")?.getBoundingClientRect().toJSON(),
     farmHeading: read(".plans h2"),
@@ -643,10 +645,10 @@ async function shoot(output, destination) {
     const tallies = { Pooled: { n: 0, hits: 0 } };
     for (const { inner, rows, bounds } of folds) {
       if (!inner.length) continue;
-      for (const { family, shipped } of rows) {
+      for (const { family, confirmed } of rows) {
         const key = countsByFamily[family]?.length >= 8 ? family : "Other";
         const band = bounds[family] ?? bounds.Pooled;
-        const hit = band[offset] <= shipped && shipped <= band[offset + 1];
+        const hit = band[offset] <= confirmed && confirmed <= band[offset + 1];
         for (const bucket of [tallies.Pooled, tallies[key] ??= { n: 0, hits: 0 }]) {
           bucket.hits += Number(hit);
           bucket.n++;
@@ -684,7 +686,10 @@ async function shoot(output, destination) {
   const scheme = { walk: "Walk-forward", family: "Leave-one-family-out" };
   const coveragePct = ({ hits, n } = {}) => n ? `${(100 * hits / n).toFixed(0)}%` : "—";
   const rangeLabel = foldCoverage.family.Pooled.n ? "80% range" : "Uncalibrated range";
-  const coverage = `${rangeLabel} · ${coveragePct(foldCoverage.walk.Pooled)} date / ${coveragePct(foldCoverage.family.Pooled)} family`;
+  const [date, familyTest] = [foldCoverage.walk.Pooled, foldCoverage.family.Pooled];
+  const narrow = [date, familyTest].some(({ n, hits }) => n && hits / n < .7);
+  const coverage = `Range held ${coveragePct(date)} (n ${date.n}) date · ${coveragePct(familyTest)} (n ${familyTest.n}) family · nominal 80%`
+    + (narrow ? " · ranges run narrow" : "");
   const bandRows = [
     ["Family", ...bandPcts.flatMap(p => [`${p}% date`, `${p}% family`])],
     ...Object.keys(foldCoverage.family).map(family => [family, ...[foldCoverage, middleCoverage].flatMap(band =>
@@ -822,7 +827,7 @@ async function shoot(output, destination) {
           const outcome = miss !== null && miss >= flat ? "Flat ratio ties or wins." : "";
           return info.heldOut?.includes(`${label} · n=${n}${mult(miss)} / ${mult(flat)}${outcome}`);
         })
-        || info.coverage !== coverage || info.nested !== "Form and weight chosen on training rows"
+        || !info.coverageVisible || info.coverage !== coverage || info.nested !== "Form and weight chosen on training rows"
         || info.termHeading !== termHeading || info.termNote !== termNote
         || JSON.stringify(info.termColumns) !== JSON.stringify(termColumns)
         || JSON.stringify(info.termRows) !== JSON.stringify(termRows))) {
@@ -833,6 +838,7 @@ async function shoot(output, destination) {
           throw new Error(`The full board did not render with 10 complete rows in view (${info.completeRows}; row 10 ends at ${info.tenthRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
         }
         if (!info.termsVisible) throw new Error("The four paired term results and note must fit inside the validation card.");
+        if (!info.coverageSingleLine) throw new Error("The held-out range coverage must fit on one line.");
         if (!info.snapshotLanesSingleLine) throw new Error("The Snapshot lane labels must each fit on one line.");
         if (!info.aucCard?.includes(`Token-status AUC${auc("loo")}Leave-one-out${auc("walk")}Walk-forward`)
           || !info.aucCard.includes(aucBasis)) throw new Error("The board AUC results or their basis are missing.");
@@ -914,7 +920,7 @@ async function shoot(output, destination) {
           throw new Error(`${name}: family coverage differs from the held-out family rows.`);
         }
         const [wide, middle] = bandPcts.map(p => boardBySlug.get(slug).implied_value_ranges_usd[p].map(compact).join("–"));
-        if (info.valueRange !== `${rangeLabel} ${wide} · 50% range ${middle}`) {
+        if (info.valueRange !== `${rangeLabel} ${wide} · 50% range ${middle}` || !info.coverageVisible || info.coverage !== coverage) {
           throw new Error(`${name}: valuation ranges differ from board.json.`);
         }
         if (plan.capital) {

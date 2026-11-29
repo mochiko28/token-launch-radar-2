@@ -242,6 +242,9 @@ function folds(pts,walk,warm=rules.capWarmup,group=p=>p){
 
 const wide=80,bands=[wide,50],levels=[.1,.9,.25,.75],familyKey=p=>p.family,laneOf=p=>p.status,
 	shipped=r=>r.shipped,
+	covPct=({n,hits})=>n?pct(hits/n,0):"—",
+	rangeSummary=split=>"Range held "+pairs(split).map(([k,{Pooled:b}])=>`${covPct(b)} (n ${b.n}) ${k==="walk"?"date":k}`).join(" · ")+
+		` · nominal ${wide}%`+(vals(split).some(({Pooled:{hits,n}})=>100*hits<(wide-10)*n)?" · ranges run narrow":""),
 	byFamily=rs=>groupBy(rs,familyKey),
 	bandClass=(groups,f)=>groups[f]?.length>=8?f:"Other",
 	bandFor=(bounds,f)=>bounds[f]??bounds.Pooled
@@ -256,11 +259,11 @@ function bandsFor(folds){
 }
 function coverageFor(folds,groups,i){
 	const pooled={n:0,hits:0},result={Pooled:pooled}
-	for(const {inner,rows,bounds} of folds) if(inner.length) for(const {family,shipped} of rows){
+	for(const {inner,rows,bounds} of folds) if(inner.length) for(const {family,confirmed} of rows){
 		const band=bandFor(bounds,family),kind=bandClass(groups,family)
 		for(const stats of [pooled,result[kind]??={n:0,hits:0}]){
 			stats.n++
-			stats.hits+=band[i]<=shipped&&shipped<=band[i+1]
+			stats.hits+=band[i]<=confirmed&&confirmed<=band[i+1]
 		}
 	}
 	return result
@@ -270,6 +273,7 @@ const forms={current:"Full token-likeness",direct:"Age power on cap",pooled:"Fam
 	testNames={walk:"Walk-forward",family:"Leave-one-family-out"},
 	modes=keys(testNames),terms=keys(termNames),
 	byTest=read=>dict(modes,read),
+	rangeCoverage=(tests,groups)=>dict(bands,p=>byTest(k=>coverageFor(tests[k],groups,p===wide?0:2))),
 	weights=[.125,.25,.5,.75,1],
 	mixFor=(form,w)=>form==="current"?1:form==="shrink"?w:0,
 	ageMul=(s,w)=>1-w*(1-s),
@@ -358,18 +362,18 @@ function testValue(pts,all){
 	const fits=scoresFor(tests,[...keys(forms),"flat"]),
 		form=pickForm(fits)??"current",
 		inner=testFolds(pts,all,12),
-		report=confirmed(tests),paired=pairedTerms(tests,report),groups=byFamily(pts),
+		report=confirmed(tests),paired=pairedTerms(tests,report),
 		weight=form==="shrink"?bestMix(innerMiss(inner),"pooled"):mixFor(form,0),
 		fit=fitCap(pts,form),
-		ship=f=>rescore(f,{cap:fitCap(f.train,form),useIssuer:true},weight,"shipped")
+		ship=(f,{form,weight})=>rescore(f,{cap:fitCap(f.train,form),useIssuer:true},weight,"shipped")
 	for(const f of allFolds(tests)){
-		[f,...f.inner].forEach(ship)
+		for(const inner of f.inner) ship(inner,f.choice)
 		f.bounds=bandsFor(f.inner)
 	}
-	inner.family.forEach(ship)
+	inner.family.forEach(f=>ship(f,{form,weight}))
+	const coverage=rangeCoverage(tests,byFamily(pts))
 	return{tests,candidates:fits,form,weight,fit,headline:report,paired,ranges:{
-		bounds:bandsFor(inner.family),
-		coverage:object(bands.map((p,i)=>[p,byTest(k=>coverageFor(tests[k],groups,2*i))]))}}
+		bounds:bandsFor(inner.family),coverage,summary:rangeSummary(coverage[wide])}}
 }
 const confirmed=(tests,term="confirmed")=>byTest(k=>{
 	const rs=rowsOf(tests[k])
@@ -571,8 +575,8 @@ const inOrder=rs=>rs.every((p,i)=>p?.rank===i+1&&(!i||p.implied_value_usd<=rs[i-
 		&&steps.every(s=>typeof s==="string"&&/^.{20,600}$/s.test(s.trim())&&/\$\d.*\d+ min/u.test(s))
 function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:caps,value,odds:{fit:curve}},snap,hash){
 	const {rows}=board,{protocols}=snap,{total,ranked}=counts,
-		{tests,fit,weight,ranges:{coverage}}=value,
-		plans=plansOf(rs),prices=plans.map(priced),
+		{tests,fit,weight,ranges:{coverage,summary}}=value,
+		plans=plansOf(rs),prices=plans.map(priced),replay=rangeCoverage(tests,byFamily(caps)),
 		close=(a,b)=>abs(a-b)<1e-8
 	return[...boardChecks(board,snap),...checks({
 		"calibration caps":caps.every(p=>hasCap(p)&&!p.excludedCap),
@@ -589,8 +593,8 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 		}),
 		"displayed value equation":rs.every(p=>scoreEq(p.equation)===p.score),
 		"token score bounds":rs.every(p=>p.tokenOdds>0&&p.tokenOdds<1),
-		"held-out range coverage":bands.every((p,i)=>modes.every(k=>
-			same(coverage[p][k],coverageFor(tests[k],byFamily(caps),2*i)))),
+		"held-out range coverage":same(coverage,replay),
+		"displayed range coverage":summary===rangeSummary(replay[wide]),
 		"flagged plans":rs.every(p=>!p.flags.length||!isFarm(p.plan)),
 		"scenario odds":plans.every(p=>vals(p.chances).every((q,i,curve)=>q>=(curve[i-1]??0)&&q<=1)),
 		"age chart horizon":rs.every((p,i)=>{
