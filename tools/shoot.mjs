@@ -222,7 +222,7 @@ function readPage() {
   const candidates = section("Outer-fold scores");
   const bands = section("Held-out range coverage");
   const boardNet = cell => cell.closest("tr").querySelector(".Watch")
-    ? cell.lastElementChild.textContent.split(" at ")[0].slice(2) : read("b", cell);
+    ? cell.lastElementChild.textContent.split(" net at ")[0].slice(2) : read("b", cell);
   const picked = () => [...document.querySelectorAll("#compare input")];
   const selection = hash => new URLSearchParams(hash.split("?")[1]).getAll("compare").join();
   let comparePass;
@@ -380,6 +380,7 @@ function readPage() {
       overrides: Object.fromEntries(inputs.filter(input => input.validity.valid && input.value)
         .map(input => [input.name, input.valueAsNumber])),
       decision: decision(),
+      checkPass: document.querySelector("#checks").dataset.pass,
       headline: read(".intro p b"),
       editedAction: quoteLead("Edited inputs"),
       watchTerms: document.querySelector(".decision > div")?.innerText,
@@ -814,11 +815,14 @@ async function shoot(output, destination) {
     return (rounded > 0 ? "+" : "") + displaySigns(money(rounded));
   };
   const yearlyNet = p => displaySigns((planNet(p) * api.rules.year * 100 / (p.capital * p.horizon)).toFixed(2)) + "%/yr";
-  const hourlyNet = p => `${signedMoney(planNet(p) / p.mins * 60)}/h`;
+  const hourlyNet = p => `${signedMoney(planNet(p) / p.mins * 60)} net/h hands-on`;
   const totalTime = p => `${p.mins - api.rules.claimMins} min at $${api.rules.hourlyUsd}/h (${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking) · ${api.rules.claimMins} min paid in claim & sell`;
   const partCost = value => money(cents(value) / 100);
   const totalCost = p => `${money(displayCost(p))} total (gas ${partCost(p.gas)} + funding ${partCost(p.funding)} + slippage ${partCost(p.slip)} + time ${partCost(p.labor)} + capital cost ${partCost(p.carry)})`;
-  const actionLine = p => api.firstAction(p) + (p.trial ? "" : ` · Expected net ${signedMoney(planNet(p))} · ${yearlyNet(p)} over ${100 * api.rules.riskFreeRate}% cash`);
+  const cashBasis = `${100 * api.rules.riskFreeRate}% cash`;
+  const yieldNote = "3% assumed vault yield";
+  const carryBasis = `${cashBasis} − ${yieldNote}`;
+  const actionLine = p => api.firstAction(p) + (p.trial ? "" : ` · Expected net ${signedMoney(planNet(p))} · ${yearlyNet(p)} over ${cashBasis} (${p.baseYield ? yieldNote : "0% assumed yield"})`);
   const aprBasis = trial => {
     const contribution = trial.q * (trial.drop - trial.claimCost);
     return contribution === 0 ? "cash APR alone" : `after token EV ${signedMoney(contribution)}`;
@@ -1065,7 +1069,7 @@ async function shoot(output, destination) {
           : `${first} · expected net ${net}`;
         const terms = plan.trial ? (() => {
           const test = cheapestTest(plan), { capital, horizon, mins } = test;
-          return `Probe ${compact(capital)}, ${horizon} d, ${mins} min, ${money(displayCost(test))} cost · needs ${watchMinimum(plan)} at ${compact(plan.trial.capital)}/${plan.trial.horizon} d · ${signedMoney(planNet(plan.trial))}`;
+          return `Probe ${compact(capital)}, ${horizon} d, ${mins} min, ${money(displayCost(test))} cost · needs ${watchMinimum(plan)} · ${signedMoney(planNet(plan.trial))} net at ${compact(plan.trial.capital)}/${plan.trial.horizon} d`;
         })() : `${compact(plan.capital)} ${net} · ${yearlyNet(plan)}\n${plan.horizon} d · ${plan.chain.name} · ${hourlyNet(plan)}`;
         const previous = info.rows[i - 1];
         const order = previous && netOrder * (displayedNet(info.rows[i]) - displayedNet(previous));
@@ -1192,7 +1196,7 @@ async function shoot(output, destination) {
         const hourly = api.rules.hourlyUsd;
         if (!info.decisionVisible || !info.quotePass || info.quotes.length !== 10 || info.route !== plan.route
           || info.summary !== actionLine(plan)
-          || !info.checks.endsWith(" · Rank, value, range and checklist match board.json")
+          || !info.checks.endsWith(" · Rank, value, range and checklist match board.json · Ticket math passes")
           || info.venue !== venue || info.venueHref !== site
           || JSON.stringify(info.steps) !== JSON.stringify(detailSteps(slug, plan))) {
           throw new Error(`${name}: Decision mismatch or out of view (${info.decision.join(" | ")}).`);
@@ -1205,10 +1209,14 @@ async function shoot(output, destination) {
           }
         }
         const dollars = amount => `$${Math.round(amount).toLocaleString("en-US")}`;
-        const precise = number => Number(number.toPrecision(10));
-        const capSummary = `${money(row.launchCap)} cap × ${precise(row.valueAge)} odds factor${row.issuer === 1 ? "" : ` × ${precise(row.issuer)} issuer factor`} ≈ ${dollars(score)} implied value`;
-        const [shownCap, shownFactor, shownIssuer] = capSummary.split(" ≈ ")[0].split(" × ");
-        const capProduct = readCash(shownCap.split(" ")[0]) * parseFloat(shownFactor) * (shownIssuer ? parseFloat(shownIssuer) : 1);
+        const capSummary = info.sources.find(line => line.includes(" cap × "));
+        const [, shownFactor] = / cap × ([\d.]+) odds factor/.exec(capSummary ?? "") ?? [];
+        const [, shownOdds] = / × \(1 − ([\d.]+)%/.exec(info.sources[1] ?? "") ?? [];
+        const digits = text => text.split(".")[1]?.length ?? 0;
+        const least = (text, exact, fits) => text != null && exact.toFixed(digits(text)) === text && fits(Number(text))
+          && Array.from({ length: digits(text) }, (_, i) => i).every(i => !fits(Number(exact.toFixed(i))));
+        const impliesValue = factor => Math.max(1, Math.round(readCash(money(row.launchCap)) * factor * row.issuer)) === score;
+        const impliesFactor = percent => (1 - value.weight * (1 - percent / 100)).toFixed(digits(shownFactor)) === shownFactor;
         const farmGate = `Farm gate (${flags.join(" · ") || "no flags"})`;
         const checklistPrices = info.steps.slice(plan.trigger ? 2 : 1, -2).flatMap(step => {
           const terms = step.match(/\$[\d,]+\.\d{2} · \d+ min.*$/)?.[0] ?? "";
@@ -1231,8 +1239,10 @@ async function shoot(output, destination) {
         if (!showsValue(info.equation, score, info.amount, row) || !info.sourcesVisible || !info.equationVisible
           || !info.header.includes(`${oddsAge} tokenless`)
           || info.sources[0] !== statusBasis
-          || info.sources[1] !== `Odds factor = 1 − ${value.weight} × (1 − ${chance(row.tokenOdds, 8)} token odds at ${oddsAge}).`
-          || !info.sources.includes(capSummary) || Math.abs(capProduct - score) > .51
+          || !least(shownFactor, row.valueAge, impliesValue)
+          || !least(shownOdds, row.tokenOdds * 100, impliesFactor)
+          || info.sources[1] !== `Odds factor = 1 − ${value.weight} × (1 − ${shownOdds}% token odds at ${oddsAge}).`
+          || capSummary !== `${money(row.launchCap)} cap × ${shownFactor} odds factor${row.issuer === 1 ? "" : ` × ${row.issuer} issuer factor`} ≈ ${dollars(score)} implied value`
           || ![farmGate, "7-day growth", "Calibration →"].every(label => info.sources.some(line => line.includes(label)))) {
           throw new Error(`${name}: value equation or held-out evidence is incomplete.`);
         }
@@ -1288,7 +1298,8 @@ async function shoot(output, destination) {
           const { q, verdict, gas, hold, horizon, capital, drop, claimCost } = result;
           const cost = displayCost(result), pStar = planOdds(result);
           const { chain, tx } = plan;
-          const poolShare = (100 * (capital / (plan.rivalTvl + capital))).toFixed(8);
+          const [, poolShare] = / × ([\d.]+)% pool share/.exec(state.reward ?? "") ?? [];
+          const reproducesDrop = share => Math.abs(api.rules.depositorShare * readCash(money(plan.grossCap)) * share / 100 - readCash(money(drop))) <= .5;
           const reward = `Reward = ${100 * api.rules.depositorShare}% × ${money(plan.grossCap)} TVL-scaled cap${plan.flagged ? " after issuer factor" : ""} before odds factor × ${poolShare}% pool share ≈ ${money(drop)} · claim & sell ${money(claimCost)}`;
           const half = api.priceFarm(plan, capital, { quote, horizon, q: q / 2 });
           const quotedGas = quote.entryGas !== plan.quote.entryGas || quote.exitGas !== plan.quote.exitGas;
@@ -1297,14 +1308,14 @@ async function shoot(output, destination) {
             `${oddsTitle(horizon)} ${quoteChance(result)} · Token outcome ${signedMoney(drop - claimCost - cost)}`,
             `No-token outcome ${signedMoney(-cost)}`,
             totalCost(result),
-            `${totalTime(result)} · net capital cost at ${rate}%/yr for ${hold} d`,
+            `${totalTime(result)} · net capital cost at ${rate}%/yr${rate === 1 ? ` (${carryBasis})` : ""} for ${hold} d`,
             `${threshold(result, pStar)} · ${actionNames[verdict]}`,
             `${action.trial ? "Net before extra cash reward" : "Expected net"} ${signedMoney(planNet(result))} = launch odds × token outcome + (1 − odds) × no-token outcome.`
           ];
           if (!verifyAgeGraph(state.age, row, result)) {
             throw new Error(`${name}: age chart differs from its ${horizon}-day Decision readout: ${JSON.stringify(state.age)}`);
           }
-          if (state.decision.join("\n") !== expected.join("\n")
+          if (state.checkPass !== "true" || state.decision.join("\n") !== expected.join("\n")
             || state.headline !== actionLine(plan)
             || state.editedAction !== (edited ? `Edited inputs · ${actionLine(action)}` : undefined)
             || state.watchTerms !== (action.trial ? watchTerms(action).join("\n") : undefined)
@@ -1316,7 +1327,7 @@ async function shoot(output, destination) {
             || !state.pay.includes(`Farm ${needed(pStar == null ? null : 2 * pStar, result)}`)
             || !state.pay.includes(`all-in cost ≤ ${q * (drop - claimCost) < 0 ? "unreachable" : money(q * (drop - claimCost))}`)
             || state.gas !== `${gasLabel} on ${chain.name} = ${money(gas)}`
-            || state.reward !== reward
+            || state.reward !== reward || !least(poolShare, 100 * (capital / (plan.rivalTvl + capital)), reproducesDrop)
             || state.halfChance !== `Stress · ${oddsTitle(horizon)} halved to ${quoteChance(half)} · ${signedMoney(planNet(half))} · ${actionNames[half.verdict]}`
             || state.context.join() !== info.quotes[0].context.join()
             || state.context.filter(Boolean).some(text => !text.includes(" · defaults"))) {
@@ -1336,7 +1347,7 @@ async function shoot(output, destination) {
           const breakEvenNet = parseFloat(breakEven) / 100 * (tokenNet - noTokenNet) + noTokenNet;
           const recomputedDrop = parseFloat(share) / 100 * readCash(cap) * parseFloat(pool) / 100;
           if (Math.abs(recomputedNet - readCash(shownNet)) > .5 || (breakEven && Math.abs(breakEvenNet) > .5)
-            || Math.abs(recomputedDrop - readCash(dropShown)) > .01) {
+            || Math.abs(recomputedDrop - readCash(dropShown)) > .5) {
             throw new Error(`${name}: displayed quote arithmetic does not reproduce at ${horizon} d.`);
           }
         }
@@ -1352,7 +1363,8 @@ async function shoot(output, destination) {
           throw new Error("Model range coverage differs from the held-out residuals.");
         }
         if (JSON.stringify(info.bandRows) !== JSON.stringify(bandRows)) throw new Error("Range coverage differs from the outer tests.");
-        if (!assumptions.notes.every(note => info.assumptions?.includes(note))) throw new Error("Missing farm or issuer rules in Assumptions.");
+        const notes = assumptions.notes.with(1, `1%/yr (${carryBasis}) for vaults/lending/staking/RWA. 4%/yr otherwise. Watch APR is extra.`);
+        if (!notes.every(note => info.assumptions?.includes(note))) throw new Error("Missing farm or issuer rules in Assumptions.");
         if (info.assumptionTables.length) {
           throw new Error("Assumptions unexpectedly include a quote table.");
         }

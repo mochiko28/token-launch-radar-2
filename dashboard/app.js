@@ -17,7 +17,7 @@ const $=(sel,root=document)=>root.querySelector(sel),$$=sel=>[...document.queryS
 	signed=s=>s.replace(/(?<=^|[\s$(,])-(?=\$?\d)/g,"−"),
 	money=n=>n==null?"unreachable":signed(usd(n)),short=compactUsd,
 	net=p=>netUsd(displayNet(p)),yearly=p=>signed(pct(displayNet(p)/p.capital/p.horizon*year))+"/yr",dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
-	fixed=n=>n?.toFixed(3)??dash,perHour=p=>netUsd(displayNet(p)/p.mins*60)+"/h",
+	fixed=n=>n?.toFixed(3)??dash,perHour=p=>netUsd(displayNet(p)/p.mins*60)+" net/h hands-on",
 	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%",
 
 	{rows:ranked,recs:all,counts,verdicts,stress,value:{headline:report,candidates:fits,fit:capFit,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation,comparisons},assumptions:{timing,notes},board:{rows:board}}=model,
@@ -154,7 +154,7 @@ ${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${figure(perHou
 function planRow(fp){
 	const {trial,cheapestTest:p}=fp,{capital,horizon,mins}=trial?p:fp
 	if(!trial) return `${short(capital)} <b>${net(fp)}</b> · ${yearly(fp)}${planSmall(`${horizon} d · ${esc(fp.chain.name)} · ${perHour(fp)}`)}`
-	return `${planSmall(`Probe ${short(capital)}, ${horizon} d, ${mins} min, ${usd(displayCost(p))} cost ·`)} <b title="${actionTerms(fp)}">${units(`needs ${watchApr(trial)} at ${short(trial.capital)}/${trial.horizon} d`)}</b> ${small(`· ${net(trial)}`)}`
+	return `${planSmall(`Probe ${short(capital)}, ${horizon} d, ${mins} min, ${usd(displayCost(p))} cost ·`)} <b title="${actionTerms(fp)}">needs ${watchApr(trial)}</b> ${planSmall(`· ${net(trial)} net at ${short(trial.capital)}/${trial.horizon} d`)}`
 }
 const listing=({q},head,opts="",aside="")=>`<section class=panel><div class=bar>${head}<small id=shown role=status></small></div>
 <div class=filters><label>Search<input id=search type=search value="${esc(q)}" placeholder="Name or slug" autocomplete=off></label>${opts}</div>
@@ -267,7 +267,16 @@ const fields=[
 	["entryGas","Entry gas $"],["exitGas","Exit gas $"],["slippage","Slippage %",100],
 	["delay","Exit delay (d)",36500],["lockup","Lockup days",36500]
 ],
-	planLine=p=>firstAction(p)+(p.trial?"":` · ${netTitle} ${net(p)} · ${yearly(p)} over ${pct(riskFreeRate,0)} cash`)
+	cashBasis=pct(riskFreeRate,0)+" cash",yieldNote=pct(baseYield,0)+" assumed vault yield",
+	carryBasis=cashBasis+" − "+yieldNote,
+	planLine=p=>firstAction(p)+(p.trial?"":` · ${netTitle} ${net(p)} · ${yearly(p)} over ${cashBasis} (${p.baseYield?yieldNote:"0% assumed yield"})`)
+function shortest(n,fits){
+	for(let d=0;d<20;d++){
+		const s=n.toFixed(d)
+		if(fits(+s,d)) return s
+	}
+	return n.toFixed(20)
+}
 function flows(fp,quote=fp.quote,action=fp,edited){
 	const p=priced(action),{trial}=action,
 		{horizon:h,q,capital,gas,hold,drop,claimCost:claim,verdict,mins}=p,
@@ -275,7 +284,9 @@ function flows(fp,quote=fp.quote,action=fp,edited){
 		{chain,tx,quote:base}=fp,name=esc(chain.name),gasLabel=["entryGas","exitGas"].every(k=>quote[k]===base[k])
 			?`${tx} tx × ${money(chain.gas)}`:"Quoted gas",
 		half=priceFarm(fp,capital,{quote,horizon:h,q:q/2}),pay=targets(p,quote,displayCost(p)),
-		[test,farm]=pay.targets.map(t=>`${needs(t.odds,p)} or reward ${money(t.drop)}`)
+		[test,farm]=pay.targets.map(t=>`${needs(t.odds,p)} or reward ${money(t.drop)}`),
+		cap=usd(fp.grossCap),reward=money(drop),
+		pool=shortest(100*poolShare(fp,capital),n=>abs(depositorShare*readMoney(cap)*(n/100)-readMoney(reward))<=.5)
 	return`${edited?`<p>Edited inputs · ${planLine(action)}`:""}
 ${trial?`<p>Conditional ticket · ${esc(fp.ticketFor(capital))} · ${h} d`:""}
 <div class=decision>
@@ -283,11 +294,11 @@ ${trial?`<div>${watch(action)}</div>`:""}
 <p><b>${oddsTitle(h)} ${odds} · Token outcome ${token}</b>
 <p><b>No-token outcome ${noToken}</b>
 <p>${costLine(p)}
-<p>${mins-claimMins} min at ${whole(hourlyUsd)}/h (${workSplit(p)}) · ${claimMins} min paid in claim &amp; sell · net capital cost at ${pct(riskFreeRate-fp.baseYield,0)}/yr for ${hold} d
+<p>${mins-claimMins} min at ${whole(hourlyUsd)}/h (${workSplit(p)}) · ${claimMins} min paid in claim &amp; sell · net capital cost at ${pct(riskFreeRate-fp.baseYield,0)}/yr${fp.baseYield?` (${carryBasis})`:""} for ${hold} d
 <p>${breakEven(p)} · ${badge(verdict)}
 <p><b>${trial?"Net before extra cash reward":netTitle} ${expected}</b> = launch odds × token outcome + (1 − odds) × no-token outcome.</div>
 <p>${gasLabel} on ${name} = ${money(gas)}
-<p class=reward>Reward = ${pct(depositorShare,0)} × ${usd(fp.grossCap)} TVL-scaled cap${fp.flagged?" after "+issuerLabel:""} before odds factor × ${pct(poolShare(fp,capital),8)} pool share ≈ ${money(drop)} · claim &amp; sell ${money(claim)}
+<p class=reward>Reward = ${pct(depositorShare,0)} × ${cap} TVL-scaled cap${fp.flagged?" after "+issuerLabel:""} before odds factor × ${pool}% pool share ≈ ${reward} · claim &amp; sell ${money(claim)}
 <p class=half-q>Stress · ${oddsTitle(h)} halved to ${quotePct(half)} · ${net(half)} · ${badge(half.verdict)}
 <p class=pay><b>What would make it pay</b> · ${name} · ${h} d
 <br>Test ${test} · all-in cost ≤ ${money(pay.maxCost)}<br>Farm ${farm}`
@@ -342,7 +353,10 @@ function detail(st,r){
 			return [scenarios[i],badge(p.verdict),net(p)]
 		}),
 		flips=edges.flatMap(({verdict},i)=>verdict===fp.verdict?[]:[`flips to ${stages[verdict]} at ${i?"high":"low"} end`]),
-		farmFloor=isFarm(fp)&&edges[0]?.verdict==="SKIP"?ceil(score*targets(fp,fp.quote,displayCost(fp)).targets[1].drop/fp.drop):0
+		farmFloor=isFarm(fp)&&edges[0]?.verdict==="SKIP"?ceil(score*targets(fp,fp.quote,displayCost(fp)).targets[1].drop/fp.drop):0,
+		cap=usd(r.launchCap),
+		factor=shortest(r.valueAge,n=>max(1,round(readMoney(cap)*n*r.issuer))===score),
+		odds=shortest(100*r.tokenOdds,n=>ageMul(n/100,weight).toFixed(factor.split(".")[1]?.length??0)===factor)
 	return`${back}${intro(esc(r.name),summary,lead,lbl)}
 <div class=detail><div>
 ${ticket(r)}
@@ -353,9 +367,9 @@ ${small(`${kind}: ${hits}/${n} wide family hits`)}
 ${equation(r)}
 ${valueMoves(r)}
 <div class=sources><p>${forms[form]} · ${r.ageDays==null?"Median age":days(r)+" tokenless d"}
-<p>Odds factor = 1 − ${weight} × (1 − ${pct(r.tokenOdds,8)} token odds at ${oddsAge(r)}).
+<p>Odds factor = 1 − ${weight} × (1 − ${odds}% token odds at ${oddsAge(r)}).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}
-<p>${usd(r.launchCap)} cap × ${sig(r.valueAge)} odds factor${r.issuer===1?"":` × ${sig(r.issuer)} ${issuerLabel}`} ≈ ${whole(score)} implied value
+<p>${cap} cap × ${factor} odds factor${r.issuer===1?"":` × ${r.issuer} ${issuerLabel}`} ≈ ${whole(score)} implied value
 <p>Farm gate (${esc(r.flags.join(" · "))||"no flags"})
 <p>${anchor("calibration",st,"Calibration →")}</div>`," valuation")}
 ${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],
@@ -404,6 +418,17 @@ function detailCheck(r){
 		&&same($$(".steps li").map((li,i)=>(i?text("p",li):$("p",li).firstChild.textContent)+" "+text("small",li)),
 			steps.map((step,i)=>signed(!i&&terms?step.replace(plan.steps[0][2],terms):step)))
 }
+function checkTicket(){
+	const lines=$$(".decision > p"),parts=i=>lines[i]?.textContent.match(/[+−]?\$[\d,.]+/g)?.map(readMoney)??[],
+		[token]=parts(0),[noToken]=parts(1),[total,...costs]=parts(2),[expected]=parts(5),
+		q=parseFloat(lines[0]?.textContent.match(/[\d.]+(?=%)/)?.[0])/100
+	return costs.length===5&&sum(costs.map(cents))===cents(total)&&q>=0&&q<=1&&abs(q*token+(1-q)*noToken-expected)<=.5
+}
+function detailStatus(r,detail=true){
+	const match=r&&detailCheck(r),ok=match&&checkTicket()
+	check.textContent=selfLine+(r?` · ${!match?rowFailure:ok?"Rank, value, range and checklist match board.json · Ticket math passes":"Ticket math failed"}`:"")
+	check.dataset.pass=allPass&&(!detail||!!ok)
+}
 const pages={board:rankPage,tokens:st=>intro("Token screen")+listing(st,tokenGroups),calibration,detail},draws={board:draw,tokens:drawTokens}
 let last
 function render(){
@@ -413,17 +438,15 @@ function render(){
 	view.innerHTML=pages[route](st,r)
 	document.title=text("h1")+" · Launch Radar"
 	draws[route]?.(st)
-	const match=r&&detailCheck(r)
 	check.hidden=route==="board"
-	check.textContent=selfLine+(r?` · ${match?"Rank, value, range and checklist match board.json":rowFailure}`:"")
-	check.dataset.pass=allPass&&(route!=="detail"||!!match)
+	detailStatus(r,route==="detail")
 	document.getElementById(focus)?.focus()
 	if(last!==route) scrollTo(0,0)
 	last=route
 }
 
 check.title=html(checks,c=>mark(c.pass)+c.name,"\n")
-put(".drawer",`<ul>${html(notes,s=>"<li>"+esc(s))}</ul>`)
+put(".drawer",`<ul>${html(notes,(s,i)=>"<li>"+esc(i===1?`1%/yr (${carryBasis}) for vaults/lending/staking/RWA. 4%/yr otherwise. Watch APR is extra.`:s))}</ul>`)
 $("#open").onclick=()=>$("#assumptions").showModal()
 view.oninput=({target:el})=>{
 	if(el.id==="search"){
@@ -444,6 +467,7 @@ view.oninput=({target:el})=>{
 	const h=+form.horizon.value,action=chooseFarm(plan,quote,h)
 	put("#quote-result",flows(plan,quote,action,h||!same(quote,plan.quote)))
 	put(".age",chart(r,action))
+	detailStatus(r)
 }
 function nav(st){
 	$(".brand").href=link("board",st)

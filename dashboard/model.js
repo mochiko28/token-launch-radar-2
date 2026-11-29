@@ -620,7 +620,7 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 			&&all.length===snap.protocols.length
 			&&all.every((p,i)=>p.slug===snap.protocols[i].slug&&reasons[p.reason]?.[0]===p.status)
 			&&statuses.every(k=>count(all,p=>p.status===k)===counts[k]),
-		"snapshot counts determinism":same(byReason,countBy(all,keys(reasons),"reason")),
+		"snapshot counts replay":same(byReason,countBy(all,keys(reasons),"reason")),
 		"value factors":rs.every((p,i)=>{
 			const cap=capFor(fit,{...p,...valueInputs(p)}),odds=oddsAt(curve,p),factor=ageMul(odds,weight)
 			return p.rank===i+1&&p.launchCap===cap&&p.tokenOdds===odds&&p.valueAge===factor
@@ -629,16 +629,16 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 		}),
 		"value equation":rs.every(p=>scoreEq(p.equation)===p.score),
 		"token odds bounds":oddsShape(curve)>=0&&rs.every(p=>p.tokenOdds>=0&&p.tokenOdds<=1),
-		"range coverage determinism":same(ranges.coverage,replay),
-		"range summary determinism":ranges.summary===rangeSummary(replay[wide]),
+		"range coverage replay":same(ranges.coverage,replay),
+		"range summary replay":ranges.summary===rangeSummary(replay[wide]),
 		"flagged plans":plans.every(p=>!p.flagged||!isFarm(p)),
-		"launch odds determinism and bounds":rs.every(p=>vals(p.plan.chances).every((q,i,qs)=>
+		"launch odds replay and bounds":rs.every(p=>vals(p.plan.chances).every((q,i,qs)=>
 			q===launch(curve,p,horizons[i])&&q>=(qs[i-1]??0)&&q<=1)),
-		"age chart determinism":rs.every(p=>{
+		"age chart replay":rs.every(p=>{
 			const {horizon,q}=priced(p.plan),{age,points}=series(curve,p,horizon)
 			return points.some(([d,s])=>d===age&&s===q)
 		}),
-		"farm outcomes determinism":rs.every(({family,plan},i)=>{
+		"farm outcomes replay":rs.every(({family,plan},i)=>{
 			const {capital,horizon}=prices[i],quote=priceFarm(plan,capital,{horizon})
 			return plan.baseYield===baseYieldFor(family)&&pairs(quote).every(([k,v])=>k==="verdict"||v===prices[i][k])
 		}),
@@ -648,13 +648,13 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 				&&rows[i].farm_steps[0].startsWith(actionTerms(p)+".")
 				&&(next.trial?review===reviewDate(snap.as_of)&&p.steps[0][2].includes(reviewLine(review)):!review)
 		}),
-		"action counts determinism":same(verdicts,byGrade(plans)),
+		"action counts replay":same(verdicts,byGrade(plans)),
 		"displayed expected net":prices.every(p=>{
 			const [odds,...outcomes]=quoteNumbers(p),[token,noToken,net]=outcomes.map(readMoney),
 				q=parseFloat(odds)/100
 			return abs(q*token+(1-q)*noToken-net)<=.5
 		}),
-		"stress counts determinism":same(stress,stressCounts(plans)),
+		"stress counts replay":same(stress,stressCounts(plans)),
 		"board digest":digest(rows)===hash
 	})
 }
