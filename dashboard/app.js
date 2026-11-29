@@ -14,14 +14,14 @@ const shown=(n,total)=>put("#shown",`${n}/${total} shown`),
 	chip=(label,ok)=>`<span class=chip data-pass=${ok}>${mark(ok)}${label}</span>`
 const signed=s=>s.replace(/(?<=^|[\s$(,])-(?=\$?\d)/g,"−"),
 	money=n=>n==null?"unreachable":signed(usd(n)),short=compactUsd,
-	net=p=>netUsd(p.net),yearly=p=>signed(pct(p.net/p.capital/p.horizon*year))+"/yr",dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
-	fixed=n=>n?.toFixed(3)??dash,perHour=p=>netUsd(p.net/p.mins*60)+"/h",
+	net=p=>netUsd(displayNet(p)),yearly=p=>signed(pct(displayNet(p)/p.capital/p.horizon*year))+"/yr",dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
+	fixed=n=>n?.toFixed(3)??dash,perHour=p=>netUsd(displayNet(p)/p.mins*60)+"/h",
 	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%"
 const {rows:ranked,recs:all,counts,verdicts,stress,value:{headline:report,candidates:fits,fit:capFit,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation,comparisons},assumptions:{timing,notes},board:{rows:board}}=model
 const {total,ranked:rankCount,watchCovered:covered,watchTotal:watchN}=counts,
-	topFarm=plansOf(ranked).filter(isFarm).sort((a,b)=>b.net-a.net)[0],
+	topFarm=plansOf(ranked).filter(isFarm).sort((a,b)=>displayNet(b)-displayNet(a))[0],
 	headline=`${rankCount} pre-token protocols ranked by implied value · ${verdicts.FARM} Farm plans`+(topFarm
-		?` · best net +${whole(topFarm.net)}${topFarm.horizon===year?"/yr":`/${topFarm.horizon} d`} on ${short(topFarm.capital)}`:"")
+		?` · best net +${whole(displayNet(topFarm))}${topFarm.horizon===year?"/yr":`/${topFarm.horizon} d`} on ${short(topFarm.capital)}`:"")
 const hashOk=digest(board)===hash,
 	checks=[...boardChecks(model.board,snap,boardBytes),...selfChecks(model,snap,hash)],
 	passed=count(checks,c=>c.pass),n=checks.length,allPass=passed===n,selfLine=`${passed}/${n} self-checks pass`
@@ -51,7 +51,7 @@ const choices=items=>["",...unique(items).sort()],
 	value:["Implied value","score"],odds:[tokenOddsTitle,"tokenOdds"],tvl:["TVL","tvl_usd"],
 	growth:["7d TVL","change_7d"],days:["Tokenless d","ageDays"],
 	verdict:["Action",p=>grades.indexOf(p.plan.verdict),"asc"],
-	net:[netTitle,({plan:p})=>+usd(priced(p).net).replace(/[$,]/g,"")]
+	net:[netTitle,({plan:p})=>+usd(displayNet(priced(p))).replace(/[$,]/g,"")]
 },
 	order=k=>cols[k][2]||"desc",filters=[
 	["Scope","scope",["all","watchlist"],"All ranked","Watchlist"],
@@ -87,7 +87,7 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	rowLink=({name,slug},st,label=esc(name))=>anchor("detail",st,label,` class=protocol title="${label}"`,encodeURIComponent(slug)),
 	days=({ageDays:n})=>n==null?dash:integer(n),
 	watch=({trial})=>watchText(trial,short).join("<br>"),
-	watchRow=(fp,{capital,horizon,mins,cost}=fp.cheapestTest)=>`${planSmall(`Test ${short(capital)}, ${horizon} d, ${mins} min, ${usd(cost)} cost ·`)} <b title="${actionTerms(fp)}">needs ${aprLabel(fp.trigger.apr)}</b> ${small(`· ${net(fp.trial)} at ${short(fp.trial.capital)}`)}`,
+	watchRow=(fp,p=fp.cheapestTest,{capital,horizon,mins}=p)=>`${planSmall(`Test ${short(capital)}, ${horizon} d, ${mins} min, ${usd(displayCost(p))} cost ·`)} <b title="${actionTerms(fp)}">needs ${watchApr(fp.trial)}</b> ${small(`· ${net(fp.trial)} at ${short(fp.trial.capital)}`)}`,
 	fundedRow=p=>`${short(p.capital)} <b>${net(p)}</b> · ${yearly(p)}${planSmall(`${p.horizon} d · ${esc(p.chain.name)} · ${perHour(p)}`)}`,
 	planRow=p=>p.trial?watchRow(p):fundedRow(p),
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
@@ -123,7 +123,7 @@ ${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchl
 	select=(lbl,k,opts)=>`<label>${lbl}<select name=${k}>${opts}</select></label>`,
 	optName=(k,v,name)=>name??(k==="tvl"?short(v)+"+":k==="verdict"?stages[v]:v)
 function plans(st,rows){
-	const best=rows.filter(p=>p.plan.capital).sort((a,b)=>b.plan.net-a.plan.net).slice(0,5),
+	const best=rows.filter(p=>p.plan.capital).sort((a,b)=>displayNet(b.plan)-displayNet(a.plan)).slice(0,5),
 		firstFarm=ranked.find(p=>isFarm(p.plan)),
 		caption=firstFarm&&ranked[0].plan.trial&&rows.includes(ranked[0])
 			?`<p class=plan-caption>${short(tickets.at(-2))} earns little at high TVL. Farms start at rank ${firstFarm.rank}.`:""
@@ -131,7 +131,7 @@ function plans(st,rows){
 		caption+(html(best,p=>{
 			const f=p.plan
 			return`<div>${rowLink(p,st)}<b class=pos>${net(f)} net · ${yearly(f)}</b>
-${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${perHour(f)}`,`${money(f.cost)} cost · via ${esc(f.chain.name)}`],planSmall)}</div>`
+${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${perHour(f)}`,`${money(displayCost(f))} cost · via ${esc(f.chain.name)}`],planSmall)}</div>`
 		})
 		||"<p>No funded plans.")," plans")
 }
@@ -222,7 +222,7 @@ function compare(st){
 	const {picked}=st,rows=picked.map(slug=>bySlug.get(slug)),n=picked.length
 	$("#compare-count").textContent=`Compare ${n}/3`
 	const columns=rows.map(({score,plan:p})=>[whole(score),units(firstAction(p)),badge(p.verdict),
-		p.trial?units(watch(p)):net(p),p.trial?dash:units(`${handsOn(p)} · ${money(p.cost)}`)])
+		p.trial?units(watch(p)):net(p),p.trial?dash:units(`${handsOn(p)} · ${money(displayCost(p))}`)])
 	put("#compare",n?facts(["Compare",...rows.map(r=>rowLink(r,st)+pick(r))],
 		["Implied value","First action","Action",netTitle,"Time / cost"].map((label,i)=>[label,...columns.map(col=>col[i])])):"")
 	for(const box of $$("[name=compare]")){
@@ -237,20 +237,20 @@ const fields=[
 	planLine=p=>firstAction(p)+(p.trial?"":` · ${netTitle} ${net(p)} · ${yearly(p)}`)
 function flows(fp,quote=fp.quote,action=fp,edited){
 	const p=priced(action),{trial}=action,
-		{horizon:h,q,capital,noToken,tokenNet,pStar,gas,hold,drop,claimCost:claim,verdict}=p,
+		{horizon:h,q,capital,gas,hold,drop,claimCost:claim,verdict}=p,cost=displayCost(p),
 		{chain,tx,quote:base}=fp,name=esc(chain.name),gasLabel=quote.entryGas===base.entryGas&&quote.exitGas===base.exitGas
 			?`${tx} tx × ${money(chain.gas)}`:"Quoted gas",
-		half=priceFarm(fp,capital,{quote,horizon:h,q:q/2}),pay=targets(p,quote),
+		half=priceFarm(fp,capital,{quote,horizon:h,q:q/2}),pay=targets(p,quote,cost),
 		[test,farm]=pay.targets.map(t=>`${needs(t.odds,q)} or reward ${money(t.drop)}`)
 	return`${edited?`<p>Edited inputs · ${planLine(action)}`:""}
 ${trial?`<p>Conditional ticket · ${esc(fp.ticketFor(capital))} · ${h} d`:""}
 <div class=decision>
 ${trial?`<div>${watch(action)}</div>`:""}
-<p><b>${oddsTitle(h)} ${pct(q,1)} · Token outcome ${netUsd(tokenNet)}</b>
-<p><b>No-token outcome ${netUsd(noToken)}</b>
+<p><b>${oddsTitle(h)} ${pct(q,1)} · Token outcome ${netUsd(drop-claim-cost)}</b>
+<p><b>No-token outcome ${netUsd(-cost)}</b>
 <p>${costLine(p)}
 <p>${timeLine(p)} at ${whole(hourlyUsd)}/h · net capital cost at ${pct(riskFreeRate-fp.baseYield,0)}/yr for ${hold} d
-<p>${breakEven(pStar)} · ${badge(verdict)}
+<p>${breakEven(displayOdds(p))} · ${badge(verdict)}
 <p><b>${trial?"Net before extra cash reward":netTitle} ${net(p)}</b> = launch odds × token outcome + (1 − odds) × no-token outcome.</div>
 <p>${gasLabel} on ${name} = ${money(gas)}
 <p class=reward>Reward = ${pct(depositorShare,0)} × ${short(fp.grossCap)} circulating cap × ${pct(poolShare(fp,capital),3)} pool share ≈ ${money(drop)} · claim &amp; sell ${money(claim)}
@@ -268,7 +268,7 @@ ${html(fields,([k,lbl,max=1e6])=>`<label>${lbl}
 ${small("Default")}</label>`)}
 </form>`," quote")
 function chart(r,p){
-	const {horizon,pStar,q}=priced(p),{age,end,points}=series(curve,r,horizon),
+	const quote=priced(p),{horizon,q}=quote,pStar=displayOdds(quote),{age,end,points}=series(curve,r,horizon),
 		top=min(100,5*ceil(22*max(.005,...points.map(([,p])=>p)))),
 		ticks=Array.from({length:top/5+1},(_,i)=>top-5*i),
 		x=d=>(2+296*(d-1)/(end-1)).toFixed(2),y=p=>(92-8400*p/top).toFixed(2)
@@ -285,8 +285,8 @@ ${pStar!=null&&pStar<=top/100?`<path d="M2 ${y(pStar)}H298"/>`:""}
 <figcaption><b class=projection>${oddsTitle(90)} if tokenless · ${pct(r.plan.chances[90],1)} · not back-tested</b><br>${timing}</figcaption>`
 }
 const list=(items,attrs="")=>`<ul${attrs}>${html(items,s=>"<li>"+esc(s))}</ul>`,
-	tree=({steps,trigger,asset,site})=>`<ol class=steps>${html(steps,([lbl,body,terms],i)=>
-	`<li><div><h3>${lbl}</h3><p>${esc(signed(body))}${!i?`<span> Entry asset is ${esc(asset)}</span>`:lbl==="Verify"&&site?` <a href="${esc(site)}">${esc(site)}</a>`:""}</div><small>${esc(signed(!i&&trigger?watchNext(trigger):terms))}</small>`)}</ol>`
+	tree=(p,{steps,trigger,asset,site}=p)=>`<ol class=steps>${html(steps,([lbl,body,terms],i)=>
+	`<li><div><h3>${lbl}</h3><p>${esc(signed(body))}${!i?`<span> Entry asset is ${esc(asset)}</span>`:lbl==="Verify"&&site?` <a href="${esc(site)}">${esc(site)}</a>`:""}</div><small>${esc(signed(!i&&trigger?watchNext(p):terms))}</small>`)}</ol>`
 function detail(st,r){
 	const back=anchor("board",st,"← Rankings"," class=back")
 	if(!r) return back+intro("Unavailable")
@@ -302,7 +302,7 @@ function detail(st,r){
 			return [scenarios[i],badge(p.verdict),net(p)]
 		}),
 		flips=edges.flatMap(({verdict},i)=>verdict===fp.verdict?[]:[`flips to ${stages[verdict]} at ${i?"high":"low"} end`]),
-		farmFloor=isFarm(fp)&&edges[0]?.verdict==="SKIP"?ceil(score*targets(fp,fp.quote).targets[1].drop/fp.drop):0
+		farmFloor=isFarm(fp)&&edges[0]?.verdict==="SKIP"?ceil(score*targets(fp,fp.quote,displayCost(fp)).targets[1].drop/fp.drop):0
 	return`${back}${intro(esc(r.name),summary,lead,lbl)}
 <div class=detail><div>
 ${ticket(r)}
@@ -321,7 +321,7 @@ ${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],
 </div><div>
 <figure class="panel age">${chart(r,fp)}</figure>
 ${inset("Farm checklist · defaults",`${fp.capital?`<p class=range-net>Range-end net ${edges.map(net).join(" / ")} · ${flips.join(" · ")||"same action at both ends"}`:""}
-${farmFloor?`<p class=range-net>Farm holds if implied value ≥ ${whole(farmFloor)}`:""}
+${farmFloor?`<p class=range-net>Farm floor at displayed cost ≥ ${whole(farmFloor)}`:""}
 ${tree(fp)}`)}
 ${fp.capital?inset("Same ticket · defaults",facts(["Scenario","Action","Net"],stressRows)):""}
 </div></div>`
@@ -354,7 +354,7 @@ function drawTokens(st){
 }
 function detailCheck(r){
 	const {rank,plan}=r,{implied_value_ranges_usd:ranges,farm_steps:steps}=board[rank-1],
-		terms=watchNext(plan.trigger)
+	terms=watchNext(plan)
 	return hashOk&&exported(rank,$("#quote").dataset.slug,text(".amount"),stages[plan.verdict],whole)
 		&&text(".equation")===eqText(r)
 		&&text(".intro p b")===planLine(plan)

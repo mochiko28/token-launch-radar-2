@@ -447,7 +447,7 @@ function priceFarm(fp,cap,{horizon:h=fp.horizon,quote=fp.quote,cost=1,share=1,q=
 		drop=fp.grossCap*poolShare(fp,cap)*depositorShare*share,
 		claimCost=(txGas*claimTx+wage(rules.claimMins)+drop*slippage/100)*cost,
 		payoff=drop-claimCost,
-		pStar=payoff>0?loss/payoff:null,
+		pStar=breakEvenOdds(loss,payoff),
 		multiple=q*payoff/loss,
 		verdict=multiple<1?"SKIP":multiple>=farmRatio&&!fp.flagged?"FARM":"MARGINAL",
 		net=q*payoff-loss
@@ -467,7 +467,8 @@ function chooseFarm(fp,quote=fp.quote,h=0){
 const stages={SKIP:"Watch",MARGINAL:"Test",FARM:"Farm"},stageKeys=keys(stages),
 	firstAction=({verdict,capital,horizon})=>stages[verdict]+(capital?` · ${whole(capital)} · ${horizon} d`:""),
 	tallyOf=counts=>stageKeys.map(v=>counts[v]+" "+stages[v]).join(" / ")
-function targets({q,pStar,cost,drop,claimCost:claim},{slippage}){
+function targets(p,{slippage},cost=p.cost){
+	const {q,drop,claimCost:claim}=p,pStar=breakEvenOdds(cost,drop-claim)
 	slippage/=100
 	const maxCost=q*(drop-claim)
 	return{maxCost:maxCost<0?null:maxCost,targets:[1,farmRatio].map(m=>({
@@ -477,23 +478,28 @@ function targets({q,pStar,cost,drop,claimCost:claim},{slippage}){
 }
 const cents=n=>round(n*100),cash=n=>usd(n/100),
 	costParts=({gas,funding,slip,labor,carry})=>[gas,funding,slip,labor,carry].map(cents),
+	displayCost=p=>sum(costParts(p))/100,
+	displayNet=p=>p.q*(p.drop-p.claimCost)-displayCost(p),
+	breakEvenOdds=(cost,payoff)=>payoff>0?cost/payoff:null,
+	displayOdds=p=>breakEvenOdds(displayCost(p),p.drop-p.claimCost),
 	fee=(mins,fees=0)=>stepFee(mins,cents(wage(mins)+fees)),
 	stepFee=(mins,amount)=>`${cash(amount)} · ${mins} min`,
 	handsOn=p=>p.mins+" min hands-on",
 	timeLine=p=>`${handsOn(p)} (${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking)`,
-	costLine=(p,parts=costParts(p))=>{
-		const [gas,funding,slip,labor,carry]=parts.map(cash)
-		return `${cash(sum(parts))} total (gas ${gas} + funding ${funding} + slippage ${slip} + time ${labor} + capital cost ${carry})`
+	costLine=p=>{
+		const [gas,funding,slip,labor,carry]=costParts(p).map(cash)
+		return `${usd(displayCost(p))} total (gas ${gas} + funding ${funding} + slippage ${slip} + time ${labor} + capital cost ${carry})`
 	},
 	netUsd=n=>(n<0?"−":n>0?"+":"")+usd(abs(n)),
-	cashApr=({capital,horizon,net})=>-net/(capital*horizon/year)*100,
+	cashApr=(p,net=p.net)=>-net/(p.capital*p.horizon/year)*100,
 	aprCeil=apr=>ceil(apr*10)/10,aprLabel=apr=>aprCeil(apr).toFixed(1)+"% APR",
+	watchApr=p=>aprLabel(cashApr(p,displayNet(p))),
 	aprBasis=({q,drop,claimCost:claim})=>q&&drop!==claim?`after token EV ${netUsd(q*(drop-claim))}`:"cash APR alone",
-	watchText=(p,format=whole)=>[`Watch · needs ${aprLabel(cashApr(p))}`,aprBasis(p),`${netUsd(p.net)} at ${format(p.capital)}, ${p.horizon} d`],
+	watchText=(p,format=whole)=>[`Watch · needs ${watchApr(p)}`,aprBasis(p),`${netUsd(displayNet(p))} at ${format(p.capital)}, ${p.horizon} d`],
 	actionTerms=p=>p.trial?watchText(p.trial).join(" · "):
-		`${firstAction(p)} · expected net ${netUsd(p.net)}`
-const watchNext=trigger=>trigger?
-	`Check ≥${aprLabel(trigger.apr)} · ${usd(0)} · ${weeklyMins} min · review ${reviewLine(trigger.review)}`:"",
+		`${firstAction(p)} · expected net ${netUsd(displayNet(p))}`
+const watchNext=({trigger,trial})=>trigger?
+	`Check ≥${watchApr(trial)} · ${usd(0)} · ${weeklyMins} min · review ${reviewLine(trigger.review)}`:"",
 	reviewLine=date=>`${date} (snapshot + ${rules.checkDays} d, weekly)`,
 	venueFor=(p,source)=>[p.website,p.url].find(url=>/^https?:\/\/\S+$/i.test(url))||
 		(source?.startsWith("DefiLlama ")?
@@ -515,7 +521,7 @@ function farmPlan(p,review,curve,exitCut){
 			prepMins:verify+prep+entryMin,exitMins,flagged:!!p.flags.length},
 		result=chooseFarm(fp),price=priced(result),
 		{capital:cap,horizon:h}=price,apr=result.trial?cashApr(price):null,
-		trigger=apr===null?null:{apr,review,rule:`venue quotes ≥ ${aprLabel(apr)} extra cash on ${ticket(cap)} for ${h} d (${aprBasis(price)})`},
+		trigger=apr===null?null:{apr,review,rule:`venue quotes ≥ ${watchApr(price)} extra cash on ${ticket(cap)} for ${h} d (${aprBasis(price)})`},
 		route=`Plan route: ${name} (${chains.length>1?`cheapest of ${chains.length} listed`:"only listed chain"})`,
 		gate=trigger?"If entry trigger is met":"If eligible",opens="If position opens",
 		exits=[

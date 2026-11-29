@@ -701,7 +701,13 @@ async function shoot(output, destination) {
   const model = api.buildModel(snapshot);
   const { value, odds, rows, recs, counts, verdicts, assumptions } = model;
   const farms = rows.filter(row => row.plan.verdict === "FARM");
-  const bestFarm = farms.reduce((best, row) => row.plan.net > best.plan.net ? row : best);
+  const cents = value => Math.round(value * 100);
+  const displayTotal = p => [p.gas, p.funding, p.slip, p.labor, p.carry].map(cents).reduce((a, b) => a + b);
+  const displayCost = p => displayTotal(p) / 100;
+  const planNet = p => p.q * (p.drop - p.claimCost) - displayCost(p);
+  const planOdds = p => p.drop > p.claimCost ? displayCost(p) / (p.drop - p.claimCost) : null;
+  const bestFarm = farms.reduce((best, row) => planNet(row.plan) > planNet(best.plan) ? row : best);
+
   const minTvl = 1e7;
   const filteredRows = farms.filter(row => row.tvl_usd >= minTvl);
   const compared = filteredRows.slice(0, 2);
@@ -760,7 +766,8 @@ async function shoot(output, destination) {
   const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format;
   const compact = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD",
     notation: "compact", maximumFractionDigits: 2 }).format;
-  const { net: bestNet, horizon: bestHorizon, capital: bestCapital } = bestFarm.plan;
+  const { horizon: bestHorizon, capital: bestCapital } = bestFarm.plan;
+  const bestNet = planNet(bestFarm.plan);
   const netPeriod = bestHorizon === api.rules.year ? "/yr" : `/${bestHorizon} d`;
   const boardHeadline = `${board.length} pre-token protocols ranked by implied value · ${farms.length} Farm plans`
     + ` · best net +$${Math.round(bestNet).toLocaleString("en-US")}${netPeriod} on ${compact(bestCapital)}`;
@@ -768,19 +775,18 @@ async function shoot(output, destination) {
     const rounded = Number(value.toFixed(2));
     return (rounded > 0 ? "+" : "") + displaySigns(money(rounded));
   };
-  const yearlyNet = p => displaySigns((p.net * api.rules.year * 100 / (p.capital * p.horizon)).toFixed(2)) + "%/yr";
-  const hourlyNet = p => `${signedMoney(p.net / p.mins * 60)}/h`;
+  const yearlyNet = p => displaySigns((planNet(p) * api.rules.year * 100 / (p.capital * p.horizon)).toFixed(2)) + "%/yr";
+  const hourlyNet = p => `${signedMoney(planNet(p) / p.mins * 60)}/h`;
   const totalTime = p => `${p.mins} min hands-on (${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking)`;
-  const cents = value => Math.round(value * 100);
-  const displayTotal = p => [p.gas, p.funding, p.slip, p.labor, p.carry].map(cents).reduce((a, b) => a + b);
-  const totalCost = p => `${money(displayTotal(p) / 100)} total (gas ${money(p.gas)} + funding ${money(p.funding)} + slippage ${money(p.slip)} + time ${money(p.labor)} + capital cost ${money(p.carry)})`;
-  const actionLine = p => api.firstAction(p) + (p.trial ? "" : ` · Expected net ${signedMoney(p.net)} · ${yearlyNet(p)}`);
+  const partCost = value => money(cents(value) / 100);
+  const totalCost = p => `${money(displayCost(p))} total (gas ${partCost(p.gas)} + funding ${partCost(p.funding)} + slippage ${partCost(p.slip)} + time ${partCost(p.labor)} + capital cost ${partCost(p.carry)})`;
+  const actionLine = p => api.firstAction(p) + (p.trial ? "" : ` · Expected net ${signedMoney(planNet(p))} · ${yearlyNet(p)}`);
   const aprBasis = trial => {
     const contribution = trial.q * (trial.drop - trial.claimCost);
     return contribution === 0 ? "cash APR alone" : `after token EV ${signedMoney(contribution)}`;
   };
   const watchTerms = (p, format = compact) => {
-    const { capital, horizon, net } = p.trial;
+    const { capital, horizon } = p.trial, net = planNet(p.trial);
     const apr = Math.ceil((-net / (capital * horizon / api.rules.year) * 100) * 10) / 10;
     return [`Watch · needs ${apr.toFixed(1)}% APR`, aprBasis(p.trial), `${signedMoney(net)} at ${format(capital)}, ${horizon} d`];
   };
@@ -841,7 +847,8 @@ async function shoot(output, destination) {
     return -Math.expm1(-(hazard(day + horizon) - hazard(day)));
   };
   const projection = row => `90 d launch odds if tokenless · ${chance(conditional(row, 90))} · not back-tested`;
-  const verifyAgeGraph = (graph, row, { horizon, q, pStar }) => {
+  const verifyAgeGraph = (graph, row, plan) => {
+    const { horizon, q } = plan, pStar = planOdds(plan);
     const age = row.ageDays ?? odds.fit.age;
     const end = Math.max(1000, Math.ceil(age / 80) * 100);
     const days = [...new Set([...Array.from({ length: 41 }, (_, i) => 1 + (end - 1) * (i / 40) ** 2), age])]
@@ -996,15 +1003,15 @@ async function shoot(output, destination) {
         const checklist = plan.trial ? watchTerms(plan, capital => `$${capital.toLocaleString("en-US")}`).join(" · ")
           : `${first} · expected net ${net}`;
         const terms = plan.trial ? (() => {
-          const { capital, horizon, mins, cost } = cheapestTest(plan);
-          return `Test ${compact(capital)}, ${horizon} d, ${mins} min, ${money(cost)} cost · needs ${watchMinimum(plan)} · ${signedMoney(plan.trial.net)} at ${compact(plan.trial.capital)}`;
+          const test = cheapestTest(plan), { capital, horizon, mins } = test;
+          return `Test ${compact(capital)}, ${horizon} d, ${mins} min, ${money(displayCost(test))} cost · needs ${watchMinimum(plan)} · ${signedMoney(planNet(plan.trial))} at ${compact(plan.trial.capital)}`;
         })() : `${compact(plan.capital)} ${net} · ${yearlyNet(plan)}\n${plan.horizon} d · ${plan.chain.name} · ${hourlyNet(plan)}`;
         const previous = info.rows[i - 1];
         const order = previous && netOrder * (displayedNet(info.rows[i]) - displayedNet(previous));
         return row?.rank !== rank || value !== compact(row.implied_value_usd)
           || !showsValue(equation, row.implied_value_usd, value, modelRow, true) || actionBySlug.get(slug) !== verdict
           || (flag ?? "") !== (modelRow.flags.length ? "⚑" : "")
-          || net !== signedMoney((plan.trial ?? plan).net) || ticket !== displayUnits(terms)
+          || net !== signedMoney(planNet(plan.trial ?? plan)) || ticket !== displayUnits(terms)
           || !row.farm_steps[0].startsWith(`${checklist}.`)
           || (previous && (order < 0 || (!order && previous[1] >= rank)));
       })) {
@@ -1093,16 +1100,16 @@ async function shoot(output, destination) {
         const scopedCounts = api.actionCounts(Object.fromEntries(Object.keys(actionNames).map(key =>
           [key, visibleRows.filter(({ plan }) => plan.verdict === key).length])));
         const best = visibleRows.filter(row => row.plan.capital)
-          .sort((a, b) => b.plan.net - a.plan.net).slice(0, 5);
+          .sort((a, b) => planNet(b.plan) - planNet(a.plan)).slice(0, 5);
         if ((!page.viewWidth && !info.farmsVisible) || info.farmHeading !== `Top plans by net ${scopedCounts}`
           || info.farmCaption !== caption || info.coverCounts !== actionCounts || info.coverHeading !== `First actions · all ${board.length}`
           || info.farmLinks.length !== best.length || new Set(info.farmLinks).size !== best.length
           || info.farmRanks.join() !== best.map(({ rank }) => `Rank #${rank}`).join()
           || info.farmActions.join() !== best.map(({ plan }) => displayUnits(api.firstAction(plan))).join()
           || info.farmLinks.some((href, i) => href.split("?")[0] !== `#detail/${encodeURIComponent(best[i].slug)}`)
-          || info.farmNets.join() !== best.map(({ plan }) => `${signedMoney(plan.net)} net · ${yearlyNet(plan)}`).join()
+          || info.farmNets.join() !== best.map(({ plan }) => `${signedMoney(planNet(plan))} net · ${yearlyNet(plan)}`).join()
           || info.farmTimes.join() !== best.map(({ plan }) => displayUnits(`${plan.mins} min hands-on · ${hourlyNet(plan)}`)).join()
-          || info.farmCosts.join() !== best.map(({ plan }) => displayUnits(`${money(plan.cost)} cost · via ${plan.chain.name}`)).join()
+          || info.farmCosts.join() !== best.map(({ plan }) => displayUnits(`${money(displayCost(plan))} cost · via ${plan.chain.name}`)).join()
           || (!best.length && !info.farms.includes("No funded plans."))) {
           throw new Error(`${name}: the break-even panel differs from the visible rows. ${JSON.stringify({
             visible: info.farmsVisible, bounds: info.farmBounds, links: info.farmLinks, expected: best.map(row => row.slug),
@@ -1171,21 +1178,22 @@ async function shoot(output, destination) {
           const extremes = row.ranges[80].map(value => api.priceFarm(plan, plan.capital, { share: value / row.score }));
           const flips = extremes.flatMap(({ verdict }, i) => verdict === plan.verdict ? [] :
             [`flips to ${actionNames[verdict]} at ${i ? "high" : "low"} end`]);
-          const expected = `Range-end net ${extremes.map(plan => signedMoney(plan.net)).join(" / ")} · `
+          const expected = `Range-end net ${extremes.map(plan => signedMoney(planNet(plan))).join(" / ")} · `
             + (flips.join(" · ") || "same action at both ends");
           if (info.edgePlans !== expected) throw new Error(`${name}: the valuation range verdict differs from the plan.`);
           if (plan.verdict === "FARM" && extremes[0].verdict === "SKIP") {
-            const { drop } = api.targets(plan, plan.quote).targets[1];
-            const floor = Math.ceil(score * drop / plan.drop);
-            const reprice = value => api.priceFarm(plan, plan.capital, { share: value / score }).verdict;
-            if (info.farmFloor !== `Farm holds if implied value ≥ $${floor.toLocaleString("en-US")}`
-              || reprice(floor) !== "FARM" || reprice(floor - 1) === "FARM") {
+            const slippage = plan.quote.slippage / 100;
+            const requiredDrop = (2 * displayCost(plan) / plan.q + plan.claimCost - plan.drop * slippage) / (1 - slippage);
+            const floor = Math.ceil(score * requiredDrop / plan.drop);
+            const meetsFloor = value => planOdds(api.priceFarm(plan, plan.capital, { share: value / score })) * 2 <= plan.q;
+            if (info.farmFloor !== `Farm floor at displayed cost ≥ $${floor.toLocaleString("en-US")}`
+              || !meetsFloor(floor) || meetsFloor(floor - 1)) {
               throw new Error(`${name}: Farm value floor differs from the break-even quote.`);
             }
           } else if (info.farmFloor) throw new Error(`${name}: unexpected Farm value floor.`);
         }
-        const stresses = plan.capital ? Object.values(plan.stress).map(({ verdict, net }, i) =>
-          [["2× cost", "Reward share halved"][i], actionNames[verdict], signedMoney(net)]) : [];
+        const stresses = plan.capital ? Object.values(plan.stress).map((stress, i) =>
+          [["2× cost", "Reward share halved"][i], actionNames[stress.verdict], signedMoney(planNet(stress))]) : [];
         if (JSON.stringify(info.stressRows) !== JSON.stringify(stresses)) {
           throw new Error(`${name}: stress rows differ from the snapshot plan.`);
         }
@@ -1194,7 +1202,8 @@ async function shoot(output, destination) {
           const action = api.chooseFarm(plan, quote, state.horizon);
           const result = action.trial ?? action;
           const edited = state.horizon || Object.keys(state.overrides).length;
-          const { tokenNet, noToken, q, pStar, verdict, gas, hold, net, horizon, capital, drop, claimCost } = result;
+          const { q, verdict, gas, hold, horizon, capital, drop, claimCost } = result;
+          const cost = displayCost(result), pStar = planOdds(result);
           const { chain, tx } = plan;
           const poolShare = (100 * (capital / (plan.rivalTvl + capital))).toFixed(3);
           const reward = `Reward = ${100 * api.rules.depositorShare}% × ${compact(plan.grossCap)} circulating cap × ${poolShare}% pool share ≈ ${money(drop)} · claim & sell ${money(claimCost)}`;
@@ -1202,12 +1211,12 @@ async function shoot(output, destination) {
           const quotedGas = quote.entryGas !== plan.quote.entryGas || quote.exitGas !== plan.quote.exitGas;
           const gasLabel = quotedGas ? "Quoted gas" : `${tx} tx × ${money(chain.gas)}`;
           const expected = [
-            `${oddsTitle(horizon)} ${chance(q)} · Token outcome ${signedMoney(tokenNet)}`,
-            `No-token outcome ${signedMoney(noToken)}`,
+            `${oddsTitle(horizon)} ${chance(q)} · Token outcome ${signedMoney(drop - claimCost - cost)}`,
+            `No-token outcome ${signedMoney(-cost)}`,
             totalCost(result),
             `${totalTime(result)} at $${hourly}/h · net capital cost at ${rate}%/yr for ${hold} d`,
             `${threshold(pStar)} · ${actionNames[verdict]}`,
-            `${action.trial ? "Net before extra cash reward" : "Expected net"} ${signedMoney(net)} = launch odds × token outcome + (1 − odds) × no-token outcome.`
+            `${action.trial ? "Net before extra cash reward" : "Expected net"} ${signedMoney(planNet(result))} = launch odds × token outcome + (1 − odds) × no-token outcome.`
           ];
           if (!verifyAgeGraph(state.age, row, result)) {
             throw new Error(`${name}: age chart differs from its ${horizon}-day Decision readout: ${JSON.stringify(state.age)}`);
@@ -1225,7 +1234,7 @@ async function shoot(output, destination) {
             || !state.pay.includes(`all-in cost ≤ ${q * (drop - claimCost) < 0 ? "unreachable" : money(q * (drop - claimCost))}`)
             || state.gas !== `${gasLabel} on ${chain.name} = ${money(gas)}`
             || state.reward !== reward
-            || state.halfChance !== `Stress · ${oddsTitle(horizon)} halved to ${chance(q / 2)} · ${signedMoney(half.net)} · ${actionNames[half.verdict]}`
+            || state.halfChance !== `Stress · ${oddsTitle(horizon)} halved to ${chance(q / 2)} · ${signedMoney(planNet(half))} · ${actionNames[half.verdict]}`
             || state.context.join() !== info.quotes[0].context.join()
             || state.context.filter(Boolean).some(text => !text.includes(" · defaults"))) {
             const { age, context, ...readouts } = state;
@@ -1281,8 +1290,8 @@ async function shoot(output, destination) {
           || info.compareRows.length !== 5 || compared.some(({ rank, plan }, i) => {
             const score = board[rank - 1].implied_value_usd, formatted = `$${score.toLocaleString("en-US")}`, col = i + 1;
             return values[col] !== formatted || actions[col] !== displayUnits(api.firstAction(plan))
-              || verdicts[col] !== actionNames[plan.verdict] || nets[col] !== signedMoney(plan.net)
-              || plans[col] !== displayUnits(`${plan.mins} min hands-on · ${money(plan.cost)}`);
+              || verdicts[col] !== actionNames[plan.verdict] || nets[col] !== signedMoney(planNet(plan))
+              || plans[col] !== displayUnits(`${plan.mins} min hands-on · ${money(displayCost(plan))}`);
           })) throw new Error("The side-by-side comparison differs from the ranked rows.");
         console.log("Compare selection limit, filtering, removal and displayed values pass.");
         if (info.completeRows !== 9 || filteredRows.length >= board.length || info.rows.length !== filteredRows.length

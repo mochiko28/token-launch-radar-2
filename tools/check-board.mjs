@@ -275,9 +275,11 @@ function replayChecks(model) {
     checked("watch_trigger_replay", () => {
       for (const plan of plans.filter(p => p.verdict === "SKIP")) {
         const { apr, rule } = plan.trigger;
-        const { capital, horizon, net } = plan.trial;
+        const { capital, horizon, net, q, drop, claimCost, gas, funding, slip, labor, carry } = plan.trial;
         const cashReward = capital * horizon / api.rules.year * apr / 100;
-        require(plan.steps[1][1].includes(rule) && rule.includes(api.aprLabel(apr))
+        const displayCost = [gas, funding, slip, labor, carry].reduce((sum, part) => sum + Math.round(part * 100), 0) / 100;
+        const displayApr = (displayCost - q * (drop - claimCost)) / (capital * horizon / api.rules.year) * 100;
+        require(plan.steps[1][1].includes(rule) && rule.includes(api.aprLabel(displayApr))
           && net < 0 && Math.abs(api.priceFarm(plan, capital, { horizon }).net + cashReward) < 1e-8
           && api.aprCeil(apr) >= apr, "Watch trigger differs from break-even APR");
       }

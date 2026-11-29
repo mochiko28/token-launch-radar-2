@@ -65,6 +65,9 @@ function compactDashboard(dir: string) {
     firstAction: "$fa", priceFarm: "$pf", riskFreeRate: "$rf", bridgeMins: "$bm",
     claimCost: "$cc", baseYield: "$by", exitMins: "$em", checkMins: "$cm",
     prepMins: "$pm", actionTerms: "$at", grossCap: "$gc", rivalTvl: "$rt",
+    displayCost: "$dc", displayNet: "$dn", displayOdds: "$do", breakEvenOdds: "$bo",
+    watchApr: "$wa", costParts: "$cp", cheapestTest: "$ct",
+    hourlyUsd: "$hu", watchNext: "$wn", planLine: "$pl", targets: "$tg",
   };
   const browserIdentifiers = new RegExp(`\\b(${Object.keys(browserNames).join("|")})\\b`, "g");
   // Keep statement boundaries and the unindented template data intact.
