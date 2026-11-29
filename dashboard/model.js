@@ -69,6 +69,7 @@ ZIGChain||||ZIG`,[NaN,1.5,12]),
 		peerCount:3,categoryGap:1,familyGap:.45
 	}
 const {hourlyUsd,refTvl,haircut,year,claimTx,riskFreeRate,depositorShare,farmRatio,tickets,tvlShare,exitTvlShare,weeklyMins,testUsd}=rules
+const baseYields={Vault:.04,Lending:.03,Staking:.03,RWA:.03}
 const methods=parse(3,`
 Lending|3|4|9|supply|to deepest stablecoin market. Borrow <30% LTV if needed|utilization, LTV|Lending|Uncollateralized Lending|Collateral Markets|Collateral Management
 Vault|3|12|12|deposit|in liquid yield vault. Hold shares|share price, exits|Yield|Farm|Indexes|Options Vault|CeDeFi
@@ -429,7 +430,7 @@ function priceFarm(fp,cap,{horizon:h=fp.horizon,quote=fp.quote,cost=1,share=1,q=
 			funding:bridge*cost,
 			slip:(cap+testUsd)*slippage/100*cost,
 			labor:wage(mins)*cost,
-			carry:cap*(riskFreeRate*hold/year)*cost
+			carry:cap*((riskFreeRate-fp.baseYield)*hold/year)*cost
 		},
 		loss=sum(vals(costs)),
 		drop=fp.grossCap*(cap/(fp.rivalTvl+cap))*depositorShare*share,
@@ -489,12 +490,12 @@ function farmPlan(p,review,curve,exitCut){
 		{verifyMinutes:verify,exitMins,claimMins}=rules,
 		prep=rules.routeMins+rules.testMinutes,slippage=bps/100,
 		quote={entryGas:gas*(actions-1),exitGas:gas,slippage,delay:0,lockup:0},
-		fp={chain,quote,probeGas:gas*actions,chances:dict(rules.horizons,h=>launch(curve,p,h)),
+		fp={chain,quote,baseYield:baseYields[family]??0,probeGas:gas*actions,chances:dict(rules.horizons,h=>launch(curve,p,h)),
 			rivalTvl:tvl*tvlShare,grossCap:p.launchCap*p.haircut,
 			prepMins:verify+prep+entryMin,exitMins,flagged:!!p.flags.length},
 		result=chooseFarm(fp),price=priced(result),
 		{capital:cap,horizon:h}=price,apr=result.trial?cashApr(price):null,
-		trigger=apr===null?null:{apr,review,rule:`the venue quotes ≥ ${aprLabel(apr)} in cash rewards on ${ticket(cap)} for ${h} d (${aprBasis(price)})`},
+		trigger=apr===null?null:{apr,review,rule:`the venue quotes ≥ ${aprLabel(apr)} in extra cash rewards on ${ticket(cap)} for ${h} d (${aprBasis(price)})`},
 		route=`Plan route: ${name} (cheapest priced of ${chains.length} listed)`,
 		gate=trigger?"If entry trigger is met":"If eligible",
 		exits=[
@@ -584,12 +585,13 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 			const {horizon,q}=prices[i],{age,points}=series(curve,p,horizon)
 			return points.some(([d,s])=>d===age&&s===q)
 		}),
-		"farm outcomes":plans.every((fp,i)=>{
+		"farm outcomes":rs.every(({family,plan:fp},i)=>{
 			const {horizon:h,q,capital:cap,noToken,tokenNet,pStar,gas,funding,slip,labor,carry,drop,claimCost:claim,mins}=prices[i],
-				loss=gas+funding+slip+labor+carry,payoff=drop-claim
+				yieldRate=baseYields[family]??0,loss=gas+funding+slip+labor+carry,payoff=drop-claim
 			return q===fp.chances[h]
 				&&close(gas,fp.tx*fp.chain.gas)
-				&&close(carry,cap*riskFreeRate*h/year)
+				&&fp.baseYield===yieldRate&&yieldRate>=0&&yieldRate<=riskFreeRate
+				&&close(carry,cap*(riskFreeRate-yieldRate)*h/year)
 				&&close(labor,wage(mins))
 				&&close(noToken,-loss)&&close(tokenNet,payoff-loss)
 				&&(payoff<=0?pStar===null:close(pStar,loss/payoff))
@@ -648,9 +650,10 @@ const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or 
 	statuses=unique(vals(reasons).map(([status])=>status)),
 	timing="Scenario odds = rise in token-likeness over the horizon ÷ (1 − starting score), with TVL fixed. Snapshot has no launch dates.",
 	settings={timing,
-	notes:[`Test cap ${whole(tickets.at(-2))}. Farm requires ${farmRatio}× cost in expected proceeds and no flags.`,
+	notes:[`Farm requires ${farmRatio}× cost in expected proceeds and no flags. Otherwise Test if net ≥ $0 at up to ${whole(tickets.at(-2))}, or Watch if no ticket qualifies.`,
+		`Assumed annual base yield offsets ${pct(riskFreeRate,0)} capital cost: vaults ${pct(baseYields.Vault,0)}, lending/staking/RWA ${pct(baseYields.Lending,0)}, others 0%. Watch APR is additional.`,
 		`Depositors get ${pct(depositorShare,0)} of rewards. ${pct(tvlShare,0)} of TVL competes.`,
-		`Rank and farm EV assume a ${haircut} issuer factor on flagged rows. Excludes yield, taxes and price moves.`]}
+		`Rank and farm EV assume a ${haircut} issuer factor on flagged rows. Excludes taxes and price moves.`]}
 if(typeof module==="object") module.exports={buildModel,boardChecks,selfChecks,boardRows,digest,exportManifest,rules,
 	priceFarm,chooseFarm,firstAction,actionCounts:tallyOf,forms,outerTerms:termNames,
 	fitValue,rescore,capX,oddsX,bestMix,mixFor,pickForm,scoresFor,confirmed,bandsFor,aprLabel,aprCeil,targets}

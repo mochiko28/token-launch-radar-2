@@ -233,6 +233,16 @@ function replayChecks(model) {
       require(quotes.every(p => p.mins === p.prepMins + p.exitMins + p.checkMins
         && p.checkMins === Math.floor(p.horizon / 7) * weeklyMins), "hands-on total differs from checklist time");
     }),
+    checked("capital_cost_replay", () => {
+      const { riskFreeRate, year, stressCost } = api.rules;
+      for (const plan of plans) {
+        const { capital, horizon } = plan.trial ?? plan;
+        const quote = { ...plan.quote, lockup: horizon + 20, delay: 5 };
+        const priced = api.priceFarm(plan, capital, { horizon, quote, cost: stressCost });
+        const carry = capital * (riskFreeRate - plan.baseYield) * (horizon + 25) / year * stressCost;
+        require(Math.abs(priced.carry - carry) < 1e-8, "Net capital cost differs for delayed exit under stress");
+      }
+    }),
     checked("watch_trigger_replay", () => {
       for (const plan of plans.filter(p => p.verdict === "SKIP")) {
         const { apr, rule } = plan.trigger;

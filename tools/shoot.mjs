@@ -185,7 +185,8 @@ function encodeJpeg(png, work, candidates = []) {
   throw new Error(`No JPEG met the byte budget. ${candidates.join(", ")}`);
 }
 
-const filteredHash = "#board?chain=Ethereum&verdict=MARGINAL&compare=august-digital&compare=nuva";
+const filteredComparison = "compare=cian-yield-layer&compare=aera-v3";
+const filteredHash = `#board?chain=Ethereum&verdict=MARGINAL&${filteredComparison}`;
 const shots = [
   { name: "1-board.jpg", hash: "#board", viewHeight: boardHeight },
   { name: "2-detail.jpg", hash: "#detail/loopscale-curation", viewHeight: detailHeight },
@@ -233,7 +234,7 @@ function readPage() {
     comparePass &&= comparedNets.length === 3 && comparedNets.every((cell, i) => {
       const boardCell = inputs[i].closest("tr").lastElementChild;
       const [terms, next] = boardCell.innerText.split("\n");
-      const [ticket, basis] = terms.split(" · ");
+      const [ticket, , basis] = terms.split(" · ");
       const minimum = /^Check ≥(.+ APR) · /.exec(next)?.[1];
       return minimum && cell.innerText === [`Watch · needs ${minimum}`, basis, ticket].join("\n");
     });
@@ -700,6 +701,7 @@ async function shoot(output, destination) {
     const rounded = Number(value.toFixed(2));
     return (rounded > 0 ? "+" : "") + displaySigns(money(rounded));
   };
+  const hourlyNet = p => `${signedMoney(p.net / p.mins * 60)}/h`;
   const totalTime = p => `${p.mins} min hands-on (${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking)`;
   const totalCost = p => `${money(p.cost)} total (gas ${money(p.gas)} + funding ${money(p.funding)} + slippage ${money(p.slip)} + time ${money(p.labor)} + capital cost ${money(p.carry)})`;
   const actionLine = p => api.firstAction(p) + (p.trial ? "" : ` · Expected net ${signedMoney(p.net)}`);
@@ -889,8 +891,8 @@ async function shoot(output, destination) {
           : `${first} · expected net ${net}`;
         const terms = plan.trial ? (() => {
           const [, basis, trial] = watchTerms(plan);
-          return `${trial} · ${basis}\n${watchNext(plan)}`;
-        })() : `${compact(plan.capital)} ${net}\n${plan.horizon} d · runs on ${plan.chain.name}`;
+          return `${trial} · ${hourlyNet(plan.trial)} · ${basis}\n${watchNext(plan)}`;
+        })() : `${compact(plan.capital)} ${net}\n${plan.horizon} d · ${plan.chain.name} · ${hourlyNet(plan)}`;
         const previous = info.rows[i - 1];
         const order = previous && netOrder * (displayedNet(info.rows[i]) - displayedNet(previous));
         return row?.rank !== rank || value !== compact(row.implied_value_usd)
@@ -977,7 +979,7 @@ async function shoot(output, destination) {
           || info.farmActions.join() !== best.map(({ plan }) => displayUnits(api.firstAction(plan))).join()
           || info.farmLinks.some((href, i) => href.split("?")[0] !== `#detail/${encodeURIComponent(best[i].slug)}`)
           || info.farmNets.join() !== best.map(({ plan }) => `${signedMoney(plan.net)} net`).join()
-          || info.farmTimes.join() !== best.map(({ plan }) => displayUnits(`${plan.mins} min hands-on`)).join()
+          || info.farmTimes.join() !== best.map(({ plan }) => displayUnits(`${plan.mins} min hands-on · ${hourlyNet(plan)}`)).join()
           || info.farmCosts.join() !== best.map(({ plan }) => `${money(plan.cost)} total cost`).join()
           || info.farmRoutes.join() !== best.map(row => row.plan.route).join()
           || (!best.length && !info.farms.includes("No funded plans."))) {
@@ -993,7 +995,7 @@ async function shoot(output, destination) {
         const { name: protocol, plan, score, haircut, family } = row;
         const site = [row.website || row.url].find(value => /^https?:\/\/\S+$/i.test(value));
         const venue = `Entry asset is ${plan.asset} · ${site ?? "verify the official venue URL first ($0 committed)"}`;
-        const rate = (100 * api.rules.riskFreeRate).toFixed(0);
+        const rate = (100 * (api.rules.riskFreeRate - plan.baseYield)).toFixed(0);
         const hourly = api.rules.hourlyUsd;
         if (!info.decisionVisible || !info.quotePass || info.quotes.length !== 10 || info.route !== plan.route
           || info.summary !== actionLine(plan)
@@ -1054,9 +1056,9 @@ async function shoot(output, destination) {
             `${oddsTitle(horizon)} ${chance(q)} · Token outcome ${signedMoney(tokenNet)}`,
             `No-token outcome ${signedMoney(noToken)}`,
             totalCost(result),
-            `${totalTime(result)} at $${hourly}/h · capital cost at ${rate}%/yr for ${hold} d`,
+            `${totalTime(result)} at $${hourly}/h · net capital cost at ${rate}%/yr for ${hold} d`,
             `${threshold(pStar)} · ${actionNames[verdict]}`,
-            `${action.trial ? "Net before cash reward" : "Expected net"} ${signedMoney(net)} = scenario odds × token outcome + (1 − odds) × no-token outcome.`
+            `${action.trial ? "Net before extra cash reward" : "Expected net"} ${signedMoney(net)} = scenario odds × token outcome + (1 − odds) × no-token outcome.`
           ];
           if (!verifyAgeGraph(state.age, row, result)) {
             throw new Error(`${name}: age chart differs from its ${horizon}-day Decision readout: ${JSON.stringify(state.age)}`);
@@ -1096,7 +1098,7 @@ async function shoot(output, destination) {
           throw new Error("Model range coverage differs from the held-out residuals.");
         }
         if (JSON.stringify(info.bandRows) !== JSON.stringify(bandRows)) throw new Error("Range coverage differs from the outer tests.");
-        if (!info.assumptions?.includes("Rank and farm EV assume a 0.65 issuer factor on flagged rows.")) throw new Error("Missing issuer rule in Assumptions.");
+        if (!assumptions.notes.every(note => info.assumptions?.includes(note))) throw new Error("Missing farm or issuer rules in Assumptions.");
         if (info.assumptionTables.length) {
           throw new Error("Assumptions unexpectedly include a quote table.");
         }
@@ -1142,7 +1144,7 @@ async function shoot(output, destination) {
         if (info.completeRows < 9 || expected.length >= board.length || info.rows.length !== expected.length
           || expected.some(row => !slugs.has(row.slug)) || !info.rankLabel.startsWith(`Rank (of ${board.length})`)
           || info.activeFilters.join() !== "Action: Test,Listed on: Ethereum"
-          || info.reset !== "#board?compare=august-digital&compare=nuva") {
+          || info.reset !== `#board?${filteredComparison}`) {
           throw new Error("The filtered board did not render with nine complete rows, global ranks, and active filters.");
         }
       }

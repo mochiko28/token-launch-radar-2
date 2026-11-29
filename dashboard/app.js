@@ -15,6 +15,7 @@ const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel
 	signed=s=>s.replace(/(?<=^|[\s$(,])-(?=\$?\d)/g,"−"),
 	money=n=>n==null?"unreachable":signed(usd(n)),short=moneyFmt({notation:"compact",maximumFractionDigits:2}),
 	net=p=>netUsd(p.net),dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
+	perHour=p=>netUsd(p.net/p.mins*60)+"/h",
 	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%",
 	esc=value=>String(value??"").replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`),
 	{rows:ranked,recs:all,counts,verdicts,value:{headline:report,paired,candidates:fits,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation},assumptions:{timing,notes},board:{rows:board}}=model,
@@ -81,8 +82,9 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	watch=({trial})=>watchText(trial,short).join("<br>"),
 	watchRow=({trial,trigger})=>{
 		const [,basis,ticket]=watchText(trial,short)
-		return planSmall(ticket+" · "+basis)+planSmall(watchNext(trigger))
+		return planSmall(ticket+" · "+perHour(trial)+" · "+basis)+planSmall(watchNext(trigger))
 	},
+	fundedRow=p=>`${short(p.capital)} <b>${net(p)}</b>${planSmall(`${p.horizon} d · ${esc(p.chain.name)} · ${perHour(p)}`)}`,
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
 	missTitle="Median miss · full model vs flat",
 	card=(title,body,kind="kpi")=>`<section class="panel ${kind}"><h2>${title}</h2>${body}</section>`,
@@ -126,7 +128,7 @@ function plans(st,rows){
 		html(best,p=>{
 			const f=p.plan
 			return`<div><b class=pos>${net(f)} net</b>${rowLink(p,st)}
-${html([`value #${p.rank} · ${firstAction(f)}`,esc(f.route),handsOn(f),money(f.cost)+" total cost"],planSmall)}</div>`
+${html([`value #${p.rank} · ${firstAction(f)}`,esc(f.route),`${handsOn(f)} · ${perHour(f)}`,money(f.cost)+" total cost"],planSmall)}</div>`
 		})
 		||"<p>No funded plans."," plans")
 }
@@ -171,7 +173,7 @@ function rankRow(r,st){
 <td>${pct(tokenOdds,1)}<td>${short(tvl_usd)}
 <td><b class="${d>0?"pos":d<0?"neg":""}">${chg(d)}</b>
 <td>${days(r)}
-<td>${badge(fp.verdict)}<td>${fp.trial?watchRow(fp):`${short(fp.capital)} <b>${net(fp)}</b>${planSmall(`${fp.horizon} d · runs on ${esc(fp.chain.name)}`)}`}<tr><td colspan=2><td colspan=7>${equation(r,short)}`
+<td>${badge(fp.verdict)}<td>${fp.trial?watchRow(fp):fundedRow(fp)}<tr><td colspan=2><td colspan=7>${equation(r,short)}`
 }
 const exported=(rank,slug,value,verdict,fmt,[n,s,v,a]=manifest[rank-1]??[])=>
 	n===rank&&s===slug&&fmt(v)===value&&stages[a]===verdict
@@ -180,7 +182,7 @@ function rowCheck(rows,st){
 		const [rank,,value,odds]=tr.cells,n=+rank.textContent,{slug}=tr.dataset,{slug:expected,plan}=rows[i],cell=tr.lastElementChild
 		return slug===expected&&exported(n,slug,text("b",value),text(".badge",tr),short)
 			&&odds.textContent===pct(board[n-1].token_odds,1)
-			&&(plan.trial?cell.innerHTML===watchRow(plan):text("b",cell)===net(plan))
+			&&(plan.trial?cell.innerHTML===watchRow(plan):text("b",cell)===net(plan)&&text("small",cell).endsWith(perHour(plan)))
 	})&&$(`#sort-${st.sort}`)?.parentNode.ariaSort===ariaSort(st.dir)
 	put(".integrity",html([
 		[total?pass:null,!total?"No rows to verify":pass?`${total}/${total} ranks and values match board.json`:rowFailure],
@@ -248,9 +250,9 @@ ${trial?`<div>${watch(action)}</div>`:""}
 <p><b>${oddsTitle(h)} ${pct(q,1)} · Token outcome ${netUsd(tokenNet)}</b>
 <p><b>No-token outcome ${netUsd(noToken)}</b>
 <p>${costLine(p)}
-<p>${timeLine(p)} at ${whole(hourlyUsd)}/h · capital cost at ${pct(riskFreeRate,0)}/yr for ${hold} d
+<p>${timeLine(p)} at ${whole(hourlyUsd)}/h · net capital cost at ${pct(riskFreeRate-fp.baseYield,0)}/yr for ${hold} d
 <p>${breakEven(pStar)} · ${badge(verdict)}
-<p><b>${trial?"Net before cash reward":netTitle} ${net(p)}</b> = scenario odds × token outcome + (1 − odds) × no-token outcome.</div>
+<p><b>${trial?"Net before extra cash reward":netTitle} ${net(p)}</b> = scenario odds × token outcome + (1 − odds) × no-token outcome.</div>
 <p>${gasLabel} on ${name} = ${money(gas)}
 <p>Token reward ${money(drop)} − claim &amp; sell ${money(claim)}
 <p class=half-q>Halved ${oddsTitle(h)} (${pct(q/2,1)}) · ${net(half)} · ${badge(half.verdict)}
