@@ -206,7 +206,7 @@ function replayChecks(model) {
           return [scheme, miss - headline[scheme].miss];
         }));
         const missing = Object.keys(deltas).filter(scheme => deltas[scheme] === null);
-        const decision = term === "age" ? "kept by design · time without a token is a required input; held-out cost shown"
+        const decision = term === "age" ? "kept · time without a token required"
           : missing.length ? "assumption · " + missing.map(scheme =>
             `no ${headline[scheme].n ? "flagged " : ""}${scheme === "walk" ? "date" : "family"}-test peers`).join(" · ")
             : Object.values(deltas).every(delta => delta > 0) ? "kept · both splits" : "kept by design";

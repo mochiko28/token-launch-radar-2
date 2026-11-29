@@ -371,7 +371,7 @@ function readPage() {
     loadMs: performance.getEntriesByType("navigation")[0].domContentLoadedEventEnd,
     checks: read("#checks"), checksPass: document.querySelector("#checks")?.dataset.pass,
     integrity, integrityPass, integrityLines, title: read("h1"), count: read("#shown"), first: read("tbody tr th a"),
-    tokenLinks, laneHeadings, snapshotHeading: read(".kpi h2"), laneRule: read(".groups+small"), tokenRows, tokenSearch,
+    tokenLinks, laneHeadings, snapshotHeading: read(".kpi h2"), tokenRows, tokenSearch,
     tokenDetail: read("#token-reason"), tokenDetailVisible: visible("#token-reason"),
     activeFilters: [...document.querySelectorAll("#active-filters .chip")].map(node => node.textContent),
     reset: document.querySelector("#active-filters a")?.getAttribute("href"),
@@ -387,7 +387,7 @@ function readPage() {
     ageVisible: Boolean(graph), familyCoverage: read(".value-range+small+small"),
     pay: read(".pay"), payVisible: visible(".pay"),
     farms: read(".plans"), farmsVisible: visible(".plans"), farmBounds: document.querySelector(".plans")?.getBoundingClientRect().toJSON(),
-    farmHeading: read(".plans h2"), farmCaption: read(".plans > small"),
+    farmHeading: read(".plans h2"),
     farmLinks: [...document.querySelectorAll(".plans a")].map(a => a.getAttribute("href")),
     farmRanks: railCards.map(([line]) => line.split(" · ")[0]),
     farmActions: railCards.map(([line]) => line.split(" · ").slice(1).join(" · ")),
@@ -406,10 +406,10 @@ function readPage() {
     sourcesVisible: visible(".sources"),
     peersVisible: visible(".peers"), peersBounds: document.querySelector(".peers")?.getBoundingClientRect().toJSON(),
     heldOut: read(".misses"), likeness: read(".likeness"),
-    termHeading: read(".term-tests b"), termNote: read(".term-note"),
+    termHeading: read(".term-tests b"),
     termColumns: [...document.querySelectorAll(".term-tests thead th")].map(node => node.textContent),
     aucCard: read(".kpi:nth-child(3)"),
-    termsVisible: visible(".term-tests") && visible(".term-note")
+    termsVisible: visible(".term-tests")
       && document.querySelector(".term-tests table").getBoundingClientRect().right
         <= document.querySelector(".term-tests").getBoundingClientRect().right,
     kpiHeight: kpis?.getBoundingClientRect().height,
@@ -425,7 +425,7 @@ function readPage() {
     candidateHeading: read(".candidates h2"),
     candidateRows: [...document.querySelectorAll(".candidates tbody tr")]
       .map(tr => [...tr.cells].map(cell => cell.textContent.trim())),
-    termRows: [...document.querySelectorAll(".term")].map(row => [...row.cells].map(cell => cell.textContent)),
+    termRows: [...document.querySelectorAll(".term-tests tbody tr")].map(row => [...row.cells].map(cell => cell.textContent)),
     bandRows: [...document.querySelectorAll(".bands tr")]
       .map(tr => [...tr.cells].map(cell => cell.textContent.trim())),
     comparePass, compareVisible: visible("#compare"), compareSlugs: picked().map(input => input.value),
@@ -436,7 +436,6 @@ function readPage() {
     coverCounts: read(".kpi:last-child b"),
     coverHeading: read(".kpi:last-child h2"),
     expectedNetSort: document.querySelector("#sort-net")?.parentElement.ariaSort,
-    listingNote: read(".chain-note"),
     gridKey: read(".grid-key"), gridKeyVisible: visible(".grid-key"),
     stressRows: [...document.querySelectorAll(".stress tbody tr")].map(tr =>
       [...tr.cells].map(cell => cell.textContent.trim())),
@@ -605,13 +604,19 @@ async function shoot(output, destination) {
   const { exits: rawExits, trial: { gas }, chain, tx } = upshift.plan;
   const exits = rawExits.map(displayStep);
   const modelBySlug = new Map(rows.map(row => [row.slug, row]));
+  const { checkDays, weeklyMins: watchCheckMins } = assumptions.parameters;
+  const watchDate = new Date(snapshot.as_of);
+  watchDate.setUTCDate(watchDate.getUTCDate() + checkDays);
+  const watchDay = watchDate.toISOString().slice(0, 10);
+  const review = `Review ${watchDay} (snapshot + ${checkDays} d, weekly check).`;
   for (const { slug, chains, plan } of rows) {
     const { name } = plan.chain;
     const steps = boardBySlug.get(slug).farm_steps;
     const chainCount = new Set(chains).size;
     if (!chains.includes(name) || !steps[0].includes(`Plan route: ${name} (cheapest priced of ${chainCount} listed)`)
       || !steps.some(step => step.includes(`fund ${name},`)) || !steps.some(step => step.includes(`position opens on ${name}, exit`))
-      || JSON.stringify(steps) !== JSON.stringify(plan.steps.map(([, body, terms]) => body + " " + terms))) {
+      || JSON.stringify(steps) !== JSON.stringify(plan.steps.map(([, body, terms]) => body + " " + terms))
+      || steps[0].endsWith(review) !== !!plan.trigger) {
       throw new Error(`${slug}: checklist differs from priced chain ${name}.`);
     }
   }
@@ -634,10 +639,6 @@ async function shoot(output, destination) {
     const apr = Math.ceil((-net / (capital * horizon / assumptions.parameters.year) * 100) * 10) / 10;
     return [`Watch · needs ${apr.toFixed(1)}% APR`, aprBasis(p.trial), `${signedMoney(net)} at ${format(capital)}, ${horizon} d`];
   };
-  const watchDate = new Date(snapshot.as_of);
-  watchDate.setUTCDate(watchDate.getUTCDate() + Math.min(...assumptions.parameters.horizons));
-  const watchDay = watchDate.toISOString().slice(0, 10);
-  const watchCheckMins = assumptions.parameters.weeklyMins;
   const actionCounts = api.actionCounts(verdicts);
   const chance = value => `${(100 * value).toFixed(1)}%`;
   const threshold = (value, top = 1) => value == null || value > 1
@@ -723,10 +724,6 @@ async function shoot(output, destination) {
     const { deltas, decision } = paired[term];
     return [label, delta(deltas.walk), delta(deltas.family), decision];
   });
-  const ageDeltas = [paired.age.deltas.walk, paired.age.deltas.family];
-  const termNote = ageDeltas.every(n => n < 0)
-    ? `Rank uses all four; dropping age would improve held-out miss by ${ageDeltas.map(n => mult(-n)).join("/")} but ignore time without a token.`
-    : "Rank uses all four.";
   const work = mkdtempSync("/work/.tmp/rw-firefox-");
   try {
     let port;
@@ -743,7 +740,6 @@ async function shoot(output, destination) {
       recorded: ["Token recorded · no cap", "CoinGecko ID or symbol, no positive cap."],
       setAside: ["Set aside · products/exchanges", "Product/exchange category or name, no token evidence, off watchlist."]
     };
-    const laneRule = "First match: cap > 0 → trades, CoinGecko ID or symbol → recorded, product/exchange off watchlist → set aside, else ranked.";
     const reasonNames = {
       cap: "Positive market cap", id: "Token ID or symbol recorded", product: "Wrapped, staked or bridged product",
       exchange: "Exchange category or name", pre: "Pre-token", watch: "Watchlist exception"
@@ -759,7 +755,7 @@ async function shoot(output, destination) {
           || info.integrity[2] !== `✓ ${checkCount} self-checks pass`) {
           throw new Error(`${name}: integrity strip failed: ${info.integrity.join(" · ")}`);
         }
-        if (!info.gridKeyVisible || info.gridKey !== "Amber bar = value range · Tick = estimate · ◆ Watchlist") {
+        if (!info.gridKeyVisible || info.gridKey !== "Amber bar: range · Tick: estimate · ◆ Watchlist") {
           throw new Error(`${name}: the grid key is missing or out of view.`);
         }
       }
@@ -767,8 +763,8 @@ async function shoot(output, destination) {
         const links = Object.entries(lanes).map(([group, [label]]) => [`${counts[group]} ${label}`, `#tokens/${group}`]);
         if (name.startsWith("tokens-")) links.unshift([`All ${counts.total}`, "#tokens"]);
         if (JSON.stringify(info.tokenLinks) !== JSON.stringify(links)
-          || (name === "1-board.jpg" && (info.snapshotHeading !== `Snapshot ${counts.total}` || info.laneRule !== laneRule))) {
-          throw new Error(`${name}: lane links or Snapshot rule differ.`);
+          || (name === "1-board.jpg" && info.snapshotHeading !== `Snapshot ${counts.total}`)) {
+          throw new Error(`${name}: lane links or Snapshot heading differ.`);
         }
       }
       if (name.startsWith("tokens-")) {
@@ -838,12 +834,12 @@ async function shoot(output, destination) {
       }
       if (["1-board.jpg", "calibration"].includes(name) && (
         !Object.entries(scheme).every(([key, label]) => {
-          const { miss, flat, n } = headline[key];
+          const { miss, flat } = headline[key];
           const outcome = miss !== null && miss >= flat ? "Flat ratio ties or wins." : "";
-          return info.heldOut?.includes(`${label} · n=${n}${mult(miss)} / ${mult(flat)}${outcome}`);
+          return info.heldOut?.includes(`${label}${mult(miss)} / ${mult(flat)}${outcome}`);
         })
         || !info.coverageVisible || info.coverage !== coverage || info.nested !== "Form and weight chosen on training rows"
-        || info.termHeading !== termHeading || info.termNote !== termNote
+        || info.termHeading !== termHeading
         || JSON.stringify(info.termColumns) !== JSON.stringify(termColumns)
         || JSON.stringify(info.termRows) !== JSON.stringify(termRows))) {
         throw new Error(`${name}: calibration summary is incomplete.`);
@@ -852,7 +848,7 @@ async function shoot(output, destination) {
         if (info.rows.length !== board.length || info.completeRows < 10) {
           throw new Error(`The full board did not render with 10 complete rows in view (${info.completeRows}; row 10 ends at ${info.tenthRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
         }
-        if (!info.termsVisible) throw new Error("The four paired term results and note must fit inside the validation card.");
+        if (!info.termsVisible) throw new Error("The four paired term results must fit inside the validation card.");
         if (!info.coverageSingleLine) throw new Error("The held-out range coverage must fit on one line.");
         if (!info.snapshotLanesSingleLine) throw new Error("The Snapshot lane labels must each fit on one line.");
         if (!info.aucCard?.includes(`Token-status AUC${auc("loo")}Leave-one-out${auc("walk")}Walk-forward`)
@@ -880,10 +876,8 @@ async function shoot(output, destination) {
           [key, visibleRows.filter(({ plan }) => plan.verdict === key).length])));
         const best = visibleRows.filter(row => row.plan.capital)
           .sort((a, b) => b.plan.net - a.plan.net).slice(0, 5);
-        if (!info.farmsVisible || info.farmHeading !== `Top plans ${scopedCounts} in this view`
-          || info.farmCaption !== "Plans rank by expected net. Board ranks by implied value."
+        if (!info.farmsVisible || info.farmHeading !== `Top plans by expected net ${scopedCounts} in this view`
           || info.coverCounts !== actionCounts || info.coverHeading !== `First actions · all ${board.length}`
-          || info.listingNote !== "Plan route uses the cheapest priced listed chain."
           || info.farmLinks.length !== best.length || new Set(info.farmLinks).size !== best.length
           || info.farmRanks.join() !== best.map(({ rank }) => `value #${rank}`).join()
           || info.farmActions.join() !== best.map(({ plan }) => api.firstAction(plan)).join()
@@ -904,7 +898,7 @@ async function shoot(output, destination) {
         const row = modelBySlug.get(slug);
         const { name: protocol, plan, score, haircut, family } = row;
         const site = [row.website || row.url].find(value => /^https?:\/\/\S+$/i.test(value));
-        const venue = `Entry asset is ${plan.asset} · ${site ?? "venue URL not in snapshot · verify on the official site first ($0 committed)"}`;
+        const venue = `Entry asset is ${plan.asset} · ${site ?? "verify the official venue URL first ($0 committed)"}`;
         const rate = (100 * assumptions.parameters.riskFreeRate).toFixed(0);
         const hourly = assumptions.parameters.hourlyUsd;
         if (!info.decisionVisible || !info.quotePass || info.quotes.length !== 10 || info.route !== plan.route
@@ -917,17 +911,16 @@ async function shoot(output, destination) {
         if (plan.trigger) {
           const [minimum, basis] = watchTerms(plan);
           if (!info.steps[1].includes(`≥ ${minimum.replace("Watch · needs ", "")}`)
-            || !info.steps[1].includes(`(${basis})`)) {
-            throw new Error(`${name}: checklist APR threshold differs from the priced trial.`);
+            || !info.steps[1].includes(`(${basis})`) || !info.steps[0].endsWith(review)) {
+            throw new Error(`${name}: checklist threshold or review date differs from the board.`);
           }
         }
         const payoff = `Farm payoff cap ${compact(plan.grossCap)} · Issuer factor ${haircut}`;
         const listingAge = row.ageDays == null ? "median age" : `${Math.round(row.ageDays).toLocaleString("en-US")} d listed`;
-        const statusBasis = `${api.forms[value.form]} · The odds model uses TVL and listing age (${listingAge}) for token-likeness.`;
+        const statusBasis = `${api.forms[value.form]} · Token-likeness uses TVL and listing age (${listingAge}).`;
         if (!showsValue(info.equation, score, info.amount, row) || !info.sourcesVisible || !info.equationVisible
-          || info.sources[0] !== "Ranked value rounds to dollars (min $1)."
-          || info.sources[1] !== statusBasis
-          || info.sources[2] !== `Status = 1 − ${value.weight} × (1 − token-likeness).`
+          || info.sources[0] !== statusBasis
+          || info.sources[1] !== `Status = 1 − ${value.weight} × (1 − token-likeness).`
           || ![payoff, "7-day growth", "Calibration →"].every(label => info.sources.some(line => line.includes(label)))) {
           throw new Error(`${name}: value equation or held-out evidence is incomplete.`);
         }
@@ -1001,7 +994,7 @@ async function shoot(output, destination) {
       if (name === "calibration") {
         if (!info.likeness?.includes(likenessTest)) throw new Error("Missing token-screen ranking accuracy.");
         if (JSON.stringify(info.candidateRows) !== JSON.stringify(candidateRows)
-          || info.candidateHeading !== "Reference scores on outer folds") {
+          || info.candidateHeading !== "Outer-fold scores") {
           throw new Error("Reference candidate rows differ from the outer tests.");
         }
         if (JSON.stringify(ranges.coverage[50]) !== JSON.stringify(middleCoverage)
@@ -1017,7 +1010,6 @@ async function shoot(output, destination) {
         for (const row of info.candidateRows) console.log(`  ${row.join(" | ")}`);
         console.log(info.termHeading);
         for (const row of [info.termColumns, ...info.termRows]) console.log(`  ${row.join(" | ")}`);
-        console.log(info.termNote);
         console.log("Held-out range coverage:");
         for (const row of info.bandRows) console.log(`  ${row.join(" | ")}`);
       }

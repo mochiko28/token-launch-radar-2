@@ -47,7 +47,7 @@ const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel
 	["Min TVL","tvl",["",1e7,5e7,1e8,5e8].map(String),"Any TVL"],
 	["Issuer","flag",["","flagged","clear"],"Any issuer","Flagged","No flags"]
 ]
-const ariaSort=({dir})=>dir+"ending",base={q:"",sort:"rank",...object(filters.map(([,k,[v]])=>[k,v]))},
+const ariaSort=dir=>dir+"ending",base={q:"",sort:"rank",...object(filters.map(([,k,[v]])=>[k,v]))},
 	bySlug=new Map(ranked.map(p=>[p.slug,p])),hashParts=({hash})=>hash.slice(1).split("?")
 function readURL(){
 	const [path,query]=hashParts(location),[route,slug]=path.split("/"),qs=new URLSearchParams(query),
@@ -78,10 +78,9 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	days=({ageDays:n})=>n==null?dash:integer(n),
 	rowName=({category,family})=>esc(category||family),
 	watch=({trial})=>watchText(trial,short).join("<br>"),
-	watchDate=new Date(Date.parse(snap.as_of)+min(...rules.horizons)*DAY).toJSON().slice(0,10),
 	watchRow=({trial,trigger})=>{
 		const [,basis,ticket]=watchText(trial,short)
-		return ticket+small(basis)+small(`Next: check ≥${aprLabel(trigger.apr)} by ${watchDate} · ${weeklyMins} min`)
+		return ticket+small(basis)+small(watchNext(trigger))
 	},
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
 	missTitle="Median miss · full model vs flat",
@@ -90,22 +89,19 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 
 const table=(head,body,attrs)=>`<table${attrs}><thead><tr>${head}<tbody>${body}</table>`,
 	th=labels=>"<th>"+labels.join("<th>"),
-	factRow=([label,...cells],attrs="")=>`<tr${attrs}><th scope=row>${label}<td>${cells.join("<td>")}`
+	factRow=([label,...cells])=>`<tr><th scope=row>${label}<td>${cells.join("<td>")}`
 const misses=`<p class=nested>Form and weight chosen on training rows
 <div class="stats misses">${html(pairs(testNames),([k,lbl])=>{
-		const {miss,flat,n}=report[k]
-		return`<div><span>${lbl} · n=${n}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!==null&&miss>=flat?small("Flat ratio ties or wins."):""}</div>`
+		const {miss,flat}=report[k]
+		return`<div><span>${lbl}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!==null&&miss>=flat?small("Flat ratio ties or wins."):""}</div>`
 	})}</div>`,
 	coverageLine=`<p class=coverage>${rangeCoverage}`,
 	delta=n=>n>0?"+"+mult(n):signed(mult(n)),
-	ageDeltas=vals(paired.age.deltas),
-	termNote=`<p class=term-note>Rank uses all four${ageDeltas.every(n=>n<0)?
-		"; dropping age would improve held-out miss by "+ageDeltas.map(n=>mult(-n)).join("/")+" but ignore time without a token.":"."}`,
 	termTable=`<div class=term-tests><b>Δ when dropped (+ = worse)</b>
 ${table(th(["Term",`Date (n=${report.walk.n})`,`Family (n=${report.family.n})`,"Decision"]),
 	html(pairs(termNames),([term,label])=>{
 		const {deltas,decision}=paired[term]
-		return factRow([label,...modes.map(k=>delta(deltas[k])),decision]," class=term")
+		return factRow([label,...modes.map(k=>delta(deltas[k])),decision])
 	}),' aria-label="Paired held-out tests"')}</div>`,
 	laneLinks=(st,sep)=>html(pairs(lanes),([k,[lbl]])=>
 	anchor("tokens",st,`<b>${counts[k]}</b> ${lbl}`,
@@ -113,11 +109,10 @@ ${table(th(["Term",`Date (n=${report.walk.n})`,`Family (n=${report.family.n})`,"
 	search=({q})=>`<label>Search<input id=search type=search value="${esc(q)}" autocomplete=off></label>`,
 	matches=(p,q)=>`${p.name} ${p.slug}`.toLowerCase().includes(q.trim().toLowerCase())
 const kpis=st=>`<section class=kpis>
-${card(`Snapshot <strong>${total}</strong>`,`<div class=groups id=token-groups></div>
-<small>First match: cap > 0 → trades, CoinGecko ID or symbol → recorded, product/exchange off watchlist → set aside, else ranked.</small>`)}
-${card(missTitle,`<div class=validation><div>${misses}${calLink(st)}</div>${termTable}${termNote}${coverageLine}</div>`)}
+${card(`Snapshot <strong>${total}</strong>`,"<div class=groups id=token-groups></div>")}
+${card(missTitle,`<div class=validation><div>${misses}${calLink(st)}</div>${termTable}${coverageLine}</div>`)}
 ${card("Token-status AUC",`<div class=stats>${html([["loo","Leave-one-out"],["walk",testNames.walk]],([k,lbl])=>
-	`<div><strong>${auc(k)}</strong><span>${lbl}</span></div>`)}</div><p>${aucBasis}. TVL and listing age.`)}
+	`<div><strong>${auc(k)}</strong><span>${lbl}</span></div>`)}</div><p>${aucBasis}.`)}
 ${card(`First actions · all ${counts.ranked}`,`<b>${actions}</b><p>Watchlist floor ${short(snap.floor_usd)}`)}</section>`
 const option=(v,lbl,selected)=>`<option value="${esc(v)}"${selected?" selected":""}>${esc(lbl)}`,
 	select=(lbl,k,opts)=>`<label>${lbl}<select name=${k}>${opts}</select></label>`,
@@ -125,23 +120,21 @@ const option=(v,lbl,selected)=>`<option value="${esc(v)}"${selected?" selected":
 	filter=([lbl,k,opts,...names],st)=>select(lbl,k,html(opts,(v,i)=>option(v,optName(k,v,names[i]),v===st[k])))
 function plans(st,rows){
 	const best=rows.filter(p=>p.plan.capital).sort((a,b)=>b.plan.net-a.plan.net).slice(0,5)
-	return inset("Top plans "+small(tallyOf(byGrade(plansOf(rows)))+" in this view"),
-		small("Plans rank by expected net. Board ranks by implied value.")+(html(best,p=>{
+	return inset("Top plans by expected net "+small(tallyOf(byGrade(plansOf(rows)))+" in this view"),
+		html(best,p=>{
 			const f=p.plan
 			return`<div><b class=pos>${net(f)} net</b>${rowLink(p,st)}
 ${html([`value #${p.rank} · ${firstAction(f)}`,esc(f.route),handsOn(f),money(f.cost)+" total cost"],small)}</div>`
 		})
-		||"<p>No funded plans.")," plans")
+		||"<p>No funded plans."," plans")
 }
 const listing=(st,head,opts="",aside="")=>`<section class=panel><div class=bar>${head}<small id=shown role=status></small></div>
 <div class=filters>${search(st)}${opts}</div>${aside}<div id=results></div></section>`,
 	rankPage=st=>`${intro("Pre-token rankings","30–365 d farms")}
 <div class=integrity role=group aria-label=Checks></div>
 ${kpis(st)}
-<div class=board>${listing(st,`<h2>Protocols</h2><small class=grid-key>Amber bar = value range · Tick = estimate · <b class=watch>◆</b> Watchlist</small><small id=compare-count role=status></small>`,`
-${html(filters,f=>filter(f,st))}
-<small class=chain-note>Plan route uses the cheapest priced listed chain.</small>`,`
-<div id=active-filters></div><div id=compare></div>`)}<aside class=rail id=plans></aside></div>`
+<div class=board>${listing(st,`<h2>Protocols</h2><small class=grid-key>Amber bar: range · Tick: estimate · <b class=watch>◆</b> Watchlist</small><small id=compare-count role=status></small>`,
+	html(filters,f=>filter(f,st)),"<div id=active-filters></div><div id=compare></div>")}<aside class=rail id=plans></aside></div>`
 function filtered({scope,family,chain,verdict,flag,tvl,q,sort,dir}){
 	const field=cols[sort][1],read=typeof field==="string"?p=>p[field]:field,sign=dir==="asc"?1:-1
 	return ranked.filter(p=>matches(p,q)
@@ -185,7 +178,7 @@ function rowCheck(rows,st){
 		return slug===r?.slug&&exported(n,slug,value.firstElementChild.textContent,text(".badge",tr),short)
 			&&odds.textContent===pct(board[n-1].token_odds,1)
 			&&(p.trial?cell.innerHTML===watchRow(p):text("b",cell)===net(p))
-	})&&$(`#sort-${st.sort}`)?.parentNode.ariaSort===ariaSort(st)
+	})&&$(`#sort-${st.sort}`)?.parentNode.ariaSort===ariaSort(st.dir)
 	put(".integrity",html([
 		[total?pass:null,!total?"No rows to verify":pass?`${total}/${total} ranks and values match board.json`:rowFailure],
 		[hashOk&&covered===watchN,`${covered}/${watchN} watchlist rows exported`],
@@ -206,7 +199,7 @@ ${anchor("board",{...base,sort,dir,picked},"Reset filters"," class=btn")}`:"")
 	const heads=html(pairs(cols),([k,[lbl]])=>{
 		const active=k===sort,nextDir=active?(dir==="asc"?"desc":"asc"):order(k)
 		if(k==="rank"&&chips.length) lbl=`Rank (of ${counts.ranked})`
-		return`<th${active?" aria-sort="+ariaSort(st):""}>
+		return`<th${active?" aria-sort="+ariaSort(dir):""}>
 ${anchor("board",{...st,sort:k,dir:nextDir},lbl+(active?` <span aria-hidden=true>${nextDir==="desc"?"↑":"↓"}</span>`:"")," id=sort-"+k)}`
 	})
 	put("#results",rows.length?scroll("ranks",heads,html(rows,r=>rankRow(r,st))," role=region aria-label=Rankings"):empty)
@@ -216,7 +209,7 @@ ${anchor("board",{...st,sort:k,dir:nextDir},lbl+(active?` <span aria-hidden=true
 }
 
 const scroll=(kind,head,body,attrs="")=>`<div class=scroll tabindex=0${attrs}>${table(head,body," class="+kind)}</div>`,
-	facts=(heads,rows)=>scroll("facts",th(heads),html(rows,row=>factRow(row))),
+	facts=(heads,rows)=>scroll("facts",th(heads),html(rows,factRow)),
 	pick=({slug,name})=>`<input type=checkbox name=compare value="${esc(slug)}" aria-label="Compare ${esc(name)}">`
 function compare(st){
 	const {picked}=st,rows=picked.map(slug=>bySlug.get(slug)),n=rows.length
@@ -233,8 +226,7 @@ function compare(st){
 		box.disabled=n===3&&!box.checked
 	}
 }
-const sources=(r,st)=>`<div class=sources><p>Ranked value rounds to dollars (min $1).
-<p>${forms[form]} · The odds model uses TVL and listing age (${r.ageDays==null?"median age":days(r)+" d listed"}) for token-likeness.
+const sources=(r,st)=>`<div class=sources><p>${forms[form]} · Token-likeness uses TVL and listing age (${r.ageDays==null?"median age":days(r)+" d listed"}).
 <p>Status = 1 − ${weight} × (1 − token-likeness).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}
 <p>Farm payoff cap ${short(r.plan.grossCap)} · Issuer factor ${r.haircut} (${html(r.flags,esc," · ")||"no flags"})
@@ -299,7 +291,7 @@ function detail(st,r){
 	if(!r) return back+intro("Unavailable")
 	const {plan:fp,ranges,edgePlans:edges,family,score,watchlist}=r,site=venueFor(r),
 		venue=`<span> Entry asset is ${esc(fp.asset)} · ${/^https?:\/\/\S+$/i.test(site)?`<a href="${esc(site)}"><u>${esc(site)}</u></a>`:
-			"venue URL not in snapshot · verify on the official site first ($0 committed)"}</span>`,
+			"verify the official venue URL first ($0 committed)"}</span>`,
 		kind=families[family]?family:"Other",{hits=0,n=0}=families[kind]??{},
 		tokenLine=r.reason==="watch"?`watchlist exception — kept despite ${r.nameRule||r.category}`:
 			`no CoinGecko ID, token symbol or ${r.mcap_usd==null?"":"positive "}market cap in the snapshot`,
@@ -338,8 +330,8 @@ function calibration(){
 		}))]))
 	return`${intro("Trading-token calibration")}
 ${inset(missTitle,misses+coverageLine)}
-${inset("Reference scores on outer folds",scores," candidates")}
-${inset("Paired tests · change in median miss when dropped",termTable+termNote)}
+${inset("Outer-fold scores",scores," candidates")}
+${inset("Paired held-out tests",termTable)}
 ${inset("Held-out range coverage",bandTable," bands")}
 ${inset(oddsLabel,`<p class=likeness>${aucBasis}. Walk-forward AUC ${auc("walk")}. ${timing}`)}`
 }

@@ -76,8 +76,8 @@ ZIGChain|ZIG`),
 		oddsRidge:1,capWarmup:25,oddsWarmup:60,
 		hourlyUsd:20,depositorShare:.05,tvlShare:.2,
 		tickets:[1000,2500,5000,10000,25000,50000],farmRatio:2,
-		stressCost:2,stressShare:.5,weeklyMins:2,routeMins:6,verifyMinutes:8,
-		exitTvlShare:.75,exitMins:10,exitQ:.1,reviewIn:14,
+		stressCost:2,stressShare:.5,checkDays:7,weeklyMins:2,routeMins:6,verifyMinutes:8,
+		exitTvlShare:.75,exitMins:10,exitQ:.1,
 		horizons:[30,90,180,365],riskFreeRate:.04,testUsd:80,testMinutes:6,
 		claimMins:8,claimTx:2,
 		peerCount:3,categoryGap:1,familyGap:.45
@@ -137,7 +137,7 @@ const hasCap=p=>p.mcap_usd>0,hasToken=p=>hasCap(p)||!!(p.gecko_id||p.symbol),
 		`Break-even ${n>top?"↑ ":""}${chance(n)}`,
 	needs=(n,q)=>(n==null||n>1?"unreachable at ":`needs ${chance(n)} vs `)+chance(q),
 	wage=min=>min*hourlyUsd/60,
-	weeks=days=>floor(days/7),
+	reviewDate=asOf=>new Date(Date.parse(asOf)+rules.checkDays*DAY).toISOString().slice(0,10),
 	checks=checks=>pairs(checks).map(([name,pass])=>({name,pass:!!pass}))
 function quant(ns,q=.5){
 	if(!ns.length) return null
@@ -330,7 +330,7 @@ function pairedTerms(tests,headline){
 				?missOf(rowsOf(folds),term)-miss:null
 		})
 		const unavailable=modes.filter(k=>deltas[k]===null),decision=term==="age"?
-			"kept by design · time without a token is a required input; held-out cost shown":
+			"kept · time without a token required":
 			unavailable.length?"assumption · "+unavailable.map(k=>"no "+(headline[k].n?"flagged ":"")+splitName(k)+"-test peers").join(" · "):
 			modes.every(k=>deltas[k]>0)?"kept · both splits":"kept by design"
 		return{deltas,decision}
@@ -441,7 +441,7 @@ function priceFarm(fp,cap,{horizon:h=fp.horizon,quote=fp.quote,cost=1,share=1,
 	q=fp.chances[h],apr=0}={}){
 	const {entryGas,exitGas,slippage,delay,lockup}=quote,
 		{prepMins,exitMins,chain:{bridge,gas:txGas}}=fp,
-		checkMins=weeks(h)*weeklyMins,mins=prepMins+exitMins+checkMins,
+		checkMins=floor(h/rules.checkDays)*weeklyMins,mins=prepMins+exitMins+checkMins,
 		hold=max(h,lockup)+delay,
 		costs={
 			gas:(fp.probeGas+entryGas+exitGas)*cost,
@@ -494,7 +494,9 @@ const fee=(mins,fees=0)=>`${usd(wage(mins)+fees)} · ${mins} min`,
 	watchText=(p,format=whole)=>[`Watch · needs ${aprLabel(cashApr(p))}`,aprBasis(p),`${netUsd(p.net)} at ${format(p.capital)}, ${p.horizon} d`],
 	actionTerms=p=>p.trial?watchText(p.trial).join(" · "):
 		`${firstAction(p)} · expected net ${netUsd(p.net)}`
-const venueFor=p=>p.website||p.url
+const watchNext=trigger=>trigger?
+	`Next: check ≥${aprLabel(trigger.apr)} by ${trigger.review} · ${weeklyMins} min`:"",
+	venueFor=p=>p.website||p.url
 function farmPlan(p,review,curve,exitCut){
 	const {name:protocol,category:cat,family,tvl_usd:tvl}=p,[actions,bps,entryMin,...cols]=methods[family],
 		[verb,entry,monitor]=cat?.endsWith("Bridge")?plays.Bridge:hasOwn(plays,cat)?plays[cat]:cols,
@@ -512,7 +514,7 @@ function farmPlan(p,review,curve,exitCut){
 			prepMins:verify+prep+entryMin,exitMins,flagged:!!p.flags.length},
 		result=chooseFarm(fp),price=priced(result),
 		{capital:cap,horizon:h}=price,apr=result.trial?cashApr(price):null,
-		trigger=apr===null?null:{apr,rule:`the venue quotes ≥ ${aprLabel(apr)} in cash rewards on ${ticket(cap)} for ${h} d (${aprBasis(price)})`},
+		trigger=apr===null?null:{apr,review,rule:`the venue quotes ≥ ${aprLabel(apr)} in cash rewards on ${ticket(cap)} for ${h} d (${aprBasis(price)})`},
 		route=`Plan route: ${name} (cheapest priced of ${chains.length} listed)`,
 		gate=trigger?"If entry trigger is met":"If eligible",
 		exits=[
@@ -523,7 +525,7 @@ function farmPlan(p,review,curve,exitCut){
 	if(exitCut!=null) exits.push(`7d TVL growth < ${exitCut.toFixed(2)}% (${cat}, bottom 10% cutoff) two weeks running`)
 	const steps=[
 		["First action",`${actionTerms(result)}. ${route}.`,
-			trigger?`${fee(0)} to wait. Review ${review}.`:`${costLine(price)} · ${timeLine(price)}`],
+			trigger?`${fee(0)} to wait. Review ${review} (snapshot + ${rules.checkDays} d, weekly check).`:`${costLine(price)} · ${timeLine(price)}`],
 		["Verify",`${trigger?gate+", confirm":"Confirm"} ${protocol} venue, reward rules, assets, KYC, caps and withdrawals. Wait if unverified or ineligible.${site?" "+site:""}`,fee(verify)],
 		["Rehearse",`${gate} and venue is verified, fund ${name}, put in ${ticket(testUsd)} and withdraw it. Stop on failure or delay.`,
 			`${fee(prep,probeFees)} + ${2*bridgeMins} min funding wait`],
@@ -610,10 +612,12 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 				&&close(noToken,-loss)&&close(tokenNet,payoff-loss)
 				&&(payoff<=0?pStar===null:close(pStar,loss/payoff))
 		}),
-		"one first action":plans.every((p,i)=>{
-			const next=chooseFarm(p)
+		"first actions and review dates":plans.every((p,i)=>{
+			const next=chooseFarm(p),date=watchNext(p.trigger).match(/ by (\S+) /)?.[1],
+				review=p.steps[0][2].match(/Review (\S+) /)?.[1]
 			return ["verdict","capital","horizon","net"].every(k=>p[k]===next[k])
 				&&rows[i].farm_steps[0].startsWith(actionTerms(p)+".")
+				&&date===review&&date===(next.trial?reviewDate(snap.as_of):undefined)
 		}),
 		"action counts":same(verdicts,byGrade(plans))&&sum(vals(verdicts))===rs.length,
 		"expected net identity":prices.every(({q,tokenNet,noToken,net})=>close(net,q*tokenNet+(1-q)*noToken)),
@@ -627,7 +631,7 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 function buildModel(snap){
 	const all=prepare(snap),groups=groupBy(all,laneOf),pts=peers(groups.traded??[]),
 		cats=Map.groupBy(all,p=>p.category),
-		review=new Date(Date.parse(snap.as_of)+rules.reviewIn*DAY).toISOString().slice(0,10)
+		review=reviewDate(snap.as_of)
 	if(pts.length<3) throw new Error("Need 3 screened caps.")
 	const value=testValue(pts,all),{fit,weight,ranges:{bounds}}=value,
 		oddsPts=all.filter(screened),
