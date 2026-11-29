@@ -48,12 +48,12 @@ small{color:#4f5e66}
 }
 .kpi table{
 	font-size:.75rem;white-space:nowrap;
-	th,td{padding:1px 2px}
+	th,td{padding:0 2px}
 	:is(td,th+th){text-align:right}
 }
 .term-tests tr>:nth-child(2){text-align:left}
 .odds-tests td:nth-child(4){font-weight:700}
-.kpi p{margin:2px 0}
+.kpi p{margin:1px 0}
 .kpi h2,.filters label,.kicker{text-transform:uppercase}
 #token-groups a,.sources a,.steps a,a:hover{text-decoration:underline}
 .board,.detail{gap:1rem;align-items:start}
@@ -141,7 +141,12 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .facts{td,th{padding:7px}}
 dialog{margin:0 0 0 auto;height:100%;max-height:none;width:min(640px,100%)}
 .dialog-top,#results thead{position:sticky;top:0;z-index:1}
-@media(max-width:1320px){.board{grid:auto/1fr}#compare:not(:empty){margin-bottom:1rem}}
+@media(max-width:1320px){
+	.board{grid:auto/1fr}
+	.kpi:has(.term-tests){padding-inline:6px}
+	.kpi .term-tests :is(th,td){padding-inline:1px}
+	#compare:not(:empty){margin-bottom:1rem}
+}
 @media(max-width:1080px){.kpis{grid:auto/1fr 1fr}}
 @media(max-width:780px){
 	.mast{flex-wrap:wrap;gap:5px 12px}

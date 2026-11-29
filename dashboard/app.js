@@ -103,8 +103,8 @@ const table=(head,body,attrs="")=>`<table${attrs}><thead><tr>${head}<tbody>${bod
 <div class=misses>${html(pairs(report),([k,{miss,flat}])=>
 	`<div><span>${testNames[k]}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!=null&&miss>=flat?small("Flat ratio matches or wins."):""}</div>`)}</div>`,
 	termGroup=terms=>table(th(["Term","Role","Date Δ","Family Δ"]),html(terms,term=>{
-		const {with:a,without:b,decision}=comparisons[term]
-		return factRow([termNames[term],decision,...modes.map(k=>delta(a[k].miss,b[k].miss)+"×")])
+		const {with:a,without:b,decision,control}=comparisons[term]
+		return factRow([termNames[term],control?"control · "+decision:decision,...modes.map(k=>delta(a[k].miss,b[k].miss)+"×")])
 	})," class=term-tests"),
 	laneLinks=(st,sep)=>html(pairs(lanes),([k,[lbl]])=>
 	anchor("tokens",st,`<b>${counts[k]}</b> ${lbl}`,st.slug===k?" aria-current=page":"",k),sep),
@@ -284,7 +284,21 @@ ${pStar!=null&&pStar<=top/100?`<path d="M2 ${y(pStar)}H298"/>`:""}
 </div><div><span>1 d</span><span>${integer(end)} d</span></div>
 <figcaption><b class=projection>${oddsTitle(90)} if tokenless · ${pct(r.plan.chances[90],1)} · not back-tested</b><br>${timing}</figcaption>`
 }
-const list=(items,attrs="")=>`<ul${attrs}>${html(items,s=>"<li>"+esc(s))}</ul>`,
+function valueMoves(r){
+	const moves=[["TVL","tvl_usd"],["growth","change_7d"],["age","ageDays"]].map(([label,key])=>{
+		const median=quant(r.peers.map(p=>p[key]).filter(finite))
+		if(median==null) return [label,null]
+		const p={...r,[key]:median}
+		Object.assign(p,valueInputs(p))
+		const value=score(capFor(capFit,p),ageMul(oddsAt(curve,p),weight))
+		return [label,value/r.score-1]
+	}).sort((a,b)=>(b[1]==null?-1:abs(b[1]))-(a[1]==null?-1:abs(a[1])))
+	return `<p class=moves>Moves the value at peer median: ${html(moves,([label,change],i)=>{
+		const n=round(100*change),line=label+" "+(change==null?dash:(n?sign(n):"")+abs(n)+"%")
+		return i?line:`<b>${line}</b>`
+	}," · ")}`
+}
+const list=items=>`<ul>${html(items,s=>"<li>"+esc(s))}</ul>`,
 	tree=(p,{steps,trigger,asset,site}=p)=>`<ol class=steps>${html(steps,([lbl,body,terms],i)=>
 	`<li><div><h3>${lbl}</h3><p>${esc(signed(body))}${!i?`<span> Entry asset is ${esc(asset)}</span>`:lbl==="Verify"&&site?` <a href="${esc(site)}">${esc(site)}</a>`:""}</div><small>${esc(signed(!i&&trigger?watchNext(p):terms))}</small>`)}</ol>`
 function detail(st,r){
@@ -311,6 +325,7 @@ ${inset("Implied token value",`<div class=amount>${whole(score)}</div>
 ${small(rangeCoverage)}
 ${small(`${kind}: ${hits}/${n} wide family hits`)}
 ${equation(r)}
+${valueMoves(r)}
 <div class=sources><p>${forms[form]} · ${r.ageDays==null?"Median age":days(r)+" tokenless d"}
 <p>Odds factor = 1 − ${weight} × (1 − ${pct(r.tokenOdds,1)} token odds at ${oddsAge(r)}).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}

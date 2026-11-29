@@ -473,6 +473,7 @@ function readPage() {
     planVisible: visible(".steps"),
     quoteVisible: visible(form?.closest("section")), quotePass, quotes,
     equation: read(".valuation .equation"), equationVisible: visible(".valuation .equation"), amount: read(".amount"),
+    moves: read(".moves"), biggestMove: read(".moves b"), movesVisible: visible(".moves"),
     sources: [...document.querySelectorAll(".sources p")].map(node => node.textContent.trim()),
     sourcesVisible: visible(".sources"),
     peersVisible: visible(peers), peersBounds: peers?.getBoundingClientRect().toJSON(),
@@ -895,13 +896,13 @@ async function shoot(output, destination) {
     label, ...comparisons.map(test => mult(candidates[key][test]))
   ]);
   const termLines = Object.entries(api.termNames).map(([term, label]) => {
-    const { with: included, without, decision } = odds.comparisons[term];
+    const { with: included, without, decision, control } = odds.comparisons[term];
     const date = delta(included.walk.miss, without.walk.miss);
     const family = delta(included.family.miss, without.family.miss);
-    return [label, decision, `${date}×`, `${family}×`];
+    return [label, control ? `control · ${decision}` : decision, `${date}×`, `${family}×`];
   });
   const termHead = ["Term", "Role", "Date Δ", "Family Δ"];
-  const termTables = [[termHead, ...termLines.slice(0, 5)], [termHead, ...termLines.slice(5)]];
+  const termTables = [[termHead, ...termLines.slice(0, 6)], [termHead, ...termLines.slice(6)]];
   const work = mkdtempSync("/work/.tmp/rw-firefox-");
   try {
     let port;
@@ -1163,6 +1164,23 @@ async function shoot(output, destination) {
           || ![payoff, "7-day growth", "Calibration →"].every(label => info.sources.some(line => line.includes(label)))) {
           throw new Error(`${name}: value equation or held-out evidence is incomplete.`);
         }
+        const moves = [["TVL", "tvl_usd"], ["growth", "change_7d"], ["age", "ageDays"]].map(([label, key]) => {
+          const values = row.peers.map(peer => peer[key]).filter(Number.isFinite).sort((a, b) => a - b);
+          if (!values.length) return { line: `${label} —`, impact: -1 };
+          const middle = (values.length - 1) / 2;
+          const median = (values[Math.floor(middle)] + values[Math.ceil(middle)]) / 2;
+          const peer = { ...row, [key]: median };
+          peer.growth = Math.min(api.rules.clip[1], Math.max(api.rules.clip[0], peer.change_7d ?? 0));
+          peer.rawSize = Math.log(peer.tvl_usd / api.rules.refTvl);
+          peer.size = Math.log(peer.tvl_usd * (1 + peer.growth / 100) / api.rules.refTvl);
+          const logCap = api.capX(value.fit, peer).reduce((total, x, i) => total + x * value.fit.coefs[i], 0);
+          const oddsFactor = 1 - value.weight * (1 - api.oddsAt(odds.fit, peer));
+          const change = Math.max(1, Math.round(Math.exp(logCap) * oddsFactor)) / score - 1;
+          const percent = Math.round(change * 100);
+          return { line: `${label} ${percent < 0 ? "−" : percent > 0 ? "+" : ""}${Math.abs(percent)}%`, impact: Math.abs(change) };
+        }).sort((a, b) => b.impact - a.impact).map(move => move.line);
+        if (!info.movesVisible || info.moves !== `Moves the value at peer median: ${moves.join(" · ")}`
+          || info.biggestMove !== moves[0]) throw new Error(`${name}: incorrect peer-median value moves.`);
         const key = foldCoverage.family[family] ? family : "Other";
         const { hits, n } = foldCoverage.family[key] ?? { hits: 0, n: 0 };
         if (info.familyCoverage !== `${key}: ${hits}/${n} wide family hits`) {
@@ -1324,7 +1342,7 @@ async function shoot(output, destination) {
       console.log(`${name} · ${dimensions.join("×")} · ${bytes.length} bytes · ${encoder} · ${info.checks}\n  ${content}`);
       if (name === "1-board.jpg") for (const row of info.termTables.flat()) console.log(row.join(" | "));
       if (name === "1-board.jpg") console.log(`  ${info.oddsCard}\n  ${info.farmCaption}\n  ${info.completeRows} complete rows in view · DOM ready in ${info.loadMs} ms · ${info.nested}\n  ${info.firstRowText.join(" | ")}\n  ${info.rows[0][3]}`);
-      if (name === "2-detail.jpg") console.log(`  ${info.steps.at(-1)}\n  ${info.farmFloor}`);
+      if (name === "2-detail.jpg") console.log(`  ${info.steps.at(-1)}\n  ${info.farmFloor}\n  ${info.moves}`);
       if (name === "3-filtered.jpg") console.log(`  ${info.completeRows} complete rows in view`);
       if (name === "upshift") console.log(`  ${info.tokenDetail}\n  ${info.equation}\n  ${info.gas}\n  ${exits.join("\n  ")}`);
       if (info.valueRange) console.log(`  ${[info.valueRange, info.familyCoverage, info.edgePlans].filter(Boolean).join(" · ")}

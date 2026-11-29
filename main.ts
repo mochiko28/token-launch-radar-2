@@ -68,6 +68,23 @@ function compactDashboard(dir: string) {
     displayCost: "$dc", displayNet: "$dn", displayOdds: "$do", breakEvenOdds: "$bo",
     watchApr: "$wa", costParts: "$cp", cheapestTest: "$ct",
     hourlyUsd: "$hu", watchNext: "$wn", planLine: "$pl", targets: "$tg",
+    oddsPlacebo: "$op", ageDays: "$ad", launchCap: "$lc", detailRange: "$dr",
+    valueAge: "$va", rankCount: "$rn", familyKey: "$fk", exitTvlShare: "$es",
+    rawSize: "$rs", tokenOddsTitle: "$ot", stressIds: "$si", claimMins: "$cj",
+    farmRatio: "$fr", reviewLine: "$rl", compactUsd: "$cu", stepFee: "$sf",
+    chooseFarm: "$cf", weeklyMins: "$wm", baseYieldFor: "$bf", stressCounts: "$sc",
+    rangeSummary: "$ry", bySlug: "$bs", tvlBrier: "$tb", netTitle: "$nt",
+    planSmall: "$ps", oddsTitle: "$ht", testNames: "$tn", excludedCap: "$ec",
+    hashParts: "$hp", topFarm: "$tf", chainQuotes: "$cq", tokenGroups: "$tk",
+    oddsTerms: "$om", testFolds: "$ts", netUsd: "$nu", oddsIndex: "$oi",
+    checkDays: "$cd", refTvl: "$tv", chooseForm: "$fo", verifyCost: "$vc",
+    compareURL: "$cl", isFarm: "$if", liquidFlag: "$lf", rowFailure: "$ff",
+    reviewDate: "$rd", chanceAt: "$ca", verifyMinutes: "$vm", plansOf: "$po",
+    maxCost: "$mc", formKeys: "$fs", testUsd: "$tu", tvlShare: "$vs",
+    entryMin: "$ei", readURL: "$ru", nameRule: "$nr",
+    allFolds: "$af", byFamily: "$fy", tokenKey: "$ky", cashApr: "$ap",
+    rowLink: "$lk", bandClass: "$bc", watchCovered: "$wc", oddsAt: "$oa",
+    oddsShape: "$os", termGroup: "$gr", valueInputs: "$vi",
   };
   const browserIdentifiers = new RegExp(`\\b(${Object.keys(browserNames).join("|")})\\b`, "g");
   // Keep statement boundaries and the unindented template data intact.

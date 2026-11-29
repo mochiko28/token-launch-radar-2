@@ -121,17 +121,19 @@ function quant(ns,q=.5){
 const liquidFlag="Liquid staking/restaking",issuers=rs=>new Set(rs.filter(hasToken).map(firstWord)),
 	flagsFor=(p,words)=>[words.has(firstWord(p))&&"Recorded issuer match",
 		liquid.includes(p.category)&&liquidFlag,version.test(p.name)&&"Versioned name"].filter(Boolean),
-	growthFor=p=>limit(p.change_7d??0,...rules.clip),grownSize=(tvl,growth)=>log(tvl*(1+growth/100)/refTvl)
+	valueInputs=({tvl_usd:tvl,change_7d:change})=>{
+		const growth=limit(change??0,...rules.clip)
+		return{growth,rawSize:log(tvl/refTvl),size:log(tvl*(1+growth/100)/refTvl)}
+	}
 function prepare({protocols,as_of,watchlist:list}){
 	const asOf=Date.parse(as_of),words=issuers(protocols)
 	return protocols.map(p=>{
-		const {category:cat,name,tvl_usd:tvl,gecko_id:id}=p,
+		const {category:cat,name,gecko_id:id}=p,
 			family=familyOf.get(cat)||"Other",
 			isLiquid=liquid.includes(cat),
 			stamp=Date.parse(p.listed_at),
 			date=finite(stamp)?stamp:null,
 			ageDays=date===null?null:max(1,floor((asOf-date)/DAY)),
-			growth=growthFor(p),
 			receipt=name.match(/\b(?:wrapped|bridged|staked)\b/i)?.[0]||(!isLiquid&&name.match(/\bstaking\b/i)?.[0]),
 			excluded=products.includes(cat)||receipt?"product":cat==="CEX"?"exchange":null,
 			recorded=hasToken(p),
@@ -140,9 +142,9 @@ function prepare({protocols,as_of,watchlist:list}){
 			reason=hasCap(p)?"cap":recorded?"id":!excluded?"pre":watchlist?"watch":excluded,
 			status=reasons[reason][0],
 			nameRule=[receipt,...flags.filter(f=>f!==liquidFlag)].filter(Boolean).join(" · ")
-		return{...p,family,date,ageDays,growth,flags,
+		return{...p,...valueInputs(p),family,date,ageDays,flags,
 			product:!!excluded,excludedCap:!!excluded||isLiquid||idPrefix.test(id),watchlist,recorded,status,reason,nameRule,
-			size:grownSize(tvl,growth),rawSize:log(tvl/refTvl)}
+			placebo:hash32(p.slug)/0xffffffff*2-1}
 	})
 }
 const screened=p=>!p.product,tokenKey=({gecko_id:id,symbol,slug})=>id?"gecko:"+id:symbol?"symbol:"+symbol:slug,
@@ -183,7 +185,8 @@ function fitCap(pts,form,omit={}){
 	const age=usesAge(form)?medAge(pts):0,
 		families=age&&form==="pooled"?unique(pts.map(familyKey)):[],
 		shrink=sqrt(pts.length),fit={age,families,omit},
-		eq=normal([1e-8,...(omit.slope?[]:[1e-8+shrink]),...(age?[shrink,...families.map(()=>4*shrink)]:[])])
+		eq=normal([1e-8,...(omit.slope?[]:[1e-8+shrink]),...(age?[shrink,...families.map(()=>4*shrink)]:[]),
+			...(omit.placebo?[shrink]:[])])
 	for(const p of pts){
 		const x=capX(fit,p)
 		accum(eq,x,p.response-(omit.slope?x.splice(1,1)[0]:0))
@@ -198,6 +201,7 @@ function capX({age,families,omit},p){
 		const a=logAge(p.ageDays??age)
 		x.push(a,...families.map(f=>p.family===f?a:0))
 	}
+	if(omit.placebo) x.push(p.placebo)
 	return x
 }
 const capFor=(fit,p)=>exp(dot(capX(fit,p),fit.coefs))
@@ -242,7 +246,7 @@ function coverageFor(folds,groups,i){
 }
 const forms={current:"Full token odds",direct:"Age power on cap",pooled:"Family-pooled age power",shrink:"Shrunk token odds"},
 	testNames={walk:"Walk-forward",family:"Leave-one-family-out"},
-	modes=keys(testNames),terms=["tvl","growth","age"],
+	modes=keys(testNames),terms=["tvl","growth","placebo","age"],
 	byTest=read=>dict(modes,read),
 	rangeCoverage=(tests,groups)=>dict(bands,p=>byTest(k=>coverageFor(tests[k],groups,p===wide?0:2))),
 	weights=[.125,.25,.5,.75,1],
@@ -283,7 +287,7 @@ function testValue(pts,all,dropped,exponential,omit={},cache=new Map){
 				pool=all.filter(p=>!held.has(tokenKey(p))&&(k==="walk"?p.date!==null&&p.date<date:p.family!==family)),
 				ratio=quant(train.map(p=>p.mcap_usd/p.tvl_usd)),
 				screen=pool.filter(screened),key=screen.map(slugOf).join("\n"),
-				odds=cache.get(key)??fitOdds(screen,dropped,false,exponential),words=issuers(pool)
+				odds=cache.get(key)??fitOdds(screen,dropped,false,exponential,omit.oddsPlacebo),words=issuers(pool)
 			cache.set(key,odds)
 			return{train,eligible:pool,screen,
 				inputs:test.map(p=>[p,oddsAt(odds,p),flagsFor(p,words).length?haircut:1]),
@@ -324,9 +328,10 @@ const confirmed=tests=>byTest(k=>{
 	sigmoid=x=>1/(1+exp(-limit(x,-35,35))),
 	chanceAt=hazard=>-expm1(-hazard),
 	oddsX=({age,features},p,d=p.ageDays??age)=>[1,
-		...[p.rawSize,log1p(p.growth/100),logAge(d)].filter((_,i)=>features.includes(terms[i]))]
-function fitOdds(pts,dropped=[],baseline=false,exponential=false){
-	const features=baseline?["tvl"]:terms.filter(k=>!dropped.includes(k)&&(!exponential||k!=="age")),
+		...[p.rawSize,log1p(p.growth/100),p.placebo,logAge(d)]
+			.filter((_,i)=>features.includes(terms[i]))]
+function fitOdds(pts,dropped=[],baseline=false,exponential=false,control=false){
+	const features=baseline?["tvl"]:terms.filter(k=>!dropped.includes(k)&&(k==="placebo"?control:!exponential||k!=="age")),
 		fit={age:medAge(pts),features,baseline,exponential,dropped},inputs=pts.map(p=>oddsX(fit,p)),
 		offsets=pts.map(p=>exponential?logAge(p.ageDays??fit.age):0),
 		pen=[1e-6,...features.map(()=>rules.oddsRidge)],
@@ -379,9 +384,9 @@ function equationFor(fit,p){
 		["growth",exp((p.size-p.rawSize)*slope)],
 		fit.age?["age",exp(dot(capX(fit,p).slice(2),fit.coefs.slice(2)))]:["odds factor",p.valueAge]]
 }
-function aucTest(splits,dropped,exponential,baseline){
+function aucTest(splits,dropped,exponential,baseline,control){
 	const scored=splits.flatMap(([train,test])=>{
-		const fit=fitOdds(train,dropped,baseline,exponential)
+		const fit=fitOdds(train,dropped,baseline,exponential,control)
 		return test.map(p=>[p.recorded,oddsAt(fit,p)])
 	}),{true:pos=[],false:neg=[]}=groupBy(scored,r=>r[0])
 	let wins=0
@@ -391,30 +396,33 @@ function aucTest(splits,dropped,exponential,baseline){
 }
 const oddsSplits=pts=>({loo:folds(pts),walk:folds(pts,true,rules.oddsWarmup),family:folds(pts,false,0,familyKey)}),
 	termNames={tvl:"TVL",growth:"7-day growth",age:"Tokenless days",slope:"TVL slope",shrink:"Shrink weight",
-		shape:"Weibull shape",oddsGrowth:"Odds growth",oddsTvl:"Odds TVL"},
+		placebo:"Placebo (random)",shape:"Weibull shape",oddsGrowth:"Odds growth",oddsTvl:"Odds TVL",
+		oddsPlacebo:"Placebo (random)"},
 	required=["tvl","growth","age"],oddsTerms={oddsGrowth:"growth",oddsTvl:"tvl"},
-	oddsChoices=["shape",...keys(oddsTerms)],valueTerms=[...required,"slope","shrink"]
+	oddsChoices=["shape",...keys(oddsTerms),"oddsPlacebo"],valueTerms=[...required,"slope","shrink","placebo"]
 function testOdds(pts,all){
 	const screen=all.filter(screened),splits=oddsSplits(screen),comparisons={},
 		evaluate=({dropped,exponential,omit},cache)=>testValue(pts,all,dropped,exponential,omit,cache),
-		oddsFor=({dropped,exponential},k)=>aucTest(splits[k],dropped,exponential)
+		oddsFor=({dropped,exponential,omit},k)=>aucTest(splits[k],dropped,exponential,false,omit.oddsPlacebo)
 	let config={dropped:[],exponential:false,omit:{}},cache=new Map,value=evaluate(config,cache)
-	for(const term of [...oddsChoices,"slope","shrink",...required]){
+	for(const term of ["shape",...keys(oddsTerms),"slope","shrink",...required,"placebo","oddsPlacebo"]){
 		const shape=term==="shape",feature=oddsTerms[term],
-			odds=shape||feature,drop=feature??(["tvl","growth"].includes(term)?term:null),
+			control=term==="placebo"||term==="oddsPlacebo",oddsOnly=feature||term==="oddsPlacebo",
+			drop=feature??(["tvl","growth"].includes(term)?term:null),
 			trial={dropped:drop?unique([...config.dropped,drop]):config.dropped,
-				exponential:shape||config.exponential,omit:odds?config.omit:{...config.omit,[term]:true}},
-			nextCache=shape||drop?new Map:cache,next=evaluate(trial,nextCache),
-			included=value.headline,without=next.headline,
+				exponential:shape||config.exponential,omit:shape||feature?config.omit:{...config.omit,[term]:true}},
+			nextCache=shape||drop||term==="oddsPlacebo"?new Map:cache,next=evaluate(trial,nextCache),
+			[included,without]=(control?[next,value]:[value,next]).map(v=>v.headline),
 			missPass=modes.every(k=>lower(included[k].miss,without[k].miss)),
-			oddsPass=odds&&modes.every(k=>{
-				const a=oddsFor(config,k),b=oddsFor(trial,k),auc=lower(b.auc,a.auc),brier=lower(a.brier,b.brier)
+			oddsPass=(shape||oddsOnly)&&modes.every(k=>{
+				const [a,b]=(control?[trial,config]:[config,trial]).map(c=>oddsFor(c,k)),
+					auc=lower(b.auc,a.auc),brier=lower(a.brier,b.brier)
 				return shape?auc||brier:auc&&brier
 			}),
-			keep=feature?oddsPass:missPass||oddsPass,
+			keep=oddsOnly?oddsPass:missPass||oddsPass,
 			decision=required.includes(term)?"required input":keep?"kept":"dropped"
-		comparisons[term]={with:included,without,decision}
-		if(decision==="dropped") [config,cache,value]=[trial,nextCache,next]
+		comparisons[term]={with:included,without,decision,control}
+		if(!control&&decision==="dropped") [config,cache,value]=[trial,nextCache,next]
 	}
 	const validation=dict(keys(splits),k=>{
 		const {auc:tvl,brier:tvlBrier}=aucTest(splits[k],[],false,true)
@@ -447,11 +455,10 @@ function priceFarm(fp,cap,{horizon:h=fp.horizon,quote=fp.quote,cost=1,share=1,q=
 		drop=fp.grossCap*poolShare(fp,cap)*depositorShare*share,
 		claimCost=(txGas*claimTx+wage(rules.claimMins)+drop*slippage/100)*cost,
 		payoff=drop-claimCost,
-		pStar=breakEvenOdds(loss,payoff),
 		multiple=q*payoff/loss,
 		verdict=multiple<1?"SKIP":multiple>=farmRatio&&!fp.flagged?"FARM":"MARGINAL",
 		net=q*payoff-loss
-	return{capital:cap,horizon:h,q,cost:loss,...costs,hold,drop,claimCost,pStar,
+	return{capital:cap,horizon:h,q,cost:loss,...costs,hold,drop,claimCost,
 		prepMins,exitMins,checkMins,mins,noToken:-loss,tokenNet:payoff-loss,net,verdict}
 }
 function chooseFarm(fp,quote=fp.quote,h=0){
@@ -557,11 +564,12 @@ const isFarm=p=>p.verdict==="FARM",grades=stageKeys.toReversed(),
 	implied_value_usd:score,launch_value_usd:launchCap,token_odds:tokenOdds,
 	token_likeness_factor:valueAge,issuer_factor:1,implied_value_ranges_usd:ranges,
 	farm_steps:fp.steps.map(([label,body,terms])=>[body,label==="Verify"&&fp.site,terms].filter(Boolean).join(" "))}))
-function digest(rs){
+function hash32(text){
 	let hash=2166136261
-	for(const byte of new TextEncoder().encode(JSON.stringify(rs))) hash=Math.imul(hash^byte,16777619)
-	return(hash>>>0).toString(16).padStart(8,"0")
+	for(const byte of new TextEncoder().encode(text)) hash=Math.imul(hash^byte,16777619)
+	return hash>>>0
 }
+const digest=rs=>hash32(JSON.stringify(rs)).toString(16).padStart(8,"0")
 function boardChecks(board,{protocols,watchlist},bytes){
 	const rows=board?.rows??board
 	if(!Array.isArray(rows)) return checks({board_file:false})
@@ -594,7 +602,7 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 			&&statuses.every(k=>count(all,p=>p.status===k)===counts[k]),
 		"snapshot counts":same(byReason,countBy(all,keys(reasons),"reason")),
 		"value factors":rs.every((p,i)=>{
-			const cap=capFor(fit,{...p,size:grownSize(p.tvl_usd,growthFor(p))}),odds=oddsAt(curve,p),factor=ageMul(odds,weight)
+			const cap=capFor(fit,{...p,...valueInputs(p)}),odds=oddsAt(curve,p),factor=ageMul(odds,weight)
 			return p.rank===i+1&&p.launchCap===cap&&p.tokenOdds===odds&&p.valueAge===factor
 				&&p.score===score(cap,factor)&&p.plan.grossCap===cap
 		}),

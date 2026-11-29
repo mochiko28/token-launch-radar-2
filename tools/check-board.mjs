@@ -152,8 +152,8 @@ function replayChecks(model) {
   const eq = (actual, expected) => JSON.stringify(actual) === JSON.stringify(expected);
   const plans = rows.map(row => row.plan);
   const samples = plans.filter(plan => {
-    const { pStar, q, drop } = plan.trial ?? plan;
-    return pStar !== null && q > 0 && drop > 0;
+    const { claimCost, q, drop } = plan.trial ?? plan;
+    return drop > claimCost && q > 0 && drop > 0;
   });
   const require = (pass, message) => { if (!pass) throw new Error(message); };
   const rescore = (fold, form, weight, key) => {
@@ -185,9 +185,9 @@ function replayChecks(model) {
     }),
     checked("held_out_term_replay", () => {
       const splits = api.oddsSplits(recs.filter(api.screened));
-      function replay(folds, dropped = [], baseline = false, exponential = false) {
+      function replay(folds, dropped = [], baseline = false, exponential = false, control = false) {
         const predictions = folds.flatMap(([train, test]) => {
-          const fit = api.fitOdds(train, dropped, baseline, exponential);
+          const fit = api.fitOdds(train, dropped, baseline, exponential, control);
           if (baseline) require(eq(fit.features, ["tvl"]), "TVL baseline uses another feature");
           return test.map(peer => [peer.recorded, api.oddsAt(fit, peer)]);
         });
@@ -237,6 +237,18 @@ function replayChecks(model) {
       require(eq(odds.fit.dropped, dropped) && odds.fit.exponential === exponential
         && eq(value.fit.omit, omit) && eq(headline, headlineBefore), "Shipped terms or value headline differ");
       require(odds.comparisons.shape.decision === "kept", "Weibull shape must pass the paired rule");
+      for (const term of ["placebo", "oddsPlacebo"]) {
+        const { with: included, without, decision, control } = odds.comparisons[term];
+        const controlHeadline = api.testValue(model.calibration, recs, dropped, exponential, { ...omit, [term]: true }).headline;
+        const keep = schemes.every(scheme => {
+          if (term === "placebo") return lower(controlHeadline[scheme].miss, headline[scheme].miss);
+          const a = replay(splits[scheme], dropped, false, exponential, true);
+          const b = replay(splits[scheme], dropped, false, exponential);
+          return lower(b.auc, a.auc) && lower(a.brier, b.brier);
+        });
+        require(control && eq(included, controlHeadline) && eq(without, headline)
+          && decision === (keep ? "kept" : "dropped"), `${term}: control metrics or decision differ`);
+      }
     }),
     checked("shipped_band_replay", () => {
       for (const fold of outer) {
