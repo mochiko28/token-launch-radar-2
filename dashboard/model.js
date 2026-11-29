@@ -4,59 +4,8 @@ const {entries:pairs,fromEntries:object,groupBy,hasOwn,keys,values:vals}=Object,
 	const [k,...xs]=line.split("|")
 	return[k,xs.map((v,i)=>i<n?+(v||defaults[i]):v)]
 })),
-	chainQuotes=parse(3,`
-Ethereum|4.5|9|25|ETH
-Bitcoin|3|9|60|BTC
-Solana|.08|1.8|8|SOL
-Base|.16|.8|8|ETH
-Arbitrum|.23|1.2|10|ETH
-Optimism|.19|1|10|ETH
-Binance|.18|1.2|9
-Polygon|.12|.9|9
-Avalanche|.3||
-Monad|.15|1.2||MON
-Ink|.17|1.1|10|ETH
-Plasma|.14|1.3|14
-Hyperliquid L1|.23|1.6|15|HYPE
-Sui|.12|1.6||SUI
-Aptos|.12||
-Stellar|.08|1.8|
-Flare|.16|1.9|15|FLR
-Algorand|.09|2||ALGO
-Ripple|.12|2.1|14
-Tron|1.2|3.5|16
-Linea|.24|1.3|15|ETH
-Mantle|.22||14
-Sonic|.15||
-Scroll|.25||15|ETH
-xDai|.13|1.4|
-Berachain|.24||15
-TON|.25|2|15|TON
-Near|.18|2|15|NEAR
-Starknet|.26||18|STRK
-Celo|.13||
-zkSync Era|.24||16|ETH
-Unichain|.18|1.3|
-World Chain|.21||
-Ronin|.21|1.7|15
-Sei|.18|1.8|15
-Cardano|.32|2.5|20
-Plume Mainnet|.24|1.7|16
-Arc|.2|1.7|15
-Pharos|.25|2|18
-CORE|.27|2.3|18|CORE
-Bittensor|.32|2.7|18
-BSquared|.35|3|22|BTC
-Noble|.25|2|15
-Mezo|.34|2.6|17|BTC`,[NaN,1.5,12]),
-	chainAssets=parse(0,`
-Qubic|QU
-Stacks|STX
-XDC|XDC
-Bifrost Network|BNC
-Mixin|XIN
-XION|XION
-ZIGChain|ZIG`),
+	chainData=typeof module==="object"?require("../chain-quotes.js"):LaunchRadarData.chainData,
+	chainQuotes=parse(3,chainData,[NaN,1.5,12]),
 	fallback=[1.5,5,30],
 	rules={
 		clip:[-30,30],haircut:.65,year:365,refTvl:1e8,fallbackAge:365,
@@ -431,7 +380,7 @@ function peersOf({rawSize,category,family},pts){
 	return pts.toSorted((a,b)=>gap(a)-gap(b)||bySlug(a,b)).slice(0,rules.peerCount)
 }
 const routeFor=(chains,tx)=>chains.map(name=>{
-	const [gas,bridge,bridgeMins]=hasOwn(chainQuotes,name)?chainQuotes[name]:fallback
+	const quote=chainQuotes[name],[gas,bridge,bridgeMins]=finite(quote?.[0])?quote:fallback
 	return{name,gas,bridge,bridgeMins,total:bridge+gas*(tx+claimTx)}
 }).sort((a,b)=>a.total-b.total||a.bridgeMins-b.bridgeMins||byText(a.name,b.name))[0]
 function priceFarm(fp,cap,{horizon:h=fp.horizon,quote=fp.quote,cost=1,share=1,q=fp.chances[h]}={}){
@@ -500,7 +449,7 @@ function farmPlan(p,review,curve,exitCut){
 	const {name:protocol,category:cat,family,tvl_usd:tvl}=p,[actions,bps,entryMin,...cols]=methods[family],
 		[verb,entry,monitor]=cat?.endsWith("Bridge")?plays.Bridge:hasOwn(plays,cat)?plays[cat]:cols,
 		tx=2*actions,chains=unique(p.chains),chain=routeFor(chains,tx),{name,gas,bridge,bridgeMins}=chain,
-		native=chainQuotes[name]?.[3]??chainAssets[name]?.[0],asset={
+		native=chainQuotes[name]?.[3],asset={
 			Staking:native||name+" native asset",
 			Network:/BTC$/.test(cat)?"BTC":native==="ETH"?null:native,LP:"USDC/USDT"
 		}[family]||"USDC",
@@ -552,6 +501,28 @@ function digest(rs){
 	let hash=2166136261
 	for(const byte of jsonBytes(rs)) hash=Math.imul(hash^byte,16777619)
 	return(hash>>>0).toString(16).padStart(8,"0")
+}
+function boardChecks(board,{protocols,watchlist},bytes){
+	const rows=board?.rows??board
+	if(!Array.isArray(rows)) return checks({board_file:false})
+	const known=slugSet(protocols),slugs=slugSet(rows),n=rows.length,value=row=>row?.implied_value_usd,
+		integer=Number.isInteger
+	return checks({
+		board_file:bytes<=8*1024*1024&&n>=100&&n<=4000&&slugs.size===n
+			&&rows.every(row=>{
+				const {slug,name,rank,implied_value_usd:amount,farm_steps:steps}=row??{}
+				return known.has(slug)&&/^\S{1,128}$/u.test(slug)&&typeof name==="string"&&name.trim()
+					&&integer(rank)&&rank>0&&integer(amount)&&amount>0&&amount<=1e14&&Array.isArray(steps)
+			}),
+		sorted_by_value:new Set(rows.map(value)).size>1&&rows.toSorted((a,b)=>a?.rank-b?.rank)
+			.every((row,i,sorted)=>row?.rank===i+1&&(!i||value(row)<=value(sorted[i-1]))),
+		coverage:watchlist.every(slug=>slugs.has(slug)),
+		farm_steps:rows.every(row=>{
+			const steps=row?.farm_steps
+			return Array.isArray(steps)&&steps.length>=3&&steps.length<=12
+				&&steps.every(step=>typeof step==="string"&&/^.{20,600}$/s.test(step.trim())&&/\$\d.*\d+ min/u.test(step))
+		})
+	})
 }
 function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:caps,value,odds:{fit:curve}},snap,hash){
 	const {rows}=board,{total,ranked,byReason}=counts,{fit,weight,ranges,tests}=value,
@@ -640,6 +611,6 @@ const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or 
 		`Capital cost ${pct(riskFreeRate,0)}/yr. Base yield ${pct(baseYield,0)} for vaults/lending/staking/RWA, 0% otherwise. Watch APR is extra.`,
 		`Depositor share ${pct(depositorShare,0)}. Competing TVL ${pct(tvlShare,0)}.`,
 		"Excludes tax and price moves."]}
-if(typeof module==="object") module.exports={buildModel,selfChecks,boardRows,digest,exportManifest,rules,
+if(typeof module==="object") module.exports={buildModel,selfChecks,boardChecks,boardRows,digest,exportManifest,rules,
 	priceFarm,chooseFarm,firstAction,actionCounts:tallyOf,forms,
 	fitCap,rescore,capX,oddsX,oddsAt,fitOdds,testValue,oddsSplits,oddsTerms,screened,bestMix,mixFor,pickForm,scoresFor,confirmed,bandsFor,aprLabel,aprCeil,targets}

@@ -1,6 +1,6 @@
 "use strict";
 {
-const {snapshot:snap,boardDigest:hash,manifest,fileChecks}=LaunchRadarData,model=buildModel(snap),
+const {snapshot:snap,boardDigest:hash,manifest,boardBytes}=LaunchRadarData,model=buildModel(snap),
 	$=(sel,root=document)=>root.querySelector(sel),$$=sel=>[...document.querySelectorAll(sel)],
 	html=(xs,fn,sep="")=>xs.map(fn).join(sep),view=$("#view"),check=$("#checks"),
 	small=body=>`<small>${body}</small>`,
@@ -18,7 +18,7 @@ const {snapshot:snap,boardDigest:hash,manifest,fileChecks}=LaunchRadarData,model
 	esc=value=>String(value??"").replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`),
 	{rows:ranked,recs:all,counts,verdicts,value:{headline:report,candidates:fits,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation,comparisons},assumptions:{timing,notes},board:{rows:board}}=model,
 	hashOk=digest(board)===hash&&same(manifest,exportManifest(board)),
-	checks=[...fileChecks.map(c=>({...c,pass:c.pass&&hashOk})),...selfChecks(model,snap,hash)],
+	checks=[...boardChecks(model.board,snap,boardBytes).map(c=>({...c,pass:c.pass&&hashOk})),...selfChecks(model,snap,hash)],
 	passed=count(checks,c=>c.pass),n=checks.length,allPass=passed===n,selfLine=`${passed}/${n} self-checks pass`,
 	{total,ranked:rankCount,traded,recorded,setAside,byReason,watchCovered:covered,watchTotal:watchN}=counts,
 	oddsMetric=(k,m)=>validation[k][m]?.toFixed(3)??dash,
