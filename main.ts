@@ -86,6 +86,8 @@ function compactDashboard(dir: string) {
     allFolds: "$af", byFamily: "$fy", tokenKey: "$ky", cashApr: "$ap",
     rowLink: "$lk", bandClass: "$bc", watchCovered: "$wc",
     oddsShape: "$os", termGroup: "$gr", valueInputs: "$vi",
+    tiedGrowth: "$ut", growthSlope: "$gs", comparisons: "$tc",
+    nextCache: "$nc", placeboLabel: "$pb",
   };
   const browserIdentifiers = new RegExp(`\\b(${Object.keys(browserNames).join("|")})\\b`, "g");
   // Keep statement boundaries and the unindented template data intact.

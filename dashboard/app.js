@@ -101,13 +101,10 @@ const table=(head,body,attrs="")=>`<table${attrs}><thead><tr>${head}<tbody>${bod
 	factRow=([label,...cells])=>`<tr><th scope=row>${label}${td(cells)}`,
 	misses=`<div class=misses>${html(pairs(report),([k,{miss,flat}])=>
 	`<div><span>${testNames[k]}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!=null&&miss>=flat?small("Flat ties or wins."):""}</div>`)}</div>`,
-	effect=(a,b)=>finite(a)&&finite(b)?a<b?"helps":a>b?"costs":"ties":"n/a",
 	termGroup=(terms,caption)=>`<p>${caption} Δ · with − without (− helps)`+
 		table(th(["Term","Role","Date Δ","Family Δ"]),html(terms,term=>{
 			const {with:a,without:b,brier,decision,control}=comparisons[term]
-			const [date,family]=modes.map(k=>effect(a[k].miss,b[k].miss)),
-				role=decision==="required input"?"brief input · "+(date==="helps"&&family===date
-					?"helps both":`${family} family, ${date} date`):control?"control · "+decision:decision
+			const role=control?"control · "+decision:decision
 			return factRow([termNames[term],role,
 				...modes.map((k,i)=>brier?delta(...brier[i]):delta(a[k].miss,b[k].miss)+"×")])
 		})," class=term-tests"),
@@ -165,10 +162,11 @@ const detailRange=(r,p=wide)=>`${p}% range (${bandNames[p]}) ${r[p].map(short).j
 	barX=n=>1+40*(log(n)-logMin)/logSpan,
 	clipped=r=>r.growth!==(r.change_7d??0),
 	sig=(n,digits=3)=>+n.toPrecision(digits),
+	growthSlope=capFit.omit.tiedGrowth?capFit.coefs[2]:null,
 	oddsAge=r=>`${integer(r.ageDays??curve.age)} d${r.ageDays==null?" (median)":""}`,
 	eqText=(r,compact,[base,tvl,slope,...parts]=r.equation)=>{
 		const format=n=>sig(n,compact?3:4)
-		return `$${format(base)}M × (${format(tvl)}M/${refM}M)^${format(slope)}${html(parts,([lbl,n])=>` × ${lbl==="growth"?`1-wk TVL projection [(1${sign(r.growth)}${sig(abs(r.growth))}%)^${sig(slope)} = ${fixed(n)}]${clipped(r)?" (clipped)":""}`:`${lbl} ${fixed(n)}`}`)} ≈ ${(compact?short:whole)(r.score)}`
+		return `$${format(base)}M × (${format(tvl)}M/${refM}M)^${format(slope)}${html(parts,([lbl,n])=>` × ${lbl==="growth"?`${growthSlope===null?"1-wk TVL projection":"Growth"} [(1${sign(r.growth)}${sig(abs(r.growth))}%)^${sig(growthSlope??slope)} = ${fixed(n)}]${clipped(r)?" (clipped)":""}`:`${lbl} ${fixed(n)}`}`)} ≈ ${(compact?short:whole)(r.score)}`
 	},
 	equation=(r,compact)=>`<small class=equation>${eqText(r,compact)}</small>`
 function rankRow(r,st){
@@ -277,8 +275,8 @@ function chart(r,p){
 		top=min(100,5*ceil(22*max(.005,...points.map(([,p])=>p)))),
 		ticks=Array.from({length:top/5+1},(_,i)=>top-5*i),
 		x=d=>(2+296*(d-1)/(end-1)).toFixed(2),y=p=>(92-8400*p/top).toFixed(2)
-	return`<h3>Next ${horizon} d launch odds by days without a token</h3>
-<div><b>${oddsAge(r)} · next ${horizon} d launch odds ${pct(q,1)}</b>
+	return`<h3>Next ${oddsTitle(horizon)} by days without a token</h3>
+<div><b>${oddsAge(r)} · next ${oddsTitle(horizon)} ${pct(q,1)}</b>
 <span>${breakEven(pStar,top/100)}</span></div>
 <div class=plot style="--plot-h:${max(100,14*ticks.length)}px"><div class=ticks>${html(ticks,n=>small(n+"%"))}</div>
 <svg viewBox="0 0 300 100" preserveAspectRatio=none aria-hidden=true>

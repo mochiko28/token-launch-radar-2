@@ -236,6 +236,14 @@ function replayChecks(model) {
         require(decision === (input ? "required input" : keep ? "kept" : "dropped"), `${term}: decision differs`);
         if (!input && !keep) [dropped, exponential, omit, headlineBefore] = [features, shape, skip, headlineAfter];
       }
+      const growthOmit = { ...omit, tiedGrowth: true };
+      const growthTrial = api.testValue(model.calibration, recs, dropped, exponential, growthOmit);
+      const growth = odds.comparisons.tiedGrowth;
+      const keepGrowth = schemes.every(scheme => lower(growthTrial.headline[scheme].miss, headlineBefore[scheme].miss));
+      require(eq(growth.with, growthTrial.headline) && eq(growth.without, headlineBefore) &&
+        growth.beta === growthTrial.fit.coefs[2] && Number.isFinite(growth.beta) &&
+        growth.decision === (keepGrowth ? "kept" : "dropped"), "Growth slope comparison differs");
+      if (keepGrowth) [omit, headlineBefore] = [growthOmit, growthTrial.headline];
       require(eq(odds.fit.dropped, dropped) && odds.fit.exponential === exponential
         && eq(value.fit.omit, omit) && eq(headline, headlineBefore), "Shipped terms or value headline differ");
       require(odds.comparisons.shape.decision === "kept", "Weibull shape must pass the paired rule");
@@ -352,9 +360,10 @@ function report(output, input) {
   }
   console.log("Term ablations · median value miss · with → without");
   for (const [term, label] of Object.entries(api.termNames)) {
-    const { with: included, without, decision } = model.odds.comparisons[term];
+    const { with: included, without, decision, beta } = model.odds.comparisons[term];
     const [date, family] = ["walk", "family"].map(split => `${show(included[split].miss)} → ${show(without[split].miss)}`);
-    console.log(`${label} · ${decision} · date ${date}, family ${family}`);
+    const coefficient = beta === undefined ? "" : ` · β_g ${beta.toFixed(6)}`;
+    console.log(`${label} · ${decision} · date ${date}, family ${family}${coefficient}`);
   }
   for (const band of [80, 50]) {
     const coverage = ranges.coverage[band];

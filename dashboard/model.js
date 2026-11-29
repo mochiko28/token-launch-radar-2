@@ -185,7 +185,8 @@ function fitCap(pts,form,omit={}){
 	const age=usesAge(form)?medAge(pts):0,
 		families=age&&form==="pooled"?unique(pts.map(familyKey)):[],
 		shrink=sqrt(pts.length),fit={age,families,omit},
-		eq=normal([1e-8,...(omit.slope?[]:[1e-8+shrink]),...(age?[shrink,...families.map(()=>4*shrink)]:[]),
+		eq=normal([1e-8,...(omit.slope?[]:[1e-8+shrink]),...(omit.tiedGrowth?[shrink]:[]),
+			...(age?[shrink,...families.map(()=>4*shrink)]:[]),
 			...(omit.placebo?[shrink]:[])])
 	for(const p of pts){
 		const x=capX(fit,p)
@@ -196,7 +197,9 @@ function fitCap(pts,form,omit={}){
 	return{...fit,coefs}
 }
 function capX({age,families,omit},p){
-	const x=[1,omit.growth?p.rawSize:omit.tvl?p.size-p.rawSize:p.size]
+	// Projected log TVL equals raw log TVL plus log(1 + clipped growth).
+	const x=[1,omit.growth||omit.tiedGrowth?p.rawSize:omit.tvl?p.size-p.rawSize:p.size]
+	if(omit.tiedGrowth) x.push(p.size-p.rawSize)
 	if(age){
 		const a=logAge(p.ageDays??age)
 		x.push(a,...families.map(f=>p.family===f?a:0))
@@ -379,10 +382,10 @@ function series(fit,p,h){
 const refM=refTvl/1e6,scoreEq=([base,tvl,slope,...xs])=>score(xs.reduce((v,[,n])=>v*n,base*1e6*(tvl/refM)**slope),1),
 	capBase=({coefs:[base]})=>exp(base)
 function equationFor(fit,p){
-	const [,slope]=fit.coefs
+	const {coefs:[,slope,ownGrowth],omit}=fit,start=omit.tiedGrowth?3:2
 	return [capBase(fit)/1e6,p.tvl_usd/1e6,slope,
-		["growth",exp((p.size-p.rawSize)*slope)],
-		fit.age?["age",exp(dot(capX(fit,p).slice(2),fit.coefs.slice(2)))]:["odds factor",p.valueAge]]
+		["growth",exp((p.size-p.rawSize)*(omit.tiedGrowth?ownGrowth:slope))],
+		fit.age?["age",exp(dot(capX(fit,p).slice(start),fit.coefs.slice(start)))]:["odds factor",p.valueAge]]
 }
 function aucTest(splits,dropped,exponential,baseline,control){
 	const scored=splits.flatMap(([train,test])=>{
@@ -395,24 +398,27 @@ function aucTest(splits,dropped,exponential,baseline,control){
 	return{auc:pos.length&&neg.length?wins/(pos.length*neg.length):null,brier:n?sum(scored.map(([y,p])=>(p-y)**2))/n:null,n}
 }
 const oddsSplits=pts=>({loo:folds(pts),walk:folds(pts,true,rules.oddsWarmup),family:folds(pts,false,0,familyKey)}),
+	placeboLabel="Placebo (random)",
 	termNames={tvl:"TVL",growth:"7-day growth",age:"Tokenless days",slope:"TVL slope",shrink:"Shrink weight",
-		placebo:"Placebo (random)",shape:"Weibull shape",oddsGrowth:"Odds growth",oddsTvl:"Odds TVL",
-		oddsPlacebo:"Placebo (random)"},
+		tiedGrowth:"Growth slope (own vs TVL-tied)",
+		placebo:placeboLabel,shape:"Weibull shape",oddsGrowth:"Odds growth",oddsTvl:"Odds TVL",
+		oddsPlacebo:placeboLabel},
 	required=["tvl","growth","age"],oddsTerms={oddsGrowth:"growth",oddsTvl:"tvl"},
-	oddsChoices=["shape",...keys(oddsTerms),"oddsPlacebo"],valueTerms=[...required,"slope","shrink","placebo"]
+	oddsChoices=["shape",...keys(oddsTerms),"oddsPlacebo"],valueTerms=[...required,"slope","shrink","tiedGrowth","placebo"]
 function testOdds(pts,all){
 	const screen=all.filter(screened),splits=oddsSplits(screen),comparisons={},
 		evaluate=({dropped,exponential,omit},cache)=>testValue(pts,all,dropped,exponential,omit,cache),
 		oddsFor=({dropped,exponential,omit},k)=>aucTest(splits[k],dropped,exponential,false,omit.oddsPlacebo)
 	let config={dropped:[],exponential:false,omit:{}},cache=new Map,value=evaluate(config,cache)
-	for(const term of ["shape",...keys(oddsTerms),"slope","shrink",...required,"placebo","oddsPlacebo"]){
+	for(const term of ["shape",...keys(oddsTerms),"slope","shrink",...required,"tiedGrowth","placebo","oddsPlacebo"]){
 		const shape=term==="shape",feature=oddsTerms[term],
 			control=term==="placebo"||term==="oddsPlacebo",oddsOnly=feature||term==="oddsPlacebo",
+			untie=term==="tiedGrowth",
 			drop=feature??(["tvl","growth"].includes(term)?term:null),
 			trial={dropped:drop?unique([...config.dropped,drop]):config.dropped,
 				exponential:shape||config.exponential,omit:shape||feature?config.omit:{...config.omit,[term]:true}},
 			nextCache=shape||drop||term==="oddsPlacebo"?new Map:cache,next=evaluate(trial,nextCache),
-			[included,without]=(control?[next,value]:[value,next]).map(v=>v.headline),
+			[included,without]=(control||untie?[next,value]:[value,next]).map(v=>v.headline),
 			missPass=modes.every(k=>lower(included[k].miss,without[k].miss)),
 			oddsPairs=(shape||oddsOnly)&&modes.map(k=>(control?[trial,config]:[config,trial]).map(c=>oddsFor(c,k))),
 			oddsPass=oddsPairs&&oddsPairs.every(([a,b])=>{
@@ -422,7 +428,8 @@ function testOdds(pts,all){
 			keep=oddsOnly?oddsPass:missPass||oddsPass,
 			decision=required.includes(term)?"required input":keep?"kept":"dropped"
 		comparisons[term]={with:included,without,decision,control,brier:oddsPairs&&oddsPairs.map(pair=>pair.map(p=>p.brier))}
-		if(!control&&decision==="dropped") [config,cache,value]=[trial,nextCache,next]
+		if(untie) comparisons[term].beta=next.fit.coefs[2]
+		if(!control&&decision===(untie?"kept":"dropped")) [config,cache,value]=[trial,nextCache,next]
 	}
 	const validation=dict(keys(splits),k=>{
 		const {auc:tvl,brier:tvlBrier}=aucTest(splits[k],[],false,true)

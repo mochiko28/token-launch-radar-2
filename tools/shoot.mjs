@@ -98,7 +98,7 @@ const displayUnits = text => text.replace(/(?<=\d) (?=(?:d|min)\b)/g, "\u00a0");
 const displayStep = text => displaySigns(text).replaceAll(/ p10\)(?= two weeks)/g, ", bottom 10% cutoff)")
   .replaceAll(" + carry ", " + capital cost ");
 
-function provesValue(line, score, displayed, row, compact) {
+function provesValue(line, score, displayed, row, compact, growthSlope) {
   const [product, result] = line.split(" ≈ ");
   const [base, size, ...factors] = product.split(" × ");
   const [, tvl, reference, exponent] = /^\((.+)M\/(.+)M\)\^(.+)$/.exec(size) ?? [];
@@ -111,11 +111,12 @@ function provesValue(line, score, displayed, row, compact) {
   const total = factors.reduce((value, factor, i) => {
     const [label, expected] = expectedFactors[i];
     if (label === "growth") {
-      const [, sign, input, slope, multiplier, clipped] =
-        /^1-wk TVL projection \[\(1([−+])([\d.]+)%\)\^([\d.e+-]+) = ([\d.]+)\]( \(clipped\))?$/.exec(factor) ?? [];
+      const [, prefix, sign, input, slope, multiplier, clipped] =
+        /^(1-wk TVL projection|Growth) \[\(1([−+])([\d.]+)%\)\^([\d.e+-]+) = ([\d.]+)\]( \(clipped\))?$/.exec(factor) ?? [];
       const growth = Number(input) * (sign === "−" ? -1 : 1);
-      return growth === Number(row.growth.toPrecision(3))
-        && Number(slope) === Number(expectedExponent.toPrecision(3))
+      return prefix === (growthSlope == null ? "1-wk TVL projection" : "Growth")
+        && growth === Number(row.growth.toPrecision(3))
+        && Number(slope) === Number((growthSlope ?? expectedExponent).toPrecision(3))
         && Boolean(clipped) === (row.growth !== (row.change_7d ?? 0))
         && multiplier === expected.toFixed(3)
         ? value * Number(multiplier) : NaN;
@@ -841,7 +842,8 @@ async function shoot(output, destination) {
   const oddsTitle = horizon => `${horizon} d launch odds`;
   const mult = miss => miss == null ? "—" : `${miss.toFixed(3)}×`;
   const { headline, ranges, candidates } = value;
-  const showsValue = provesValue;
+  const growthSlope = value.fit.omit.tiedGrowth ? value.fit.coefs[2] : null;
+  const showsValue = (line, score, displayed, row, compact) => provesValue(line, score, displayed, row, compact, growthSlope);
   const countsByFamily = Object.groupBy(model.calibration, p => p.family);
   const bandPcts = [80, 50];
   const coverageFor = offset => Object.fromEntries(Object.entries(value.tests).map(([scheme, folds]) => {
@@ -921,22 +923,11 @@ async function shoot(output, destination) {
     const { with: included, without, decision, control, brier } = odds.comparisons[term];
     const deltas = brier ? brier.map(pair => delta(...pair)) :
       ["walk", "family"].map(split => `${delta(included[split].miss, without[split].miss)}×`);
-    let role = control ? `control · ${decision}` : decision;
-    if (decision === "required input") {
-      const effects = ["family", "walk"].map(split => {
-        const a = included[split].miss, b = without[split].miss;
-        if (!Number.isFinite(a) || !Number.isFinite(b)) return "n/a";
-        const diff = a - b;
-        return diff < 0 ? "helps" : diff > 0 ? "costs" : "ties";
-      });
-      const [family, date] = effects;
-      role = "brief input · " + (effects.every(effect => effect === "helps")
-        ? "helps both" : `${family} family, ${date} date`);
-    }
+    const role = control ? `control · ${decision}` : decision;
     return [label, role, ...deltas];
   });
   const termHead = ["Term", "Role", "Date Δ", "Family Δ"];
-  const termTables = [[termHead, ...termLines.slice(0, 6)], [termHead, ...termLines.slice(6)]];
+  const termTables = [[termHead, ...termLines.slice(0, 7)], [termHead, ...termLines.slice(7)]];
   const work = mkdtempSync("/work/.tmp/rw-firefox-");
   try {
     let port;
