@@ -508,7 +508,8 @@ const cents=n=>round(n*100),cash=n=>usd(n/100),
 	needs=(n,p)=>(n==null||n>1?"unreachable at ":`needs ${quotePct(p,n)} vs `)+quotePct(p),
 	stepFee=(mins,amount)=>`${cash(amount)} · ${mins} min`,noFee=stepFee(0,0),
 	handsOn=p=>p.mins+" min hands-on",
-	timeLine=p=>`${handsOn(p)} (${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking + ${rules.claimMins} claim & sell)`,
+	workSplit=p=>`${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking`,
+	timeLine=p=>`${handsOn(p)} (${workSplit(p)} + ${rules.claimMins} claim & sell)`,
 	costLine=p=>{
 		const [gas,funding,slip,labor,carry]=costParts(p).map(cash)
 		return `${usd(displayCost(p))} total (gas ${gas} + funding ${funding} + slippage ${slip} + time ${labor} + capital cost ${carry})`

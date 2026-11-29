@@ -20,8 +20,8 @@ body>header{background:var(--ink);color:var(--sheet);border-bottom:2px solid var
 .intro,.integrity,nav,.age div{display:flex}
 .mast{min-height:56px;gap:32px}
 .brand,#token-groups [aria-current]{font-weight:700}
-.brand span,nav [aria-current]{color:var(--gold)}
-.brand span{width:12px;height:12px;border:1px solid;border-radius:50%}
+nav [aria-current]{color:var(--gold)}
+.brand::before{content:"";width:10px;height:10px;border:1px solid var(--gold);border-radius:50%}
 nav{gap:24px;margin-right:auto}
 [aria-sort] a,.watch,.back,.kicker,.steps h3{color:#873a10}
 .panel,.detail>div{min-width:0}
@@ -29,13 +29,13 @@ nav{gap:24px;margin-right:auto}
 .btn,dialog{border:0}
 .btn{background:var(--gold);color:var(--ink)}
 .rank,.kicker{font:.76rem monospace}
-small{color:#4f5e66}
+small{color:#4f5e66;display:block}
+.back{display:block;margin-top:16px}
 .intro,.bar,.dialog-top,.age div{justify-content:space-between}
 .integrity,#active-filters{flex-wrap:wrap}
 .intro{align-items:end;margin:12px 0 24px}
 .integrity{gap:4px;margin:-17px 0 6px}
 .chip{padding:2px 6px}
-.back{margin-top:16px}
 .kpis,.kpi #token-groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age,.plot,.misses{display:grid}
 .kpis{grid:auto/220fr 388fr 208fr 288fr;grid-area:2/1/3/-1}
 .kpi,.btn,.age{padding:4px 12px}
@@ -46,11 +46,11 @@ small{color:#4f5e66}
 		span{margin-right:5px}
 		strong{font-size:1rem}
 	}
-}
-.kpi table{
-	font-size:.71rem;white-space:nowrap;
-	th,td{padding:0 1px}
-	:is(td,th+th){text-align:right}
+	table{
+		font-size:.71rem;white-space:nowrap;
+		th,td{padding:0 1px}
+		:is(td,th+th){text-align:right}
+	}
 }
 .term-tests{
 	tr>:nth-child(2){text-align:left}
@@ -60,7 +60,6 @@ small{color:#4f5e66}
 .kpi h2,.filters label,.kicker{text-transform:uppercase}
 #token-groups a,.sources a,.steps a,a:hover{text-decoration:underline}
 .board,.detail{gap:1rem;align-items:start}
-small,.back{display:block}
 small,.sources,#plans,.back,.kpi,.chip{font-size:.8rem}
 .valuation,.decision,.steps small,thead,.range,.age svg{background:var(--wash)}
 .board{grid:auto/1fr 180px}
@@ -87,7 +86,7 @@ thead,td small{font-size:.75rem}
 	tr>:last-child{padding-right:8px}
 	#sort-verdict{margin-left:5px}
 	tr>:first-child{text-align:center}
-	tr>:nth-child(4),tr>:nth-child(5){text-align:right;padding-right:3px}
+	tr>:is(:nth-child(4),:nth-child(5)){text-align:right;padding-right:3px}
 	.badge{display:inline-block;min-width:7ch;text-align:center;border:1px solid;font-size:11px}
 	tr:has(.Watch)>:last-child{
 		font-size:.69rem;
@@ -109,7 +108,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .badge{padding:3px 6px;font:700 .7rem/1.15 monospace;color:var(--mark);background:var(--tint)}
 .Farm{--mark:var(--gain);--tint:#d9ebe1}
 .Test{--mark:#854608;--tint:#ffe3b1}
-.badge.Watch{color:#4f5e66;border-color:transparent}
+.badge.Watch{color:#4f5e66;border-color:#0000}
 .inset,.dialog-top,.drawer{padding:12px}
 .plans div,.steps li,.sources{border-top:var(--line)}
 .plans{
@@ -130,16 +129,18 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 	circle{fill:var(--gold)}
 }
 .decision{border-left:3px solid var(--gold);padding:8px;margin:4px 0}
-.steps li,.filters,.brand{gap:8px}
-.steps{list-style:none;margin:6px 0 0;padding:0}
-.steps li{grid:auto/7fr 3fr}
-.steps small{align-self:center;padding:4px 6px}
+.filters,.brand{gap:8px}
+.steps{
+	list-style:none;margin:6px 0 0;padding:0;
+	li{grid:auto/7fr 3fr;gap:8px;padding:4px 0}
+	small{align-self:center;padding:4px 6px}
+}
 .detail h3,:is(.steps,.quote) p,.facts,.kpi h2,.range-net,.age{font-size:.85rem}
 .value b,.decision p{font-size:1rem}
 .half-q,.quotes,.pay,.valuation .equation{margin-block:8px}
 .quotes{grid:auto/repeat(auto-fit,minmax(80px,1fr))}
 .amount{font-size:2.8rem}
-.sources,.steps li{padding:4px 0}
+.sources{padding:4px 0}
 .facts{td,th{padding:7px}}
 dialog{margin:0 0 0 auto;height:100%;max-height:none;width:min(640px,100%)}
 .dialog-top,#results thead{position:sticky;top:0;z-index:1}
@@ -157,8 +158,10 @@ dialog{margin:0 0 0 auto;height:100%;max-height:none;width:min(640px,100%)}
 	.mast{flex-wrap:wrap;gap:5px 12px}
 	nav{order:3;width:100%}
 	.intro{align-items:start;flex-direction:column}
-	.filters{grid:auto/1fr 1fr}
-	.filters label:first-child{grid-column:1/-1}
+	.filters{
+		grid:auto/1fr 1fr;
+		label:first-child{grid-column:1/-1}
+	}
 	.detail{grid:auto/1fr}
 }
 @media(width<=500px){.kpis,.steps li{grid:auto/1fr}}

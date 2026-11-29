@@ -55,7 +55,7 @@ const $=(sel,root=document)=>root.querySelector(sel),$$=sel=>[...document.queryS
 	cols={
 		rank:["Rank","rank","asc"],name:["Protocol","name","asc"],
 		value:["Implied value","score"],odds:["Tokened by age","tokenOdds"],tvl:["TVL","tvl_usd"],
-		growth:["7d TVL","change_7d"],days:["Tokenless d",r=>r.ageDays??curve.age],
+		growth:["7d Δ","change_7d"],days:["Tokenless d",r=>r.ageDays??curve.age],
 		verdict:["Action",p=>grades.indexOf(p.plan.verdict),"asc"],
 		net:[netTitle,({plan:p})=>readMoney(net(priced(p)))]
 	},
@@ -161,7 +161,7 @@ const listing=({q},head,opts="",aside="")=>`<section class=panel><div class=bar>
 ${aside}<div id=results></div></section>`,
 	rankPage=st=>`${intro("Pre-token rankings",headline)}
 <div class=integrity role=group aria-label=Checks></div>
-<div class=board>${listing(st,`<h2>Protocols</h2><small>Amber bar: range · Tick: estimate · <b class=watch>◆</b> Watchlist · ⚑ Issuer flag · ${short(sig(capBase(capFit)))} = fitted cap at ${short(refTvl)} TVL · ${forms[form]}</small><small id=compare-count role=status></small>`,
+<div class=board>${listing(st,`<h2>Protocols</h2><small>Amber bar: range · Tick: estimate · <b class=watch>◆</b> Watchlist · ⚑ Issuer flag · ${short(sig(capBase(capFit),3))} = fitted cap at ${short(refTvl)} TVL · ${forms[form]}</small><small id=compare-count role=status></small>`,
 	html(filters,([lbl,k,opts,...names])=>select(lbl,k,html(opts,(v,i)=>option(v,optName(k,v,names[i]),v===st[k])))),"<div id=active-filters></div><div id=compare></div>")}${kpis}<aside id=plans></aside></div>`
 function filtered({scope,family,chain,verdict,flag,tvl,q,sort,dir}){
 	const field=cols[sort][1],read=typeof field==="string"?p=>p[field]:field,sign=dir==="asc"?1:-1
@@ -179,17 +179,16 @@ const detailRange=(r,p=wide)=>`${p}% range (${bandNames[p]}) ${r[p].map(short).j
 	logMin=log(min(...ends)),logSpan=log(max(...ends))-logMin||1,
 	barX=n=>1+40*(log(n)-logMin)/logSpan,
 	clipped=r=>r.growth!==(r.change_7d??0),
-	sig=(n,digits=3)=>+n.toPrecision(digits),
-	precise=n=>sig(n,10),
+	sig=(n,digits=10)=>+n.toPrecision(digits),
 	growthSlope=capFit.omit.tiedGrowth?capFit.coefs[2]:null,
 	oddsAge=r=>`${integer(r.ageDays??curve.age)} d${r.ageDays==null?" (median)":""}`,
-	eqText=(r,compact,[base,tvl,slope,[,growth],...parts]=r.equation)=>{
-		const format=compact?n=>sig(n,5):precise,
+	equationText=(r,compact,[base,tvl,slope,[,growth],...parts]=r.equation)=>{
+		const fmt=compact?n=>sig(n,5):sig,
 			projection=growthSlope===null?"1-wk TVL projection":"Growth",
-			cap=compact?"":` (= ${usd(r.launchCap)} TVL-scaled cap)`,withAge=capFit.age
-		return `$${format(base)}M × (${format(tvl)}M/${refM}M)^${format(slope)} × ${projection} [(1${sign(r.growth)}${format(abs(r.growth))}%)^${format(growthSlope??slope)} = ${format(growth)}]${clipped(r)?" (clipped)":""}${withAge?"":cap}${html(parts,([lbl,n],i)=>` × ${lbl} ${format(n)}${withAge&&!i?cap:""}`)} ≈ ${(compact?short:whole)(r.score)}`
+			cap=compact?"":` (= ${usd(r.launchCap)} TVL-scaled cap)`,{age}=capFit
+		return `$${fmt(base)}M × (${fmt(tvl)}M/${refM}M)^${fmt(slope)} × ${projection} [(1${sign(r.growth)}${fmt(abs(r.growth))}%)^${fmt(growthSlope??slope)} = ${fmt(growth)}]${clipped(r)?" (clipped)":""}${age?"":cap}${html(parts,([lbl,n],i)=>` × ${lbl} ${fmt(n)}${age&&!i?cap:""}`)} ≈ ${(compact?short:whole)(r.score)}`
 	},
-	equation=(r,compact)=>`<small class=equation>${eqText(r,compact)}</small>`
+	equation=(r,compact)=>`<small class=equation>${equationText(r,compact)}</small>`
 function rankRow(r,st){
 	const {slug,score,tokenOdds,ranges,rank,plan:fp,watchlist,tvl_usd,change_7d:d}=r,
 		[lo,hi]=ranges[wide].map(barX)
@@ -208,7 +207,7 @@ function rowCheck(rows,{sort,dir}){
 		const [rank,,value,odds]=tr.cells,r=rows[i],{slug}=tr.dataset
 		return slug===r.slug&&exported(+rank.textContent,slug,text("b",value),text(".badge",tr),short)
 			&&odds.textContent===pct(r.tokenOdds,1)
-			&&text(".equation",tr.nextElementSibling)===eqText(r,true)
+			&&text(".equation",tr.nextElementSibling)===equationText(r,true)
 			&&tr.lastElementChild.innerHTML===planRow(r.plan)
 	})&&$(`#sort-${sort}`)?.parentNode.ariaSort===ariaSort(dir)
 	put(".integrity",html([
@@ -271,7 +270,7 @@ const fields=[
 	planLine=p=>firstAction(p)+(p.trial?"":` · ${netTitle} ${net(p)} · ${yearly(p)} over ${pct(riskFreeRate,0)} cash`)
 function flows(fp,quote=fp.quote,action=fp,edited){
 	const p=priced(action),{trial}=action,
-		{horizon:h,q,capital,gas,hold,drop,claimCost:claim,verdict,mins,prepMins,exitMins,checkMins}=p,
+		{horizon:h,q,capital,gas,hold,drop,claimCost:claim,verdict,mins}=p,
 		{claimMins}=rules,[odds,token,noToken,expected]=quoteNumbers(p),
 		{chain,tx,quote:base}=fp,name=esc(chain.name),gasLabel=["entryGas","exitGas"].every(k=>quote[k]===base[k])
 			?`${tx} tx × ${money(chain.gas)}`:"Quoted gas",
@@ -284,7 +283,7 @@ ${trial?`<div>${watch(action)}</div>`:""}
 <p><b>${oddsTitle(h)} ${odds} · Token outcome ${token}</b>
 <p><b>No-token outcome ${noToken}</b>
 <p>${costLine(p)}
-<p>${mins-claimMins} min at ${whole(hourlyUsd)}/h (${prepMins} setup + ${exitMins} exit + ${checkMins} checking) · ${claimMins} min paid in claim &amp; sell · net capital cost at ${pct(riskFreeRate-fp.baseYield,0)}/yr for ${hold} d
+<p>${mins-claimMins} min at ${whole(hourlyUsd)}/h (${workSplit(p)}) · ${claimMins} min paid in claim &amp; sell · net capital cost at ${pct(riskFreeRate-fp.baseYield,0)}/yr for ${hold} d
 <p>${breakEven(p)} · ${badge(verdict)}
 <p><b>${trial?"Net before extra cash reward":netTitle} ${expected}</b> = launch odds × token outcome + (1 − odds) × no-token outcome.</div>
 <p>${gasLabel} on ${name} = ${money(gas)}
@@ -322,7 +321,7 @@ ${pStar!=null&&pStar<=top/100?`<path d="M2 ${y(pStar)}H298"/>`:""}
 function valueMoves({equation:[,tvl,slope,...terms]}){
 	const factors=[["TVL",(tvl/refM)**slope],...terms].sort((a,b)=>abs(b[1]-1)-abs(a[1]-1))
 	return `<p class=moves>Moves the value vs 1×: ${html(factors,([label,factor],i)=>{
-		const n=round(100*(factor-1)),line=label+" "+(label==="TVL"?"×"+sig(factor):(n?sign(n):"")+abs(n)+"%")
+		const n=round(100*(factor-1)),line=label+" "+(label==="TVL"?"×"+sig(factor,3):(n?sign(n):"")+abs(n)+"%")
 		return i?line:`<b>${line}</b>`
 	}," · ")}`
 }
@@ -356,7 +355,7 @@ ${valueMoves(r)}
 <div class=sources><p>${forms[form]} · ${r.ageDays==null?"Median age":days(r)+" tokenless d"}
 <p>Odds factor = 1 − ${weight} × (1 − ${pct(r.tokenOdds,8)} token odds at ${oddsAge(r)}).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}
-<p>${usd(r.launchCap)} cap × ${precise(r.valueAge)} odds factor${r.issuer===1?"":` × ${precise(r.issuer)} ${issuerLabel}`} ≈ ${whole(score)} implied value
+<p>${usd(r.launchCap)} cap × ${sig(r.valueAge)} odds factor${r.issuer===1?"":` × ${sig(r.issuer)} ${issuerLabel}`} ≈ ${whole(score)} implied value
 <p>Farm gate (${esc(r.flags.join(" · "))||"no flags"})
 <p>${anchor("calibration",st,"Calibration →")}</div>`," valuation")}
 ${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],
@@ -399,7 +398,7 @@ function detailCheck(r){
 	const {rank,plan}=r,{implied_value_ranges_usd:ranges,farm_steps:steps}=board[rank-1],
 	terms=watchNext(plan)
 	return hashOk&&exported(rank,$("#quote").dataset.slug,text(".amount"),stages[plan.verdict],whole)
-		&&text(".equation")===eqText(r)
+		&&text(".equation")===equationText(r)
 		&&text(".intro p b")===planLine(plan)
 		&&text(".value-range")===detailRange(ranges)
 		&&same($$(".steps li").map((li,i)=>(i?text("p",li):$("p",li).firstChild.textContent)+" "+text("small",li)),
