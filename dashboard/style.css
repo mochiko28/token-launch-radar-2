@@ -55,9 +55,10 @@ small,.validation>p{color:#4f5e66}
 }
 .term-tests{
 	table{margin-top:2px}
-	th,td{padding:1px 4px}
-	:is(th,td){vertical-align:top}
-	:is(th,td):not(:last-child){white-space:nowrap}
+	th,td{
+		padding:1px 4px;vertical-align:top;
+		&:not(:last-child){white-space:nowrap}
+	}
 	td:last-child{text-wrap:balance}
 }
 .kpi h2,.filters label,.kicker{text-transform:uppercase}
@@ -85,19 +86,20 @@ th{text-align:left}
 thead,.ranks td small{font-size:.75rem}
 .ranks{
 	min-width:1020px;font-size:.88rem;line-height:1.15;
-	tbody{vertical-align:top}
+	tbody{
+		vertical-align:top;
+		th{width:17%;small{display:inline;font-weight:400}}
+	}
 	th,td{padding:1px}
 	td{white-space:nowrap}
-	th[scope=row]{width:17%}
-	th[scope=row] small{display:inline-block;max-width:100%;font-weight:400}
 	tr>:first-child{text-align:center}
-	.badge{display:inline-block;min-width:9ch;text-align:center;border:1px solid;font-size:11px}
+	.badge{display:inline-block;min-width:8ch;text-align:center;border:1px solid;font-size:11px}
 	.equation{white-space:normal}
 }
 .btn,dialog{border:0}
 .range,[name=compare]{vertical-align:middle;margin-left:4px}
 .range{
-	display:inline-block;width:30px;height:8px;
+	width:42px;height:8px;
 	path{stroke:var(--ink);stroke-width:2}
 	path:first-child{stroke:var(--gold);stroke-width:4}
 }

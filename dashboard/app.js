@@ -4,6 +4,8 @@ const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel
 	$=sel=>document.querySelector(sel),$$=sel=>[...document.querySelectorAll(sel)],
 	html=(xs,fn,sep="")=>xs.map(fn).join(sep),view=$("#view"),check=$("#checks"),
 	small=body=>`<small>${body}</small>`,
+	units=line=>line.replace(/(?<=\d) (?=(?:d|min)\b)/g,"&nbsp;"),
+	planSmall=line=>small(units(line)),
 	text=(sel,root=document)=>root.querySelector(sel)?.textContent,put=(sel,body)=>$(sel).innerHTML=body,
 	mark=ok=>ok==null?"":ok?"✓ ":"✗ ",
 	shown=(n,total)=>$("#shown").textContent=`${n}/${total} shown`,
@@ -80,7 +82,7 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	watch=({trial})=>watchText(trial,short).join("<br>"),
 	watchRow=({trial,trigger})=>{
 		const [,basis,ticket]=watchText(trial,short)
-		return small(ticket+" · "+basis)+small(watchNext(trigger))
+		return planSmall(ticket+" · "+basis)+planSmall(watchNext(trigger))
 	},
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
 	missTitle="Median miss · full model vs flat",
@@ -125,13 +127,13 @@ function plans(st,rows){
 		html(best,p=>{
 			const f=p.plan
 			return`<div><b class=pos>${net(f)} net</b>${rowLink(p,st)}
-${html([`value #${p.rank} · ${firstAction(f)}`,esc(f.route),handsOn(f),money(f.cost)+" total cost"],small)}</div>`
+${html([`value #${p.rank} · ${firstAction(f)}`,esc(f.route),handsOn(f),money(f.cost)+" total cost"],planSmall)}</div>`
 		})
 		||"<p>No funded plans."," plans")
 }
 const listing=(st,head,opts="",aside="")=>`<section class=panel><div class=bar>${head}<small id=shown role=status></small></div>
 <div class=filters>${search(st)}${opts}</div>${aside}<div id=results></div></section>`,
-	rankPage=st=>`${intro("Pre-token rankings","30–365 d farms")}
+	rankPage=st=>`${intro("Pre-token rankings",units("30–365 d farms"))}
 <div class=integrity role=group aria-label=Checks></div>
 ${kpis(st)}
 <div class=board>${listing(st,`<h2>Protocols</h2><small class=grid-key>Amber bar: range · Tick: estimate · <b class=watch>◆</b> Watchlist</small><small id=compare-count role=status></small>`,
@@ -152,7 +154,7 @@ const rangeText=(r,p)=>r[p].map(short).join("–"),
 	detailRange=r=>valRange(r)+" · 50% range "+rangeText(r,50),
 	ends=ranked.flatMap(({score,ranges})=>[score,...ranges[wide]]),
 	logMin=log(min(...ends)),logSpan=log(max(...ends))-logMin||1,
-	barX=n=>1+28*(log(n)-logMin)/logSpan,
+	barX=n=>1+40*(log(n)-logMin)/logSpan,
 	clipped=r=>r.growth!==(r.change_7d??0)
 function equation(r,fmt){
 	const [base,tvl,slope,...parts]=r.equation,cut=clipped(r)
@@ -163,13 +165,12 @@ function rankRow(r,st){
 		[lo,hi]=ranges[wide].map(barX)
 	return`<tr data-slug="${esc(slug)}">
 <td class=rank>${rank} ${pick(r)}
-<th scope=row>${rowLink(r,st)}${r.flags.length?" <span title='Issuer flag'>!</span>":""}
-<small> · ${rowName(r)}${watchlist?" <span class=watch title=Watchlist>◆</span>":""}
+<th scope=row>${rowLink(r,st)}${r.flags.length?" <span title='Issuer flag'>!</span>":""}<small>&nbsp;· ${rowName(r)}${watchlist?" <span class=watch title=Watchlist>◆</span>":""}
 <td class=value title="${valRange(ranges)}"><b>${short(score)}</b><svg class=range aria-hidden=true><path d="M${lo} 4H${hi}"/><path d="M${barX(score)} 0v8"/></svg>
 <td>${pct(tokenOdds,1)}<td>${short(tvl_usd)}
 <td><b class="${d>0?"pos":d<0?"neg":""}">${chg(d)}</b>
 <td>${days(r)}
-<td>${badge(fp.verdict)}<td>${fp.trial?watchRow(fp):`${short(fp.capital)} <b>${net(fp)}</b>${small(`${fp.horizon} d · runs on ${esc(fp.chain.name)}`)}`}<tr><td colspan=2><td colspan=7>${equation(r,short)}`
+<td>${badge(fp.verdict)}<td>${fp.trial?watchRow(fp):`${short(fp.capital)} <b>${net(fp)}</b>${planSmall(`${fp.horizon} d · runs on ${esc(fp.chain.name)}`)}`}<tr><td colspan=2><td colspan=7>${equation(r,short)}`
 }
 const exported=(rank,slug,value,verdict,fmt,[n,s,v,a]=manifest?.[rank-1]??[])=>
 	n===rank&&s===slug&&fmt(v)===value&&stages[a]===verdict
@@ -217,10 +218,10 @@ function compare(st){
 	$("#compare-count").textContent=`Compare ${n}/3`
 	put("#compare",n?facts(["Compare",...rows.map(r=>rowLink(r,st)+pick(r))],[
 		[cols.value[0],(_,r)=>whole(r.score)],
-		["First action",firstAction],
+		["First action",p=>units(firstAction(p))],
 		[cols.verdict[0],p=>badge(p.verdict)],
-		[netTitle,p=>p.trial?watch(p):net(p)],
-		["Time / cost",p=>p.trial?dash:`${handsOn(p)} · ${money(p.cost)}`]
+		[netTitle,p=>p.trial?units(watch(p)):net(p)],
+		["Time / cost",p=>p.trial?dash:units(`${handsOn(p)} · ${money(p.cost)}`)]
 	].map(([label,read])=>[label,...rows.map(r=>read(r.plan,r))])):"")
 	for(const box of $$("[name=compare]")){
 		box.checked=picked.includes(box.value)

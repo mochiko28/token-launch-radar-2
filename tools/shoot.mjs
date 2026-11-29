@@ -92,6 +92,7 @@ function jpegSize(bytes) {
 const fits = bytes => bytes.length >= minimum && bytes.length < maximum;
 const sizeMiss = bytes => Math.abs(bytes.length - targetSize);
 const displaySigns = text => text.replace(/(^|[\s$(,])-(?=\$?\d)/g, "$1−");
+const displayUnits = text => text.replace(/(?<=\d) (?=(?:d|min)\b)/g, "\u00a0");
 const displayStep = text => displaySigns(text).replaceAll(/ p10\)(?= two weeks)/g, ", bottom 10% cutoff)")
   .replaceAll(" + carry ", " + capital cost ");
 
@@ -272,8 +273,29 @@ function readPage() {
   const rangesInline = rows.every(row => {
     const value = row.cells[2].querySelector("b")?.getBoundingClientRect();
     const range = row.cells[2].querySelector(".range")?.getBoundingClientRect();
-    return value && range && range.left >= value.right && range.top >= value.top && range.bottom <= value.bottom;
+    return value && range && range.width >= 42 && range.left >= value.right
+      && range.top >= value.top && range.bottom <= value.bottom;
   });
+  const wrappedSeparators = rows.flatMap(row => {
+    const category = row.cells[1].querySelector("small");
+    const preceding = category.previousElementSibling;
+    const range = document.createRange();
+    range.selectNodeContents(preceding);
+    const lastLine = [...range.getClientRects()].at(-1);
+    range.setStart(category.firstChild, 1);
+    range.setEnd(category.firstChild, 2);
+    const dot = range.getBoundingClientRect();
+    return dot.left >= lastLine.right && dot.top < lastLine.bottom && dot.bottom > lastLine.top
+      ? [] : [row.dataset.slug];
+  });
+  const splitUnits = [...document.querySelectorAll(".board .plans small, .ranks tr[data-slug] td:last-child small, #compare td, body:has(.board) .intro p")]
+    .flatMap(line => [...line.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).flatMap(node =>
+      [...node.data.matchAll(/\d+[ \u00a0](?:d|min)\b/g)].flatMap(match => {
+        const range = document.createRange();
+        range.setStart(node, match.index);
+        range.setEnd(node, match.index + match[0].length);
+        return match[0].includes("\u00a0") && range.getClientRects().length === 1 ? [] : [match[0]];
+      })));
   const equationOverflow = rows.flatMap(row => {
     const subRow = row.nextElementSibling, line = subRow?.querySelector(".equation");
     if (!line || subRow.matches("[data-slug]")) return [{ slug: row.dataset.slug, missing: true }];
@@ -474,8 +496,8 @@ function readPage() {
         row.lastElementChild.querySelector("b")?.textContent, row.lastElementChild.innerText];
     }),
     completeRows, incompleteNames, planHeadingFits, tableBottom, tableOverflow,
-    thirteenthRowBottom: rows[12]?.nextElementSibling.getBoundingClientRect().bottom,
-    rangesInline, equationOverflow, width: innerWidth, height: innerHeight, dpr: devicePixelRatio,
+    fourteenthRowBottom: rows[13]?.nextElementSibling.getBoundingClientRect().bottom,
+    rangesInline, wrappedSeparators, splitUnits, equationOverflow, width: innerWidth, height: innerHeight, dpr: devicePixelRatio,
     scrollbar: innerWidth - document.documentElement.clientWidth
   };
 }
@@ -850,7 +872,7 @@ async function shoot(output, destination) {
         const order = previous && netOrder * (displayedNet(info.rows[i]) - displayedNet(previous));
         return row?.rank !== rank || value !== compact(row.implied_value_usd)
           || !showsValue(equation, row.implied_value_usd, value, modelRow) || actionBySlug.get(slug) !== verdict
-          || (!plan.trial && net !== signedMoney(plan.net)) || ticket !== terms
+          || (!plan.trial && net !== signedMoney(plan.net)) || ticket !== displayUnits(terms)
           || !row.farm_steps[0].startsWith(`${checklist}.`)
           || (previous && (order < 0 || (!order && previous[1] >= rank)));
       })) {
@@ -860,12 +882,15 @@ async function shoot(output, destination) {
         throw new Error(`${name}: ${info.rowCheck}`);
       }
       if (info.rows.length) {
-        if (!info.rangesInline) throw new Error(`${name}: implied-value range moved off the figure's line`);
+        if (!info.rangesInline) throw new Error(`${name}: implied-value range is narrower than 42px or moved off the figure's line`);
         if (info.equationOverflow.length) throw new Error(`${name}: board equation layout ${JSON.stringify(info.equationOverflow)}`);
         console.log(`${name} · ${info.rowCheck} · equations and first actions pass`);
       }
       if (info.incompleteNames.length) {
         throw new Error(`${name}: clipped protocol names, oversized name rows or missing titles: ${info.incompleteNames.join(", ")}`);
+      }
+      if (info.wrappedSeparators.length || info.splitUnits.length) {
+        throw new Error(`${name}: wrapped category separators (${info.wrappedSeparators.join(", ")}) or units (${info.splitUnits.join(", ")})`);
       }
       if (info.farmHeading && !info.planHeadingFits) throw new Error(`${name}: the plans heading must fit on one line.`);
       if (["1-board.jpg", "3-filtered.jpg"].includes(name) && info.tableOverflow) {
@@ -886,8 +911,8 @@ async function shoot(output, destination) {
         throw new Error(`${name}: calibration summary is incomplete.`);
       }
       if (name === "1-board.jpg") {
-        if (info.rows.length !== board.length || info.completeRows < 13) {
-          throw new Error(`The full board did not render with 13 complete rows in view (${info.completeRows}; row 13 ends at ${info.thirteenthRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
+        if (info.rows.length !== board.length || info.completeRows < 14) {
+          throw new Error(`The full board did not render with 14 complete rows in view (${info.completeRows}; row 14 ends at ${info.fourteenthRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
         }
         if (!info.termsVisible) throw new Error("The four paired term results must fit inside the validation card.");
         if (info.screenNote !== "First match: cap > 0 → traded, CoinGecko ID or symbol → recorded, off-watchlist product/exchange → set aside, else ranked."
@@ -925,10 +950,10 @@ async function shoot(output, destination) {
           || info.coverCounts !== actionCounts || info.coverHeading !== `First actions · all ${board.length}`
           || info.farmLinks.length !== best.length || new Set(info.farmLinks).size !== best.length
           || info.farmRanks.join() !== best.map(({ rank }) => `value #${rank}`).join()
-          || info.farmActions.join() !== best.map(({ plan }) => api.firstAction(plan)).join()
+          || info.farmActions.join() !== best.map(({ plan }) => displayUnits(api.firstAction(plan))).join()
           || info.farmLinks.some((href, i) => href.split("?")[0] !== `#detail/${encodeURIComponent(best[i].slug)}`)
           || info.farmNets.join() !== best.map(({ plan }) => `${signedMoney(plan.net)} net`).join()
-          || info.farmTimes.join() !== best.map(({ plan }) => `${plan.mins} min hands-on`).join()
+          || info.farmTimes.join() !== best.map(({ plan }) => displayUnits(`${plan.mins} min hands-on`)).join()
           || info.farmCosts.join() !== best.map(({ plan }) => `${money(plan.cost)} total cost`).join()
           || info.farmRoutes.join() !== best.map(row => row.plan.route).join()
           || (!best.length && !info.farms.includes("No funded plans."))) {
@@ -1085,9 +1110,9 @@ async function shoot(output, destination) {
         if (!info.compareVisible || info.compareSlugs.join() !== compared.map(row => row.slug).join()
           || info.compareRows.length !== 5 || compared.some(({ rank, plan }, i) => {
             const score = board[rank - 1].implied_value_usd, formatted = `$${score.toLocaleString("en-US")}`, col = i + 1;
-            return values[col] !== formatted || actions[col] !== api.firstAction(plan)
+            return values[col] !== formatted || actions[col] !== displayUnits(api.firstAction(plan))
               || verdicts[col] !== actionNames[plan.verdict] || nets[col] !== signedMoney(plan.net)
-              || plans[col] !== `${plan.mins} min hands-on · ${money(plan.cost)}`;
+              || plans[col] !== displayUnits(`${plan.mins} min hands-on · ${money(plan.cost)}`);
           })) throw new Error("The side-by-side comparison differs from the ranked rows.");
         console.log("Compare selection limit, filtering, removal and displayed values pass.");
         if (info.completeRows < 9 || expected.length >= board.length || info.rows.length !== expected.length
