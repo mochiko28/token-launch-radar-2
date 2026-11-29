@@ -7,7 +7,6 @@ font-variant-numeric:tabular-nums;color:var(--ink);background:#f2eade
 *{box-sizing:border-box}
 body,h1,h2,h3,p,.age,.exits{margin:0}
 a{color:inherit;text-decoration:none}
-a:hover{text-decoration:underline}
 button,select,input{font:inherit;color:inherit}
 button,select{cursor:pointer}
 :focus-visible{outline:2px solid}
@@ -15,9 +14,9 @@ h1{font:700 clamp(2.4rem,4vw,3.9rem)/1 FreeSerif,serif;letter-spacing:-.035em}
 h2{font-size:1.14rem;line-height:1.25}
 .frame{width:min(1376px,95%);margin:auto}
 body>header{background:var(--ink);color:var(--sheet);border-bottom:2px solid var(--gold)}
-.chip,.panel,dialog,.dialog-top{background:var(--sheet)}
-.brand,.mast,.bar,.dialog-top{display:flex;align-items:center}
-.intro,.stats,.integrity,nav,.age div{display:flex}
+.chip,.panel,dialog,.dialog-top,.filters :is(input,select),.quotes :is(input,select){background:var(--sheet)}
+.brand,.mast,.bar,.dialog-top,#active-filters:not(:empty){display:flex;align-items:center}
+.intro,.integrity,nav,.age div,.validation{display:flex}
 .mast{min-height:56px;gap:32px}
 .brand,#token-groups [aria-current]{font-weight:700}
 .brand span,nav [aria-current]{color:var(--gold)}
@@ -25,63 +24,69 @@ body>header{background:var(--ink);color:var(--sheet);border-bottom:2px solid var
 .brand span::after{content:"";position:absolute;left:1px;top:1px;width:4px;height:4px;border:solid;border-width:0 1px 1px 0}
 nav{gap:24px;margin-right:auto}
 [aria-sort] a,.watch,.back,.kicker,.steps h3{color:#873a10}
-.panel{border:var(--line)}
 .panel,.detail>div{min-width:0}
+.panel{border:var(--line)}
 .btn{background:var(--gold);color:var(--ink)}
 #checks,.rank,.kicker{font:.76rem monospace}
-small{color:#4f5e66}
+small,.validation>p{color:#4f5e66}
 .intro,.bar,.dialog-top,.age div{justify-content:space-between}
-.integrity,.stats{flex-wrap:wrap}
+.integrity,.validation,#active-filters{flex-wrap:wrap}
 .intro{align-items:end;margin:12px 0 24px}
 .integrity{gap:4px;margin:-17px 0 8px}
 .chip{padding:2px 6px}
 .back{margin-top:16px}
 .kpis,.groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age{display:grid}
 .kpis{grid:auto/290fr 657fr 179fr 206fr;margin-bottom:8px}
-.kpi{line-height:1.25}
-.kpi strong{font-size:1.94rem}
 .kpi,.btn,.age{padding:4px 12px}
-.kpi:nth-child(2){padding-inline:8px}
-.kpi :is(p,small,.groups a){text-wrap:balance}
-.validation{display:flex;flex-wrap:wrap;column-gap:12px}
-.validation>div{flex:1 1 170px}
-.validation>.term-tests{flex:4 1 365px;border-left:var(--line);padding-left:8px}
-.term-tests{font-size:.8rem}
-.term-tests table{margin-top:2px}
-.term-tests :is(th,td){padding:1px 4px;text-align:left;vertical-align:top}
-.term-tests :is(th,td):not(:last-child){white-space:nowrap}
-.term-tests td:last-child{text-wrap:balance}
-.validation>p{flex-basis:100%;color:#4f5e66}
-.kpi .stats{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
-.kpi .stats.misses{grid-template-columns:1fr;gap:3px;margin-block:4px}
-.kpi .misses strong{font-size:1.2rem}
-.kpi:nth-child(3) .stats strong{font-size:1.65rem}
+.kpi{
+	line-height:1.25;
+	strong{font-size:1.94rem}
+	:is(p,small,.groups a){text-wrap:balance}
+	.stats{display:grid;grid-template-columns:1fr 1fr;column-gap:8px}
+	.misses{grid-template-columns:1fr;gap:3px;margin-block:4px}
+	.misses strong{font-size:1.2rem}
+	&:nth-child(2){padding-inline:8px}
+	&:nth-child(3) .stats strong{font-size:1.65rem}
+}
+.validation{
+	column-gap:12px;
+	>div{flex:1 1 170px}
+	>.term-tests{flex:4 1 365px;border-left:var(--line);padding-left:8px}
+	>p{flex-basis:100%}
+}
+.term-tests{
+	table{margin-top:2px}
+	:is(th,td){vertical-align:top}
+	:is(th,td):not(:last-child){white-space:nowrap}
+	td:last-child{text-wrap:balance}
+}
 .kpi h2,.filters label,.kicker{text-transform:uppercase}
-#token-groups a,.evidence{text-decoration:underline}
-.stats,.board,.detail{gap:1rem}
+#token-groups a,.evidence,a:hover{text-decoration:underline}
+.board,.detail{gap:1rem}
 small,.stats span,.back{display:block}
-small,.sources,.rail,.back,.kpi,.chip{font-size:.8rem}
+small,.sources,.rail,.back,.kpi,.chip,.term-tests{font-size:.8rem}
 .valuation,.decision,.steps small,thead,.rank,.range,.age svg{background:var(--wash)}
 .board,.detail{align-items:start}
 .board{grid:auto/1fr 280px}
 .kpis,.detail>div{gap:12px}
-.bar{padding:12px 16px 8px}
-.filters{grid:auto/1.4fr repeat(6,1fr);padding:0 16px 8px}
+.bar,.filters{padding:0 16px 8px}
+.bar{padding-top:12px}
+.filters{grid:auto/1.4fr repeat(6,1fr)}
 .chain-note{grid-column:1/-1}
 :is(.filters,.quotes){
 	label{font-size:.75rem;font-weight:700}
-	input,select{width:100%;height:34px;padding:4px 8px;border:var(--line);background:var(--sheet)}
+	input,select{width:100%;height:34px;padding:4px 8px;border:var(--line)}
 }
 .scroll{overflow:auto}
-#active-filters:not(:empty){display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:0 16px 8px}
+#active-filters:not(:empty){gap:6px;margin:0 16px 8px}
 #active-filters .chip{padding:2px 8px;background:var(--wash)}
 #results .scroll{max-height:675px}
 table{width:100%;border-collapse:collapse}
 th{text-align:left}
 thead,.ranks .equation{font-size:.75rem}
+:is(.ranks,.term-tests) :is(td,th){padding:1px 4px}
 .ranks{
 	min-width:1020px;font-size:.88rem;line-height:1.15;
-	td,th{padding:1px 4px}
 	tbody{vertical-align:top}
 	td,small{white-space:nowrap}
 	tr>:first-child{text-align:center}
@@ -89,12 +94,13 @@ thead,.ranks .equation{font-size:.75rem}
 	.equation{white-space:normal}
 }
 .btn,dialog{border:0}
+.range,[name=compare]{vertical-align:middle;margin-left:4px}
 .range{
-	display:inline-block;width:42px;height:8px;margin-left:4px;vertical-align:middle;
+	display:inline-block;width:42px;height:8px;
 	path{stroke:var(--ink);stroke-width:2}
 	path:first-child{stroke:var(--gold);stroke-width:4}
 }
-[name=compare]{vertical-align:middle;margin:0 0 0 4px}
+[name=compare]{margin-block:0;margin-right:0}
 tbody tr:not([data-slug]){border-bottom:var(--line)}
 .protocol,.amount{font-weight:750}
 .pos,.chip[data-pass=true]{color:var(--gain)}
@@ -103,7 +109,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .Farm{--mark:var(--gain);--tint:#d9ebe1}
 .Test{--mark:#854608;--tint:#ffe3b1}
 .Watch{--mark:#435783;--tint:#e3e8f0}
-.inset,.empty,.dialog-top,.drawer{padding:12px}
+.inset,.dialog-top,.drawer{padding:12px}
 .plans div,.steps li,.sources{border-top:var(--line)}
 .plans{
 	line-height:1.2;
@@ -124,7 +130,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .steps{list-style:none;margin:6px 0 0;padding:0}
 .steps li{grid:auto/7fr 3fr}
 .steps small{align-self:center;padding:4px 6px}
-.detail h3,.steps p,.quote p,.facts,.kpi h2,.exits,.range-net,.age{font-size:.85rem}
+.detail h3,:is(.steps,.quote) p,.facts,.kpi h2,.exits,.range-net,.age{font-size:.85rem}
 .value b,.decision p{font-size:1rem}
 .exits{padding-left:1.25em}
 .half-q,.quotes,.pay,.valuation .equation{margin-block:8px}
