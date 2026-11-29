@@ -390,7 +390,8 @@ function readPage() {
     planVisible: visible(".steps"),
     quoteVisible: visible(".quote"), quotePass, quotes,
     equation: read(".valuation .equation"), equationVisible: visible(".valuation .equation"), amount: read(".amount"),
-    sources: read(".sources"), sourcesVisible: visible(".sources"),
+    sources: [...document.querySelectorAll(".sources p")].map(node => node.textContent.trim()),
+    sourcesVisible: visible(".sources"),
     peersVisible: visible(".peers"), peersBounds: document.querySelector(".peers")?.getBoundingClientRect().toJSON(),
     heldOut: read(".misses"), likeness: read(".likeness"),
     termHeading: read(".term-tests b"), termNote: read(".term-note"),
@@ -400,6 +401,8 @@ function readPage() {
       && document.querySelector(".term-tests table").getBoundingClientRect().right
         <= document.querySelector(".term-tests").getBoundingClientRect().right,
     kpiHeight: kpis?.getBoundingClientRect().height,
+    snapshotLanesSingleLine: [...document.querySelectorAll(".kpi .groups a")].every(node =>
+      node.getBoundingClientRect().height <= parseFloat(getComputedStyle(node).lineHeight)),
     firstActionsSingleLine: [".kpi:last-child h2", ".kpi:last-child b"].every(selector => {
       const node = document.querySelector(selector);
       if (!node) return false;
@@ -828,13 +831,14 @@ async function shoot(output, destination) {
           throw new Error(`The full board did not render with 10 complete rows in view (${info.completeRows}; row 10 ends at ${info.tenthRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
         }
         if (!info.termsVisible) throw new Error("The four paired term results and note must fit inside the validation card.");
+        if (!info.snapshotLanesSingleLine) throw new Error("The Snapshot lane labels must each fit on one line.");
         if (!info.aucCard?.includes(`Token-status AUC${auc("loo")}Leave-one-out${auc("walk")}Walk-forward`)
           || !info.aucCard.includes(aucBasis)) throw new Error("The board AUC results or their basis are missing.");
         if (!(info.loadMs > 0)) throw new Error("Missing DOM ready timing.");
         if (info.loadMs >= 3000) console.log(`DOM ready in ${Math.round(info.loadMs)} ms, above the 3000 ms target.`);
       }
       if (["1-board.jpg", "3-filtered.jpg"].includes(name) &&
-        (!info.firstActionsSingleLine || info.kpiHeight > 210)) {
+        (!info.firstActionsSingleLine || info.kpiHeight > 206)) {
         throw new Error(`${name}: the KPI row is ${info.kpiHeight}px high, first actions fit on one line: ${info.firstActionsSingleLine}.`);
       }
       if (name === "1-board.jpg" && !info.comparePass) throw new Error("Compare limit, route updates, filtering or removal failed.");
@@ -890,8 +894,13 @@ async function shoot(output, destination) {
           }
         }
         const payoff = `Farm payoff cap ${compact(plan.grossCap)} · Issuer factor ${haircut}`;
+        const listingAge = row.ageDays == null ? "median age" : `${Math.round(row.ageDays).toLocaleString("en-US")} d listed`;
+        const statusBasis = `${api.forms[value.form]} · The odds model uses TVL and listing age (${listingAge}) for token-likeness.`;
         if (!showsValue(info.equation, score, info.amount, row) || !info.sourcesVisible || !info.equationVisible
-          || ![payoff, "7-day growth", "d listed", "Calibration →"].every(label => info.sources.includes(label))) {
+          || info.sources[0] !== "Ranked value = issuer-adjusted launch value × status (rounded to dollars, min $1)."
+          || info.sources[1] !== statusBasis
+          || info.sources[2] !== `Status = 1 − ${value.weight} × (1 − token-likeness).`
+          || ![payoff, "7-day growth", "Calibration →"].every(label => info.sources.some(line => line.includes(label)))) {
           throw new Error(`${name}: value equation or held-out evidence is incomplete.`);
         }
         const key = foldCoverage.family[family] ? family : "Other";

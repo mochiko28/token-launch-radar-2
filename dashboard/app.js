@@ -14,7 +14,7 @@ const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel
 	net=p=>netUsd(p.net),dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
 	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%",
 	esc=value=>String(value??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]),
-	{rows:ranked,recs:all,counts,verdicts,value:{headline:report,paired,candidates:fits,ranges:{coverage}},odds:{fit:curve,validation},assumptions:{timing,notes},board:{rows:board}}=model,
+	{rows:ranked,recs:all,counts,verdicts,value:{headline:report,paired,candidates:fits,form,weight,ranges:{coverage}},odds:{fit:curve,validation},assumptions:{timing,notes},board:{rows:board}}=model,
 	hashOk=digest(board)===hash&&same(manifest,exportManifest(board)),
 	{total,watchCovered:covered,watchTotal:watchN}=counts,
 	auc=k=>validation[k].auc?.toFixed(3)??dash,
@@ -228,8 +228,10 @@ function compare(st){
 		box.disabled=n===3&&!box.checked
 	}
 }
-const sources=(r,st)=>`<div class=sources><p>Ranked value is rounded to dollars (min $1).
-<p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""} · ${days(r)} d listed
+const sources=(r,st)=>`<div class=sources><p>Ranked value = issuer-adjusted launch value × status (rounded to dollars, min $1).
+<p>${forms[form]} · The odds model uses TVL and listing age (${r.ageDays==null?"median age":days(r)+" d listed"}) for token-likeness.
+<p>Status = 1 − ${weight} × (1 − token-likeness).
+<p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}
 <p>Farm payoff cap ${short(r.plan.grossCap)} · Issuer factor ${r.haircut} (${html(r.flags,esc," · ")||"no flags"})
 <p>${calLink(st)}</div>`,
 	fields=[
