@@ -3,6 +3,7 @@
 const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel(snap),
 	$=sel=>document.querySelector(sel),$$=sel=>[...document.querySelectorAll(sel)],
 	html=(xs,fn,sep="")=>xs.map(fn).join(sep),view=$("#view"),check=$("#checks"),
+	small=body=>`<small>${body}</small>`,
 	text=(sel,root=document)=>root.querySelector(sel).textContent,put=(sel,body)=>$(sel).innerHTML=body,
 	mark=ok=>ok==null?"":ok?"✓ ":"✗ ",
 	shown=(n,total)=>$("#shown").textContent=`${n}/${total} shown`,
@@ -12,8 +13,8 @@ const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel
 	money=n=>n==null?"unreachable":signed(usd(n)),short=moneyFmt({notation:"compact",maximumFractionDigits:2}),
 	net=p=>netUsd(p.net),dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
 	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%",
-	esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c])
-const {rows:ranked,recs:all,counts,verdicts,value:{headline:report,ablation:omits,candidates:fits,form,weight,ranges:{coverage}},odds:{fit:curve,validation},assumptions:{timing,notes},board:{rows:board}}=model,
+	esc=value=>String(value??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]),
+	{rows:ranked,recs:all,counts,verdicts,value:{headline:report,ablation:omits,candidates:fits,form,weight,ranges:{coverage}},odds:{fit:curve,validation},assumptions:{timing,notes},board:{rows:board}}=model,
 	hashOk=digest(board)===hash&&same(manifest,exportManifest(board)),
 	{total,watchCovered:covered,watchTotal:watchN}=counts,
 	auc=k=>validation[k].auc?.toFixed(3)??dash,
@@ -49,11 +50,12 @@ const {rows:ranked,recs:all,counts,verdicts,value:{headline:report,ablation:omit
 	["Issuer","flag",["","flagged","clear"],"Any issuer","Flagged","No flags"]
 ]
 const ariaSort=({dir})=>dir+"ending",base={q:"",sort:"rank",...object(filters.map(([,k,[v]])=>[k,v]))},
-	bySlug=new Map(ranked.map(p=>[p.slug,p])),picked=new Set,hashParts=({hash})=>hash.slice(1).split("?")
+	bySlug=new Map(ranked.map(p=>[p.slug,p])),hashParts=({hash})=>hash.slice(1).split("?")
 function readURL(){
 	const [path,query]=hashParts(location),[route,slug]=path.split("/"),qs=new URLSearchParams(query),
 		key=qs.get("sort"),dir=qs.get("dir"),sort=hasOwn(cols,key)?key:"rank",
-		st={...base,route:hasOwn(pages,route)?route:"board",slug,sort,q:qs.get("q")??"",dir:dir==="asc"||dir==="desc"?dir:order(sort)}
+		picked=unique(qs.getAll("compare").filter(slug=>bySlug.has(slug))).slice(0,3),
+		st={...base,route:hasOwn(pages,route)?route:"board",slug,sort,q:qs.get("q")??"",dir:dir==="asc"||dir==="desc"?dir:order(sort),picked}
 	for(const [,k,opts] of filters){
 		const v=qs.get(k)
 		if(opts.includes(v)) st[k]=v
@@ -61,10 +63,15 @@ function readURL(){
 	return st
 }
 function link(route,st,slug=""){
-	const qs=new URLSearchParams(),{dir,sort}=st
+	const qs=new URLSearchParams,{dir,sort}=st
 	for(const k in base) if(st[k]!==base[k]) qs.set(k,st[k])
 	if(dir!==order(sort)) qs.set("dir",dir)
-	return "#"+route+(slug&&"/"+slug)+(qs.size?"?"+qs:"")
+	return compareURL(route+(slug&&"/"+slug),qs,st.picked)
+}
+function compareURL(path,qs,picked){
+	qs.delete("compare")
+	picked.forEach(slug=>qs.append("compare",slug))
+	return "#"+path+(qs.size?"?"+qs:"")
 }
 const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"${attrs}>${body}</a>`,
 	badge=v=>`<span class="badge ${stages[v]}">${stages[v]}</span>`,
@@ -81,7 +88,7 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 const misses=`<p class=nested>Misses: form chosen inside each training fold</p>
 <div class="stats misses">${html(pairs(testNames),([k,lbl])=>{
 		const {miss,flat,n}=report[k]
-		return`<div><span>${lbl} · n=${n}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!==null&&miss>=flat?"<small>Flat ratio ties or wins.</small>":""}</div>`
+		return`<div><span>${lbl} · n=${n}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!==null&&miss>=flat?small("Flat ratio ties or wins."):""}</div>`
 	})}</div>
 <p class=coverage>${bandName} · Coverage ${covPct(dates.Pooled)} date / ${covPct(families.Pooled)} family</p>`,
 	dropMiss=t=>modes.map(s=>mult(omits[t]?.[s].miss)),
@@ -106,11 +113,11 @@ const option=(v,lbl,selected)=>`<option value="${esc(v)}"${selected?" selected":
 	filter=([lbl,k,opts,...names],st)=>select(lbl,k,html(opts,(v,i)=>option(v,optName(k,v,names[i]),v===st[k])))
 function plans(st,rows){
 	const best=rows.filter(p=>p.plan.capital).sort((a,b)=>b.plan.net-a.plan.net).slice(0,5)
-	return inset(`Top plans <small>${tallyOf(byGrade(plansOf(rows)))} in this view</small>`,
+	return inset("Top plans "+small(tallyOf(byGrade(plansOf(rows)))+" in this view"),
 		html(best,p=>{
 			const f=p.plan
 			return`<div><b class=pos>${net(f)} net</b>${rowLink(p,st)}
-${html([firstAction(f),esc(f.route),handsOn(f),money(f.cost)+" total cost"],s=>`<small>${s}</small>`)}</div>`
+${html([firstAction(f),esc(f.route),handsOn(f),money(f.cost)+" total cost"],small)}</div>`
 		})
 		||"<p>No funded plans."," plans")
 }
@@ -152,16 +159,16 @@ function rankRow(r,st){
 <td class=rank>${rank} ${pick(r)}
 <th scope=row>${rowLink(r,st)}${r.flags.length?" <span title='Issuer flag'>!</span>":""}
 <small>${rowName(r)}${watchlist?" <span class=watch title=Watchlist>◆</span>":""}
-<td class=value title="${valRange(ranges)}"><b>${short(score)}</b><svg class=range aria-hidden=true><path d="M${lo} 4H${hi}"/><path d="M${barX(score)} 0v8"/></svg>${equation(r,short)}
+<td class=value title="${valRange(ranges)}"><b>${short(score)}</b><svg class=range aria-hidden=true><path d="M${lo} 4H${hi}"/><path d="M${barX(score)} 0v8"/></svg>
 <td>${pct(tokenOdds,1)}<td>${short(tvl_usd)}
 <td><b class="${d>0?"pos":d<0?"neg":""}">${chg(d)}</b>
 <td>${days(r)}
-<td>${badge(fp.verdict)}<td>${fp.trial?watch(fp.trial):`${stages[fp.verdict]} ${short(fp.capital)} <b>${net(fp)}</b><small>${fp.horizon} d</small>`}`
+<td>${badge(fp.verdict)}<td>${fp.trial?watch(fp.trial):`${stages[fp.verdict]} ${short(fp.capital)} <b>${net(fp)}</b>${small(fp.horizon+" d")}`}<tr><td colspan=2><td colspan=7>${equation(r,short)}`
 }
 const exported=(rank,slug,value,verdict,fmt,[n,s,v,a]=manifest?.[rank-1]??[])=>
 	n===rank&&s===slug&&fmt(v)===value&&stages[a]===verdict
 function rowCheck(rows,st){
-	const trs=$$("#results tbody tr"),total=rows.length,pass=hashOk&&trs.length===total&&trs.every((tr,i)=>{
+	const trs=$$("tr[data-slug]"),total=rows.length,pass=hashOk&&trs.length===total&&trs.every((tr,i)=>{
 		const [rank,,value,odds]=tr.cells,n=+rank.textContent,{slug}=tr.dataset,r=rows[i],p=r?.plan,cell=tr.lastElementChild
 		return slug===r?.slug&&exported(n,slug,value.firstElementChild.textContent,tr.querySelector(".badge")?.textContent,short)
 			&&odds.textContent===pct(board[n-1].token_odds,1)
@@ -174,7 +181,7 @@ function rowCheck(rows,st){
 	],([ok,lbl])=>`<span class=chip data-pass=${ok}>${mark(ok)}${lbl}</span>`))
 }
 function draw(st){
-	const rows=filtered(st),chips=filters.flatMap(([lbl,k,opts,...names])=>{
+	const {sort,dir,picked}=st,rows=filtered(st),chips=filters.flatMap(([lbl,k,opts,...names])=>{
 		const v=st[k]
 		return v===base[k]?[]:[`${lbl}: ${optName(k,v,names[opts.indexOf(v)])}`]
 	})
@@ -182,13 +189,13 @@ function draw(st){
 	if(q) chips.unshift(`Search: ${q}`)
 	put("#token-groups",laneLinks(st))
 	put("#active-filters",chips.length?`${html(chips,s=>`<span class=chip>${esc(s)}</span>`)}
-${anchor("board",{...base,sort:st.sort,dir:st.dir},"Reset filters"," class=btn")}`:"")
+${anchor("board",{...base,sort,dir,picked},"Reset filters"," class=btn")}`:"")
 	shown(rows.length,st.scope==="watchlist"?covered:counts.ranked)
 	const heads=html(pairs(cols),([k,[lbl]])=>{
-		const active=k===st.sort,dir=active?(st.dir==="asc"?"desc":"asc"):order(k)
+		const active=k===sort,nextDir=active?(dir==="asc"?"desc":"asc"):order(k)
 		if(k==="rank"&&chips.length) lbl=`Rank (of ${counts.ranked})`
 		return`<th${active?" aria-sort="+ariaSort(st):""}>
-${anchor("board",{...st,sort:k,dir},lbl+(active?` <span aria-hidden=true>${dir==="desc"?"↑":"↓"}</span>`:"")," id=sort-"+k)}`
+${anchor("board",{...st,sort:k,dir:nextDir},lbl+(active?` <span aria-hidden=true>${nextDir==="desc"?"↑":"↓"}</span>`:"")," id=sort-"+k)}`
 	})
 	put("#results",rows.length?table("ranks",heads,html(rows,r=>rankRow(r,st))," role=region aria-label=Rankings"):empty)
 	put("#plans",plans(st,rows))
@@ -199,9 +206,9 @@ ${anchor("board",{...st,sort:k,dir},lbl+(active?` <span aria-hidden=true>${dir==
 const table=(kind,head,body,attrs="")=>`<div class=scroll tabindex=0${attrs}><table class=${kind}><thead><tr>${head}<tbody>${body}</table></div>`,
 	facts=(heads,rows)=>table("facts","<th>"+heads.join("<th>"),
 		html(rows,([first,...cells])=>`<tr><th scope=row>${first}<td>${cells.join("<td>")}`)),
-	pick=({rank,name})=>`<input type=checkbox name=compare value=${rank} aria-label="Compare ${esc(name)}">`
+	pick=({slug,name})=>`<input type=checkbox name=compare value="${esc(slug)}" aria-label="Compare ${esc(name)}">`
 function compare(st){
-	const rows=Array.from(picked,n=>ranked[n-1]),n=picked.size
+	const {picked}=st,rows=picked.map(slug=>bySlug.get(slug)),n=rows.length
 	$("#compare-count").textContent=`Compare ${n}/3`
 	put("#compare",n?facts(["Compare",...rows.map(r=>rowLink(r,st)+pick(r))],[
 		[cols.value[0],r=>whole(r.score)],
@@ -211,14 +218,14 @@ function compare(st){
 		["Time / cost",({plan:p})=>p.trial?dash:`${handsOn(p)} · ${money(p.cost)}`]
 	].map(([label,read])=>[label,...rows.map(read)])):"")
 	for(const box of $$("[name=compare]")){
-		box.checked=picked.has(+box.value)
+		box.checked=picked.includes(box.value)
 		box.disabled=n===3&&!box.checked
 	}
 }
 const sources=(r,st)=>`<div class=sources><p>Value at launch ${short(r.plan.grossCap)} (traded-peer fit${r.haircut===1?"":" × issuer factor"}) · Ranked value ${short(r.score)} = that × status (rounded${r.score===1?", min "+whole(1):""})
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (uses ${chg(r.growth)})`:""}
 <p>${forms[form]} · ${r.ageDays==null?"median age":days(r)+" d listed"}${form==="shrink"?` · 1 − ${weight} × (1 − token-likeness)`:""}
-<p>Issuer factor · ${r.flags.map(esc).join(" · ")||"No flags"}
+<p>Issuer factor · ${html(r.flags,esc," · ")||"No flags"}
 <p>${calLink(st)}</div>`,
 	fields=[
 	["entryGas","Entry gas $"],["exitGas","Exit gas $"],["slippage","Slippage %",100],
@@ -256,7 +263,7 @@ const ticket=({plan:fp,slug})=>inset("Ticket economics",`
 ${select("Horizon","horizon",option(0,"Auto")+html(rules.horizons,h=>option(h,h+" days")))}
 ${html(fields,([k,lbl,max=1e6])=>`<label>${lbl}
 <input name=${k} type=number step=any min=0 max=${max} placeholder=${fp.quote[k]}>
-<small>Default</small></label>`)}
+${small("Default")}</label>`)}
 </form>`," quote")
 function chart(r,p){
 	const {horizon,pStar,q}=priced(p),{age,end,points}=series(curve,r,horizon),
@@ -284,7 +291,7 @@ function detail(st,r){
 		summary=`${rowName(r)} · ${short(r.tvl_usd)} TVL · ${chg(r.change_7d)} 7d · ${days(r)} d listed<br><span id=token-reason>Token screen · ${lanes[r.status][0]} · ${esc(tokenLine)}</span>`,
 		lbl=`<p class=kicker>#${r.rank}/${counts.ranked}${watchlist?" · ◆ Watchlist":""}`,
 		lead=`<p><b class=route>${planLine(fp)}</b> · <span class=plan-route>${esc(fp.route)}</span>
-<small>All ${counts.ranked} · ${actions}</small>`,
+${small(`All ${counts.ranked} · ${actions}`)}`,
 		stressRows=[fp,...stressIds.map(k=>fp.stress[k])].map((p,i)=>
 			[scenarios[i],badge(p.verdict),net(p)]),
 		flips=edges.flatMap(({verdict},i)=>verdict===fp.verdict?[]:[`flips to ${stages[verdict]} at ${i?"high":"low"} end`])
@@ -293,7 +300,7 @@ function detail(st,r){
 ${ticket(r)}
 ${inset("Implied token value",`<div class=amount>${whole(score)}</div>
 <small class=value-range>${detailRange(ranges)}</small>
-<small>${kind}: ${hits}/${n} family-test values in 80% range</small>
+${small(`${kind}: ${hits}/${n} family-test values in 80% range`)}
 ${equation(r,whole)}${sources(r,st)}`," valuation")}
 ${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],
 		r.peers.map(p=>[esc(p.name),short(p.tvl_usd),short(p.mcap_usd)]))," peers")}
@@ -319,7 +326,7 @@ function calibration(){
 ${inset(missTitle,misses+`<p>Flat uses median training cap/TVL.`)}
 ${inset("Reference scores on outer folds",scores," candidates")}
 ${inset("Held-out median miss by omitted term",table," ablation")}
-${inset("Held-out range coverage",`<p>Fixed deployed formula. Training-only residuals, families under 8 pooled as Other, widths shrunk toward pooled.</p>`+bandTable," bands")}
+${inset("Held-out range coverage",`<p>Fixed deployed formula. Training-only residuals, families under 8 pooled as Other, widths shrunk toward pooled.`+bandTable," bands")}
 ${inset(oddsLabel,`<p class=likeness>${aucBasis}. Walk-forward AUC ${auc("walk")}. ${timing}`)}`
 }
 const tokens=st=>`${intro("Token screen")}
@@ -331,7 +338,7 @@ function drawTokens(st){
 	shown(rows.length,lane?counts[slug]:total)
 	put("#results",html(lane?[slug]:keys(lanes),k=>{
 		const [label,rule]=lanes[k]
-		return `<div class=inset><h2>${label}</h2><small>${rule}</small></div>`+(byLane[k]?
+		return`<div class=inset><h2>${label}</h2>${small(rule)}</div>`+(byLane[k]?
 			facts(["Protocol","Reason","Market cap ($)","CoinGecko ID","Symbol","Category","Name rule hit"],
 				byLane[k].map(p=>[bySlug.has(p.slug)?rowLink(p,st):esc(p.name),reasons[p.reason][1],esc(p.mcap_usd??dash),
 					...[p.gecko_id,p.symbol,p.category,p.nameRule].map(v=>esc(v||dash))])):empty)
@@ -356,8 +363,7 @@ function render(){
 	draws[route]?.(st)
 	const match=r&&detailCheck()
 	check.hidden=route==="board"
-	check.textContent=selfLine
-	if(r) check.append(match?" · Rank, value, range and checklist match board.json":" · Row check failed")
+	check.textContent=selfLine+(r?match?" · Rank, value, range and checklist match board.json":" · Row check failed":"")
 	check.dataset.pass=allPass&&(route!=="detail"||!!match)
 	document.getElementById(focus)?.focus()
 	if(last!==route) scrollTo(0,0)
@@ -399,10 +405,14 @@ function nav(st){
 view.onchange=({target:el})=>{
 	if(el.matches(".filters select")) location.hash=link("board",{...readURL(),[el.name]:el.value})
 	if(el.name==="compare"){
-		const n=+el.value
-		if(!el.checked) picked.delete(n)
-		else if(picked.size<3) picked.add(n)
-		compare(readURL())
+		const st=readURL(),{picked}=st,{checked,value}=el
+		st.picked=checked?[...picked,value].slice(0,3):picked.filter(s=>s!==value)
+		history.replaceState(null,"",link("board",st))
+		for(const a of $$('a[href^="#"]')){
+			const [path,query]=hashParts(a)
+			a.href=compareURL(path,new URLSearchParams(query),st.picked)
+		}
+		compare(st)
 	}
 }
 onhashchange=render

@@ -53,12 +53,15 @@ function compactDashboard(dir: string) {
     const path = join(dir, file);
     writeFileSync(path, format(readFileSync(path, "utf8")));
   };
+  // The dashboard loads the model as a browser script.
+  write("model.js", source => source.replace(/^if\(typeof module==="object"\) module\.exports=[\s\S]*$/m, ""));
   // Keep statement boundaries and the unindented template data intact.
   for (const file of ["app.js", "model.js"]) write(file, source => source
     .replace(/(?<=[({[,]|=>)\n\t+|\n\t*(?=[\]})])/g, "")
-    .replace(/^\t+|\n(?=\n)/gm, ""));
-  write("style.css", source => source.replace(/(?<=[{};])\n\t*(?=\S)/g, ""));
-  write("index.html", source => source.replace(/(?<=>)\n(?=<)/g, ""));
+    .replace(/(?<=[?:])\n\t+|\n\t+(?=&&|\|\||\.(?:map|sort|filter)\()/g, "")
+    .replace(/^\t+|\n(?=\n)/gm, "").trimEnd());
+  write("style.css", source => source.replace(/(?<=[{};])\n\t*(?=\S)|\n(?=})/g, "").trimEnd());
+  write("index.html", source => source.replace(/(?<=>)\n(?=<)/g, "").trimEnd());
 }
 
 function readSnapshot(file: string) {

@@ -183,11 +183,12 @@ function encodeJpeg(png, work, candidates = []) {
   throw new Error(`No JPEG met the byte budget. ${candidates.join(", ")}`);
 }
 
+const filteredHash = "#board?chain=Ethereum&verdict=MARGINAL&compare=august-digital&compare=nuva";
 const shots = [
   { name: "1-board.jpg", hash: "#board", viewHeight: boardHeight },
   { name: "2-detail.jpg", hash: "#detail/loopscale-curation", viewHeight: detailHeight },
   { name: "upshift", hash: "#detail/upshift", viewHeight: detailHeight, probeOnly: true },
-  { name: "3-filtered.jpg", hash: "#board?chain=Ethereum&verdict=MARGINAL", viewHeight: boardHeight }
+  { name: "3-filtered.jpg", hash: filteredHash, viewHeight: boardHeight }
 ];
 const pages = [...shots,
   { name: "mezzanine", hash: "#detail/mezzanine", viewHeight: detailHeight, probeOnly: true },
@@ -199,6 +200,7 @@ const pages = [...shots,
   { name: "net-asc", hash: "#board?sort=net&dir=asc", probeOnly: true },
   { name: "watchlist-skip", hash: "#board?scope=watchlist&verdict=SKIP", probeOnly: true },
   { name: "empty-board", hash: "#board?q=__no_protocol__", probeOnly: true },
+  { name: "compare-validation", hash: "#board?compare=unknown-slug&compare=august-digital&compare=august-digital&compare=nuva&compare=gauntlet&compare=veda", probeOnly: true },
   ...["", "ranked", "traded", "recorded", "setAside"].map(group => ({
     name: "tokens-" + group, hash: "#tokens" + (group ? "/" + group : ""), probeOnly: true
   }))
@@ -207,12 +209,16 @@ const pages = [...shots,
 function readPage() {
   const read = selector => document.querySelector(selector)?.textContent.trim();
   const picked = () => [...document.querySelectorAll("#compare input")];
-  while (picked().length) picked()[0].click();
+  const selection = hash => new URLSearchParams(hash.split("?")[1]).getAll("compare").join();
   let comparePass;
   if (location.hash === "#board") {
     const inputs = [...document.querySelectorAll("#results input[name=compare]")];
     inputs.slice(0, 4).forEach(input => input.click());
-    comparePass = read("#compare-count") === "Compare 3/3" && picked().map(input => input.value).join() === "1,2,3"
+    const slugs = inputs.slice(0, 3).map(input => input.closest("tr").dataset.slug);
+    comparePass = read("#compare-count") === "Compare 3/3" && picked().map(input => input.value).join() === slugs.join()
+      && selection(location.hash) === slugs.join()
+      && selection(document.querySelector("#sort-net").hash) === slugs.join()
+      && selection(inputs[0].closest("tr").querySelector(".protocol").hash) === slugs.join()
       && inputs[3].disabled && !inputs[3].checked;
     const comparedNets = [...document.querySelectorAll("#compare tr:nth-child(4) td")];
     comparePass &&= comparedNets.length === 3 && comparedNets.every((cell, i) => cell.innerText === inputs[i].closest("tr").lastElementChild.innerText);
@@ -222,18 +228,17 @@ function readPage() {
       search.dispatchEvent(new Event("input", { bubbles: true }));
     };
     searchFor("__no_protocol__");
-    comparePass &&= picked().length === 3 && !document.querySelector("#results input");
+    comparePass &&= picked().length === 3 && selection(location.hash) === slugs.join()
+      && selection(document.querySelector("#active-filters a").hash) === slugs.join() && !document.querySelector("#results input");
     searchFor("");
     picked().at(-1).click();
     comparePass &&= read("#compare-count") === "Compare 2/3"
-      && !document.querySelector('#results input[value="3"]').checked && !document.querySelector('#results input[value="4"]').disabled;
+      && selection(location.hash) === slugs.slice(0, 2).join()
+      && [...document.querySelectorAll("#results input")].slice(2, 4).every(input => !input.checked && !input.disabled);
     document.querySelectorAll("#results input:checked").forEach(input => input.click());
-    comparePass &&= read("#compare-count") === "Compare 0/3" && !picked().length;
+    comparePass &&= read("#compare-count") === "Compare 0/3" && !picked().length && location.hash === "#board";
   }
-  if (location.hash === "#board?chain=Ethereum&verdict=MARGINAL") {
-    [...document.querySelectorAll("#results input")].slice(0, 2).forEach(input => input.click());
-  }
-  const rows = [...document.querySelectorAll("tr[data-slug]")];
+  const rows = [...document.querySelectorAll("#results tr[data-slug]")];
   const tableBottom = document.querySelector("#results .scroll")?.getBoundingClientRect().bottom;
   const rangesInline = rows.every(row => {
     const value = row.cells[2].querySelector("b")?.getBoundingClientRect();
@@ -241,19 +246,20 @@ function readPage() {
     return value && range && range.left >= value.right && range.top >= value.top && range.bottom <= value.bottom;
   });
   const equationOverflow = rows.flatMap(row => {
-    const cell = row.cells[2];
-    const value = cell.querySelector("b").getBoundingClientRect();
-    const line = cell.querySelector(".equation");
-    const box = line.getBoundingClientRect(), bounds = row.getBoundingClientRect();
-    const fontSize = parseFloat(getComputedStyle(line).fontSize);
-    return box.top >= value.bottom && box.bottom <= bounds.bottom && box.right <= bounds.right && fontSize >= 11.25
-      ? [] : [{ slug: row.dataset.slug, gap: box.top - value.bottom, right: bounds.right - box.right,
-        bottom: bounds.bottom - box.bottom, left: box.left - bounds.left, width: box.width,
-        row: bounds.width, height: bounds.height, fontSize }];
+    const subRow = row.nextElementSibling, line = subRow?.querySelector(".equation");
+    if (!line || subRow.matches("[data-slug]")) return [{ slug: row.dataset.slug, missing: true }];
+    const box = line.getBoundingClientRect(), bounds = row.getBoundingClientRect(), end = subRow.getBoundingClientRect();
+    const { position, fontSize } = getComputedStyle(line);
+    const span = [...subRow.cells].reduce((total, cell) => total + cell.colSpan, 0);
+    return position === "static" && span === row.cells.length && line.closest("td").colSpan > 1
+      && box.top >= bounds.bottom && box.bottom <= end.bottom && box.left >= bounds.left && box.right <= bounds.right
+      && line.scrollWidth <= line.clientWidth && parseFloat(fontSize) >= 11.25
+      ? [] : [{ slug: row.dataset.slug, position, span, gap: box.top - bounds.bottom, right: bounds.right - box.right,
+        bottom: end.bottom - box.bottom, overflow: line.scrollWidth - line.clientWidth, fontSize }];
   }).slice(0, 3);
   const completeRows = rows.filter(row => {
     const box = row.getBoundingClientRect();
-    return box.top >= 0 && box.bottom <= Math.min(tableBottom, innerHeight);
+    return box.top >= 0 && row.nextElementSibling.getBoundingClientRect().bottom <= Math.min(tableBottom, innerHeight);
   }).length;
   const watchlist = new Set(globalThis.LaunchRadarData.snapshot.watchlist);
   const visible = selector => {
@@ -403,7 +409,7 @@ function readPage() {
       .map(tr => [...tr.cells].map(cell => cell.textContent.trim())),
     bandRows: [...document.querySelectorAll(".bands tr")]
       .map(tr => [...tr.cells].map(cell => cell.textContent.trim())),
-    comparePass, compareVisible: visible("#compare"), compareRanks: picked().map(input => Number(input.value)),
+    comparePass, compareVisible: visible("#compare"), compareSlugs: picked().map(input => input.value),
     compareRows: [...document.querySelectorAll("#compare tbody tr")]
       .map(tr => [...tr.cells].map(cell => cell.textContent.trim())),
     assumptions: read("#assumptions .drawer ul"),
@@ -419,10 +425,11 @@ function readPage() {
     rows: rows.map(row => {
       const value = row.cells[2];
       return [row.dataset.slug, Number(row.cells[0].textContent), value.querySelector("b").textContent,
-        value.querySelector(".equation").textContent, row.querySelector(".badge").textContent, watchlist.has(row.dataset.slug),
+        row.nextElementSibling.querySelector(".equation").textContent, row.querySelector(".badge").textContent, watchlist.has(row.dataset.slug),
         row.lastElementChild.querySelector("b")?.textContent, row.lastElementChild.innerText];
     }),
-    completeRows, rangesInline, equationOverflow, width: innerWidth, height: innerHeight, dpr: devicePixelRatio,
+    completeRows, tableBottom, tenthRowBottom: rows[9]?.nextElementSibling.getBoundingClientRect().bottom,
+    rangesInline, equationOverflow, width: innerWidth, height: innerHeight, dpr: devicePixelRatio,
     scrollbar: innerWidth - document.documentElement.clientWidth
   };
 }
@@ -482,6 +489,7 @@ async function shootBidi(url, work, port, verify) {
     for (const { name, hash, probeOnly, viewHeight = height } of pages) {
       await call("browsingContext.setViewport", { context, viewport: { width, height: viewHeight }, devicePixelRatio: 1 });
       await call("browsingContext.navigate", { context, url: url + hash, wait: "complete" });
+      if (name === "3-filtered.jpg") await call("browsingContext.reload", { context, wait: "complete" });
       const info = await evaluate(`(async () => {
         document.documentElement.style.scrollbarWidth = "none";
         await document.fonts.ready;
@@ -819,7 +827,7 @@ async function shoot(output, destination) {
       }
       if (name === "1-board.jpg") {
         if (info.rows.length !== board.length || info.completeRows < 10) {
-          throw new Error(`The full board did not render with 10 complete rows in view (${info.completeRows}).`);
+          throw new Error(`The full board did not render with 10 complete rows in view (${info.completeRows}; row 10 ends at ${info.tenthRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
         }
         if (info.dropLine !== dropLine.replace("7d growth", "7d growth") || !info.dropVisible) {
           throw new Error("Drop-one results or the non-breaking growth label are missing from the board KPI.");
@@ -833,7 +841,10 @@ async function shoot(output, destination) {
         (!info.firstActionsSingleLine || info.kpiHeight > 136)) {
         throw new Error(`${name}: the ${info.kpiHeight}px KPI row is too tall or the first actions wrap.`);
       }
-      if (name === "1-board.jpg" && !info.comparePass) throw new Error("Compare limit, filtering or removal failed.");
+      if (name === "1-board.jpg" && !info.comparePass) throw new Error("Compare limit, route updates, filtering or removal failed.");
+      if (name === "compare-validation" && info.compareSlugs.join() !== "august-digital,nuva,gauntlet") {
+        throw new Error("Compare route did not ignore unknown and duplicate slugs or enforce the selection limit.");
+      }
       if (netOrder) {
         if (info.rows.length !== board.length || info.expectedNetSort !== (netOrder > 0 ? "ascending" : "descending")) {
           throw new Error(`${name}: missing sorted results or sort direction.`);
@@ -998,7 +1009,7 @@ async function shoot(output, destination) {
         const expected = rows.filter(row => row.chains.includes("Ethereum") && row.plan.verdict === "MARGINAL");
         const compared = expected.slice(0, 2);
         const [values, actions, verdicts, nets, plans] = info.compareRows;
-        if (!info.compareVisible || info.compareRanks.join() !== compared.map(row => row.rank).join()
+        if (!info.compareVisible || info.compareSlugs.join() !== compared.map(row => row.slug).join()
           || info.compareRows.length !== 5 || compared.some(({ rank, plan }, i) => {
             const score = board[rank - 1].implied_value_usd, formatted = `$${score.toLocaleString("en-US")}`, col = i + 1;
             return values[col] !== formatted || actions[col] !== api.firstAction(plan)
@@ -1008,7 +1019,8 @@ async function shoot(output, destination) {
         console.log("Compare selection limit, filtering, removal and displayed values pass.");
         if (info.completeRows < 5 || expected.length >= board.length || info.rows.length !== expected.length
           || expected.some(row => !slugs.has(row.slug)) || !info.rankLabel.startsWith(`Rank (of ${board.length})`)
-          || info.activeFilters.join() !== "Action: Test,Listed on: Ethereum" || info.reset !== "#board") {
+          || info.activeFilters.join() !== "Action: Test,Listed on: Ethereum"
+          || info.reset !== "#board?compare=august-digital&compare=nuva") {
           throw new Error("The filtered board did not render with five complete rows, global ranks, and active filters.");
         }
       }

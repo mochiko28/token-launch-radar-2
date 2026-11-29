@@ -19,7 +19,7 @@ body>header{background:var(--ink);color:var(--sheet);border-bottom:2px solid var
 .brand,.mast,.bar,.dialog-top{display:flex;align-items:center}
 .intro,.stats,.integrity,nav,.age div{display:flex}
 .mast{min-height:56px;gap:32px}
-.brand{gap:8px;font-weight:700}
+.brand,#token-groups [aria-current]{font-weight:700}
 .brand span,nav [aria-current]{color:var(--gold)}
 .brand span{width:12px;height:12px;border:1px solid;border-radius:50%;position:relative}
 .brand span::after{content:"";position:absolute;left:1px;top:1px;width:4px;height:4px;border:solid;border-width:0 1px 1px 0}
@@ -27,7 +27,7 @@ nav{gap:24px;margin-right:auto}
 [aria-sort] a,.watch,.back,.kicker,.steps h3{color:#873a10}
 .panel{border:var(--line)}
 .panel,.detail>div{min-width:0}
-.btn{border:0;padding:4px 12px;background:var(--gold);color:var(--ink)}
+.btn{background:var(--gold);color:var(--ink)}
 #checks,.rank,.kicker{font:.76rem monospace}
 small{color:#4f5e66}
 .intro,.bar,.dialog-top,.age div{justify-content:space-between}
@@ -38,16 +38,14 @@ small{color:#4f5e66}
 .back{margin-top:16px}
 .kpis,.groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age{display:grid}
 .kpis{grid:auto/405fr 473fr 248fr 206fr;margin-bottom:8px}
-.kpi{
-	padding:4px 12px;line-height:1.25;
-	strong{font-size:1.94rem}
-}
+.kpi{line-height:1.25}
+.kpi strong{font-size:1.94rem}
+.kpi,.btn,.age{padding:4px 12px}
 .kpi :is(p,small,.groups a){text-wrap:balance}
 .kpi:nth-child(2){line-height:1.18}
 .kpi h2,.filters label,.kicker{text-transform:uppercase}
 .groups{grid:auto/min(165px,48%) 1fr;column-gap:8px}
 #token-groups a,.evidence{text-decoration:underline}
-#token-groups [aria-current]{font-weight:700}
 .stats,.board,.detail{gap:1rem}
 small,.stats span,.back{display:block}
 .misses strong{font-size:1.4rem}
@@ -69,27 +67,24 @@ small,.sources,.rail,.back,.kpi,.chip{font-size:.8rem}
 #results .scroll{max-height:675px}
 table{width:100%;border-collapse:collapse}
 th{text-align:left}
-thead{font-size:.75rem}
+thead,.ranks .equation{font-size:.75rem}
 .ranks{
 	min-width:1020px;font-size:.88rem;line-height:1.15;
-	td,th{padding:2px 4px}
-	tbody :is(td,th){vertical-align:top;padding-bottom:15px}
+	td,th{padding:1px 4px}
+	tbody{vertical-align:top}
 	td,small{white-space:nowrap}
 	tr>:first-child{text-align:center}
 	.badge{display:inline-block;min-width:9ch;text-align:center;border:1px solid;font-size:11px}
+	.equation{white-space:normal}
 }
-.value{
-	position:relative;
-	b{font-size:1rem}
-	.equation{position:absolute;left:4px;bottom:2px;font-size:.75rem}
-}
+.btn,dialog{border:0}
 .range{
 	display:inline-block;width:42px;height:8px;margin-left:4px;vertical-align:middle;
 	path{stroke:var(--ink);stroke-width:2}
 	path:first-child{stroke:var(--gold);stroke-width:4}
 }
-input[name=compare]{vertical-align:middle;margin:0 0 0 4px}
-tbody tr{border-bottom:var(--line)}
+[name=compare]{vertical-align:middle;margin:0 0 0 4px}
+tbody tr:not([data-slug]){border-bottom:var(--line)}
 .protocol,.amount{font-weight:750}
 .pos,.chip[data-pass=true]{color:var(--gain)}
 .neg,.chip[data-pass=false]{color:var(--loss)}
@@ -107,26 +102,26 @@ tbody tr{border-bottom:var(--line)}
 .pay{padding-top:8px}
 .detail{grid:auto/5fr 6fr}
 .age{
-	padding:4px 12px;height:140px;grid-template-rows:auto auto 1fr auto auto;
+	height:140px;grid-template-rows:auto auto 1fr auto auto;
 	svg{width:100%;height:100%;min-height:0;stroke:currentColor}
 	path{stroke:var(--loss);stroke-dasharray:4 3}
 	polyline{fill:none}
 	circle{fill:var(--gold)}
 }
 .decision{border-left:3px solid var(--gold);padding:8px;margin:4px 0}
-.steps li,.filters{gap:8px}
+.steps li,.filters,.brand{gap:8px}
 .steps{list-style:none;margin:6px 0 0;padding:0}
 .steps li{grid:auto/7fr 3fr}
 .steps small{align-self:center;padding:4px 6px}
 .detail h3,.steps p,.quote p,.facts,.kpi h2,.exits,.range-net,.age{font-size:.85rem}
-.decision p{font-size:1rem}
+.value b,.decision p{font-size:1rem}
 .exits{padding-left:1.25em}
 .half-q,.quotes,.pay,.valuation .equation{margin-block:8px}
 .quotes{grid:auto/repeat(auto-fit,minmax(80px,1fr));gap:6px}
 .amount{font-size:2.8rem}
 .sources,.steps li{padding:4px 0}
 .facts :is(td,th){padding:7px}
-dialog{margin:0 0 0 auto;height:100%;max-height:none;width:min(640px,100%);border:0}
+dialog{margin:0 0 0 auto;height:100%;max-height:none;width:min(640px,100%)}
 .dialog-top,#results thead{position:sticky;top:0;z-index:1}
 @media(max-width:1130px){.board{grid:auto/1fr}}
 @media(max-width:780px){

@@ -226,8 +226,8 @@ function capX({age,families,omit},p){
 const capFor=(fit,p)=>exp(dot(capX(fit,p),fit.coefs)),
 	leaveOut=(pts,group)=>[...Map.groupBy(pts,group).values()]
 	.map(test=>[pts.filter(p=>!test.includes(p)),test]).filter(([train])=>train.length)
-function folds(pts,walk,warm=rules.capWarmup){
-	if(!walk) return leaveOut(pts,p=>p)
+function folds(pts,walk,warm=rules.capWarmup,group=p=>p){
+	if(!walk) return leaveOut(pts,group)
 	const dated=pts.filter(p=>p.date!==null).sort((a,b)=>a.date-b.date||bySlug(a,b)),
 		groups=Map.groupBy(dated,p=>p.date),splits=[]
 	let i=0
@@ -318,7 +318,7 @@ const issuerTest=tests=>rowsOf(allFolds(tests)).some(r=>r.issuer!==r.confirmed)?
 function testValue(pts,all){
 	const cache=new Map,tests=testFolds(pts,all)
 	function testFolds(pts,all,warm){
-		return byTest(k=>(k==="walk"?folds(pts,true,warm):leaveOut(pts,familyKey)).map(([train,test])=>{
+		return byTest(k=>folds(pts,k==="walk",warm,familyKey).map(([train,test])=>{
 			const pool=training(test,all,k),ratio=quant(train.map(p=>p.mcap_usd/p.tvl_usd)),
 				screen=pool.filter(screened),key=screen.map(slugOf).join("\n"),
 				odds=cache.get(key)??dict(["full","tvl","age"],t=>fitOdds(screen,t)),words=issuers(pool)
@@ -350,7 +350,7 @@ function testValue(pts,all){
 	inner.family.forEach(ship)
 	return{tests,candidates:fits,form,winner,weight,fit,headline:report,ablation:omits,ranges:{
 		bounds:bandsFor(inner.family),
-		coverage:dict(bands,p=>byTest(k=>coverageFor(tests[k],groups,2*bands.indexOf(p))))}}
+		coverage:object(bands.map((p,i)=>[p,byTest(k=>coverageFor(tests[k],groups,2*i))]))}}
 }
 const confirmed=(tests,term="confirmed")=>byTest(k=>{
 	const rs=rowsOf(tests[k])
