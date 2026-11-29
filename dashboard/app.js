@@ -89,7 +89,10 @@ function compareURL(path,qs,picked){
 }
 const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"${attrs}>${body}</a>`,
 	badge=v=>`<span class="badge ${stages[v]}">${stages[v]}</span>`,
-	rowLink=({name,slug},st,label=esc(name))=>anchor("detail",st,label,` class=protocol title="${label}"`,encodeURIComponent(slug)),
+	rowLink=({name,slug},st)=>{
+		const label=esc(name)
+		return anchor("detail",st,label,` class=protocol title="${label}"`,encodeURIComponent(slug))
+	},
 	days=({ageDays:n})=>integer(n??curve.age)+(n==null?" med.":""),
 	watch=({trial})=>watchText(trial,short).join("<br>"),
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
@@ -143,7 +146,7 @@ function plans(st,rows){
 		caption+(html(best,p=>{
 			const f=p.plan
 			return`<div>${rowLink(p,st)}<b class=pos>${figure(net(f))} net · ${figure(yearly(f))}</b>
-${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${figure(perHour(f))}`,`${figure(money(displayCost(f)))} cost`],planSmall)}</div>`
+${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${figure(perHour(f))}`,`${figure(money(displayCost(f)))} cost · via ${esc(f.chain.name)}`],planSmall)}</div>`
 		})
 		||"<p>No funded plans.")," plans")
 }
@@ -350,6 +353,7 @@ ${valueMoves(r)}
 <div class=sources><p>${forms[form]} · ${r.ageDays==null?"Median age":days(r)+" tokenless d"}
 <p>Odds factor = 1 − ${weight} × (1 − ${pct(r.tokenOdds,1)} token odds at ${oddsAge(r)}).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}
+<p>${short(r.launchCap)} cap × ${fixed(r.valueAge)} odds factor ≈ ${short(score)} implied value
 <p>Farm gate (${esc(r.flags.join(" · "))||"no flags"})
 <p>${anchor("calibration",st,"Calibration →")}</div>`," valuation")}
 ${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],

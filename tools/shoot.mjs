@@ -1159,7 +1159,7 @@ async function shoot(output, destination) {
           || info.farmLinks.some((href, i) => href.split("?")[0] !== `#detail/${encodeURIComponent(best[i].slug)}`)
           || info.farmNets.join() !== best.map(({ plan }) => `${signedMoney(planNet(plan))} net · ${yearlyNet(plan)}`).join()
           || info.farmTimes.join() !== best.map(({ plan }) => displayUnits(`${plan.mins} min hands-on · ${hourlyNet(plan)}`)).join()
-          || info.farmCosts.join() !== best.map(({ plan }) => `${money(displayCost(plan))} cost`).join()
+          || info.farmCosts.join() !== best.map(({ plan }) => displayUnits(`${money(displayCost(plan))} cost · via ${plan.chain.name}`)).join()
           || (!best.length && !info.farms.includes("No funded plans."))) {
           throw new Error(`${name}: the break-even panel differs from the visible rows. ${JSON.stringify({
             visible: info.farmsVisible, bounds: info.farmBounds, links: info.farmLinks, expected: best.map(row => row.slug),
@@ -1191,7 +1191,8 @@ async function shoot(output, destination) {
             throw new Error(`${name}: checklist threshold or review date differs from the board.`);
           }
         }
-        const payoff = `Farm gate (${flags.join(" · ") || "no flags"})`;
+        const capSummary = `${compact(row.launchCap)} cap × ${row.valueAge.toFixed(3)} odds factor ≈ ${compact(score)} implied value`;
+        const farmGate = `Farm gate (${flags.join(" · ") || "no flags"})`;
         const checklistPrices = info.steps.slice(plan.trigger ? 2 : 1, -2).flatMap(step => {
           const terms = step.match(/\$[\d,]+\.\d{2} · \d+ min.*$/)?.[0] ?? "";
           return [...terms.matchAll(/\$([\d,]+)\.(\d{2})/g)].map(([, dollars, pennies]) =>
@@ -1214,7 +1215,8 @@ async function shoot(output, destination) {
           || !info.header.includes(`${oddsAge} tokenless`)
           || info.sources[0] !== statusBasis
           || info.sources[1] !== `Odds factor = 1 − ${value.weight} × (1 − ${chance(row.tokenOdds)} token odds at ${oddsAge}).`
-          || ![payoff, "7-day growth", "Calibration →"].every(label => info.sources.some(line => line.includes(label)))) {
+          || !info.sources.includes(capSummary)
+          || ![farmGate, "7-day growth", "Calibration →"].every(label => info.sources.some(line => line.includes(label)))) {
           throw new Error(`${name}: value equation or held-out evidence is incomplete.`);
         }
         const [, tvl, slope, ...terms] = row.equation;
