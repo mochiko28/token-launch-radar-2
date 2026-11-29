@@ -159,15 +159,10 @@ const detailRange=(r,p=wide)=>`${p}% range (${bandNames[p]}) ${r[p].map(short).j
 	barX=n=>1+40*(log(n)-logMin)/logSpan,
 	clipped=r=>r.growth!==(r.change_7d??0),
 	sig=(n,digits=3)=>+n.toPrecision(digits),
-	effect=n=>{
-		const change=sig(sig(n)*100-100)
-		return sign(change)+abs(change)+"%"
-	},
-	oddsAge=(r,median=" (median)")=>`${integer(r.ageDays??curve.age)} d${r.ageDays==null?median:""}`,
-	oddsFactor=r=>`(1−${weight}×(1−${pct(r.tokenOdds,1)} token odds @${oddsAge(r," median")}))`,
+	oddsAge=r=>`${integer(r.ageDays??curve.age)} d${r.ageDays==null?" (median)":""}`,
 	eqText=(r,compact,[base,tvl,slope,...parts]=r.equation)=>{
 		const format=n=>sig(n,compact?3:4)
-		return `$${format(base)}M × (${format(tvl)}M/${refM}M)^${format(slope)}${html(parts,([lbl,n])=>` × ${compact?lbl==="odds factor"?oddsFactor(r):`(1${effect(n)} ${lbl})`:`${lbl} ${format(n)}`}${lbl==="growth"&&clipped(r)?" (clipped)":""}`)} ≈ ${(compact?short:whole)(r.score)}`
+		return `$${format(base)}M × (${format(tvl)}M/${refM}M)^${format(slope)}${html(parts,([lbl,n])=>` × ${lbl==="growth"?`[(1${sign(r.growth)}${sig(abs(r.growth))}%)^${sig(slope)} = ${fixed(n)}]${clipped(r)?" (clipped)":""}`:`${lbl} ${fixed(n)}`}`)} ≈ ${(compact?short:whole)(r.score)}`
 	},
 	equation=(r,compact)=>`<small class=equation>${eqText(r,compact)}</small>`
 function rankRow(r,st){
@@ -258,7 +253,7 @@ ${trial?`<div>${watch(action)}</div>`:""}
 <p>${breakEven(pStar)} · ${badge(verdict)}
 <p><b>${trial?"Net before extra cash reward":netTitle} ${net(p)}</b> = launch odds × token outcome + (1 − odds) × no-token outcome.</div>
 <p>${gasLabel} on ${name} = ${money(gas)}
-<p>Token reward ${money(drop)} − claim &amp; sell ${money(claim)}
+<p class=reward>Reward = ${pct(depositorShare,0)} × ${short(fp.grossCap)} circulating cap × ${pct(poolShare(fp,capital),3)} pool share ≈ ${money(drop)} · claim &amp; sell ${money(claim)}
 <p class=half-q>Stress · ${oddsTitle(h)} halved to ${pct(q/2,1)} · ${net(half)} · ${badge(half.verdict)}
 <p class=pay><b>What would make it pay</b> · ${name} · ${h} d
 <br>Test ${test} · all-in cost ≤ ${money(pay.maxCost)}<br>Farm ${farm}`
@@ -274,15 +269,16 @@ ${small("Default")}</label>`)}
 </form>`," quote")
 function chart(r,p){
 	const {horizon,pStar,q}=priced(p),{age,end,points}=series(curve,r,horizon),
-		top=min(1,ceil(220*max(.005,...points.map(([,p])=>p)))/200),
-		x=d=>(2+296*(d-1)/(end-1)).toFixed(2),y=p=>(92-84*p/top).toFixed(2)
+		top=min(100,5*ceil(22*max(.005,...points.map(([,p])=>p)))),
+		ticks=Array.from({length:top/5+1},(_,i)=>top-5*i),
+		x=d=>(2+296*(d-1)/(end-1)).toFixed(2),y=p=>(92-8400*p/top).toFixed(2)
 	return`<h3>Next ${horizon} d launch odds by days without a token</h3>
 <div><b>${oddsAge(r)} · next ${horizon} d launch odds ${pct(q,1)}</b>
-<span>${breakEven(pStar,top)}</span></div>
-<div class=plot><div class=ticks>${html([top,top/2,0],n=>small(+(n*100).toFixed(2)+"%"))}</div>
+<span>${breakEven(pStar,top/100)}</span></div>
+<div class=plot style="--plot-h:${max(100,14*ticks.length)}px"><div class=ticks>${html(ticks,n=>small(n+"%"))}</div>
 <svg viewBox="0 0 300 100" preserveAspectRatio=none aria-hidden=true>
-<path class=grid d="M2 8H298M2 50H298M2 92H298"/>
-${pStar!=null&&pStar<=top?`<path d="M2 ${y(pStar)}H298"/>`:""}
+<path class=grid d="${html(ticks,n=>`M2 ${y(n/100)}H298`)}"/>
+${pStar!=null&&pStar<=top/100?`<path d="M2 ${y(pStar)}H298"/>`:""}
 <polyline points="${html(points,([d,p])=>x(d)+","+y(p)," ")}"/>
 <circle cx=${x(age)} cy=${y(q)} r=2 /></svg>
 </div><div><span>1 d</span><span>${integer(end)} d</span></div>
@@ -298,7 +294,7 @@ function detail(st,r){
 		kind=families[family]?family:"Other",{hits=0,n=0}=families[kind]??{},
 		tokenLine=r.reason==="watch"?`watchlist exception for ${r.nameRule||r.category}`:
 			`no CoinGecko ID, symbol or positive cap`,
-		summary=`${esc(r.category||r.family)} · ${short(r.tvl_usd)} TVL · ${chg(r.change_7d)} 7d · ${days(r)} tokenless d<br>Token screen · ${lanes[r.status][0]} · ${esc(tokenLine)}`,
+		summary=`${esc(r.category||r.family)} · ${short(r.tvl_usd)} TVL · ${chg(r.change_7d)} 7d · ${oddsAge(r)} tokenless<br>Token screen · ${lanes[r.status][0]} · ${esc(tokenLine)}`,
 		lbl=`<p class=kicker>#${r.rank}/${rankCount}${watchlist?" · ◆ Watchlist":""}`,
 		lead=`<p><b>${planLine(fp)}</b> · <span>${esc(fp.route)}</span>`,
 		stressRows=stressIds.map((k,i)=>{
@@ -318,7 +314,7 @@ ${equation(r)}
 <div class=sources><p>${forms[form]} · ${r.ageDays==null?"Median age":days(r)+" tokenless d"}
 <p>Odds factor = 1 − ${weight} × (1 − ${pct(r.tokenOdds,1)} token odds at ${oddsAge(r)}).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}
-<p>Farm payoff at cap · ${capValue(r)}<br>Farm gate (${esc(r.flags.join(" · "))||"no flags"})
+<p>${capValue(r)}<br>Farm gate (${esc(r.flags.join(" · "))||"no flags"})
 <p>${anchor("calibration",st,"Calibration →")}</div>`," valuation")}
 ${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],
 		r.peers.map(p=>[esc(p.name),short(p.tvl_usd),short(p.mcap_usd)])))}
@@ -326,7 +322,7 @@ ${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],
 <figure class="panel age">${chart(r,fp)}</figure>
 ${inset("Farm checklist · defaults",`${fp.capital?`<p class=range-net>Range-end net ${edges.map(net).join(" / ")} · ${flips.join(" · ")||"same action at both ends"}`:""}
 ${farmFloor?`<p class=range-net>Farm holds if implied value ≥ ${whole(farmFloor)}`:""}
-<h3>Exit triggers</h3>${list(fp.exits.map(signed)," class=exits")}${tree(fp)}`)}
+${tree(fp)}`)}
 ${fp.capital?inset("Same ticket · defaults",facts(["Scenario","Action","Net"],stressRows)):""}
 </div></div>`
 }

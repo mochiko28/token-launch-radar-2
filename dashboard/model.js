@@ -430,6 +430,7 @@ const routeFor=(chains,tx)=>chains.map(name=>{
 	const quote=chainQuotes[name],[gas,bridge,bridgeMins]=finite(quote?.[0])?quote:fallback
 	return{name,gas,bridge,bridgeMins,total:bridge+gas*(tx+claimTx)}
 }).sort((a,b)=>a.total-b.total||a.bridgeMins-b.bridgeMins||byText(a.name,b.name))[0]
+const poolShare=(fp,cap)=>cap/(fp.rivalTvl+cap)
 function priceFarm(fp,cap,{horizon:h=fp.horizon,quote=fp.quote,cost=1,share=1,q=fp.chances[h]}={}){
 	const {entryGas,exitGas,slippage,delay,lockup}=quote,
 		{prepMins,exitMins,chain:{bridge,gas:txGas}}=fp,
@@ -443,7 +444,7 @@ function priceFarm(fp,cap,{horizon:h=fp.horizon,quote=fp.quote,cost=1,share=1,q=
 			carry:cap*((riskFreeRate-fp.baseYield)*hold/year)*cost
 		},
 		loss=sum(vals(costs)),
-		drop=fp.grossCap*(cap/(fp.rivalTvl+cap))*depositorShare*share,
+		drop=fp.grossCap*poolShare(fp,cap)*depositorShare*share,
 		claimCost=(txGas*claimTx+wage(rules.claimMins)+drop*slippage/100)*cost,
 		payoff=drop-claimCost,
 		pStar=payoff>0?loss/payoff:null,
@@ -474,11 +475,16 @@ function targets({q,pStar,cost,drop,claimCost:claim},{slippage}){
 		drop:q&&slippage<1?(m*cost/q+(claim-drop*slippage))/(1-slippage):null
 	}))}
 }
-const fee=(mins,fees=0)=>`${usd(wage(mins)+fees)} · ${mins} min`,
+const cents=n=>round(n*100),cash=n=>usd(n/100),
+	costParts=({gas,funding,slip,labor,carry})=>[gas,funding,slip,labor,carry].map(cents),
+	fee=(mins,fees=0)=>stepFee(mins,cents(wage(mins)+fees)),
+	stepFee=(mins,amount)=>`${cash(amount)} · ${mins} min`,
 	handsOn=p=>p.mins+" min hands-on",
 	timeLine=p=>`${handsOn(p)} (${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking)`,
-	costLine=({cost,gas,funding,slip,labor,carry})=>
-		`${usd(cost)} total (gas ${usd(gas)} + funding ${usd(funding)} + slippage ${usd(slip)} + time ${usd(labor)} + capital cost ${usd(carry)})`,
+	costLine=(p,parts=costParts(p))=>{
+		const [gas,funding,slip,labor,carry]=parts.map(cash)
+		return `${cash(sum(parts))} total (gas ${gas} + funding ${funding} + slippage ${slip} + time ${labor} + capital cost ${carry})`
+	},
 	netUsd=n=>(n<0?"−":n>0?"+":"")+usd(abs(n)),
 	cashApr=({capital,horizon,net})=>-net/(capital*horizon/year)*100,
 	aprCeil=apr=>ceil(apr*10)/10,aprLabel=apr=>aprCeil(apr).toFixed(1)+"% APR",
@@ -515,19 +521,23 @@ function farmPlan(p,review,curve,exitCut){
 		exits=[
 			`TVL < ${whole(tvl*exitTvlShare)} (${pct(exitTvlShare,0)} of snapshot TVL)`,
 			`eligible and tokens claimable, or day ${h}`],
-		probeFees=bridge+fp.probeGas+testUsd*slippage/100
+		probeCost=cents(wage(prep)+bridge+fp.probeGas+testUsd*slippage/100),
+		entryCost=cents(wage(entryMin)+quote.entryGas+cap*slippage/100),
+		verifyCost=cents(wage(verify)),exitCost=cents(wage(exitMins)+gas),
+		// Assign any display rounding remainder to the monitoring total.
+		monitorCost=sum(costParts(price))-cents(price.carry)-verifyCost-probeCost-entryCost-exitCost
 	if(exitCut!=null) exits.push(`7d TVL growth < ${exitCut.toFixed(2)}% (${cat}, bottom 10% cutoff) two weeks running`)
 	const steps=[
 		["First action",`${actionTerms(result)}. ${route}.`,
 			trigger?`${fee(0)} to wait. Review ${reviewLine(review)}.`:`${costLine(price)} · ${timeLine(price)}`],
-		["Verify",`${trigger?gate+", confirm":"Confirm"} ${protocol} venue, rewards, assets, KYC, caps and withdrawals. Wait if unverified or ineligible.`,fee(verify)],
+		["Verify",`${trigger?gate+", confirm":"Confirm"} ${protocol} venue, rewards, assets, KYC, caps and withdrawals. Wait if unverified or ineligible.`,stepFee(verify,verifyCost)],
 		["Rehearse",`${gate} and venue verified, fund ${name}, deposit and withdraw ${ticket(testUsd)}. Stop on failure or delay.`,
-			`${fee(prep,probeFees)} + ${2*bridgeMins} min funding wait`],
+			`${stepFee(prep,probeCost)} + ${bridgeMins} min funding wait`],
 		["Entry",`${gate} and rehearsal passes on ${name}, ${verb} ${ticket(cap)} ${entry}.`,
-			fee(entryMin,quote.entryGas+cap*slippage/100)],
-		["Monitor",`${opens}, log points, TVL, ${monitor} weekly.`,fee(weeklyMins)+"/check"],
-		["Exit",`${opens} on ${name}, exit on ${exits.join(", or ")}.`,fee(exitMins,gas)],
-		["Sale assumption",`If eligible, sell at the assumed circulating cap. ${capValue(p)}.`,
+			`${stepFee(entryMin,entryCost)} + capital cost ${cash(cents(price.carry))} over ${price.hold} d`],
+		["Monitor",`${opens}, log points, TVL, ${monitor} weekly.`,stepFee(price.checkMins,monitorCost)],
+		["Exit",`${opens} on ${name}, exit on ${exits.join(", or ")}.`,stepFee(exitMins,exitCost)],
+		["Sale assumption","If eligible, sell at the assumed circulating cap.",
 			fee(claimMins,price.claimCost-wage(claimMins))]
 	]
 	if(trigger) steps.splice(1,0,["Entry trigger",`Enter only if ${trigger.rule}.`,fee(0)])

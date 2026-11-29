@@ -59,10 +59,17 @@ function compactDashboard(dir: string) {
     .replace("return{train,eligible:pool,screen,", "return{train,eligible:pool,")
     .replace("features,baseline,exponential,dropped},inputs", "features,baseline,exponential},inputs")
     .replace(/^if\(typeof module==="object"\) module\.exports=[\s\S]*$/m, ""));
+  // These model identifiers are private to the generated browser scripts.
+  const browserNames: Record<string, string> = {
+    rules: "$r", tokenOdds: "$od", rangeCoverage: "$rc", depositorShare: "$ds",
+    firstAction: "$fa", priceFarm: "$pf", riskFreeRate: "$rf", bridgeMins: "$bm",
+    claimCost: "$cc", baseYield: "$by", exitMins: "$em", checkMins: "$cm",
+    prepMins: "$pm", actionTerms: "$at", grossCap: "$gc", rivalTvl: "$rt",
+  };
+  const browserIdentifiers = new RegExp(`\\b(${Object.keys(browserNames).join("|")})\\b`, "g");
   // Keep statement boundaries and the unindented template data intact.
   for (const file of ["app.js", "model.js"]) write(file, source => source
-    // Shorten the shared rules binding in the generated browser scripts.
-    .replace(/\brules(?=[,.=])/g, () => "$r")
+    .replace(browserIdentifiers, name => browserNames[name])
     .replace(/^\t*\/\/[^\n]*\n/gm, "")
     .replace(/(?<=[>}])\n(?=<|\$\{)/g, "")
     .replace(/(?<=[({[;]|=>)\n\t+|\n\t*(?=[\]})])/g, "")

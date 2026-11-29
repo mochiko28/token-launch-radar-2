@@ -98,37 +98,31 @@ const displayUnits = text => text.replace(/(?<=\d) (?=(?:d|min)\b)/g, "\u00a0");
 const displayStep = text => displaySigns(text).replaceAll(/ p10\)(?= two weeks)/g, ", bottom 10% cutoff)")
   .replaceAll(" + carry ", " + capital cost ");
 
-function provesValue(line, score, displayed, clipped, equation, compact, oddsFactor) {
-  const marks = line.match(/ \(clipped\)/g)?.length ?? 0;
-  if (clipped ? marks !== 1 || !/ × (?:growth \S+|\(1[^ ]+ growth\)) \(clipped\)/.test(line) : marks) return false;
-  const [product, result] = line.replace(" (clipped)", "").split(" ≈ ");
+function provesValue(line, score, displayed, row, compact) {
+  const [product, result] = line.split(" ≈ ");
   const [base, size, ...factors] = product.split(" × ");
   const [, tvl, reference, exponent] = /^\((.+)M\/(.+)M\)\^(.+)$/.exec(size) ?? [];
   const coefficients = [Number(base.slice(1, -1)), Number(tvl), Number(exponent)];
-  const [expectedBase, expectedTvl, expectedExponent, ...expectedFactors] = equation;
+  const [expectedBase, expectedTvl, expectedExponent, ...expectedFactors] = row.equation;
   const rounded = number => Number(number.toPrecision(compact ? 3 : 4));
   if (Number(reference) !== 100 || result !== displayed || factors.length !== expectedFactors.length
     || [expectedBase, expectedTvl, expectedExponent].some((n, i) => coefficients[i] !== rounded(n))) return false;
   const initial = coefficients[0] * 1e6 * (coefficients[1] / Number(reference)) ** coefficients[2];
   const total = factors.reduce((value, factor, i) => {
     const [label, expected] = expectedFactors[i];
-    if (compact && label === "odds factor") {
-      const [weight, odds, age, median] = oddsFactor;
-      const [, shownWeight, shownOdds, shownAge, shownMedian = ""] =
-        /^\(1−([\d.]+)×\(1−([\d.]+)% token odds @([\d,]+) d( median)?\)\)$/.exec(factor) ?? [];
-      return Number(shownWeight) === weight && Number(shownOdds) === Number((100 * odds).toFixed(1))
-        && shownAge === Math.round(age).toLocaleString("en-US") && shownMedian === (median ? " median" : "")
-        ? value * (1 - weight * (1 - Number(shownOdds) / 100)) : NaN;
+    if (label === "growth") {
+      const [, sign, input, slope, multiplier, clipped] =
+        /^\[\(1([−+])([\d.]+)%\)\^([\d.e+-]+) = ([\d.]+)\]( \(clipped\))?$/.exec(factor) ?? [];
+      const growth = Number(input) * (sign === "−" ? -1 : 1);
+      return growth === Number(row.growth.toPrecision(3))
+        && Number(slope) === Number(expectedExponent.toPrecision(3))
+        && Boolean(clipped) === (row.growth !== (row.change_7d ?? 0))
+        && multiplier === expected.toFixed(3)
+        ? value * Number(multiplier) : NaN;
     }
-    if (!compact) {
-      const multiplier = Number(factor.slice(label.length + 1));
-      return factor.startsWith(label + " ") && multiplier === rounded(expected) ? value * multiplier : NaN;
-    }
-    const change = rounded(rounded(expected) * 100 - 100);
-    const effect = (change < 0 ? "−" : "+") + Math.abs(change) + "%";
-    return factor === `(1${effect} ${label})` ? value * (1 + change / 100) : NaN;
+    return factor === `${label} ${expected.toFixed(3)}` ? value * Number(expected.toFixed(3)) : NaN;
   }, initial);
-  const roundingTolerance = compact ? score / 100 : Math.max(1, score / 1000);
+  const roundingTolerance = compact ? score / 100 : Math.max(1, score / 500);
   return Math.abs(Math.max(1, Math.round(total)) - score) <= roundingTolerance;
 }
 
@@ -364,6 +358,7 @@ function readPage() {
       conditional: quoteLead("Conditional ticket"),
       pay: read(".pay"),
       gas: read(".decision + p"),
+      reward: read(".reward"),
       halfChance: halfOdds(),
       age: {
         title: read(".age h3"), caption: read(".age figcaption"),
@@ -456,6 +451,7 @@ function readPage() {
     jargon: (`${document.querySelector("#view").textContent}\n${read("#assumptions .drawer")}`
       .match(/\bp\*|\bx\d+(?:\.\d+)?\s+q\b|\bq\s*(?:=|\(|≥|\d)|½\s*q\b|F walk-forward|\bp10\b|circ\. cap|gecko_id|\bcarry\b|Board F\/M\/S/giu) ?? []),
     summary: read(".intro p b"), route: read(".intro p:has(b) span"), defaultHalfOdds,
+    header: read(".intro p:has(br)"),
     decision: decision(), decisionVisible: visible(".decision"),
     coverage: read(coverageSelector), coverageVisible: visible(coverageSelector), nested: read("p:has(+ .misses)"),
     valueRange: read(".value-range"), middleRange: document.querySelector(".value-range")?.title,
@@ -474,8 +470,6 @@ function readPage() {
     farmNets: [...document.querySelectorAll(".plans .pos")].map(line => line.textContent),
     labels, steps, venue, venueHref,
     gas: document.querySelector(".decision + p")?.innerText.replace("\n", " · "), gasVisible: visible(".decision + p"),
-    exits: [...document.querySelectorAll(".exits li")].map(li => li.textContent),
-    exitsVisible: visible(".exits"),
     planVisible: visible(".steps"),
     quoteVisible: visible(form?.closest("section")), quotePass, quotes,
     equation: read(".valuation .equation"), equationVisible: visible(".valuation .equation"), amount: read(".amount"),
@@ -739,8 +733,6 @@ async function shoot(output, destination) {
   const checks = [...verified, ...api.selfChecks(model, snapshot, boardDigest)];
   const checkCount = `${checks.filter(check => check.pass).length}/${checks.length}`;
   const exportedWatchlist = snapshot.watchlist.filter(slug => boardBySlug.has(slug)).length;
-  const [lowGrowth, highGrowth] = api.rules.clip;
-  const clipped = ({ change_7d: growth }) => growth < lowGrowth || growth > highGrowth;
   const actionNames = { SKIP: "Watch", MARGINAL: "Test", FARM: "Farm" };
   const actionBySlug = new Map(board.map(({ slug, farm_steps }) => [slug, farm_steps[0].split(" · ")[0]]));
   const upshift = rows.find(row => row.slug === "upshift");
@@ -779,7 +771,9 @@ async function shoot(output, destination) {
   const yearlyNet = p => displaySigns((p.net * api.rules.year * 100 / (p.capital * p.horizon)).toFixed(2)) + "%/yr";
   const hourlyNet = p => `${signedMoney(p.net / p.mins * 60)}/h`;
   const totalTime = p => `${p.mins} min hands-on (${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking)`;
-  const totalCost = p => `${money(p.cost)} total (gas ${money(p.gas)} + funding ${money(p.funding)} + slippage ${money(p.slip)} + time ${money(p.labor)} + capital cost ${money(p.carry)})`;
+  const cents = value => Math.round(value * 100);
+  const displayTotal = p => [p.gas, p.funding, p.slip, p.labor, p.carry].map(cents).reduce((a, b) => a + b);
+  const totalCost = p => `${money(displayTotal(p) / 100)} total (gas ${money(p.gas)} + funding ${money(p.funding)} + slippage ${money(p.slip)} + time ${money(p.labor)} + capital cost ${money(p.carry)})`;
   const actionLine = p => api.firstAction(p) + (p.trial ? "" : ` · Expected net ${signedMoney(p.net)} · ${yearlyNet(p)}`);
   const aprBasis = trial => {
     const contribution = trial.q * (trial.drop - trial.claimCost);
@@ -818,8 +812,7 @@ async function shoot(output, destination) {
   const oddsTitle = horizon => `${horizon} d launch odds`;
   const mult = miss => miss == null ? "—" : `${miss.toFixed(3)}×`;
   const { headline, ranges, candidates } = value;
-  const showsValue = (line, score, displayed, row, compact) => provesValue(line, score, displayed, clipped(row),
-    row.equation, compact, [value.weight, row.tokenOdds, row.ageDays ?? odds.fit.age, row.ageDays == null]);
+  const showsValue = provesValue;
   const countsByFamily = Object.groupBy(model.calibration, p => p.family);
   const bandPcts = [80, 50];
   const coverageFor = offset => Object.fromEntries(Object.entries(value.tests).map(([scheme, folds]) => {
@@ -854,20 +847,21 @@ async function shoot(output, destination) {
     const days = [...new Set([...Array.from({ length: 41 }, (_, i) => 1 + (end - 1) * (i / 40) ** 2), age])]
       .sort((a, b) => a - b);
     const probabilities = days.map(day => conditional(row, horizon, day));
-    const top = Math.min(1, Math.ceil(220 * Math.max(.005, ...probabilities)) / 200);
+    const top = Math.min(100, 5 * Math.ceil(22 * Math.max(.005, ...probabilities)));
+    const ticks = Array.from({ length: top / 5 + 1 }, (_, i) => top - i * 5);
     const x = day => (2 + 296 * (day - 1) / (end - 1)).toFixed(2);
-    const y = chance => (92 - 84 * chance / top).toFixed(2);
+    const y = chance => (92 - 8400 * chance / top).toFixed(2);
     const dot = `${x(age)},${y(q)}`;
     const curve = days.map((day, i) => `${x(day)},${y(probabilities[i])}`).join(" ");
     return graph.visible && graph.height >= 100
       && graph.title === `Next ${horizon} d launch odds by days without a token`
       && graph.caption === projection(row) + assumptions.timing
       && graph.current === `${Math.round(age).toLocaleString("en-US")} d${row.ageDays == null ? " (median)" : ""} · next ${horizon} d launch odds ${chance(q)}`
-      && graph.ticks.join() === [top, top / 2, 0].map(p => `${Number((p * 100).toFixed(2))}%`).join()
-      && graph.grid === "M2 8H298M2 50H298M2 92H298"
-      && graph.threshold === threshold(pStar, top)
+      && graph.ticks.join() === ticks.map(p => `${p}%`).join()
+      && graph.grid === ticks.map(p => `M2 ${y(p / 100)}H298`).join("")
+      && graph.threshold === threshold(pStar, top / 100)
       && graph.dot === dot && graph.curve === curve && curve.split(" ").includes(dot)
-      && graph.line === (pStar != null && pStar <= top ? `M2 ${y(pStar)}H298` : undefined);
+      && graph.line === (pStar != null && pStar <= top / 100 ? `M2 ${y(pStar)}H298` : undefined);
   };
   const scheme = { walk: "Walk-forward", family: "Leave-one-family-out" };
   const coveragePct = ({ hits, n } = {}) => n ? `${(100 * hits / n).toFixed(0)}%` : "—";
@@ -1140,14 +1134,23 @@ async function shoot(output, destination) {
             throw new Error(`${name}: checklist threshold or review date differs from the board.`);
           }
         }
-        const payoff = `Farm payoff at cap · ${capValue(row)}Farm gate (${flags.join(" · ") || "no flags"})`;
-        if (!info.steps.at(-1).startsWith(`If eligible, sell at the assumed circulating cap. ${capValue(row)}.`)) {
-          throw new Error(`${name}: the Sale step must explain circulating cap and implied value.`);
+        const payoff = `${capValue(row)}Farm gate (${flags.join(" · ") || "no flags"})`;
+        const checklistPrices = info.steps.slice(plan.trigger ? 2 : 1, -1).flatMap(step => {
+          const terms = step.match(/\$[\d,]+\.\d{2} · \d+ min.*$/)?.[0] ?? "";
+          return [...terms.matchAll(/\$([\d,]+)\.(\d{2})/g)].map(([, dollars, pennies]) =>
+            Number(dollars.replaceAll(",", "")) * 100 + Number(pennies));
+        });
+        const rehearse = info.steps[info.labels.indexOf("Rehearse")];
+        if (!info.steps.at(-1).startsWith("If eligible, sell at the assumed circulating cap.")
+          || checklistPrices.reduce((a, b) => a + b, 0) !== displayTotal(plan.trial ?? plan)
+          || !rehearse.endsWith(`+ ${plan.chain.bridgeMins} min funding wait`)) {
+          throw new Error(`${name}: checklist costs or funding time differ from the quote.`);
         }
         const listingAge = row.ageDays == null ? "Median age" : `${Math.round(row.ageDays).toLocaleString("en-US")} tokenless d`;
         const statusBasis = `${api.forms[value.form]} · ${listingAge}`;
         const oddsAge = `${Math.round(row.ageDays ?? odds.fit.age).toLocaleString("en-US")} d${row.ageDays == null ? " (median)" : ""}`;
         if (!showsValue(info.equation, score, info.amount, row) || !info.sourcesVisible || !info.equationVisible
+          || !info.header.includes(`${oddsAge} tokenless`)
           || info.sources[0] !== statusBasis
           || info.sources[1] !== `Odds factor = 1 − ${value.weight} × (1 − ${chance(row.tokenOdds)} token odds at ${oddsAge}).`
           || ![payoff, "7-day growth", "Calibration →"].every(label => info.sources.some(line => line.includes(label)))) {
@@ -1193,6 +1196,8 @@ async function shoot(output, destination) {
           const edited = state.horizon || Object.keys(state.overrides).length;
           const { tokenNet, noToken, q, pStar, verdict, gas, hold, net, horizon, capital, drop, claimCost } = result;
           const { chain, tx } = plan;
+          const poolShare = (100 * (capital / (plan.rivalTvl + capital))).toFixed(3);
+          const reward = `Reward = ${100 * api.rules.depositorShare}% × ${compact(plan.grossCap)} circulating cap × ${poolShare}% pool share ≈ ${money(drop)} · claim & sell ${money(claimCost)}`;
           const half = api.priceFarm(plan, capital, { quote, horizon, q: q / 2 });
           const quotedGas = quote.entryGas !== plan.quote.entryGas || quote.exitGas !== plan.quote.exitGas;
           const gasLabel = quotedGas ? "Quoted gas" : `${tx} tx × ${money(chain.gas)}`;
@@ -1219,6 +1224,7 @@ async function shoot(output, destination) {
             || !state.pay.includes(`Farm ${needed(pStar == null ? null : 2 * pStar, q)}`)
             || !state.pay.includes(`all-in cost ≤ ${q * (drop - claimCost) < 0 ? "unreachable" : money(q * (drop - claimCost))}`)
             || state.gas !== `${gasLabel} on ${chain.name} = ${money(gas)}`
+            || state.reward !== reward
             || state.halfChance !== `Stress · ${oddsTitle(horizon)} halved to ${chance(q / 2)} · ${signedMoney(half.net)} · ${actionNames[half.verdict]}`
             || state.context.join() !== info.quotes[0].context.join()
             || state.context.filter(Boolean).some(text => !text.includes(" · defaults"))) {
@@ -1258,8 +1264,8 @@ async function shoot(output, destination) {
         || !info.steps.some(step => step.includes(upshift.name) && step.includes("KYC, caps and withdrawals"))
         || !info.steps.some(step => step.includes(`${upshift.category}, bottom 10% cutoff`))
         || !info.steps.some(step => step.includes("allocator vault. Hold shares"))
-        || !info.gasVisible || info.gas !== gasLine || !info.exitsVisible
-        || JSON.stringify(info.exits) !== JSON.stringify(exits) || !info.steps.some(step => step.includes(exits[0]))
+        || !info.gasVisible || info.gas !== gasLine
+        || !exits.every(exit => info.steps[info.labels.indexOf("Exit")].includes(exit))
         || JSON.stringify(info.steps) !== JSON.stringify(detailSteps("upshift", upshift.plan))
         || !info.planVisible || !info.quoteVisible || !info.quotePass || !info.peersVisible
         || !info.steps[1].startsWith(`Enter only if ${upshift.plan.trigger.rule}.`)
@@ -1311,7 +1317,7 @@ async function shoot(output, destination) {
       if (name === "1-board.jpg") console.log(`  ${info.oddsCard}\n  ${info.farmCaption}\n  ${info.completeRows} complete rows in view · DOM ready in ${info.loadMs} ms · ${info.nested}\n  ${info.firstRowText.join(" | ")}\n  ${info.rows[0][3]}`);
       if (name === "2-detail.jpg") console.log(`  ${info.steps.at(-1)}\n  ${info.farmFloor}`);
       if (name === "3-filtered.jpg") console.log(`  ${info.completeRows} complete rows in view`);
-      if (name === "upshift") console.log(`  ${info.tokenDetail}\n  ${info.equation}\n  ${info.gas}\n  ${info.exits.join("\n  ")}`);
+      if (name === "upshift") console.log(`  ${info.tokenDetail}\n  ${info.equation}\n  ${info.gas}\n  ${exits.join("\n  ")}`);
       if (info.valueRange) console.log(`  ${[info.valueRange, info.familyCoverage, info.edgePlans].filter(Boolean).join(" · ")}
   ${info.quotes[0].age.title} · ${info.quotes[0].age.current} · ${info.quotes[0].age.height}px`);
       if (info.integrity.length) console.log(`  ${info.integrityLines} integrity line · ${info.integrity.join(" · ")}`);

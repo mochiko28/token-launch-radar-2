@@ -5,7 +5,7 @@ font:15px/1.5 Adwaita Sans,FreeSans,sans-serif;
 font-variant-numeric:tabular-nums;color:var(--ink);background:#f2eade
 }
 *{box-sizing:border-box}
-body,h1,h2,h3,p,.age,.exits{margin:0}
+body,h1,h2,h3,p,.age{margin:0}
 a{color:inherit;text-decoration:none}
 button,select,input{font:inherit;color:inherit}
 button,select{cursor:pointer}
@@ -119,9 +119,9 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 }
 .detail{grid:auto/5fr 6fr}
 .age{
-	.plot{grid-template-columns:5ch 1fr;margin-block:4px}
-	.ticks{flex-direction:column}
-	svg{width:100%;height:100px;stroke:currentColor}
+	.plot{grid-template-columns:5ch 1fr;height:var(--plot-h);margin-block:4px}
+	.ticks{flex-direction:column;height:84%;align-self:center;line-height:0}
+	svg{width:100%;height:100%;stroke:currentColor}
 	path{stroke:var(--loss);stroke-dasharray:4 3}
 	.grid{stroke:#c4b8a3;stroke-dasharray:none}
 	polyline{fill:none}
@@ -132,9 +132,8 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .steps{list-style:none;margin:6px 0 0;padding:0}
 .steps li{grid:auto/7fr 3fr}
 .steps small{align-self:center;padding:4px 6px}
-.detail h3,:is(.steps,.quote) p,.facts,.kpi h2,.exits,.range-net,.age{font-size:.85rem}
+.detail h3,:is(.steps,.quote) p,.facts,.kpi h2,.range-net,.age{font-size:.85rem}
 .value b,.decision p{font-size:1rem}
-.exits{padding-left:1.25em}
 .half-q,.quotes,.pay,.valuation .equation{margin-block:8px}
 .quotes{grid:auto/repeat(auto-fit,minmax(80px,1fr))}
 .amount{font-size:2.8rem}
