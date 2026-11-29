@@ -66,6 +66,7 @@ function compactDashboard(dir: string) {
     claimCost: "$cc", baseYield: "$by", exitMins: "$em", checkMins: "$cm",
     prepMins: "$pm", actionTerms: "$at", grossCap: "$gc", rivalTvl: "$rt",
     displayOdds: "$do", breakEvenOdds: "$bo",
+    displayNet: "$dn", displayCost: "$dc", perHour: "$ph",
     watchApr: "$wa", costParts: "$cp", cheapestTest: "$ct",
     hourlyUsd: "$hu", watchNext: "$wn", planLine: "$pl", targets: "$tg",
     oddsPlacebo: "$op", launchCap: "$lc", detailRange: "$dr",

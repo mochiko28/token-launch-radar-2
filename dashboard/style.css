@@ -115,6 +115,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 	.plan-caption{margin:4px 0 8px}
 	div{padding-block:8px}
 	b{display:block}
+	span{white-space:nowrap}
 }
 .detail{grid:auto/5fr 6fr}
 .age{

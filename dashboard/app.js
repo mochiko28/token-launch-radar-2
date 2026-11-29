@@ -129,14 +129,15 @@ ${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchl
 	optName=(k,v,name)=>name??(k==="tvl"?short(v)+"+":k==="verdict"?stages[v]:v)
 function plans(st,rows){
 	const best=rows.filter(p=>p.plan.capital).sort((a,b)=>displayNet(b.plan)-displayNet(a.plan)).slice(0,5),
+		figure=value=>`<span>${value}</span>`,
 		firstFarm=ranked.find(p=>isFarm(p.plan)),
 		caption=firstFarm&&ranked[0].plan.trial&&rows.includes(ranked[0])
 			?`<p class=plan-caption>Farms start at rank ${firstFarm.rank}.`:""
 	return inset("Top plans by net "+small(tallyOf(byGrade(plansOf(rows)))),
 		caption+(html(best,p=>{
 			const f=p.plan
-			return`<div>${rowLink(p,st)}<b class=pos>${net(f)} net · ${yearly(f)}</b>
-${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${perHour(f)}`,`${money(displayCost(f))} cost · via ${esc(f.chain.name)}`],planSmall)}</div>`
+			return`<div>${rowLink(p,st)}<b class=pos>${figure(net(f))} net · ${figure(yearly(f))}</b>
+${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${figure(perHour(f))}`,`${figure(money(displayCost(f)))} cost · via ${esc(f.chain.name)}`],planSmall)}</div>`
 		})
 		||"<p>No funded plans.")," plans")
 }
@@ -192,7 +193,7 @@ function rowCheck(rows,{sort,dir}){
 			&&tr.lastElementChild.innerHTML===planRow(r.plan)
 	})&&$(`#sort-${sort}`)?.parentNode.ariaSort===ariaSort(dir)
 	put(".integrity",html([
-		[total?pass:null,total?pass?`Page reruns model.js · ${total}/${total} match`:rowFailure:"No rows to verify"],
+		[total?pass:null,total?pass?`board.json written by model.js buildModel · page reruns it · ${total}/${total} match`:rowFailure:"No rows to verify"],
 		[hashOk&&covered===watchN,`${covered}/${watchN} watchlist rows exported`],
 		[allPass,selfLine]
 	],([ok,lbl])=>chip(lbl,ok)))

@@ -280,6 +280,13 @@ function readPage() {
   if (planHeading) headingText.selectNode(planHeading.firstChild);
   const planHeadingFits = planHeading && headingText.getClientRects().length === 1
     && headingText.getBoundingClientRect().right <= planHeading.getBoundingClientRect().right;
+  const splitPlanFigures = [...document.querySelectorAll(".plans div span")].flatMap(figure => {
+    const range = document.createRange();
+    range.selectNodeContents(figure);
+    const [line, ...wrapped] = range.getClientRects();
+    const card = figure.closest("div").getBoundingClientRect();
+    return line && !wrapped.length && line.left >= card.left && line.right <= card.right ? [] : [figure.textContent];
+  });
   const rangesInline = rows.every(row => {
     const value = row.cells[2].querySelector("b")?.getBoundingClientRect();
     const range = row.cells[2].querySelector(".range")?.getBoundingClientRect();
@@ -560,7 +567,7 @@ function readPage() {
         row.nextElementSibling.querySelector(".equation").textContent, row.querySelector(".badge").textContent, watchlist.has(row.dataset.slug),
         boardNet(row.lastElementChild), row.lastElementChild.innerText, read("[title='Issuer flag bars Farm']", row), row.cells[6].textContent];
     }),
-    completeRows, incompleteNames, planHeadingFits, tableBottom, tableOverflow, rankHeadersFit,
+    completeRows, incompleteNames, planHeadingFits, splitPlanFigures, tableBottom, tableOverflow, rankHeadersFit,
     ninthRowBottom: rows[8]?.nextElementSibling.getBoundingClientRect().bottom,
     fourteenthRowBottom: rows[13]?.nextElementSibling.getBoundingClientRect().bottom,
     rangesInline, nameLayout, splitUnits, equationOverflow, width: innerWidth, height: innerHeight, dpr: devicePixelRatio,
@@ -939,7 +946,7 @@ async function shoot(output, destination) {
       if (!["EPERM", "EACCES"].includes(error.code)) throw error;
       console.log("Loopback TCP unavailable. Using Firefox headless PNG capture with page diagnostics.");
     }
-    const rowProof = "Page reruns model.js";
+    const rowProof = "board.json written by model.js buildModel · page reruns it";
     const lanes = {
       ranked: ["Pre-token · ranked", "Tokenless, incl. watchlist exceptions."],
       traded: ["Token trades · market cap", "Positive market cap."],
@@ -1068,6 +1075,7 @@ async function shoot(output, destination) {
       if (badNames.length) throw new Error(`${name}: protocol name, watchlist diamond or category ${JSON.stringify(badNames)}`);
       if (!info.watchTicketsInline) throw new Error(`${name}: a Watch APR, net and ticket must fit on one line.`);
       if (info.splitUnits.length) throw new Error(`${name}: wrapped units (${info.splitUnits.join(", ")})`);
+      if (info.splitPlanFigures.length) throw new Error(`${name}: wrapped or clipped plan figures (${info.splitPlanFigures.join(", ")})`);
       if (info.farmHeading && !info.planHeadingFits) throw new Error(`${name}: the plans heading must fit on one line.`);
       if (boardLayout && (info.tableOverflow || !info.rankHeadersFit)) {
         throw new Error(`${name}: rankings overflow by ${info.tableOverflow}px or have wrapped headers.`);
