@@ -96,7 +96,7 @@ const displayUnits = text => text.replace(/(?<=\d) (?=(?:d|min)\b)/g, "\u00a0");
 const displayStep = text => displaySigns(text).replaceAll(/ p10\)(?= two weeks)/g, ", bottom 10% cutoff)")
   .replaceAll(" + carry ", " + capital cost ");
 
-function provesValue(line, score, displayed, clipped, capAge) {
+function provesValue(line, score, displayed, clipped) {
   const marks = line.match(/ \(clipped\)/g)?.length ?? 0;
   if (clipped ? marks !== 1 || !/ × growth [\d.e+-]+ \(clipped\)/.test(line) : marks) return false;
   line = line.replace(" (clipped)", "");
@@ -105,7 +105,7 @@ function provesValue(line, score, displayed, clipped, capAge) {
   const [, tvl, reference, exponent] = /^\((.+)M\/(.+)M\)\^(.+)$/.exec(size) ?? [];
   const initial = Number(base.slice(1, -1)) * 1e6 * (Number(tvl) / Number(reference)) ** Number(exponent);
   const total = factors.reduce((value, factor) => value * Number(factor.split(" ").at(-1)), initial);
-  return factors.map(factor => factor.split(" ")[0]).join() === (capAge ? "growth,age" : "growth")
+  return factors.map(factor => factor.split(" ")[0]).join() === "growth,status,issuer"
     && Math.max(1, Math.round(total)) === score && result === displayed;
 }
 
@@ -185,7 +185,7 @@ function encodeJpeg(png, work, candidates = []) {
   throw new Error(`No JPEG met the byte budget. ${candidates.join(", ")}`);
 }
 
-const filteredComparison = "compare=metric-v1&compare=azverse-perps";
+const filteredComparison = "compare=cian-yield-layer&compare=aera-v3";
 const filteredHash = `#board?chain=Ethereum&verdict=MARGINAL&${filteredComparison}`;
 const shots = [
   { name: "1-board.jpg", hash: "#board", viewHeight: boardHeight },
@@ -233,8 +233,6 @@ function readPage() {
     const comparedNets = [...document.querySelectorAll("#compare tr:nth-child(4) td")];
     comparePass &&= comparedNets.length === 3 && comparedNets.every((cell, i) => {
       const boardCell = inputs[i].closest("tr").lastElementChild;
-      const fundedNet = read("b", boardCell);
-      if (fundedNet) return cell.innerText === fundedNet;
       const [terms, next] = boardCell.innerText.split("\n");
       const [ticket, , basis] = terms.split(" · ");
       const minimum = /^Check ≥(.+ APR) · /.exec(next)?.[1];
@@ -482,10 +480,7 @@ function readPage() {
     screenNote: read(".kpi #token-groups + small"),
     chainNote: read(".filters > small"),
     termColumns: [...document.querySelectorAll(".term-tests thead th")].map(node => node.textContent),
-    oddsCard: read(".kpi:nth-child(3)"),
-    oddsRows: [...document.querySelectorAll(".odds-tests tr")].map(row => [...row.cells].map(cell => cell.textContent)),
-    oddsVisible: visible(".odds-tests") && document.querySelector(".odds-tests").getBoundingClientRect().right
-      <= document.querySelector(".odds-tests").closest("section").getBoundingClientRect().right,
+    aucCard: read(".kpi:nth-child(3)"),
     termsVisible: visible(".term-tests")
       && document.querySelector(".term-tests table").getBoundingClientRect().right
         <= document.querySelector(".term-tests").getBoundingClientRect().right,
@@ -729,18 +724,13 @@ async function shoot(output, destination) {
     ? "No break-even odds for this ticket" : `Break-even ${value > top ? "↑ " : ""}${chance(value)}`;
   const needed = (value, q) => value == null || value > 1 ? `unreachable at ${chance(q)}` : `needs ${chance(value)} vs ${chance(q)}`;
   const gasLine = `${tx} tx × ${money(chain.gas)} on ${chain.name} = ${money(gas)}`;
-  const oddsMetric = (key, metric) => odds.validation[key][metric]?.toFixed(3) ?? "—";
-  const auc = key => oddsMetric(key, "auc");
-  const oddsCounts = `Holdout n · ${["loo", "walk", "family"].map(key => odds.validation[key].n).join(" / ")}`;
-  const oddsRows = [["Split", "AUC", "TVL AUC", "Brier"],
-    ...[["loo", "Leave-one-out"], ["walk", "Date"], ["family", "Family"]].map(([key, label]) =>
-      [label, ...["auc", "tvl", "brier"].map(metric => oddsMetric(key, metric))])];
+  const auc = key => odds.validation[key].auc?.toFixed(3) ?? "—";
   const aucBasis = "Held-out ranking of recorded-token vs pre-token";
   const likenessTest = `${aucBasis}. Walk-forward AUC ${auc("walk")}.`;
   const oddsTitle = horizon => `${horizon} d scenario odds`;
   const mult = miss => miss == null ? "—" : `${miss.toFixed(3)}×`;
   const { headline, ranges, candidates, paired } = value;
-  const showsValue = (line, score, displayed, row) => provesValue(line, score, displayed, clipped(row), value.fit.age);
+  const showsValue = (line, score, displayed, row) => provesValue(line, score, displayed, clipped(row));
   const countsByFamily = Object.groupBy(model.calibration, p => p.family);
   const bandPcts = [80, 50];
   const coverageFor = offset => Object.fromEntries(Object.entries(value.tests).map(([scheme, folds]) => {
@@ -806,14 +796,12 @@ async function shoot(output, destination) {
   const candidateRows = Object.entries(api.forms).map(([key, label]) => [
     label, ...comparisons.map(test => mult(candidates[key][test]))
   ]);
-  const delta = (n, odds = false) => n === null ? "—"
-    : (n > 0 ? "+" : "") + displaySigns(n.toFixed(odds || !n || Math.abs(n) >= .001 ? 3 : 4)) + (odds ? " AUC" : "×");
-  const termNote = `Cap age Δ ${delta(paired.age.cap.walk)} date / ${delta(paired.age.cap.family)} family.`;
+  const delta = n => n > 0 ? "+" + mult(n) : displaySigns(mult(n));
   const termHeading = "Δ when dropped (+ = worse)";
   const termColumns = ["Term", `Date (n=${headline.walk.n})`, `Family (n=${headline.family.n})`, "Decision"];
   const termRows = Object.entries(api.outerTerms).map(([term, label]) => {
     const { deltas, decision } = paired[term];
-    return [label, delta(deltas.walk, term === "age"), delta(deltas.family, term === "age"), decision];
+    return [label, delta(deltas.walk), delta(deltas.family), decision];
   });
   const work = mkdtempSync("/work/.tmp/rw-firefox-");
   try {
@@ -940,9 +928,10 @@ async function shoot(output, destination) {
           const outcome = miss !== null && miss >= flat ? "Flat ratio ties or wins." : "";
           return info.heldOut?.includes(`${label}${mult(miss)} / ${mult(flat)}${outcome}`);
         })
-        || !info.coverageVisible || info.coverage !== coverage || info.nested !== "Cap form chosen on training rows · status = 1"
+        || !info.coverageVisible || info.coverage !== coverage || info.nested !== "Form and weight chosen on training rows"
         || info.termHeading !== termHeading
-        || info.termNote !== termNote
+        || info.termNote !== "Rank keeps all four terms. Age tracks tokenless time"
+          + (Object.values(value.paired.age.deltas).every(delta => delta < 0) ? ", despite better held-out fit without it." : ".")
         || JSON.stringify(info.termColumns) !== JSON.stringify(termColumns)
         || JSON.stringify(info.termRows) !== JSON.stringify(termRows))) {
         throw new Error(`${name}: calibration summary is incomplete.`);
@@ -958,13 +947,10 @@ async function shoot(output, destination) {
         }
         if (!info.coverageSingleLine) throw new Error("The held-out range coverage must fit on one line.");
         if (!info.snapshotLanesSingleLine) throw new Error("The Snapshot lane labels must each fit on one line.");
+        if (!info.aucCard?.includes(`Token-status AUC${auc("loo")}Leave-one-out${auc("walk")}Walk-forward`)
+          || !info.aucCard.includes(aucBasis)) throw new Error("The board AUC results or their basis are missing.");
         if (!(info.loadMs > 0)) throw new Error("Missing DOM ready timing.");
         if (info.loadMs >= 3000) console.log(`DOM ready in ${Math.round(info.loadMs)} ms, above the 3000 ms target.`);
-      }
-      if (["1-board.jpg", "3-filtered.jpg"].includes(name) && (!info.oddsVisible
-        || !info.oddsCard.includes(aucBasis) || !info.oddsCard.includes(oddsCounts)
-        || JSON.stringify(info.oddsRows) !== JSON.stringify(oddsRows))) {
-        throw new Error(`${name}: odds card differs (${JSON.stringify({ visible: info.oddsVisible, text: info.oddsCard, rows: info.oddsRows })}).`);
       }
       if (["1-board.jpg", "3-filtered.jpg"].includes(name) &&
         (!info.firstActionsSingleLine || info.kpiHeight > 206)) {
@@ -1006,7 +992,7 @@ async function shoot(output, destination) {
       if (page.hash.startsWith("#detail/")) {
         const slug = page.hash.slice(8);
         const row = modelBySlug.get(slug);
-        const { name: protocol, plan, score, family } = row;
+        const { name: protocol, plan, score, haircut, family } = row;
         const site = [row.website || row.url].find(value => /^https?:\/\/\S+$/i.test(value));
         const venue = `Entry asset is ${plan.asset} · ${site ?? "verify the official venue URL first ($0 committed)"}`;
         const rate = (100 * (api.rules.riskFreeRate - plan.baseYield)).toFixed(0);
@@ -1025,12 +1011,12 @@ async function shoot(output, destination) {
             throw new Error(`${name}: checklist threshold or review date differs from the board.`);
           }
         }
-        const payoff = `Farm payoff cap ${compact(plan.grossCap)} · Farm gate`;
+        const payoff = `Farm payoff cap ${compact(plan.grossCap)} · Issuer factor ${haircut}`;
         const listingAge = row.ageDays == null ? "median age" : `${Math.round(row.ageDays).toLocaleString("en-US")} d listed`;
         const statusBasis = `${api.forms[value.form]} · Token-likeness uses TVL and listing age (${listingAge}).`;
         if (!showsValue(info.equation, score, info.amount, row) || !info.sourcesVisible || !info.equationVisible
           || info.sources[0] !== statusBasis
-          || info.sources[1] !== "Cap estimate assumes token launch."
+          || info.sources[1] !== `Status = 1 − ${value.weight} × (1 − token-likeness).`
           || ![payoff, "7-day growth", "Calibration →"].every(label => info.sources.some(line => line.includes(label)))) {
           throw new Error(`${name}: value equation or held-out evidence is incomplete.`);
         }
