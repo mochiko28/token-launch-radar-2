@@ -213,17 +213,19 @@ function replayChecks(model) {
       let dropped = [], exponential = false, omit = {};
       let headlineBefore = api.testValue(model.calibration, recs, dropped, exponential, omit).headline;
       for (const term of ["shape", "oddsGrowth", "oddsTvl", "slope", "shrink", ...required]) {
-        const { with: included, without, decision } = odds.comparisons[term];
+        const { with: included, without, decision, brier: reported } = odds.comparisons[term];
         const oddsOnly = term === "oddsGrowth" || term === "oddsTvl";
         const shape = exponential || term === "shape";
         const feature = { oddsGrowth: "growth", oddsTvl: "tvl", tvl: "tvl", growth: "growth" }[term];
         const features = feature ? [...new Set([...dropped, feature])] : dropped;
         const skip = oddsOnly || term === "shape" ? omit : { ...omit, [term]: true };
         const headlineAfter = api.testValue(model.calibration, recs, features, shape, skip).headline;
-        const oddsPass = schemes.every(scheme => {
-          if (!oddsOnly && term !== "shape") return false;
-          const a = replay(splits[scheme], dropped, false, exponential);
-          const b = replay(splits[scheme], features, false, shape);
+        const pairs = (oddsOnly || term === "shape") && schemes.map(scheme => [
+          replay(splits[scheme], dropped, false, exponential),
+          replay(splits[scheme], features, false, shape)
+        ]);
+        require(!pairs || eq(reported, pairs.map(pair => pair.map(p => p.brier))), `${term}: Brier ablation metrics differ`);
+        const oddsPass = pairs && pairs.every(([a, b]) => {
           const auc = lower(b.auc, a.auc), brier = lower(a.brier, b.brier);
           return term === "shape" ? auc || brier : auc && brier;
         });
@@ -240,12 +242,14 @@ function replayChecks(model) {
       for (const term of ["placebo", "oddsPlacebo"]) {
         const { with: included, without, decision, control } = odds.comparisons[term];
         const controlHeadline = api.testValue(model.calibration, recs, dropped, exponential, { ...omit, [term]: true }).headline;
-        const keep = schemes.every(scheme => {
-          if (term === "placebo") return lower(controlHeadline[scheme].miss, headline[scheme].miss);
-          const a = replay(splits[scheme], dropped, false, exponential, true);
-          const b = replay(splits[scheme], dropped, false, exponential);
-          return lower(b.auc, a.auc) && lower(a.brier, b.brier);
-        });
+        const pairs = term === "oddsPlacebo" && schemes.map(scheme => [
+          replay(splits[scheme], dropped, false, exponential, true),
+          replay(splits[scheme], dropped, false, exponential)
+        ]);
+        require(!pairs || eq(odds.comparisons[term].brier, pairs.map(pair => pair.map(p => p.brier))),
+          `${term}: Brier control metrics differ`);
+        const keep = pairs ? pairs.every(([a, b]) => lower(b.auc, a.auc) && lower(a.brier, b.brier)) :
+          schemes.every(scheme => lower(controlHeadline[scheme].miss, headline[scheme].miss));
         require(control && eq(included, controlHeadline) && eq(without, headline)
           && decision === (keep ? "kept" : "dropped"), `${term}: control metrics or decision differ`);
       }
@@ -261,9 +265,12 @@ function replayChecks(model) {
     }),
     checked("watch_conditional_entry", () => {
       require(plans.filter(p => p.verdict === "SKIP").every(p =>
-        p.steps.slice(2).every(([label, body]) => label === "Sale assumption"
-          ? body.startsWith("If eligible, sell at the assumed circulating cap.")
-          : /^If (entry trigger is met|position )/.test(body))),
+        p.steps.slice(2).every(([label, body]) => {
+          if (label === "Rehearse") return body.startsWith("Once funded,");
+          if (label === "Claim") return body.startsWith("If eligible,");
+          if (label === "Sell") return body.startsWith("If claimed,");
+          return /^If (entry trigger is met|position )/.test(body);
+        })),
         "Watch checklist enables entry before the trigger");
     }),
     checked("hands_on_total_replay", () => {

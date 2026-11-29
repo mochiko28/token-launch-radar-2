@@ -49,7 +49,7 @@ const choices=items=>["",...unique(items).sort()],
 	cols={
 	rank:["Rank","rank","asc"],name:["Protocol","name","asc"],
 	value:["Implied value","score"],odds:[tokenOddsTitle,"tokenOdds"],tvl:["TVL","tvl_usd"],
-	growth:["7d TVL","change_7d"],days:["Tokenless d","ageDays"],
+	growth:["7d TVL","change_7d"],days:["Tokenless d",r=>r.ageDays??curve.age],
 	verdict:["Action",p=>grades.indexOf(p.plan.verdict),"asc"],
 	net:[netTitle,({plan:p})=>+usd(displayNet(priced(p))).replace(/[$,]/g,"")]
 },
@@ -85,7 +85,7 @@ function compareURL(path,qs,picked){
 const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"${attrs}>${body}</a>`,
 	badge=v=>`<span class="badge ${stages[v]}">${stages[v]}</span>`,
 	rowLink=({name,slug},st,label=esc(name))=>anchor("detail",st,label,` class=protocol title="${label}"`,encodeURIComponent(slug)),
-	days=({ageDays:n})=>n==null?dash:integer(n),
+	days=({ageDays:n})=>integer(n??curve.age)+(n==null?" med.":""),
 	watch=({trial})=>watchText(trial,short).join("<br>"),
 	watchRow=(fp,p=fp.cheapestTest,{capital,horizon,mins}=p)=>`${planSmall(`Test ${short(capital)}, ${horizon} d, ${mins} min, ${usd(displayCost(p))} cost ·`)} <b title="${actionTerms(fp)}">needs ${watchApr(fp.trial)}</b> ${small(`· ${net(fp.trial)} at ${short(fp.trial.capital)}`)}`,
 	fundedRow=p=>`${short(p.capital)} <b>${net(p)}</b> · ${yearly(p)}${planSmall(`${p.horizon} d · ${esc(p.chain.name)} · ${perHour(p)}`)}`,
@@ -99,26 +99,27 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 const table=(head,body,attrs="")=>`<table${attrs}><thead><tr>${head}<tbody>${body}</table>`,
 	th=labels=>"<th>"+labels.join("<th>"),td=cells=>"<td>"+cells.join("<td>"),
 	factRow=([label,...cells])=>`<tr><th scope=row>${label}${td(cells)}`,
-	misses=`<p>Fit on training data
-<div class=misses>${html(pairs(report),([k,{miss,flat}])=>
+	misses=`<div class=misses>${html(pairs(report),([k,{miss,flat}])=>
 	`<div><span>${testNames[k]}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!=null&&miss>=flat?small("Flat ratio matches or wins."):""}</div>`)}</div>`,
-	termGroup=terms=>table(th(["Term","Role","Date Δ","Family Δ"]),html(terms,term=>{
-		const {with:a,without:b,decision,control}=comparisons[term]
-		return factRow([termNames[term],control?"control · "+decision:decision,...modes.map(k=>delta(a[k].miss,b[k].miss)+"×")])
-	})," class=term-tests"),
+	termGroup=(terms,caption)=>`<p>${caption} Δ · with − without (− helps)`+
+		table(th(["Term","Role","Date Δ","Family Δ"]),html(terms,term=>{
+			const {with:a,without:b,brier,decision,control}=comparisons[term]
+			return factRow([termNames[term],control?"control · "+decision:decision,
+				...modes.map((k,i)=>brier?delta(...brier[i]):delta(a[k].miss,b[k].miss)+"×")])
+		})," class=term-tests"),
 	laneLinks=(st,sep)=>html(pairs(lanes),([k,[lbl]])=>
 	anchor("tokens",st,`<b>${counts[k]}</b> ${lbl}`,st.slug===k?" aria-current=page":"",k),sep),
 	matches=(p,q)=>`${p.name} ${p.slug}`.toLowerCase().includes(q.trim().toLowerCase())
 const kpis=`<section class=kpis>
-${card(`Snapshot <strong>${total}</strong>`,tokenGroups+small("Cap → ID/symbol → exclude → rank."))}
-${card(missTitle,misses+"<p>Miss Δ · with − without"+termGroup(valueTerms))}
+${card(`Snapshot <strong>${total}</strong>`,tokenGroups)}
+${card(missTitle,misses+termGroup(valueTerms,"Miss"))}
 ${card(tokenOddsTitle,table(th(["Split","AUC","TVL AUC","AUC Δ","Brier"]),
 	html(pairs(validation),([k,{auc,tvl,brier}])=>factRow([
 		{loo:'<abbr title="Leave-one-out">LOO</abbr>',walk:"Date",family:"Family"}[k],
 		fixed(auc),fixed(tvl),delta(auc,tvl),fixed(brier)
 	]))," class=odds-tests")+
 	"<p>"+dateOddsNote)}
-${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist floor ${short(snap.floor_usd)}<br>Farm net ≥ ${whole(rules.stressNet)}<br>${html(stressIds,(k,i)=>`${scenarios[i]}: ${stress[k]}`," · ")}<p>Value miss Δ`+termGroup(oddsChoices))}</section>`,
+${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist floor ${short(snap.floor_usd)}<br>Farm net ≥ ${whole(rules.stressNet)}<br>${html(stressIds,(k,i)=>`${scenarios[i]}: ${stress[k]}`," · ")}`+termGroup(oddsChoices,"Brier"))}</section>`,
 	option=(v,lbl,selected)=>`<option value="${esc(v)}"${selected?" selected":""}>${esc(lbl)}`,
 	select=(lbl,k,opts)=>`<label>${lbl}<select name=${k}>${opts}</select></label>`,
 	optName=(k,v,name)=>name??(k==="tvl"?short(v)+"+":k==="verdict"?stages[v]:v)
@@ -126,7 +127,7 @@ function plans(st,rows){
 	const best=rows.filter(p=>p.plan.capital).sort((a,b)=>displayNet(b.plan)-displayNet(a.plan)).slice(0,5),
 		firstFarm=ranked.find(p=>isFarm(p.plan)),
 		caption=firstFarm&&ranked[0].plan.trial&&rows.includes(ranked[0])
-			?`<p class=plan-caption>${short(tickets.at(-2))} earns little at high TVL. Farms start at rank ${firstFarm.rank}.`:""
+			?`<p class=plan-caption>Farms start at rank ${firstFarm.rank}.`:""
 	return inset("Top plans by net "+small(tallyOf(byGrade(plansOf(rows)))),
 		caption+(html(best,p=>{
 			const f=p.plan
@@ -187,7 +188,7 @@ function rowCheck(rows,{sort,dir}){
 			&&tr.lastElementChild.innerHTML===planRow(r.plan)
 	})&&$(`#sort-${sort}`)?.parentNode.ariaSort===ariaSort(dir)
 	put(".integrity",html([
-		[total?pass:null,total?pass?`${total}/${total} ranks and values match board.json`:rowFailure:"No rows to verify"],
+		[total?pass:null,total?pass?`board.json written by model.js buildModel · page reruns it · ${total}/${total} match`:rowFailure:"No rows to verify"],
 		[hashOk&&covered===watchN,`${covered}/${watchN} watchlist rows exported`],
 		[allPass,selfLine]
 	],([ok,lbl])=>chip(lbl,ok)))
@@ -284,17 +285,10 @@ ${pStar!=null&&pStar<=top/100?`<path d="M2 ${y(pStar)}H298"/>`:""}
 </div><div><span>1 d</span><span>${integer(end)} d</span></div>
 <figcaption><b class=projection>${oddsTitle(90)} if tokenless · ${pct(r.plan.chances[90],1)} · not back-tested</b><br>${timing}</figcaption>`
 }
-function valueMoves(r){
-	const moves=[["TVL","tvl_usd"],["growth","change_7d"],["age","ageDays"]].map(([label,key])=>{
-		const median=quant(r.peers.map(p=>p[key]).filter(finite))
-		if(median==null) return [label,null]
-		const p={...r,[key]:median}
-		Object.assign(p,valueInputs(p))
-		const value=score(capFor(capFit,p),ageMul(oddsAt(curve,p),weight))
-		return [label,value/r.score-1]
-	}).sort((a,b)=>(b[1]==null?-1:abs(b[1]))-(a[1]==null?-1:abs(a[1])))
-	return `<p class=moves>Moves the value at peer median: ${html(moves,([label,change],i)=>{
-		const n=round(100*change),line=label+" "+(change==null?dash:(n?sign(n):"")+abs(n)+"%")
+function valueMoves({equation:[,tvl,slope,...terms]}){
+	const factors=[["TVL",(tvl/refM)**slope],...terms].sort((a,b)=>abs(b[1]-1)-abs(a[1]-1))
+	return `<p class=moves>Moves the value vs 1×: ${html(factors,([label,factor],i)=>{
+		const n=round(100*(factor-1)),line=label+" "+(label==="TVL"?"×"+sig(factor):(n?sign(n):"")+abs(n)+"%")
 		return i?line:`<b>${line}</b>`
 	}," · ")}`
 }
@@ -336,7 +330,7 @@ ${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],
 </div><div>
 <figure class="panel age">${chart(r,fp)}</figure>
 ${inset("Farm checklist · defaults",`${fp.capital?`<p class=range-net>Range-end net ${edges.map(net).join(" / ")} · ${flips.join(" · ")||"same action at both ends"}`:""}
-${farmFloor?`<p class=range-net>Farm floor at displayed cost ≥ ${whole(farmFloor)}`:""}
+${farmFloor?`<p class=range-net>Stays Farm while implied value ≥ ${short(farmFloor)}`:""}
 ${tree(fp)}`)}
 ${fp.capital?inset("Same ticket · defaults",facts(["Scenario","Action","Net"],stressRows)):""}
 </div></div>`

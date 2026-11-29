@@ -414,14 +414,14 @@ function testOdds(pts,all){
 			nextCache=shape||drop||term==="oddsPlacebo"?new Map:cache,next=evaluate(trial,nextCache),
 			[included,without]=(control?[next,value]:[value,next]).map(v=>v.headline),
 			missPass=modes.every(k=>lower(included[k].miss,without[k].miss)),
-			oddsPass=(shape||oddsOnly)&&modes.every(k=>{
-				const [a,b]=(control?[trial,config]:[config,trial]).map(c=>oddsFor(c,k)),
-					auc=lower(b.auc,a.auc),brier=lower(a.brier,b.brier)
+			oddsPairs=(shape||oddsOnly)&&modes.map(k=>(control?[trial,config]:[config,trial]).map(c=>oddsFor(c,k))),
+			oddsPass=oddsPairs&&oddsPairs.every(([a,b])=>{
+				const auc=lower(b.auc,a.auc),brier=lower(a.brier,b.brier)
 				return shape?auc||brier:auc&&brier
 			}),
 			keep=oddsOnly?oddsPass:missPass||oddsPass,
 			decision=required.includes(term)?"required input":keep?"kept":"dropped"
-		comparisons[term]={with:included,without,decision,control}
+		comparisons[term]={with:included,without,decision,control,brier:oddsPairs&&oddsPairs.map(pair=>pair.map(p=>p.brier))}
 		if(!control&&decision==="dropped") [config,cache,value]=[trial,nextCache,next]
 	}
 	const validation=dict(keys(splits),k=>{
@@ -534,24 +534,25 @@ function farmPlan(p,review,curve,exitCut){
 		exits=[
 			`TVL < ${whole(tvl*exitTvlShare)} (${pct(exitTvlShare,0)} of snapshot TVL)`,
 			`eligible and tokens claimable, or day ${h}`],
-		probeCost=cents(wage(prep)+bridge+fp.probeGas+testUsd*slippage/100),
+		funding=cents(bridge),probeCost=cents(wage(prep)+fp.probeGas+testUsd*slippage/100),
+		claimTime=claimMins/2,claim=cents(wage(claimTime)+gas*claimTx/2),
 		entryCost=cents(wage(entryMin)+quote.entryGas+cap*slippage/100),
 		verifyCost=cents(wage(verify)),exitCost=cents(wage(exitMins)+gas),
 		// Assign any display rounding remainder to the monitoring total.
-		monitorCost=sum(costParts(price))-cents(price.carry)-verifyCost-probeCost-entryCost-exitCost
+		monitorCost=sum(costParts(price))-cents(price.carry)-verifyCost-funding-probeCost-entryCost-exitCost
 	if(exitCut!=null) exits.push(`7d TVL growth < ${exitCut.toFixed(2)}% (${cat}, bottom 10% cutoff) two weeks running`)
 	const steps=[
 		["First action",`${actionTerms(result)}. ${route}.`,
 			trigger?`${fee(0)} to wait. Review ${reviewLine(review)}.`:`${costLine(price)} · ${timeLine(price)}`],
 		["Verify",`${trigger?gate+", confirm":"Confirm"} ${protocol} venue, rewards, assets, KYC, caps and withdrawals. Wait if unverified or ineligible.`,stepFee(verify,verifyCost)],
-		["Rehearse",`${gate} and venue verified, fund ${name}, deposit and withdraw ${ticket(testUsd)}. Stop on failure or delay.`,
-			`${stepFee(prep,probeCost)} + ${bridgeMins} min funding wait`],
+		["Fund",`${gate} and venue verified, bridge to ${name}.`,stepFee(bridgeMins,funding)],
+		["Rehearse",`Once funded, deposit and withdraw ${ticket(testUsd)}. Stop on failure or delay.`,stepFee(prep,probeCost)],
 		["Entry",`${gate} and rehearsal passes on ${name}, ${verb} ${ticket(cap)} ${entry}.`,
 			`${stepFee(entryMin,entryCost)} + capital cost ${cash(cents(price.carry))} over ${price.hold} d`],
 		["Monitor",`${opens}, log points, TVL, ${monitor} weekly.`,stepFee(price.checkMins,monitorCost)],
 		["Exit",`${opens} on ${name}, exit on ${exits.join(", or ")}.`,stepFee(exitMins,exitCost)],
-		["Sale assumption","If eligible, sell at the assumed circulating cap.",
-			fee(claimMins,price.claimCost-wage(claimMins))]
+		["Claim","If eligible, claim tokens.",stepFee(claimTime,claim)],
+		["Sell","If claimed, sell at assumed circulating cap.",stepFee(claimTime,cents(price.claimCost)-claim)]
 	]
 	if(trigger) steps.splice(1,0,["Entry trigger",`Enter only if ${trigger.rule}.`,fee(0)])
 	const stress=dict(stressIds,k=>trigger?result:priceFarm(fp,cap,{horizon:h,...stresses[k]}))
@@ -668,7 +669,8 @@ const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or 
 	settings={timing,notes:[`Farm: ≥ ${farmRatio}× cost, no flags. Test: net ≥ $0 up to ${whole(tickets.at(-2))}. Else Watch.`,
 		`Capital ${pct(riskFreeRate,0)}/yr. Base yield ${pct(baseYield,0)} in vaults/lending/staking/RWA, else 0%. Watch APR is extra.`,
 		`Depositor share ${pct(depositorShare,0)} · competing TVL ${pct(tvlShare,0)}.`,
-		"Excludes tax and price moves."]}
+		"Excludes tax and price moves.",
+		"board.json and this page use model.js buildModel."]}
 if(typeof module==="object") module.exports={buildModel,selfChecks,boardChecks,boardRows,digest,rules,
 	priceFarm,chooseFarm,firstAction,actionCounts:tallyOf,forms,
 	fitCap,rescore,capX,oddsX,oddsAt,fitOdds,testValue,oddsSplits,termNames,oddsTerms,screened,bestMix,mixFor,pickForm,scoresFor,confirmed,bandsFor,aprLabel,aprCeil,targets}
