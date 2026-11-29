@@ -489,8 +489,7 @@ const cents=n=>round(n*100),cash=n=>usd(n/100),
 	displayNet=p=>p.q*(p.drop-p.claimCost)-displayCost(p),
 	breakEvenOdds=(cost,payoff)=>payoff>0?cost/payoff:null,
 	displayOdds=p=>breakEvenOdds(displayCost(p),p.drop-p.claimCost),
-	fee=(mins,fees=0)=>stepFee(mins,cents(wage(mins)+fees)),
-	stepFee=(mins,amount)=>`${cash(amount)} · ${mins} min`,
+	stepFee=(mins,amount)=>`${cash(amount)} · ${mins} min`,noFee=stepFee(0,0),
 	handsOn=p=>p.mins+" min hands-on",
 	timeLine=p=>`${handsOn(p)} (${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking)`,
 	costLine=p=>{
@@ -543,7 +542,7 @@ function farmPlan(p,review,curve,exitCut){
 	if(exitCut!=null) exits.push(`7d TVL growth < ${exitCut.toFixed(2)}% (${cat}, bottom 10% cutoff) two weeks running`)
 	const steps=[
 		["First action",`${actionTerms(result)}. ${route}.`,
-			trigger?`${fee(0)} to wait. Review ${reviewLine(review)}.`:`${costLine(price)} · ${timeLine(price)}`],
+			trigger?`${noFee} to wait. Review ${reviewLine(review)}.`:`${costLine(price)} · ${timeLine(price)}`],
 		["Verify",`${trigger?gate+", confirm":"Confirm"} ${protocol} venue, rewards, assets, KYC, caps and withdrawals. Wait if unverified or ineligible.`,stepFee(verify,verifyCost)],
 		["Fund",`${gate} and venue verified, bridge to ${name}.`,stepFee(bridgeMins,funding)],
 		["Rehearse",`Once funded, deposit and withdraw ${ticket(testUsd)}. Stop on failure or delay.`,stepFee(prep,probeCost)],
@@ -554,7 +553,7 @@ function farmPlan(p,review,curve,exitCut){
 		["Claim","If eligible, claim tokens.",stepFee(claimTime,claim)],
 		["Sell","If claimed, sell at assumed circulating cap.",stepFee(claimTime,cents(price.claimCost)-claim)]
 	]
-	if(trigger) steps.splice(1,0,["Entry trigger",`Enter only if ${trigger.rule}.`,fee(0)])
+	if(trigger) steps.splice(1,0,["Entry trigger",`Enter only if ${trigger.rule}.`,noFee])
 	const stress=dict(stressIds,k=>trigger?result:priceFarm(fp,cap,{horizon:h,...stresses[k]}))
 	return{...fp,...result,trigger,route,asset,site:p.site,ticketFor:ticket,steps,exits,tx,stress}
 }
@@ -666,11 +665,10 @@ const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or 
 	statuses=unique(vals(reasons).map(r=>r[0])),
 	countBy=(rs,ks,field)=>dict(ks,k=>count(rs,p=>p[field]===k)),
 	timing="Fixed TVL/growth, no launch dates.",
-	settings={timing,notes:[`Farm: ≥ ${farmRatio}× cost, no flags. Test: net ≥ $0 up to ${whole(tickets.at(-2))}. Else Watch.`,
-		`Capital ${pct(riskFreeRate,0)}/yr. Base yield ${pct(baseYield,0)} in vaults/lending/staking/RWA, else 0%. Watch APR is extra.`,
-		`Depositor share ${pct(depositorShare,0)} · competing TVL ${pct(tvlShare,0)}.`,
-		"Excludes tax and price moves.",
-		"board.json and this page use model.js buildModel."]}
+	settings={timing,notes:[`Farm ≥ ${farmRatio}× cost, no flags. Test net ≥ $0 up to ${whole(tickets.at(-2))}. Otherwise Watch.`,
+		`Capital ${pct(riskFreeRate,0)}/yr. Yield ${pct(baseYield,0)} in vaults/lending/staking/RWA only. Watch APR is extra.`,
+		`Depositors ${pct(depositorShare,0)} · rival TVL ${pct(tvlShare,0)}.`,
+		"Excludes tax and price moves."]}
 if(typeof module==="object") module.exports={buildModel,selfChecks,boardChecks,boardRows,digest,rules,
 	priceFarm,chooseFarm,firstAction,actionCounts:tallyOf,forms,
 	fitCap,rescore,capX,oddsX,oddsAt,fitOdds,testValue,oddsSplits,termNames,oddsTerms,screened,bestMix,mixFor,pickForm,scoresFor,confirmed,bandsFor,aprLabel,aprCeil,targets}

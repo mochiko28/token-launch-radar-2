@@ -37,7 +37,7 @@ small{color:#4f5e66}
 .chip{padding:2px 6px}
 .back{margin-top:16px}
 .kpis,.kpi #token-groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age,.plot,.misses{display:grid}
-.kpis{grid:auto/238fr 306fr 260fr 300fr;grid-area:2/1/3/-1}
+.kpis{grid:auto/220fr 388fr 208fr 288fr;grid-area:2/1/3/-1}
 .kpi,.btn,.age{padding:4px 12px}
 .kpi{
 	strong{font-size:1.94rem}
@@ -48,19 +48,18 @@ small{color:#4f5e66}
 	}
 }
 .kpi table{
-	font-size:.75rem;white-space:nowrap;
-	th,td{padding:0 2px}
+	font-size:.71rem;white-space:nowrap;
+	th,td{padding:0 1px}
 	:is(td,th+th){text-align:right}
 }
 .term-tests tr>:nth-child(2){text-align:left}
-.odds-tests td:nth-child(4){font-weight:700}
 .kpi h2,.filters label,.kicker{text-transform:uppercase}
 #token-groups a,.sources a,.steps a,a:hover{text-decoration:underline}
 .board,.detail{gap:1rem;align-items:start}
 small,.back{display:block}
 small,.sources,#plans,.back,.kpi,.chip{font-size:.8rem}
 .valuation,.decision,.steps small,thead,.rank,.range,.age svg,#active-filters .chip{background:var(--wash)}
-.board{grid:auto/1fr 215px}
+.board{grid:auto/1fr 180px}
 .kpis,.detail>div{gap:12px}
 .bar{padding:6px 16px 8px}
 .filters{grid:auto/1.4fr repeat(6,1fr);padding:0 16px 8px}
@@ -78,18 +77,19 @@ table{width:100%;border-collapse:collapse}
 th{text-align:left}
 thead,td small{font-size:.75rem}
 .ranks{
-	min-width:1020px;font-size:.88rem;line-height:1.15;
+	font-size:.88rem;line-height:1.15;white-space:nowrap;
 	tbody{vertical-align:top}
 	tbody th small{display:inline;font-weight:400}
-	th,td{padding:1px .25px}
+	th,td{padding:1px 0}
 	tr[data-slug]>*{padding-block:3px}
-	td,tbody th{white-space:nowrap}
+	tr>:last-child{padding-right:8px}
+	#sort-verdict{margin-left:5px}
 	tr>:first-child{text-align:center}
 	tr>:nth-child(4),tr>:nth-child(5){text-align:right;padding-right:9px}
 	.badge{display:inline-block;min-width:8ch;text-align:center;border:1px solid;font-size:11px}
 	tr:has(.Watch)>:last-child{
-		font-size:85%;
-		small{display:inline;font-size:.67rem}
+		font-size:.69rem;
+		small{display:inline;font-size:.64rem}
 	}
 	.category{text-align:right;padding-right:.6em}
 }
@@ -118,7 +118,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 }
 .detail{grid:auto/5fr 6fr}
 .age{
-	.plot{grid-template-columns:5ch 1fr;height:var(--plot-h);margin-block:4px}
+	.plot{grid:auto/5ch 1fr;height:var(--plot-h);margin-block:4px}
 	.ticks{flex-direction:column;height:84%;align-self:center;line-height:0}
 	svg{width:100%;height:100%;stroke:currentColor}
 	path{stroke:var(--loss);stroke-dasharray:4 3}
@@ -140,10 +140,9 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .facts{td,th{padding:7px}}
 dialog{margin:0 0 0 auto;height:100%;max-height:none;width:min(640px,100%)}
 .dialog-top,#results thead{position:sticky;top:0;z-index:1}
-@media(max-width:1320px){
+@media(max-width:1439px){
 	.board{grid:auto/1fr}
-	.kpi:has(.term-tests){padding-inline:6px}
-	.kpi .term-tests :is(th,td){padding-inline:1px}
+	.kpi{padding-inline:5px}
 	#compare:not(:empty){margin-bottom:1rem}
 }
 @media(max-width:1080px){.kpis{grid:auto/1fr 1fr}}

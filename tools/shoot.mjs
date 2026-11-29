@@ -112,7 +112,7 @@ function provesValue(line, score, displayed, row, compact) {
     const [label, expected] = expectedFactors[i];
     if (label === "growth") {
       const [, sign, input, slope, multiplier, clipped] =
-        /^\[\(1([−+])([\d.]+)%\)\^([\d.e+-]+) = ([\d.]+)\]( \(clipped\))?$/.exec(factor) ?? [];
+        /^1-wk TVL projection \[\(1([−+])([\d.]+)%\)\^([\d.e+-]+) = ([\d.]+)\]( \(clipped\))?$/.exec(factor) ?? [];
       const growth = Number(input) * (sign === "−" ? -1 : 1);
       return growth === Number(row.growth.toPrecision(3))
         && Number(slope) === Number(expectedExponent.toPrecision(3))
@@ -252,6 +252,14 @@ function readPage() {
   const tableScroll = document.querySelector("#results .ranks")?.parentElement;
   const tableBottom = tableScroll?.getBoundingClientRect().bottom;
   const tableOverflow = tableScroll && tableScroll.scrollWidth - tableScroll.clientWidth;
+  const panel = tableScroll?.closest(".panel")?.getBoundingClientRect();
+  const rankHeadersFit = [...document.querySelectorAll(".ranks thead th")].every(cell => {
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    const lines = [...range.getClientRects()];
+    return new Set(lines.map(line => line.top)).size === 1
+      && lines.every(line => line.left >= panel.left && line.right <= panel.right);
+  });
   const incompleteNames = [...document.querySelectorAll(".board .protocol")].flatMap(name => {
     const range = document.createRange();
     range.selectNodeContents(name);
@@ -491,7 +499,9 @@ function readPage() {
         row.getBoundingClientRect().right <= row.closest(".kpi").getBoundingClientRect().right &&
         [...row.cells].slice(2).every(cell => getComputedStyle(cell).textAlign === "right");
     }),
-    dateVerdict: read(".odds-tests + p"),
+    dateVerdict: document.querySelector(".odds-tests + p")?.innerText.trim(),
+    oddsLead: read(".odds-tests + p b"),
+    searchPlaceholder: document.querySelector("#search")?.placeholder,
     chainNote: read(".filters > small"),
     oddsCard: document.querySelector(".kpi:nth-child(3)")?.innerText.trim(),
     oddsTooltip: document.querySelector("#sort-odds")?.closest("th").title,
@@ -542,7 +552,7 @@ function readPage() {
       const range = document.createRange();
       range.selectNodeContents(cell);
       const lines = [...range.getClientRects()];
-      return lines.every(line => sameLine(line, net) && line.right <= right);
+      return lines.every(line => sameLine(line, net) && line.right <= Math.min(right, panel.right - 6));
     }),
     rows: rows.map(row => {
       const value = row.cells[2];
@@ -550,7 +560,7 @@ function readPage() {
         row.nextElementSibling.querySelector(".equation").textContent, row.querySelector(".badge").textContent, watchlist.has(row.dataset.slug),
         boardNet(row.lastElementChild), row.lastElementChild.innerText, read("[title='Issuer flag bars Farm']", row), row.cells[6].textContent];
     }),
-    completeRows, incompleteNames, planHeadingFits, tableBottom, tableOverflow,
+    completeRows, incompleteNames, planHeadingFits, tableBottom, tableOverflow, rankHeadersFit,
     ninthRowBottom: rows[8]?.nextElementSibling.getBoundingClientRect().bottom,
     fourteenthRowBottom: rows[13]?.nextElementSibling.getBoundingClientRect().bottom,
     rangesInline, nameLayout, splitUnits, equationOverflow, width: innerWidth, height: innerHeight, dpr: devicePixelRatio,
@@ -722,6 +732,7 @@ async function shoot(output, destination) {
   ];
   const pages = [...shots,
     { ...shots[0], name: "board-1200", viewWidth: 1200, probeOnly: true },
+    { ...shots[0], name: "board-1439", viewWidth: 1439, probeOnly: true },
     { ...shots[3], name: "filtered-1200", viewWidth: 1200, probeOnly: true },
     { name: "mezzanine", hash: "#detail/mezzanine", viewHeight: detailHeight, probeOnly: true },
     { name: "alphagrowth", hash: "#detail/alphagrowth", viewHeight: detailHeight, probeOnly: true },
@@ -810,8 +821,12 @@ async function shoot(output, destination) {
   const dateOdds = odds.validation.walk;
   const delta = (a, b) => Number.isFinite(a) && Number.isFinite(b)
     ? (a < b ? "−" : "+") + Math.abs(a - b).toFixed(3) : "—";
-  const dateWins = [dateOdds.auc > dateOdds.tvl && "AUC", dateOdds.brier < dateOdds.tvlBrier && "Brier"].filter(Boolean);
-  const dateVerdict = `Date: AUC ${delta(dateOdds.auc, dateOdds.tvl)}, Brier ${delta(dateOdds.brier, dateOdds.tvlBrier)} → ${dateWins.length ? dateWins.join(" & ") + " better" : "TVL baseline wins or ties"}`;
+  const aucDelta = `AUC ${delta(dateOdds.auc, dateOdds.tvl)}`;
+  const brierDelta = `Brier ${delta(dateOdds.brier, dateOdds.tvlBrier)}`;
+  const brierWins = Number.isFinite(dateOdds.brier) && Number.isFinite(dateOdds.tvlBrier)
+    && dateOdds.brier < dateOdds.tvlBrier;
+  const oddsLead = brierWins ? `${brierDelta} (better)` : undefined;
+  const dateVerdict = `Date vs TVL: ${(oddsLead ? [oddsLead, aucDelta] : [aucDelta, brierDelta]).join("\n")}`;
   const oddsRows = [["Split", "AUC", "TVL AUC", "AUC Δ", "Brier"],
     ...Object.entries(oddsLabels).map(([key, label]) =>
       [label, oddsMetric(key, "auc"), oddsMetric(key, "tvl"),
@@ -899,7 +914,19 @@ async function shoot(output, destination) {
     const { with: included, without, decision, control, brier } = odds.comparisons[term];
     const deltas = brier ? brier.map(pair => delta(...pair)) :
       ["walk", "family"].map(split => `${delta(included[split].miss, without[split].miss)}×`);
-    return [label, control ? `control · ${decision}` : decision, ...deltas];
+    let role = control ? `control · ${decision}` : decision;
+    if (decision === "required input") {
+      const effects = ["family", "walk"].map(split => {
+        const a = included[split].miss, b = without[split].miss;
+        if (!Number.isFinite(a) || !Number.isFinite(b)) return "n/a";
+        const diff = a - b;
+        return diff < 0 ? "helps" : diff > 0 ? "costs" : "ties";
+      });
+      const [family, date] = effects;
+      role = "brief input · " + (effects.every(effect => effect === "helps")
+        ? "helps both" : `${family} family, ${date} date`);
+    }
+    return [label, role, ...deltas];
   });
   const termHead = ["Term", "Role", "Date Δ", "Family Δ"];
   const termTables = [[termHead, ...termLines.slice(0, 6)], [termHead, ...termLines.slice(6)]];
@@ -912,7 +939,7 @@ async function shoot(output, destination) {
       if (!["EPERM", "EACCES"].includes(error.code)) throw error;
       console.log("Loopback TCP unavailable. Using Firefox headless PNG capture with page diagnostics.");
     }
-    const rowProof = "board.json written by model.js buildModel · page reruns it";
+    const rowProof = "Page reruns model.js";
     const lanes = {
       ranked: ["Pre-token · ranked", "Tokenless, incl. watchlist exceptions."],
       traded: ["Token trades · market cap", "Positive market cap."],
@@ -929,7 +956,11 @@ async function shoot(output, destination) {
         throw new Error(`${name}: ${info.checks}`);
       }
       if (info.jargon.length) throw new Error(`${name}: jargon rendered: ${info.jargon.join(", ")}`);
-      if (["1-board.jpg", "3-filtered.jpg", "board-1200", "filtered-1200"].includes(name)) {
+      const boardLayout = ["1-board.jpg", "3-filtered.jpg", "board-1200", "board-1439", "filtered-1200"].includes(name);
+      if (info.searchPlaceholder !== undefined && info.searchPlaceholder !== "Name or slug") {
+        throw new Error(`${name}: the search placeholder must describe name and slug matching.`);
+      }
+      if (boardLayout) {
         if (info.boardHeadline !== boardHeadline || !info.headlineSingleLine) {
           throw new Error(`${name}: board headline differs or wraps (${info.boardHeadline}).`);
         }
@@ -1038,24 +1069,23 @@ async function shoot(output, destination) {
       if (!info.watchTicketsInline) throw new Error(`${name}: a Watch APR, net and ticket must fit on one line.`);
       if (info.splitUnits.length) throw new Error(`${name}: wrapped units (${info.splitUnits.join(", ")})`);
       if (info.farmHeading && !info.planHeadingFits) throw new Error(`${name}: the plans heading must fit on one line.`);
-      if (["1-board.jpg", "3-filtered.jpg", "board-1200", "filtered-1200"].includes(name) && info.tableOverflow) {
-        throw new Error(`${name}: the rankings table overflows horizontally by ${info.tableOverflow}px.`);
+      if (boardLayout && (info.tableOverflow || !info.rankHeadersFit)) {
+        throw new Error(`${name}: rankings overflow by ${info.tableOverflow}px or have wrapped headers.`);
       }
       if (["1-board.jpg", "calibration"].includes(name) && (
         !Object.entries(scheme).every(([key, label]) => {
           const { miss, flat } = headline[key];
-          const outcome = miss !== null && miss >= flat ? "Flat ratio matches or wins." : "";
+          const outcome = miss !== null && miss >= flat ? "Flat ties or wins." : "";
           return info.heldOut?.includes(`${label}${mult(miss)} / ${mult(flat)}${outcome}`);
         })
         || (name === "calibration" && (!info.coverageVisible || info.coverage !== coverage)))) {
         throw new Error(`${name}: calibration summary is incomplete.`);
       }
-      if (["1-board.jpg", "3-filtered.jpg", "board-1200", "filtered-1200"].includes(name)
-        && (!info.termsFit || JSON.stringify(info.termTables) !== JSON.stringify(termTables)
+      if (boardLayout && (!info.termsFit || JSON.stringify(info.termTables) !== JSON.stringify(termTables)
           || info.termCaptions.join("|") !== "Miss Δ · with − without (− helps)|Brier Δ · with − without (− helps)")) {
         throw new Error(`${name}: paired held-out terms are missing, misaligned, clipped or wrapped: ${JSON.stringify(info.termTables)}`);
       }
-      if (name === "1-board.jpg" || name === "board-1200") {
+      if (["1-board.jpg", "board-1200", "board-1439"].includes(name)) {
         if (info.rows.length !== board.length || info.completeRows !== 14) {
           throw new Error(`The full board did not render with 14 complete rows in view (${info.completeRows}; row 14 ends at ${info.fourteenthRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
         }
@@ -1065,9 +1095,9 @@ async function shoot(output, destination) {
         if (!(info.loadMs > 0)) throw new Error("Missing DOM ready timing.");
         if (info.loadMs >= 3000) console.log(`DOM ready in ${Math.round(info.loadMs)} ms, above the 3000 ms target.`);
       }
-      if (["1-board.jpg", "3-filtered.jpg", "board-1200", "filtered-1200"].includes(name)) {
+      if (boardLayout) {
         if (!info.oddsVisible || !info.oddsSingleLine || info.looLabel !== "Leave-one-out" || !info.oddsCard?.toLowerCase().startsWith("token odds")
-          || info.dateVerdict !== dateVerdict
+          || info.dateVerdict !== dateVerdict || info.oddsLead !== oddsLead
           || JSON.stringify(info.oddsRows) !== JSON.stringify(oddsRows)) {
           throw new Error(`${name}: odds card differs, wraps a cell, or clips the Brier column.`);
         }
@@ -1080,7 +1110,7 @@ async function shoot(output, destination) {
         (!info.firstActionsSingleLine || info.kpiHeight > 206 || info.coverStress.join() !== coverStress.join())) {
         throw new Error(`${name}: the KPI row is ${info.kpiHeight}px high, first actions fit on one line: ${info.firstActionsSingleLine}.`);
       }
-      if (name.endsWith("-1200")) console.log(`${name}: ${info.completeRows} complete rows with full names`);
+      if (page.viewWidth) console.log(`${name}: ${info.completeRows} complete rows with full names`);
       if (name === "1-board.jpg" && !info.comparePass) throw new Error("Compare limit, route updates, filtering or removal failed.");
       if (name === "compare-validation" && info.compareSlugs.join() !== "august-digital,nuva,gauntlet") {
         throw new Error("Compare route did not ignore unknown and duplicate slugs or enforce the selection limit.");
