@@ -13,7 +13,7 @@ const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel
 	checks=selfChecks(model,snap,hash),
 	passed=count(checks,c=>c.pass),n=checks.length,allPass=passed===n,selfLine=`${passed}/${n} self-checks pass`,
 	signed=s=>s.replace(/(?<=^|[\s$(,])-(?=\$?\d)/g,"−"),
-	money=n=>n==null?"unreachable":signed(usd(n)),short=moneyFmt({notation:"compact",maximumFractionDigits:2}),
+	money=n=>n==null?"unreachable":signed(usd(n)),short=compactUsd,
 	net=p=>netUsd(p.net),dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
 	perHour=p=>netUsd(p.net/p.mins*60)+"/h",
 	chg=n=>delta(n,"%",2),
@@ -80,10 +80,8 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	calLink=st=>anchor("calibration",st,"Calibration →"," class=evidence"),
 	days=({ageDays:n})=>n==null?dash:integer(n),
 	watch=({trial})=>watchText(trial,short).join("<br>"),
-	watchRow=({trial,trigger})=>{
-		const [,basis,ticket]=watchText(trial,short)
-		return planSmall(ticket+" · "+perHour(trial)+" · "+basis)+planSmall(watchNext(trigger))
-	},
+	watchRow=fp=>`<b title="${actionTerms(fp)}">${net(fp.trial)}</b> `+testTicket(fp.cheapestTest),
+	testTicket=({capital,horizon,mins,cost})=>planSmall(`· Test ${short(capital)} · ${horizon} d · ${mins} min · ${usd(cost)} cost`),
 	fundedRow=p=>`${short(p.capital)} <b>${net(p)}</b>${planSmall(`${p.horizon} d · ${esc(p.chain.name)} · ${perHour(p)}`)}`,
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
 	missTitle="Median miss · full model vs flat",
@@ -104,18 +102,18 @@ const table=(head,body,attrs)=>`<table${attrs}><thead><tr>${head}<tbody>${body}<
 	coverageLine="<p>"+rangeCoverage,
 	delta=(n,unit="×",digits=3)=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(digits))+unit,
 	ageNote=`AUC vs TVL-only ${["loo","family","walk"].map(k=>delta(oddsLift(validation[k]),"")+" "+oddsNames[k].toLowerCase()).join(", ")}`,
-	termTable=`<div class=term-tests><b>Δ when dropped (+ = worse)</b>
+	termTable=`<b>Δ when dropped (+ = worse)</b>
 ${table(th(["Term",`Date (n=${report.walk.n})`,`Family (n=${report.family.n})`,"Decision"]),
 	html(terms,term=>{
 		const {deltas,decision}=paired[term]
 		return factRow([termNames[term],...modes.map(k=>delta(deltas[k])),decision])+(term==="age"?`<tr><td class=age-note colspan=4>${ageNote}`:"")
-	}),` aria-label="${termLabel}"`)}</div>`,
+	}),` aria-label="${termLabel}"`)}`,
 	laneLinks=(st,sep)=>html(pairs(lanes),([k,[lbl]])=>
 	anchor("tokens",st,`<b>${counts[k]}</b> ${lbl}`,st.slug===k?" aria-current=page":"",k),sep),
 	matches=(p,q)=>`${p.name} ${p.slug}`.toLowerCase().includes(q.trim().toLowerCase())
 const kpis=st=>`<section class=kpis>
 ${card(`Snapshot <strong>${total}</strong>`,tokenGroups+small("Order: cap, ID/symbol, off-list product/exchange, ranked."))}
-${card(missTitle,`<div class=validation><div>${misses}${calLink(st)}</div>${termTable}${coverageLine}</div>`)}
+${card(missTitle,misses+calLink(st)+coverageLine)}
 ${card("Token odds",table(th(["Split","AUC","TVL AUC","Brier"]),
 	html(keys(oddsNames),k=>factRow([oddsNames[k],...["auc","tvl","brier"].map(m=>oddsMetric(k,m))])),
 	" class=odds-tests")+`<p>${aucBasis}.<br>Λ(a) = (a/λ)^k · e^(β·x)<br>Holdout n ${vals(validation).map(v=>v.n).join(" / ")}`)}
@@ -167,10 +165,10 @@ function rankRow(r,st){
 		[lo,hi]=ranges[wide].map(barX)
 	return`<tr data-slug="${esc(slug)}">
 <td class=rank>${rank} ${pick(r)}
-<th scope=row>${rowLink(r,st)}${watchlist?"<small class=watch title=Watchlist> ◆</small>":""}${r.flags.length?" <small title='Issuer flag bars Farm'>⚑</small>":""}  <small class=category>${esc(r.category||r.family)}</small>
+<th scope=row>${rowLink(r,st)}${watchlist?"<small class=watch title=Watchlist> ◆</small>":""}${r.flags.length?" <small title='Issuer flag bars Farm'>⚑</small>":""}
 <td class=value title="${valRange(ranges)}"><b>${short(score)}</b><svg class=range aria-hidden=true><path d="M${lo} 4H${hi}"/><path d="M${barX(score)} 0v8"/></svg>
 ${td([pct(tokenOdds,1),short(tvl_usd),`<b class="${d>0?"pos":d<0?"neg":""}">${chg(d)}</b>`,days(r),
-	badge(fp.verdict),fp.trial?watchRow(fp):fundedRow(fp)])}<tr><td colspan=2><td colspan=7>${equation(r,short)}`
+	badge(fp.verdict),fp.trial?watchRow(fp):fundedRow(fp)])}<tr><td colspan=2 class=category>${small(esc(r.category||r.family))}<td colspan=7>${equation(r,short)}`
 }
 const exported=(rank,slug,value,verdict,fmt,[n,s,v,a]=manifest[rank-1]??[])=>
 	n===rank&&s===slug&&fmt(v)===value&&stages[a]===verdict
@@ -300,7 +298,8 @@ function detail(st,r){
 			const p=fp.stress[k]
 			return [scenarios[i],badge(p.verdict),net(p)]
 		}),
-		flips=edges.flatMap(({verdict},i)=>verdict===fp.verdict?[]:[`flips to ${stages[verdict]} at ${i?"high":"low"} end`])
+		flips=edges.flatMap(({verdict},i)=>verdict===fp.verdict?[]:[`flips to ${stages[verdict]} at ${i?"high":"low"} end`]),
+		farmFloor=isFarm(fp)&&edges[0]?.verdict==="SKIP"?ceil(score*targets(fp,fp.quote).targets[1].drop/fp.drop):0
 	return`${back}${intro(esc(r.name),summary,lead,lbl)}
 <div class=detail><div>
 ${ticket(r)}
@@ -312,13 +311,14 @@ ${equation(r,whole)}
 <div class=sources><p>${forms[form]} · Token-likeness: TVL, growth, age (${r.ageDays==null?"median age":days(r)+" d listed"}).
 <p>Status = 1 − ${weight} × (1 − token-likeness).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}
-<p>Farm payoff cap ${short(fp.grossCap)} · Farm gate (${esc(r.flags.join(" · "))||"no flags"})
+<p>Farm payoff at cap · ${capValue(r)}<br>Farm gate (${esc(r.flags.join(" · "))||"no flags"})
 <p>${calLink(st)}</div>`," valuation")}
 ${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],
 		r.peers.map(p=>[esc(p.name),short(p.tvl_usd),short(p.mcap_usd)])))}
 </div><div>
 <figure class="panel age">${chart(r,fp)}</figure>
 ${inset("Farm checklist · defaults",`${fp.capital?`<p class=range-net>${netTitle} ${edges.map(net).join(" / ")} · ${flips.join(" · ")||`same action at ${bandName} ends`}`:""}
+${farmFloor?`<p class=range-net>Farm holds if implied value ≥ ${whole(farmFloor)}`:""}
 <h3>Exit triggers</h3>${list(fp.exits.map(signed)," class=exits")}${tree(fp,venue)}`)}
 ${fp.capital?inset("Same ticket · defaults",facts(["Scenario","Action","Net"],stressRows)):""}
 </div></div>`
@@ -334,7 +334,7 @@ function calibration(){
 	return`${intro("Trading-token calibration")}
 ${inset(missTitle,misses+coverageLine)}
 ${inset("Outer-fold scores",scores)}
-${inset(termLabel,termTable)}
+${inset(termLabel,termTable," term-tests")}
 ${inset("Held-out range coverage",bandTable)}
 ${inset(oddsLabel,`<p>${aucBasis}. Walk-forward AUC ${oddsMetric("walk")}. ${timing}`)}`
 }

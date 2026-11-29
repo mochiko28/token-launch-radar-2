@@ -108,7 +108,6 @@ for(const [cat,[,,,family]] of pairs(plays)) if(family) familyOf.set(cat,family)
 const products=["Bridge","Canonical Bridge","Cross Chain Bridge","Restaked BTC"],
 	liquid=["Liquid Staking","Liquid Restaking"],
 	version=/\s+(?:v\s*\d+(?:\.\d+)*|\d+\.\d+(?:\.\d+)*)$/i,
-	exchange=/^(?:Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/i,
 	idPrefix=/^(wrapped|bridged|staked|restaked|savings)-/i,
 	sum=nums=>nums.reduce((sum,n)=>sum+n,0),slugOf=p=>p?.slug,slugSet=rs=>new Set(rs.map(slugOf)),asc=(a,b)=>a-b,byText=(a,b)=>(a>b)-(a<b),bySlug=(a,b)=>byText(a.slug,b.slug),
 	rankBy=k=>(a,b)=>b[k]-a[k]||bySlug(a,b),
@@ -119,6 +118,8 @@ const products=["Bridge","Canonical Bridge","Cross Chain Bridge","Restaked BTC"]
 	hasCap=p=>p.mcap_usd>0,hasToken=p=>hasCap(p)||!!(p.gecko_id||p.symbol),
 	score=(cap,age,issuer=1)=>max(1,round(cap*age*issuer)),
 	moneyFmt=opts=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",...opts}).format,usd=moneyFmt(),
+	compactUsd=moneyFmt({notation:"compact",maximumFractionDigits:2}),
+	capValue=p=>`${compactUsd(p.launchCap)} cap × ${p.valueAge.toFixed(3)} status factor ≈ ${compactUsd(p.score)} implied value`,
 	integer=n=>round(n).toLocaleString("en-US"),whole=n=>"$"+integer(n),
 	pct=(n,d=2)=>(n*100).toFixed(d)+"%",
 	breakEven=(n,top=1)=>n==null||n>1?"Ticket cannot break even":
@@ -147,14 +148,13 @@ function prepare({protocols,as_of,watchlist:list}){
 			ageDays=date===null?null:max(1,floor((asOf-date)/DAY)),
 			growth=growthFor(p),
 			receipt=name.match(/\b(?:wrapped|bridged|staked)\b/i)?.[0]||(!isLiquid&&name.match(/\bstaking\b/i)?.[0]),
-			venue=name.match(exchange)?.[0],wrapper=products.includes(cat)||!!receipt,
-			product=wrapper||cat==="CEX"||!!venue,
+			wrapper=products.includes(cat)||!!receipt,product=wrapper||cat==="CEX",
 			recorded=hasToken(p),
 			watchlist=list.includes(p.slug),
 			flags=recorded?[]:flagsFor(p,words),
 			reason=hasCap(p)?"cap":recorded?"id":!product?"pre":watchlist?"watch":wrapper?"product":"exchange",
 			status=reasons[reason][0],
-			nameRule=[venue,receipt,...flags.filter(f=>f!==liquidFlag)].filter(Boolean).join(" · ")
+			nameRule=[receipt,...flags.filter(f=>f!==liquidFlag)].filter(Boolean).join(" · ")
 		return{...p,family,date,ageDays,growth,flags,
 			product,excludedCap:product||isLiquid||idPrefix.test(id),watchlist,recorded,status,reason,nameRule,
 			size:grownSize(tvl,growth),rawSize:log(tvl/refTvl)}
@@ -461,8 +461,10 @@ function chooseFarm(fp,quote=fp.quote,h=0){
 		farm=ladder.map(r=>r.filter(isFarm)).find(r=>r.length)
 	if(farm) return farm.reduce(byNet)
 	const trials=ladder.slice(0,-1),test=trials.map(r=>r.reduce(byNet)).find(p=>p.net>=0)
+	const quotes=trials.flat()
 	return test?{...test,verdict:"MARGINAL"}:
-		{capital:0,net:0,cost:0,verdict:"SKIP",trial:trials.flat().reduce((a,b)=>cashApr(b)<cashApr(a)?b:a)}
+		{capital:0,net:0,cost:0,verdict:"SKIP",trial:quotes.reduce((a,b)=>cashApr(b)<cashApr(a)?b:a),
+			cheapestTest:quotes.reduce((a,b)=>b.cost<a.cost?b:a)}
 }
 const stages={SKIP:"Watch",MARGINAL:"Test",FARM:"Farm"},stageKeys=keys(stages),
 	firstAction=({verdict,capital,horizon})=>stages[verdict]+(capital?` · ${whole(capital)} · ${horizon} d`:""),
@@ -527,7 +529,7 @@ function farmPlan(p,review,curve,exitCut){
 			fee(entryMin,quote.entryGas+cap*slippage/100)],
 		["Monitor",`${opens}, log points, TVL, ${monitor} weekly.`,fee(weeklyMins)+"/check"],
 		["Exit",`${opens} on ${name}, exit on ${exits.join(", or ")}.`,fee(exitMins,gas)],
-		["Sale assumption",`If eligible, assume sale at ~${whole(p.launchCap)} implied circulating cap.`,
+		["Sale assumption",`If eligible, sell at the assumed circulating cap. ${capValue(p)}.`,
 			fee(claimMins,price.claimCost-wage(claimMins))]
 	]
 	if(trigger) steps.splice(1,0,["Entry trigger",`Enter only if ${trigger.rule}.`,fee(0)])
@@ -649,7 +651,7 @@ function buildModel(snap){
 		value,odds,calibration:pts,assumptions:settings}
 }
 const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or symbol recorded"],
-		product:["setAside","Wrapped, staked or bridged product"],exchange:["setAside","Exchange category or name"],
+		product:["setAside","Wrapped, staked or bridged product"],exchange:["setAside","CEX category"],
 		pre:["ranked","Pre-token"],watch:["ranked","Watchlist exception"]},
 	statuses=unique(vals(reasons).map(r=>r[0])),
 	timing="Fixed TVL and growth, no launch dates.",

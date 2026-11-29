@@ -251,7 +251,7 @@ function replayChecks(model) {
     checked("watch_conditional_entry", () => {
       require(plans.filter(p => p.verdict === "SKIP").every(p =>
         p.steps.slice(2).every(([label, body]) => label === "Sale assumption"
-          ? body.startsWith("If eligible, assume sale at ")
+          ? body.startsWith("If eligible, sell at the assumed circulating cap.")
           : /^If (entry trigger is met|position )/.test(body))),
         "Watch checklist enables entry before the trigger");
     }),

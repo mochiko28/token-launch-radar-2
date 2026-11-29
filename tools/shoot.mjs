@@ -194,6 +194,8 @@ const shots = [
   { name: "3-filtered.jpg", hash: filteredHash, viewHeight: boardHeight }
 ];
 const pages = [...shots,
+  { ...shots[0], name: "board-1200", viewWidth: 1200, probeOnly: true },
+  { ...shots[3], name: "filtered-1200", viewWidth: 1200, probeOnly: true },
   { name: "mezzanine", hash: "#detail/mezzanine", viewHeight: detailHeight, probeOnly: true },
   { name: "alphagrowth", hash: "#detail/alphagrowth", viewHeight: detailHeight, probeOnly: true },
   { name: "liquid-collective", hash: "#detail/liquid-collective", viewHeight: detailHeight, probeOnly: true },
@@ -233,12 +235,10 @@ function readPage() {
     const comparedNets = [...document.querySelectorAll("#compare tr:nth-child(4) td")];
     comparePass &&= comparedNets.length === 3 && comparedNets.every((cell, i) => {
       const boardCell = inputs[i].closest("tr").lastElementChild;
-      const fundedNet = read("b", boardCell);
-      if (fundedNet) return cell.innerText === fundedNet;
-      const [terms, next] = boardCell.innerText.split("\n");
-      const [ticket, , basis] = terms.split(" · ");
-      const minimum = /^Check ≥(.+ APR) · /.exec(next)?.[1];
-      return minimum && cell.innerText === [`Watch · needs ${minimum}`, basis, ticket].join("\n");
+      const net = read("b", boardCell);
+      return boardCell.closest("tr").querySelector(".Watch")
+        ? cell.innerText.startsWith("Watch · needs ") && cell.innerText.split("\n").at(-1).startsWith(`${net} at `)
+        : cell.innerText === net;
     });
     const search = document.querySelector("#search");
     const searchFor = value => {
@@ -287,27 +287,20 @@ function readPage() {
       && range.top >= value.top && range.bottom <= value.bottom;
   });
   const sameLine = (a, b) => a.top < b.bottom && a.bottom > b.top;
-  // The category's separator extends to the left and is clipped at the cell edge when it wraps.
   const nameLayout = rows.map(row => {
     const cell = row.cells[1];
     const name = cell.querySelector(".protocol");
     const diamond = cell.querySelector(".watch");
-    const category = cell.querySelector(".category");
+    const category = row.nextElementSibling.querySelector(".category");
     const range = document.createRange();
     range.selectNodeContents(name);
-    const nameEnd = [...range.getClientRects()].at(-1);
-    const preceding = category.previousElementSibling;
-    const previousEnd = preceding === name ? nameEnd : preceding.getBoundingClientRect();
-    const categoryBox = category.getBoundingClientRect();
-    const inline = sameLine(previousEnd, categoryBox);
+    const [nameLine, secondLine] = range.getClientRects();
     range.selectNodeContents(category);
     return {
       slug: row.dataset.slug,
-      diamondJoined: diamond ? sameLine(nameEnd, diamond.getBoundingClientRect()) : null,
-      categoryWhole: range.getClientRects().length === 1
-        && categoryBox.right <= cell.getBoundingClientRect().right,
-      separatorFits: inline ? categoryBox.left > previousEnd.right
-        : categoryBox.left <= cell.getBoundingClientRect().left + parseFloat(getComputedStyle(cell).paddingLeft),
+      diamondJoined: diamond ? sameLine(nameLine, diamond.getBoundingClientRect()) : null,
+      nameSingleLine: !secondLine,
+      category: category.textContent,
     };
   });
   const splitUnits = [...document.querySelectorAll(".board .plans small, .ranks tr[data-slug] td:last-child small, #compare td, body:has(.board) .intro p")]
@@ -343,7 +336,7 @@ function readPage() {
   const form = document.querySelector("#quote");
   const graph = document.querySelector(".age");
   const kpis = document.querySelector(".kpis");
-  const coverageSelector = ".valuation .value-range + small, .validation > p:last-child, .inset .misses + p";
+  const coverageSelector = ".valuation .value-range + small, .kpi .evidence + p, .inset .misses + p";
   const decision = () => [...document.querySelectorAll(".decision p")].map(p => p.textContent.trim());
   const quoteLead = prefix => [...document.querySelectorAll("#quote-result > p:has(~ .decision)")]
     .find(node => node.textContent.startsWith(prefix))?.textContent.trim();
@@ -458,9 +451,12 @@ function readPage() {
     summary: read(".intro p b"), route: read(".intro p:has(b) span"), defaultHalfOdds,
     decision: decision(), decisionVisible: visible(".decision"),
     coverage: read(coverageSelector), coverageVisible: visible(coverageSelector), nested: read("p:has(+ .misses)"),
-    coverageSingleLine: [...document.querySelectorAll(".validation > p:last-child")].every(node =>
-      node.getBoundingClientRect().height <= parseFloat(getComputedStyle(node).lineHeight)),
+    coverageSingleLine: visible(coverageSelector) && (() => {
+      const node = document.querySelector(coverageSelector);
+      return node.getBoundingClientRect().height <= parseFloat(getComputedStyle(node).lineHeight);
+    })(),
     valueRange: read(".value-range"), edgePlans: read(".range-net"),
+    farmFloor: read(".range-net + .range-net"),
     ageVisible: Boolean(graph), familyCoverage: read(".value-range+small+small"),
     pay: read(".pay"), payVisible: visible(".pay"),
     farms: read(".plans"), farmsVisible: visible(".plans"), farmBounds: document.querySelector(".plans")?.getBoundingClientRect().toJSON(),
@@ -524,6 +520,16 @@ function readPage() {
       [...tr.cells].map(cell => cell.textContent.trim())),
     rowCheck: chips[0]?.textContent,
     rowPass: chips[0]?.dataset.pass,
+    firstRowText: [...rows[0]?.cells ?? []].map(cell => cell.innerText.trim()),
+    watchTicketsInline: rows.filter(row => row.querySelector(".Watch")).every(row => {
+      const cell = row.lastElementChild;
+      const { right } = cell.getBoundingClientRect();
+      const net = cell.querySelector("b").getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      const lines = [...range.getClientRects()];
+      return lines.every(line => sameLine(line, net) && line.right <= right);
+    }),
     rows: rows.map(row => {
       const value = row.cells[2];
       return [row.dataset.slug, Number(row.cells[0].textContent), value.querySelector("b").textContent,
@@ -531,6 +537,7 @@ function readPage() {
         row.lastElementChild.querySelector("b")?.textContent, row.lastElementChild.innerText, read("[title='Issuer flag bars Farm']", row)];
     }),
     completeRows, incompleteNames, planHeadingFits, tableBottom, tableOverflow,
+    ninthRowBottom: rows[8]?.nextElementSibling.getBoundingClientRect().bottom,
     fourteenthRowBottom: rows[13]?.nextElementSibling.getBoundingClientRect().bottom,
     rangesInline, nameLayout, splitUnits, equationOverflow, width: innerWidth, height: innerHeight, dpr: devicePixelRatio,
     scrollbar: innerWidth - document.documentElement.clientWidth
@@ -589,10 +596,10 @@ async function shootBidi(url, work, port, verify) {
       return JSON.parse(answer.result.value);
     }
     const images = [];
-    for (const { name, hash, probeOnly, viewHeight = height } of pages) {
-      await call("browsingContext.setViewport", { context, viewport: { width, height: viewHeight }, devicePixelRatio: 1 });
+    for (const { name, hash, probeOnly, viewWidth = width, viewHeight = height } of pages) {
+      await call("browsingContext.setViewport", { context, viewport: { width: viewWidth, height: viewHeight }, devicePixelRatio: 1 });
       await call("browsingContext.navigate", { context, url: url + hash, wait: "complete" });
-      if (name === "3-filtered.jpg") await call("browsingContext.reload", { context, wait: "complete" });
+      if (hash === filteredHash) await call("browsingContext.reload", { context, wait: "complete" });
       const info = await evaluate(`(async () => {
         document.documentElement.style.scrollbarWidth = "none";
         await document.fonts.ready;
@@ -640,9 +647,9 @@ async function shootCli(output, work, verify) {
   writeFileSync(join(dashboard, "capture-probe.js"), `${readPage}\n(${installProbe})();\n`);
   const url = pathToFileURL(page).href;
   const images = [];
-  for (const { name, hash, probeOnly, viewHeight = height } of pages) {
+  for (const { name, hash, probeOnly, viewWidth = width, viewHeight = height } of pages) {
     const png = join(work, name + ".png");
-    const browser = startFirefox(work, ["--window-size", `${width},${viewHeight}`, "--screenshot", png, url + hash],
+    const browser = startFirefox(work, ["--window-size", `${viewWidth},${viewHeight}`, "--screenshot", png, url + hash],
       'user_pref("browser.dom.window.dump.enabled", true);\n');
     try {
       for (let attempt = 0; attempt < 150; attempt++) {
@@ -726,6 +733,10 @@ async function shoot(output, destination) {
     return [`Watch · needs ${apr.toFixed(1)}% APR`, aprBasis(p.trial), `${signedMoney(net)} at ${format(capital)}, ${horizon} d`];
   };
   const watchMinimum = p => watchTerms(p)[0].replace("Watch · needs ", "");
+  const cheapestTest = plan => api.rules.tickets.slice(0, -1).flatMap(capital =>
+    api.rules.horizons.map(horizon => api.priceFarm(plan, capital, { horizon })))
+    .reduce((cheapest, ticket) => ticket.cost < cheapest.cost ? ticket : cheapest);
+  const capValue = row => `${compact(row.launchCap)} cap × ${row.valueAge.toFixed(3)} status factor ≈ ${compact(row.score)} implied value`;
   const watchNext = p => `Check ≥${watchMinimum(p)} · $0.00 · ${watchCheckMins} min · review ${review}`;
   const detailSteps = (slug, plan) => boardBySlug.get(slug).farm_steps.map((step, i) =>
     displayStep(!i && plan.trigger ? step.replace(waiting, watchNext(plan)) : step));
@@ -846,7 +857,7 @@ async function shoot(output, destination) {
     };
     const reasonNames = {
       cap: "Positive market cap", id: "Token ID or symbol recorded", product: "Wrapped, staked or bridged product",
-      exchange: "Exchange category or name", pre: "Pre-token", watch: "Watchlist exception"
+      exchange: "CEX category", pre: "Pre-token", watch: "Watchlist exception"
     };
     const verify = (name, info) => {
       const check = /^(\d+)\/(\d+) self-checks pass(?: · .+)?$/.exec(info.checks);
@@ -912,29 +923,28 @@ async function shoot(output, destination) {
       if (info.ageVisible !== page.hash.startsWith("#detail/") || (!info.ageVisible && (info.familyCoverage || info.projection))) {
         throw new Error(`${name}: age chart and family coverage belong only on the detail page.`);
       }
-      if (info.width !== width || info.height !== (page.viewHeight ?? height) || info.dpr !== 1) {
+      if (info.width !== (page.viewWidth ?? width) || info.height !== (page.viewHeight ?? height) || info.dpr !== 1) {
         throw new Error(`Unexpected Firefox viewport ${info.width}×${info.height} at DPR ${info.dpr}.`);
       }
       if (info.scrollbar) throw new Error(`${name}: page scrollbar occupies ${info.scrollbar}px`);
       const slugs = new Set(info.rows.map(([slug]) => slug));
       const netOrder = name === "net-asc" ? 1 : name === "net-desc" ? -1 : 0;
-      const displayedNet = ([,,,,,, net, ticket]) => Number(
-        (net ?? ticket.match(/^[+−-]?\$[\d,.]+/)?.[0]).replace(/[$,]/g, "").replace("−", "-"));
+      const displayedNet = ([,,,,,, net]) => Number(net.replace(/[$,]/g, "").replace("−", "-"));
       if (slugs.size !== info.rows.length || info.rows.some(([slug, rank, value, equation, verdict, , net, ticket, flag], i) => {
         const row = boardBySlug.get(slug), modelRow = modelBySlug.get(slug), { plan } = modelRow;
         const first = api.firstAction(plan);
         const checklist = plan.trial ? watchTerms(plan, capital => `$${capital.toLocaleString("en-US")}`).join(" · ")
           : `${first} · expected net ${net}`;
         const terms = plan.trial ? (() => {
-          const [, basis, trial] = watchTerms(plan);
-          return `${trial} · ${hourlyNet(plan.trial)} · ${basis}\n${watchNext(plan)}`;
+          const { capital, horizon, mins, cost } = cheapestTest(plan);
+          return `${signedMoney(plan.trial.net)} · Test ${compact(capital)} · ${horizon} d · ${mins} min · ${money(cost)} cost`;
         })() : `${compact(plan.capital)} ${net}\n${plan.horizon} d · ${plan.chain.name} · ${hourlyNet(plan)}`;
         const previous = info.rows[i - 1];
         const order = previous && netOrder * (displayedNet(info.rows[i]) - displayedNet(previous));
         return row?.rank !== rank || value !== compact(row.implied_value_usd)
           || !showsValue(equation, row.implied_value_usd, value, modelRow) || actionBySlug.get(slug) !== verdict
           || (flag ?? "") !== (modelRow.flags.length ? "⚑" : "")
-          || (!plan.trial && net !== signedMoney(plan.net)) || ticket !== displayUnits(terms)
+          || net !== signedMoney((plan.trial ?? plan).net) || ticket !== displayUnits(terms)
           || !row.farm_steps[0].startsWith(`${checklist}.`)
           || (previous && (order < 0 || (!order && previous[1] >= rank)));
       })) {
@@ -951,12 +961,15 @@ async function shoot(output, destination) {
       if (info.incompleteNames.length) {
         throw new Error(`${name}: clipped protocol names, oversized name rows or missing titles: ${info.incompleteNames.join(", ")}`);
       }
-      const badNames = info.nameLayout.filter(({ slug, diamondJoined, categoryWhole, separatorFits }) =>
-        diamondJoined !== (modelBySlug.get(slug).watchlist ? true : null) || !categoryWhole || !separatorFits);
-      if (badNames.length) throw new Error(`${name}: watchlist diamond or category placement ${JSON.stringify(badNames)}`);
+      const badNames = info.nameLayout.filter(({ slug, diamondJoined, nameSingleLine, category }) => {
+        const row = modelBySlug.get(slug);
+        return diamondJoined !== (row.watchlist ? true : null) || !nameSingleLine || category !== (row.category || row.family);
+      });
+      if (badNames.length) throw new Error(`${name}: protocol name, watchlist diamond or category ${JSON.stringify(badNames)}`);
+      if (!info.watchTicketsInline) throw new Error(`${name}: a Watch net and ticket must fit on one line.`);
       if (info.splitUnits.length) throw new Error(`${name}: wrapped units (${info.splitUnits.join(", ")})`);
       if (info.farmHeading && !info.planHeadingFits) throw new Error(`${name}: the plans heading must fit on one line.`);
-      if (["1-board.jpg", "3-filtered.jpg"].includes(name) && info.tableOverflow) {
+      if (["1-board.jpg", "3-filtered.jpg", "board-1200", "filtered-1200"].includes(name) && info.tableOverflow) {
         throw new Error(`${name}: the rankings table overflows horizontally by ${info.tableOverflow}px.`);
       }
       if (["1-board.jpg", "calibration"].includes(name) && (
@@ -965,18 +978,19 @@ async function shoot(output, destination) {
           const outcome = miss !== null && miss >= flat ? "Flat ratio matches or wins." : "";
           return info.heldOut?.includes(`${label}${mult(miss)} / ${mult(flat)}${outcome}`);
         })
-        || !info.coverageVisible || info.coverage !== coverage || info.nested !== "Training selects form and weight"
-        || info.termHeading !== termHeading
+        || !info.coverageVisible || info.coverage !== coverage || info.nested !== "Training selects form and weight")) {
+        throw new Error(`${name}: calibration summary is incomplete.`);
+      }
+      if (name === "calibration" && (!info.termsVisible || info.termHeading !== termHeading
         || info.ageNote !== ageNote
         || JSON.stringify(info.termColumns) !== JSON.stringify(termColumns)
         || JSON.stringify(info.termRows) !== JSON.stringify(termRows))) {
-        throw new Error(`${name}: calibration summary is incomplete.`);
+        throw new Error(`${name}: paired held-out tests are incomplete.`);
       }
-      if (name === "1-board.jpg") {
+      if (name === "1-board.jpg" || name === "board-1200") {
         if (info.rows.length !== board.length || info.completeRows !== 14) {
           throw new Error(`The full board did not render with 14 complete rows in view (${info.completeRows}; row 14 ends at ${info.fourteenthRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
         }
-        if (!info.termsVisible) throw new Error("The four paired term results must fit inside the validation card.");
         if (info.screenNote !== "Order: cap, ID/symbol, off-list product/exchange, ranked."
           || info.chainNote !== "Cheapest priced chain.") {
           throw new Error("The token-screen order or chain-route note differs from the board rules.");
@@ -1014,7 +1028,7 @@ async function shoot(output, destination) {
           [key, visibleRows.filter(({ plan }) => plan.verdict === key).length])));
         const best = visibleRows.filter(row => row.plan.capital)
           .sort((a, b) => b.plan.net - a.plan.net).slice(0, 5);
-        if (!info.farmsVisible || info.farmHeading !== `Top plans by net ${scopedCounts} in this view`
+        if ((!page.viewWidth && !info.farmsVisible) || info.farmHeading !== `Top plans by net ${scopedCounts} in this view`
           || info.coverCounts !== actionCounts || info.coverHeading !== `First actions · all ${board.length}`
           || info.farmLinks.length !== best.length || new Set(info.farmLinks).size !== best.length
           || info.farmRanks.join() !== best.map(({ rank }) => `Rank #${rank}`).join()
@@ -1053,7 +1067,10 @@ async function shoot(output, destination) {
             throw new Error(`${name}: checklist threshold or review date differs from the board.`);
           }
         }
-        const payoff = `Farm payoff cap ${compact(plan.grossCap)} · Farm gate (${flags.join(" · ") || "no flags"})`;
+        const payoff = `Farm payoff at cap · ${capValue(row)}Farm gate (${flags.join(" · ") || "no flags"})`;
+        if (!info.steps.at(-1).startsWith(`If eligible, sell at the assumed circulating cap. ${capValue(row)}.`)) {
+          throw new Error(`${name}: the Sale step must explain circulating cap and implied value.`);
+        }
         const listingAge = row.ageDays == null ? "median age" : `${Math.round(row.ageDays).toLocaleString("en-US")} d listed`;
         const statusBasis = `${api.forms[value.form]} · Token-likeness: TVL, growth, age (${listingAge}).`;
         if (!showsValue(info.equation, score, info.amount, row) || !info.sourcesVisible || !info.equationVisible
@@ -1078,6 +1095,15 @@ async function shoot(output, destination) {
           const expected = `Expected net ${extremes.map(plan => signedMoney(plan.net)).join(" / ")} · `
             + (flips.join(" · ") || `same action at ${rangeLabel} ends`);
           if (info.edgePlans !== expected) throw new Error(`${name}: the valuation range verdict differs from the plan.`);
+          if (plan.verdict === "FARM" && extremes[0].verdict === "SKIP") {
+            const { drop } = api.targets(plan, plan.quote).targets[1];
+            const floor = Math.ceil(score * drop / plan.drop);
+            const reprice = value => api.priceFarm(plan, plan.capital, { share: value / score }).verdict;
+            if (info.farmFloor !== `Farm holds if implied value ≥ $${floor.toLocaleString("en-US")}`
+              || reprice(floor) !== "FARM" || reprice(floor - 1) === "FARM") {
+              throw new Error(`${name}: Farm value floor differs from the break-even quote.`);
+            }
+          } else if (info.farmFloor) throw new Error(`${name}: unexpected Farm value floor.`);
         }
         const stresses = plan.capital ? Object.values(plan.stress).map(({ verdict, net }, i) =>
           [["2× cost", "Reward share halved"][i], actionNames[verdict], signedMoney(net)]) : [];
@@ -1166,12 +1192,11 @@ async function shoot(output, destination) {
         || !info.steps[1].startsWith(`Enter only if ${upshift.plan.trigger.rule}.`)
         || !info.steps[3].includes("deposit and withdraw $80 USDC")
         || !info.steps[4].startsWith("If entry trigger is met and rehearsal passes")
-        || !info.steps.at(-1).includes(`assume sale at ~${money(Math.round(upshift.launchCap)).replace(/\.\d{2}$/, "")} implied circulating cap`)
         || !info.payVisible || !info.pay?.includes(`What would make it pay · ${chain.name} ·`))) {
         const { quotes, ...detail } = info;
         throw new Error(`Upshift detail checks failed: ${JSON.stringify(detail)}`);
       }
-      if (name === "3-filtered.jpg") {
+      if (name === "3-filtered.jpg" || name === "filtered-1200") {
         const expected = rows.filter(row => row.chains.includes("Ethereum") && row.plan.verdict === "MARGINAL");
         const compared = expected.slice(0, 2);
         const [values, actions, verdicts, nets, plans] = info.compareRows;
@@ -1187,7 +1212,7 @@ async function shoot(output, destination) {
           || expected.some(row => !slugs.has(row.slug)) || !info.rankLabel.startsWith(`Rank (of ${board.length})`)
           || info.activeFilters.join() !== "Action: Test,Listed on: Ethereum"
           || info.reset !== `#board?${filteredComparison}`) {
-          throw new Error("The filtered board did not render with nine complete rows, global ranks, and active filters.");
+          throw new Error(`${name}: ${info.completeRows} complete filtered rows in view, row 9 ends at ${info.ninthRowBottom}px, table at ${info.tableBottom}px.`);
         }
       }
       if (name === "watchlist-skip" && (!info.rows.length || info.rows.some(row => row[4] !== "Watch" || !row[5]))) {
@@ -1209,7 +1234,8 @@ async function shoot(output, destination) {
       writeFileSync(join(destination, name), bytes);
       const content = [info.title, info.count, info.rowCheck, info.first, info.farmHeading, info.summary, info.defaultHalfOdds, ...info.activeFilters].filter(Boolean).join(" · ");
       console.log(`${name} · ${dimensions.join("×")} · ${bytes.length} bytes · ${encoder} · ${info.checks}\n  ${content}`);
-      if (name === "1-board.jpg") console.log(`  ${info.oddsCard}\n  ${info.ageNote}\n  ${info.completeRows} complete rows in view · DOM ready in ${info.loadMs} ms · ${info.coverage} · ${info.nested}\n  ${info.rows[0][7]}\n  ${info.rows[0][3]}`);
+      if (name === "1-board.jpg") console.log(`  ${info.oddsCard}\n  ${info.completeRows} complete rows in view · DOM ready in ${info.loadMs} ms · ${info.coverage} · ${info.nested}\n  ${info.firstRowText.join(" | ")}\n  ${info.rows[0][3]}`);
+      if (name === "2-detail.jpg") console.log(`  ${info.steps.at(-1)}\n  ${info.farmFloor}`);
       if (name === "3-filtered.jpg") console.log(`  ${info.completeRows} complete rows in view`);
       if (name === "upshift") console.log(`  ${info.tokenDetail}\n  ${info.equation}\n  ${info.gas}\n  ${info.exits.join("\n  ")}`);
       if (info.valueRange) console.log(`  ${[info.valueRange, info.familyCoverage, info.edgePlans].filter(Boolean).join(" · ")}
