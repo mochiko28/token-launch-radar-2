@@ -517,8 +517,14 @@ function readPage() {
     oddsCard: document.querySelector(".kpi:nth-child(3)")?.innerText.trim(),
     oddsTooltip: document.querySelector("#sort-odds")?.closest("th").title,
     oddsRows: [...document.querySelectorAll(".odds-tests tr")].map(row => [...row.cells].map(cell => cell.textContent)),
+    looLabel: document.querySelector(".odds-tests abbr")?.title,
     oddsVisible: [...document.querySelectorAll(".odds-tests tr > :last-child")].every(cell =>
       visible(cell) && cell.getBoundingClientRect().right <= cell.closest("section").getBoundingClientRect().right),
+    oddsSingleLine: [...document.querySelectorAll(".odds-tests :is(th,td)")].every(cell => {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      return new Set([...range.getClientRects()].map(rect => rect.top)).size === 1;
+    }),
     termsVisible: visible(".term-tests")
       && document.querySelector(".term-tests table").getBoundingClientRect().right
         <= document.querySelector(".term-tests").getBoundingClientRect().right,
@@ -784,7 +790,7 @@ async function shoot(output, destination) {
   const needed = (value, q) => value == null || value > 1 ? `unreachable at ${chance(q)}` : `needs ${chance(value)} vs ${chance(q)}`;
   const gasLine = `${tx} tx × ${money(chain.gas)} on ${chain.name} = ${money(gas)}`;
   const oddsMetric = (key, metric) => odds.validation[key][metric]?.toFixed(3) ?? "—";
-  const oddsLabels = { loo: "Leave-one-out", walk: "Date", family: "Family" };
+  const oddsLabels = { loo: "LOO", walk: "Date", family: "Family" };
   const dateOdds = odds.validation.walk;
   const dateBrierWin = Number.isFinite(dateOdds.brier) && Number.isFinite(dateOdds.tvlBrier) && dateOdds.brier < dateOdds.tvlBrier;
   const oddsRows = [["Split", "AUC", "TVL AUC (Δ)", dateBrierWin ? "Brier / TVL" : "Brier"],
@@ -1049,12 +1055,12 @@ async function shoot(output, destination) {
         if (!(info.loadMs > 0)) throw new Error("Missing DOM ready timing.");
         if (info.loadMs >= 3000) console.log(`DOM ready in ${Math.round(info.loadMs)} ms, above the 3000 ms target.`);
       }
-      if (["1-board.jpg", "3-filtered.jpg"].includes(name)) {
-        if (!info.oddsVisible || !info.oddsCard?.toLowerCase().startsWith("token odds")
+      if (["1-board.jpg", "3-filtered.jpg", "board-1200", "filtered-1200"].includes(name)) {
+        if (!info.oddsVisible || !info.oddsSingleLine || info.looLabel !== "Leave-one-out" || !info.oddsCard?.toLowerCase().startsWith("token odds")
           || !info.oddsCard.includes(odds.fit.exponential ? "Constant hazard" : "Weibull baseline")
           || !info.oddsCard.includes(aucBasis) || !info.oddsCard.includes(oddsCounts)
           || JSON.stringify(info.oddsRows) !== JSON.stringify(oddsRows)) {
-          throw new Error(`${name}: odds card differs or clips the Brier column.`);
+          throw new Error(`${name}: odds card differs, wraps a cell, or clips the Brier column.`);
         }
       }
       const coverStress = [`2× cost: ${model.stress.doubleCost.farm.FARM} stay Farm`,

@@ -5,7 +5,7 @@ const {entries:pairs,fromEntries:object,groupBy,hasOwn,keys,values:vals}=Object,
 	return[k,xs.map((v,i)=>i<n?+(v||defaults[i]):v)]
 })),
 	chainData=typeof module==="object"?require("../chain-quotes.js"):LaunchRadarData.chainData,
-	farmRoutes=typeof module==="object"?require("../farm-routes.js"):LaunchRadarData.farmRoutes,
+	routeOverrides=typeof module==="object"?require("../farm-routes.js"):LaunchRadarData.routeOverrides,
 	chainQuotes=parse(3,chainData,[NaN,1.5,12]),
 	fallback=[1.5,5,30],
 	rules={
@@ -21,7 +21,19 @@ const {entries:pairs,fromEntries:object,groupBy,hasOwn,keys,values:vals}=Object,
 	}
 const {hourlyUsd,refTvl,haircut,year,claimTx,riskFreeRate,depositorShare,farmRatio,tickets,tvlShare,exitTvlShare,weeklyMins,testUsd}=rules,
 	baseYield=.03,baseYieldFor=family=>["Vault","Lending","Staking","RWA"].includes(family)?baseYield:0,
-	methods=parse(3,farmRoutes.methods),plays=parse(0,farmRoutes.plays),
+	/* Family | setup tx | slippage bps | entry minutes | entry | instructions | checks | categories */
+	methods=parse(3,`
+Lending|3|4|9|supply|to deepest stablecoin market. If borrowing, <30% LTV|utilization, LTV|Lending|Uncollateralized Lending|Collateral Markets|Collateral Management
+Vault|3|12|12|deposit|in liquid vault. Hold shares|share price, exits|Yield|Farm|Indexes|Options Vault|CeDeFi
+LP|4|30|14|pair|in deepest pool. Stay in range|depth, range|Dexs
+Perps|4|25|14|post|as margin. 1 unlevered min-size round trip/wk if needed|fills, margin|Derivatives|Synthetics|Options|Interest Rate Derivatives
+Staking|3|12|11|stake|in pool. Hold receipt|slashing, unbonding|Liquid Staking|Staking Pool|Token Locker|Governance Incentives
+RWA|3|25|16|subscribe with|in KYC fund with open redemptions|NAV, redemption dates|RWA
+Stablecoin|4|18|13|supply|to deepest reserve|peg, liquidity|Algo-Stables|Dual-Token Stablecoin|Stablecoin Issuer|Reserve Currency
+Network|3|15|13|deposit|and verify settlement|return liquidity|Chain|Payments|Decentralized BTC|Anchor BTC|Cross Chain Bridge
+Insurance|3|25|14|supply|to underwriting pool|claims, exit queue|Insurance
+Other|3|20|13|deposit|in the rewards product|eligible balance`),
+	plays=parse(0,routeOverrides),
 	{abs,ceil,exp,expm1,floor,log,log1p,max,min,round,sqrt}=Math
 const dict=(ks,read)=>object(ks.map(k=>[k,read(k)])),unique=items=>[...new Set(items)],
 	same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),

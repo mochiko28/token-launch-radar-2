@@ -122,9 +122,9 @@ ${table(th(["Term","Date","Family","Decision"]),html(keys(oddsTerms),term=>{
 const kpis=st=>`<section class=kpis>
 ${card(`Snapshot <strong>${total}</strong>`,tokenGroups+small("Cap → ID/symbol → exclude → rank."))}
 ${card(missTitle,misses+calLink(st)+coverageLine)}
-${card(tokenOddsTitle,table(th(["Split","AUC","TVL AUC (Δ)",dateBrierWin?"Brier / TVL":"Brier"]),
-	html(keys(oddsNames),k=>factRow([oddsNames[k],oddsMetric(k,"auc"),oddsBaseline(k),oddsMetric(k,"brier")+(k==="walk"&&dateBrierWin?" / "+oddsMetric(k,"tvlBrier"):"")])),
-	" class=odds-tests")+`<p>Held-out token odds.<br>${curve.exponential?"Constant hazard":"Weibull baseline"}<br>Holdout n ${vals(validation).map(v=>v.n).join(" / ")}${dateOddsNote?"<br>"+dateOddsNote:""}`)}
+${card(tokenOddsTitle,"<div class=scroll>"+table(th(["Split","AUC","TVL AUC (Δ)",dateBrierWin?"Brier / TVL":"Brier"]),
+	html(keys(oddsNames),k=>factRow([k==="loo"?`<abbr title="${oddsNames[k]}">LOO</abbr>`:oddsNames[k],oddsMetric(k,"auc"),oddsBaseline(k),oddsMetric(k,"brier")+(k==="walk"&&dateBrierWin?" / "+oddsMetric(k,"tvlBrier"):"")])),
+	" class=odds-tests")+`</div><p>Held-out token odds.<br>${curve.exponential?"Constant hazard":"Weibull baseline"}<br>Holdout n ${vals(validation).map(v=>v.n).join(" / ")}${dateOddsNote?"<br>"+dateOddsNote:""}`)}
 ${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist floor ${short(snap.floor_usd)}${html(stressIds,(k,i)=>`<br>${scenarios[i]}: ${stress[k].farm.FARM} stay Farm`)}`)}</section>`,
 	option=(v,lbl,selected)=>`<option value="${esc(v)}"${selected?" selected":""}>${esc(lbl)}`,
 	select=(lbl,k,opts)=>`<label>${lbl}<select name=${k}>${opts}</select></label>`,
