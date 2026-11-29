@@ -10,6 +10,7 @@ import { boardChecks } from "./check-board.mjs";
 const width = 1440;
 const height = 980;
 const boardHeight = 1200;
+const filteredHeight = 1260;
 const detailHeight = 1440;
 const minimum = 300_000;
 const maximum = 320_000;
@@ -440,8 +441,8 @@ function readPage() {
     loadMs: performance.getEntriesByType("navigation")[0].domContentLoadedEventEnd,
     checks: read("#checks"), checksPass: document.querySelector("#checks")?.dataset.pass,
     integrity, integrityPass, integrityLines, title: read("h1"), count: read("#shown"), first: read("tbody tr th a"),
-    ledger: read(".intro p")?.replaceAll("\u00a0", " "),
-    ledgerSingleLine: visible(".intro p") && (() => {
+    boardHeadline: read(".intro p")?.replaceAll("\u00a0", " "),
+    headlineSingleLine: visible(".intro p") && (() => {
       const line = document.querySelector(".intro p");
       return line.getBoundingClientRect().height <= parseFloat(getComputedStyle(line).lineHeight);
     })(),
@@ -509,6 +510,7 @@ function readPage() {
       return new Set([...range.getClientRects()].map(rect => rect.top)).size === 1;
     }),
     kpiHeight: kpis?.getBoundingClientRect().height,
+    kpiBounds: kpis?.getBoundingClientRect().toJSON(),
     snapshotLanesSingleLine: [...document.querySelectorAll(".kpi #token-groups a")].every(node =>
       node.getBoundingClientRect().height <= parseFloat(getComputedStyle(node).lineHeight)),
     firstActionsSingleLine: [".kpi:last-child h2", ".kpi:last-child b"].every(selector => {
@@ -715,7 +717,7 @@ async function shoot(output, destination) {
     { name: "1-board.jpg", hash: "#board", viewHeight: boardHeight },
     { name: "2-detail.jpg", hash: `#detail/${encodeURIComponent(bestFarm.slug)}`, viewHeight: detailHeight },
     { name: "upshift", hash: "#detail/upshift", viewHeight: detailHeight, probeOnly: true },
-    { name: "3-filtered.jpg", hash: filteredHash, viewHeight: boardHeight }
+    { name: "3-filtered.jpg", hash: filteredHash, viewHeight: filteredHeight }
   ];
   const pages = [...shots,
     { ...shots[0], name: "board-1200", viewWidth: 1200, probeOnly: true },
@@ -766,6 +768,10 @@ async function shoot(output, destination) {
   const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format;
   const compact = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD",
     notation: "compact", maximumFractionDigits: 2 }).format;
+  const { net: bestNet, horizon: bestHorizon, capital: bestCapital } = bestFarm.plan;
+  const netPeriod = bestHorizon === api.rules.year ? "/yr" : `/${bestHorizon} d`;
+  const boardHeadline = `${board.length} pre-token protocols ranked by implied value · ${farms.length} Farm plans`
+    + ` · best net +$${Math.round(bestNet).toLocaleString("en-US")}${netPeriod} on ${compact(bestCapital)}`;
   const signedMoney = value => {
     const rounded = Number(value.toFixed(2));
     return (rounded > 0 ? "+" : "") + displaySigns(money(rounded));
@@ -921,11 +927,13 @@ async function shoot(output, destination) {
         throw new Error(`${name}: ${info.checks}`);
       }
       if (info.jargon.length) throw new Error(`${name}: jargon rendered: ${info.jargon.join(", ")}`);
-      if (["1-board.jpg", "3-filtered.jpg"].includes(name)) {
-        const { total, ranked, traded, recorded, setAside, byReason } = counts;
-        const ledger = `30–365 d farms · ${total} = ${ranked} ranked + ${traded + recorded} tokened (${traded} with cap · ${recorded} ID/symbol) + ${setAside} excluded (${byReason.product} products · ${byReason.exchange} exchanges)`;
-        if (info.ledger !== ledger || !info.ledgerSingleLine) {
-          throw new Error(`${name}: snapshot ledger differs or wraps (${info.ledger}).`);
+      if (["1-board.jpg", "3-filtered.jpg", "board-1200", "filtered-1200"].includes(name)) {
+        if (info.boardHeadline !== boardHeadline || !info.headlineSingleLine) {
+          throw new Error(`${name}: board headline differs or wraps (${info.boardHeadline}).`);
+        }
+        const { top, bottom } = info.kpiBounds ?? {};
+        if (!(top >= info.tableBottom && bottom <= info.height)) {
+          throw new Error(`${name}: KPI cards span ${top}–${bottom}px, table ends at ${info.tableBottom}px, viewport ends at ${info.height}px.`);
         }
       }
       if (["1-board.jpg", "3-filtered.jpg", "watchlist-skip"].includes(name)) {
@@ -1269,7 +1277,7 @@ async function shoot(output, destination) {
               || plans[col] !== displayUnits(`${plan.mins} min hands-on · ${money(plan.cost)}`);
           })) throw new Error("The side-by-side comparison differs from the ranked rows.");
         console.log("Compare selection limit, filtering, removal and displayed values pass.");
-        if (info.completeRows < 9 || filteredRows.length >= board.length || info.rows.length !== filteredRows.length
+        if (info.completeRows !== 9 || filteredRows.length >= board.length || info.rows.length !== filteredRows.length
           || filteredRows.some(row => !slugs.has(row.slug)) || !info.rankLabel.startsWith(`Rank (of ${board.length})`)
           || info.activeFilters.join() !== `Action: Farm,Min TVL: ${compact(minTvl)}+`
           || info.reset !== `#board?${filteredComparison}`) {

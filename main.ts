@@ -66,7 +66,9 @@ function compactDashboard(dir: string) {
     .replace(/(?<=[({[;]|=>)\n\t+|\n\t*(?=[\]})])/g, "")
     .replace(/(?<=,)\n\t+/g, "")
     .replace(/(?<=[?:])\n\t+|\n\t+(?=&&|\|\||\.(?:map|sort|filter)\()/g, "")
-    .replace(/^\t+|\n(?=\n)/gm, "").trimEnd());
+    .replace(/^\t+|\n(?=\n)/gm, "")
+    .replace(/\b(const|let|return) (?=[{\[(`"!])/g, "$1")
+    .replace(/\) (?=(?:return|throw|break)\b|[\w$]+[.\[(=])/g, ")").trimEnd());
   write("style.css", source => source.replace(/(?<=[{};])\n\t*(?=\S)|\n(?=})/g, "").trimEnd());
   write("index.html", source => source.replace(/(?<=>)\n(?=<)/g, "").trimEnd());
 }

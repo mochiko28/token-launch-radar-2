@@ -18,7 +18,10 @@ const signed=s=>s.replace(/(?<=^|[\s$(,])-(?=\$?\d)/g,"−"),
 	fixed=n=>n?.toFixed(3)??dash,perHour=p=>netUsd(p.net/p.mins*60)+"/h",
 	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%"
 const {rows:ranked,recs:all,counts,verdicts,stress,value:{headline:report,candidates:fits,fit:capFit,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation,comparisons},assumptions:{timing,notes},board:{rows:board}}=model
-const {total,ranked:rankCount,traded,recorded,setAside,byReason,watchCovered:covered,watchTotal:watchN}=counts
+const {total,ranked:rankCount,watchCovered:covered,watchTotal:watchN}=counts,
+	topFarm=plansOf(ranked).filter(isFarm).sort((a,b)=>b.net-a.net)[0],
+	headline=`${rankCount} pre-token protocols ranked by implied value · ${verdicts.FARM} Farm plans`+(topFarm
+		?` · best net +${whole(topFarm.net)}${topFarm.horizon===year?"/yr":`/${topFarm.horizon} d`} on ${short(topFarm.capital)}`:"")
 const hashOk=digest(board)===hash,
 	checks=[...boardChecks(model.board,snap,boardBytes),...selfChecks(model,snap,hash)],
 	passed=count(checks,c=>c.pass),n=checks.length,allPass=passed===n,selfLine=`${passed}/${n} self-checks pass`
@@ -91,8 +94,7 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	missTitle="Median miss · model vs flat",
 	card=(title,body,kind="kpi")=>`<section class="panel ${kind}"><h2>${title}</h2>${body}</section>`,
 	inset=(title,body,kind="")=>card(title,body,"inset"+kind),
-	tokenGroups="<div id=token-groups></div>",
-	ledger=`${total} = ${rankCount} ranked + ${traded+recorded} tokened (${traded} with cap · ${recorded} ID/symbol) + ${setAside} excluded (${byReason.product} products · ${byReason.exchange} exchanges)`
+	tokenGroups="<div id=token-groups></div>"
 
 const table=(head,body,attrs="")=>`<table${attrs}><thead><tr>${head}<tbody>${body}</table>`,
 	th=labels=>"<th>"+labels.join("<th>"),td=cells=>"<td>"+cells.join("<td>"),
@@ -136,11 +138,10 @@ ${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${perHour(f)}`,
 const listing=({q},head,opts="",aside="")=>`<section class=panel><div class=bar>${head}<small id=shown role=status></small></div>
 <div class=filters><label>Search<input id=search type=search value="${esc(q)}" autocomplete=off></label>${opts}</div>
 ${aside}<div id=results></div></section>`,
-	rankPage=st=>`${intro("Pre-token rankings","30–365 d farms · "+ledger)}
+	rankPage=st=>`${intro("Pre-token rankings",headline)}
 <div class=integrity role=group aria-label=Checks></div>
-${kpis}
 <div class=board>${listing(st,`<h2>Protocols</h2><small>Amber bar: range · Tick: estimate · <b class=watch>◆</b> Watchlist · ⚑ Issuer flag · ${short(sig(capBase(capFit)))} = fitted cap at ${short(refTvl)} TVL · ${forms[form]}</small><small id=compare-count role=status></small>`,
-	html(filters,([lbl,k,opts,...names])=>select(lbl,k,html(opts,(v,i)=>option(v,optName(k,v,names[i]),v===st[k])))),"<div id=active-filters></div><div id=compare></div>")}<aside id=plans></aside></div>`
+	html(filters,([lbl,k,opts,...names])=>select(lbl,k,html(opts,(v,i)=>option(v,optName(k,v,names[i]),v===st[k])))),"<div id=active-filters></div><div id=compare></div>")}${kpis}<aside id=plans></aside></div>`
 function filtered({scope,family,chain,verdict,flag,tvl,q,sort,dir}){
 	const field=cols[sort][1],read=typeof field==="string"?p=>p[field]:field,sign=dir==="asc"?1:-1
 	return ranked.filter(p=>matches(p,q)
