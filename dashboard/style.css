@@ -35,14 +35,14 @@ small,.validation>p{color:#4f5e66}
 .integrity{gap:4px;margin:-17px 0 8px}
 .chip{padding:2px 6px}
 .back{margin-top:16px}
-.kpis,.groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age{display:grid}
+.kpis,.groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age,.age .plot,.stats{display:grid}
 .kpis{grid:auto/290fr 657fr 179fr 206fr;margin-bottom:8px}
 .kpi,.btn,.age{padding:4px 12px}
 .kpi{
 	line-height:1.25;
 	strong{font-size:1.94rem}
 	:is(p,small,.groups a){text-wrap:balance}
-	.stats{display:grid;grid-template-columns:1fr 1fr;column-gap:8px}
+	.stats{grid-template-columns:1fr 1fr;column-gap:8px}
 	.misses{grid-template-columns:1fr;gap:3px;margin-block:4px}
 	.misses strong{font-size:1.2rem}
 	&:nth-child(2){padding-inline:8px}
@@ -62,11 +62,10 @@ small,.validation>p{color:#4f5e66}
 }
 .kpi h2,.filters label,.kicker{text-transform:uppercase}
 #token-groups a,.evidence,a:hover{text-decoration:underline}
-.board,.detail{gap:1rem}
+.board,.detail{gap:1rem;align-items:start}
 small,.stats span,.back{display:block}
 small,.sources,.rail,.back,.kpi,.chip,.term-tests{font-size:.8rem}
 .valuation,.decision,.steps small,thead,.rank,.range,.age svg{background:var(--wash)}
-.board,.detail{align-items:start}
 .board{grid:auto/1fr 280px}
 .kpis,.detail>div{gap:12px}
 .bar,.filters{padding:0 16px 8px}
@@ -119,7 +118,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .pay{padding-top:8px}
 .detail{grid:auto/5fr 6fr}
 .age{
-	.plot{display:grid;grid-template-columns:5ch 1fr;margin-block:4px}
+	.plot{grid-template-columns:5ch 1fr;margin-block:4px}
 	.ticks{flex-direction:column}
 	svg{width:100%;height:100px;stroke:currentColor}
 	path{stroke:var(--loss);stroke-dasharray:4 3}

@@ -224,8 +224,9 @@ function readPage() {
     const comparedNets = [...document.querySelectorAll("#compare tr:nth-child(4) td")];
     comparePass &&= comparedNets.length === 3 && comparedNets.every((cell, i) => {
       const boardCell = inputs[i].closest("tr").lastElementChild;
-      const [apr, ticket] = boardCell.innerText.split("\n");
-      return cell.innerText === [apr, boardCell.querySelector("[title]").title, ticket].join("\n");
+      const [ticket, basis, next] = boardCell.innerText.split("\n");
+      const minimum = /^Next: check ≥(.+ APR) by /.exec(next)?.[1];
+      return minimum && cell.innerText === [`Watch · needs ${minimum}`, basis, ticket].join("\n");
     });
     const search = document.querySelector("#search");
     const searchFor = value => {
@@ -445,8 +446,7 @@ function readPage() {
       const value = row.cells[2];
       return [row.dataset.slug, Number(row.cells[0].textContent), value.querySelector("b").textContent,
         row.nextElementSibling.querySelector(".equation").textContent, row.querySelector(".badge").textContent, watchlist.has(row.dataset.slug),
-        row.lastElementChild.querySelector("b")?.textContent, row.lastElementChild.innerText,
-        row.lastElementChild.querySelector("[title]")?.title];
+        row.lastElementChild.querySelector("b")?.textContent, row.lastElementChild.innerText];
     }),
     completeRows, tableBottom, tenthRowBottom: rows[9]?.nextElementSibling.getBoundingClientRect().bottom,
     rangesInline, equationOverflow, width: innerWidth, height: innerHeight, dpr: devicePixelRatio,
@@ -634,6 +634,10 @@ async function shoot(output, destination) {
     const apr = Math.ceil((-net / (capital * horizon / assumptions.parameters.year) * 100) * 10) / 10;
     return [`Watch · needs ${apr.toFixed(1)}% APR`, aprBasis(p.trial), `${signedMoney(net)} at ${format(capital)}, ${horizon} d`];
   };
+  const watchDate = new Date(snapshot.as_of);
+  watchDate.setUTCDate(watchDate.getUTCDate() + Math.min(...assumptions.parameters.horizons));
+  const watchDay = watchDate.toISOString().slice(0, 10);
+  const watchCheckMins = assumptions.parameters.weeklyMins;
   const actionCounts = api.actionCounts(verdicts);
   const chance = value => `${(100 * value).toFixed(1)}%`;
   const threshold = (value, top = 1) => value == null || value > 1
@@ -804,22 +808,21 @@ async function shoot(output, destination) {
       const slugs = new Set(info.rows.map(([slug]) => slug));
       const netOrder = name === "net-asc" ? 1 : name === "net-desc" ? -1 : 0;
       const displayedNet = ([,,,,,, net, ticket]) => Number(
-        (net ?? ticket.split("\n")[1].match(/[+−-]?\$[\d,.]+/)?.[0]).replace(/[$,]/g, "").replace("−", "-"));
-      if (slugs.size !== info.rows.length || info.rows.some(([slug, rank, value, equation, verdict, , net, ticket, basis], i) => {
+        (net ?? ticket.match(/^[+−-]?\$[\d,.]+/)?.[0]).replace(/[$,]/g, "").replace("−", "-"));
+      if (slugs.size !== info.rows.length || info.rows.some(([slug, rank, value, equation, verdict, , net, ticket], i) => {
         const row = boardBySlug.get(slug), modelRow = modelBySlug.get(slug), { plan } = modelRow;
         const first = api.firstAction(plan);
         const checklist = plan.trial ? watchTerms(plan, capital => `$${capital.toLocaleString("en-US")}`).join(" · ")
           : `${first} · expected net ${net}`;
         const terms = plan.trial ? (() => {
-          const [apr, , trial] = watchTerms(plan);
-          const [, cost, time, date] = /(\$[\d.]+) · (\d+ min) to wait\. Review (\d{4}-\d{2}-\d{2})\.$/.exec(row.farm_steps[0]);
-          return `${apr}\n${trial}\nNext: ${cost} · ${time} · review ${date}`;
+          const [apr, basis, trial] = watchTerms(plan);
+          return `${trial}\n${basis}\nNext: check ≥${apr.replace("Watch · needs ", "")} by ${watchDay} · ${watchCheckMins} min`;
         })() : `${compact(plan.capital)} ${net}\n${plan.horizon} d · runs on ${plan.chain.name}`;
         const previous = info.rows[i - 1];
         const order = previous && netOrder * (displayedNet(info.rows[i]) - displayedNet(previous));
         return row?.rank !== rank || value !== compact(row.implied_value_usd)
           || !showsValue(equation, row.implied_value_usd, value, modelRow) || actionBySlug.get(slug) !== verdict
-          || (plan.trial ? basis !== aprBasis(plan.trial) : net !== signedMoney(plan.net)) || ticket !== terms
+          || (!plan.trial && net !== signedMoney(plan.net)) || ticket !== terms
           || !row.farm_steps[0].startsWith(`${checklist}.`)
           || (previous && (order < 0 || (!order && previous[1] >= rank)));
       })) {

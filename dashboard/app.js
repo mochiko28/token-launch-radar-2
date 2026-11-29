@@ -78,10 +78,10 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	days=({ageDays:n})=>n==null?dash:integer(n),
 	rowName=({category,family})=>esc(category||family),
 	watch=({trial})=>watchText(trial,short).join("<br>"),
-	watchRow=({trial,steps})=>{
-		const [apr,basis,ticket]=watchText(trial,short)
-		const next=steps[0][2].replace(" to wait. Review "," · review ").slice(0,-1)
-		return `<span title="${basis}">${apr}</span><br>${ticket}${small("Next: "+next)}`
+	watchDate=new Date(Date.parse(snap.as_of)+min(...rules.horizons)*DAY).toJSON().slice(0,10),
+	watchRow=({trial,trigger})=>{
+		const [,basis,ticket]=watchText(trial,short)
+		return ticket+small(basis)+small(`Next: check ≥${aprLabel(trigger.apr)} by ${watchDate} · ${weeklyMins} min`)
 	},
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
 	missTitle="Median miss · full model vs flat",
