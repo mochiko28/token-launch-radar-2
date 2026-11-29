@@ -1,6 +1,6 @@
 "use strict";
-const {entries:pairs,fromEntries:object,groupBy,hasOwn,keys,values:vals}=Object,{isFinite:finite,isInteger:isInt}=Number
-const parse=(n,table,defaults=[])=>object(table.trim().split("\n").map(line=>{
+const {entries:pairs,fromEntries:object,groupBy,hasOwn,keys,values:vals}=Object,{isFinite:finite,isInteger:isInt}=Number,
+	parse=(n,table,defaults=[])=>object(table.trim().split("\n").map(line=>{
 	const [k,...xs]=line.split("|")
 	return[k,xs.map((v,i)=>i<n?+(v||defaults[i]):v)]
 })),
@@ -69,13 +69,13 @@ ZIGChain|ZIG`),
 		claimMins:8,claimTx:2,
 		peerCount:3,categoryGap:1,familyGap:.45
 	}
-const {hourlyUsd,refTvl,haircut,year,claimTx,riskFreeRate,depositorShare,farmRatio,tickets,tvlShare,exitTvlShare,weeklyMins,testUsd}=rules
-const baseYield=.03,baseYieldFor=family=>["Vault","Lending","Staking","RWA"].includes(family)?baseYield:0
-const methods=parse(3,`
-Lending|3|4|9|supply|to deepest stablecoin market. Borrow <30% LTV if needed|utilization, LTV|Lending|Uncollateralized Lending|Collateral Markets|Collateral Management
-Vault|3|12|12|deposit|in liquid yield vault. Hold shares|share price, exits|Yield|Farm|Indexes|Options Vault|CeDeFi
+const {hourlyUsd,refTvl,haircut,year,claimTx,riskFreeRate,depositorShare,farmRatio,tickets,tvlShare,exitTvlShare,weeklyMins,testUsd}=rules,
+	baseYield=.03,baseYieldFor=family=>["Vault","Lending","Staking","RWA"].includes(family)?baseYield:0,
+	methods=parse(3,`
+Lending|3|4|9|supply|to deepest stablecoin market. If borrowing, <30% LTV|utilization, LTV|Lending|Uncollateralized Lending|Collateral Markets|Collateral Management
+Vault|3|12|12|deposit|in liquid vault. Hold shares|share price, exits|Yield|Farm|Indexes|Options Vault|CeDeFi
 LP|4|30|14|pair|in deepest pool. Stay in range|depth, range|Dexs
-Perps|4|25|14|post|as margin. If needed, 1 unlevered min-size round trip/wk|fills, margin|Derivatives|Synthetics|Options|Interest Rate Derivatives
+Perps|4|25|14|post|as margin. 1 unlevered min-size round trip/wk if needed|fills, margin|Derivatives|Synthetics|Options|Interest Rate Derivatives
 Staking|3|12|11|stake|in pool. Hold receipt|slashing, unbonding|Liquid Staking|Staking Pool|Token Locker|Governance Incentives
 RWA|3|25|16|subscribe with|in KYC fund with open redemptions|NAV, redemption dates|RWA
 Stablecoin|4|18|13|supply|to deepest reserve|peg, liquidity|Algo-Stables|Dual-Token Stablecoin|Stablecoin Issuer|Reserve Currency
@@ -85,13 +85,13 @@ Other|3|20|13|deposit|in the rewards product|eligible balance`),
 	plays=parse(0,`
 CDP|post|as collateral. Mint <30% LTV|peg, LTV|Stablecoin
 CDP Manager|post|in managed vault. Mint <30% LTV|debt ceiling, LTV|Stablecoin
-Prediction Market|post|as collateral. If needed, 2 min-size trades|fills, resolution|Perps
-Liquid Restaking|restake|and hold liquid receipt|slashing, redemptions|Staking
+Prediction Market|post|as collateral. 2 min-size trades if needed|fills, resolution|Perps
+Liquid Restaking|restake|and hold receipt|slashing, redemptions|Staking
 Restaking|restake|with operator. Hold receipt|delegation, unbonding|Staking
 Liquidity Manager|pair|in managed range vault. Hold LP shares|range, rebalances|LP
-Yield Aggregator|deposit|in auto-compounding vault. Hold shares|harvests, share price|Vault
-Risk Curators|supply|to liquid-market curator vault. Hold shares|caps, idle liquidity|Vault
-Onchain Capital Allocator|deposit|in an allocator vault. Hold shares|allocations, idle liquidity|Vault
+Yield Aggregator|deposit|in auto-compound vault. Hold shares|harvests, share price|Vault
+Risk Curators|supply|to liquid curator vault. Hold shares|caps, idle liquidity|Vault
+Onchain Capital Allocator|deposit|in allocator vault. Hold shares|allocations, idle liquidity|Vault
 Basis Trading|deposit|in hedged vault. Hold shares|funding, hedge drift|Vault
 Leveraged Farming|deposit|in farm at 1× if supported|debt, liquidation buffer|Vault
 Stablecoin Wrapper|wrap|and hold receipt|peg, unwrap liquidity|Stablecoin
@@ -109,14 +109,14 @@ const products=["Bridge","Canonical Bridge","Cross Chain Bridge","Restaked BTC"]
 	liquid=["Liquid Staking","Liquid Restaking"],
 	version=/\s+(?:v\s*\d+(?:\.\d+)*|\d+\.\d+(?:\.\d+)*)$/i,
 	exchange=/^(?:Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/i,
-	idPrefix=/^(wrapped|bridged|staked|restaked|savings)-/i
-const sum=nums=>nums.reduce((sum,n)=>sum+n,0),slugOf=p=>p?.slug,slugSet=rs=>new Set(rs.map(slugOf)),asc=(a,b)=>a-b,byText=(a,b)=>(a>b)-(a<b),bySlug=(a,b)=>byText(a.slug,b.slug),
+	idPrefix=/^(wrapped|bridged|staked|restaked|savings)-/i,
+	sum=nums=>nums.reduce((sum,n)=>sum+n,0),slugOf=p=>p?.slug,slugSet=rs=>new Set(rs.map(slugOf)),asc=(a,b)=>a-b,byText=(a,b)=>(a>b)-(a<b),bySlug=(a,b)=>byText(a.slug,b.slug),
 	rankBy=k=>(a,b)=>b[k]-a[k]||bySlug(a,b),
 	limit=(value,low,high)=>min(high,max(low,value)),
 	count=(rs,test)=>rs.filter(test).length,
 	byGrade=(rs,get=p=>p.verdict)=>dict(grades,v=>count(rs,p=>get(p)===v)),
-	firstWord=({name})=>name.toLowerCase().match(/[\p{L}\p{N}]+/u)?.[0]
-const hasCap=p=>p.mcap_usd>0,hasToken=p=>hasCap(p)||!!(p.gecko_id||p.symbol),
+	firstWord=({name})=>name.toLowerCase().match(/[\p{L}\p{N}]+/u)?.[0],
+	hasCap=p=>p.mcap_usd>0,hasToken=p=>hasCap(p)||!!(p.gecko_id||p.symbol),
 	score=(cap,age,issuer=1)=>max(1,round(cap*age*issuer)),
 	moneyFmt=opts=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",...opts}).format,usd=moneyFmt(),
 	integer=n=>round(n).toLocaleString("en-US"),whole=n=>"$"+integer(n),
@@ -162,8 +162,8 @@ function prepare({protocols,as_of,watchlist:list}){
 }
 const screened=p=>!p.product,tokenKey=({gecko_id:id,symbol,slug})=>id?"gecko:"+id:symbol?"symbol:"+symbol:slug,
 	peers=traded=>vals(groupBy(traded.filter(p=>!p.excludedCap).sort(rankBy("tvl_usd")),tokenKey))
-		.map(([p])=>({...p,response:log(p.mcap_usd)})).sort(bySlug)
-const medAge=rs=>quant(rs.map(p=>p.ageDays).filter(finite))??rules.fallbackAge,
+		.map(([p])=>({...p,response:log(p.mcap_usd)})).sort(bySlug),
+	medAge=rs=>quant(rs.map(p=>p.ageDays).filter(finite))??rules.fallbackAge,
 	logAge=d=>log(d/year)
 function solve({matrix,target}){
 	const rs=matrix.map((r,i)=>[...r,target[i]]),n=rs.length
@@ -419,8 +419,8 @@ function aucTest(splits,baseline){
 	}),{true:pos=[],false:neg=[]}=groupBy(scored,r=>r[0])
 	let wins=0
 	for(const [,high] of pos) for(const [,low] of neg) wins+=high>low?1:high===low?.5:0
-	const comparisons=pos.length*neg.length,n=scored.length
-	return{auc:comparisons?wins/comparisons:null,brier:n?sum(scored.map(([y,p])=>(p-y)**2))/n:null,n}
+	const n=scored.length
+	return{auc:pos.length&&neg.length?wins/(pos.length*neg.length):null,brier:n?sum(scored.map(([y,p])=>(p-y)**2))/n:null,n}
 }
 const oddsNames={loo:"Leave-one-out",walk:"Date",family:"Family"},
 	oddsSplits=pts=>({loo:folds(pts),walk:folds(pts,true,rules.oddsWarmup),family:folds(pts,false,0,familyKey)}),
@@ -508,8 +508,8 @@ function farmPlan(p,review,curve,exitCut){
 			prepMins:verify+prep+entryMin,exitMins,flagged:!!p.flags.length},
 		result=chooseFarm(fp),price=priced(result),
 		{capital:cap,horizon:h}=price,apr=result.trial?cashApr(price):null,
-		trigger=apr===null?null:{apr,review,rule:`venue quotes ≥ ${aprLabel(apr)} extra cash rewards on ${ticket(cap)} for ${h} d (${aprBasis(price)})`},
-		route=`Plan route: ${name} (cheapest priced of ${chains.length} listed)`,
+		trigger=apr===null?null:{apr,review,rule:`venue quotes ≥ ${aprLabel(apr)} extra cash on ${ticket(cap)} for ${h} d (${aprBasis(price)})`},
+		route=`Plan route: ${name} (cheapest of ${chains.length} listed)`,
 		gate=trigger?"If entry trigger is met":"If eligible",opens="If position opens",
 		exits=[
 			`TVL < ${whole(tvl*exitTvlShare)} (${pct(exitTvlShare,0)} of snapshot TVL)`,
@@ -520,8 +520,8 @@ function farmPlan(p,review,curve,exitCut){
 	const steps=[
 		["First action",`${actionTerms(result)}. ${route}.`,
 			trigger?`${fee(0)} to wait. Review ${reviewLine(review)}.`:`${costLine(price)} · ${timeLine(price)}`],
-		["Verify",`${trigger?gate+", confirm":"Confirm"} ${protocol} venue, reward rules, assets, KYC, caps and withdrawals. Wait if unverified or ineligible.${site?" "+site:""}`,fee(verify)],
-		["Rehearse",`${gate} and venue verified, fund ${name}, put in ${ticket(testUsd)} and withdraw it. Stop on failure or delay.`,
+		["Verify",`${trigger?gate+", confirm":"Confirm"} ${protocol} venue, rewards, assets, KYC, caps and withdrawals. Wait if unverified or ineligible.${site?" "+site:""}`,fee(verify)],
+		["Rehearse",`${gate} and venue verified, fund ${name}, deposit and withdraw ${ticket(testUsd)}. Stop on failure or delay.`,
 			`${fee(prep,probeFees)} + ${2*bridgeMins} min funding wait`],
 		["Entry",`${gate} and rehearsal passes on ${name}, ${verb} ${ticket(cap)} ${entry}.`,
 			fee(entryMin,quote.entryGas+cap*slippage/100)],
@@ -536,14 +536,14 @@ function farmPlan(p,review,curve,exitCut){
 }
 const isFarm=p=>p.verdict==="FARM",grades=stageKeys.toReversed(),
 	stresses={doubleCost:{cost:rules.stressCost},halfShare:{share:rules.stressShare}},stressIds=keys(stresses),
-	plansOf=rs=>rs.map(p=>p.plan),priced=p=>p.trial??p
-const boardRows=rs=>rs.map(({slug,name,rank,score,launchCap,tokenOdds,valueAge,ranges,plan:fp})=>({slug,name,rank,
+	plansOf=rs=>rs.map(p=>p.plan),priced=p=>p.trial??p,
+	boardRows=rs=>rs.map(({slug,name,rank,score,launchCap,tokenOdds,valueAge,ranges,plan:fp})=>({slug,name,rank,
 	implied_value_usd:score,launch_value_usd:launchCap,token_odds:tokenOdds,
 	token_likeness_factor:valueAge,issuer_factor:1,implied_value_ranges_usd:ranges,
 	farm_steps:fp.steps.map(([,body,terms])=>body+" "+terms)})),
 	exportManifest=rows=>rows.map(({rank,slug,implied_value_usd,farm_steps})=>
-	[rank,slug,implied_value_usd,stageKeys.find(v=>stages[v]===farm_steps[0].split(" · ")[0])])
-const jsonBytes=value=>new TextEncoder().encode(JSON.stringify(value))
+	[rank,slug,implied_value_usd,stageKeys.find(v=>stages[v]===farm_steps[0].split(" · ")[0])]),
+	jsonBytes=value=>new TextEncoder().encode(JSON.stringify(value))
 function digest(rs){
 	let hash=2166136261
 	for(const byte of jsonBytes(rs)) hash=Math.imul(hash^byte,16777619)
@@ -571,7 +571,7 @@ function boardChecks(board,{protocols,watchlist},bytes){
 	})
 }
 function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:caps,value,odds:{fit:curve}},snap,hash){
-	const {rows}=board,{total,ranked}=counts,{fit,weight,ranges,tests}=value,
+	const {rows}=board,{total,ranked,byReason}=counts,{fit,weight,ranges,tests}=value,
 		plans=plansOf(rs),prices=plans.map(priced),replay=rangeCoverage(tests,byFamily(caps)),
 		close=(a,b)=>abs(a-b)<1e-8
 	return[...boardChecks(board,snap),...checks({
@@ -579,6 +579,8 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 		"token screen":all.length===total&&total===snap.protocols.length&&slugSet(all).size===total&&ranked===rs.length
 			&&all.every((p,i)=>p.slug===snap.protocols[i].slug&&reasons[p.reason]?.[0]===p.status)
 			&&statuses.every(k=>count(all,p=>p.status===k)===counts[k]),
+		"snapshot partition":sum(vals(byReason))===total
+			&&keys(reasons).every(k=>count(all,p=>p.reason===k)===byReason[k]),
 		"deployed value factors":rs.every((p,i)=>{
 			const cap=capFor(fit,{...p,size:grownSize(p.tvl_usd,growthFor(p))}),odds=oddsAt(curve,p),factor=ageMul(odds,weight)
 			return p.rank===i+1&&p.launchCap===cap&&p.tokenOdds===odds&&p.valueAge===factor
@@ -642,7 +644,7 @@ function buildModel(snap){
 		p.edgePlans=plan.capital?band.map(v=>priceFarm(plan,plan.capital,{share:v/score})):[]
 	}
 	const counts={...dict(statuses,k=>groups[k]?.length??0),total:all.length,watchCovered:count(rs,p=>p.watchlist),
-		watchTotal:snap.watchlist.length},plans=plansOf(rs)
+		watchTotal:snap.watchlist.length,byReason:dict(keys(reasons),k=>count(all,p=>p.reason===k))},plans=plansOf(rs)
 	return{rows:rs,recs:all,board:{rows:boardRows(rs)},counts,verdicts:byGrade(plans),stress:stressCounts(plans),
 		value,odds,calibration:pts,assumptions:settings}
 }
@@ -650,11 +652,11 @@ const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or 
 		product:["setAside","Wrapped, staked or bridged product"],exchange:["setAside","Exchange category or name"],
 		pre:["ranked","Pre-token"],watch:["ranked","Watchlist exception"]},
 	statuses=unique(vals(reasons).map(r=>r[0])),
-	timing="TVL and growth fixed. Snapshot has no launch dates.",
+	timing="Fixed TVL and growth, no launch dates.",
 	settings={timing,
 	notes:[`Farm: expected proceeds ≥ ${farmRatio}× cost, no flags. Test: net ≥ $0 up to ${whole(tickets.at(-2))}. Otherwise Watch.`,
-		`Capital cost ${pct(riskFreeRate,0)}/yr. Base yield ${pct(baseYield,0)} for vaults/lending/staking/RWA, 0% elsewhere. Watch APR is extra.`,
-		`Depositors get ${pct(depositorShare,0)} of rewards. ${pct(tvlShare,0)} of TVL competes.`,
+		`Capital cost ${pct(riskFreeRate,0)}/yr. Base yield ${pct(baseYield,0)} for vaults/lending/staking/RWA, else 0%. Watch APR is extra.`,
+		`Depositor share ${pct(depositorShare,0)}. Competing TVL ${pct(tvlShare,0)}.`,
 		"Excludes taxes and price moves."]}
 if(typeof module==="object") module.exports={buildModel,boardChecks,selfChecks,boardRows,digest,exportManifest,rules,
 	priceFarm,chooseFarm,firstAction,actionCounts:tallyOf,forms,outerTerms:termNames,

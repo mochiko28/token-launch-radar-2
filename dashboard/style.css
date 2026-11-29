@@ -14,7 +14,7 @@ h1{font:700 clamp(2.4rem,4vw,3.9rem)/1 FreeSerif,serif;letter-spacing:-.035em}
 h2{font-size:1.14rem;line-height:1.25}
 .frame{width:min(1376px,95%);margin:auto}
 body>header{background:var(--ink);color:var(--sheet);border-bottom:2px solid var(--gold)}
-.chip,.panel,dialog,.dialog-top{background:var(--sheet)}
+.chip,.panel,dialog,.dialog-top,input,select{background:var(--sheet)}
 .brand,.mast,.bar,.dialog-top,#active-filters{display:flex;align-items:center}
 .intro,.integrity,nav,.age div,.validation{display:flex}
 .mast{min-height:56px;gap:32px}
@@ -24,7 +24,7 @@ body>header{background:var(--ink);color:var(--sheet);border-bottom:2px solid var
 nav{gap:24px;margin-right:auto}
 [aria-sort] a,.watch,.back,.kicker,.steps h3{color:#873a10}
 .panel,.detail>div{min-width:0}
-.panel{border:var(--line)}
+.panel,input,select{border:var(--line)}
 .btn{background:var(--gold);color:var(--ink)}
 #checks,.rank,.kicker{font:.76rem monospace}
 small,.validation>p{color:#4f5e66}
@@ -34,14 +34,14 @@ small,.validation>p{color:#4f5e66}
 .integrity{gap:4px;margin:-17px 0 8px}
 .chip{padding:2px 6px}
 .back{margin-top:16px}
-.kpis,.kpi #token-groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age,.age .plot{display:grid}
+.kpis,.kpi #token-groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age,.plot,.misses{display:grid}
 .kpis{grid:auto/232fr 650fr 245fr 205fr;margin-bottom:8px}
 .kpi,.btn,.age{padding:4px 12px}
 .kpi{
 	line-height:1.25;
 	strong{font-size:1.94rem}
 	:is(p,small,#token-groups a){text-wrap:balance}
-	.misses{display:grid;gap:3px;margin-block:4px}
+	.misses{gap:3px;margin-block:4px}
 	.misses strong{font-size:1.2rem}
 	&:nth-child(2){padding-inline:8px}
 }
@@ -70,7 +70,7 @@ small,.sources,#plans,.back,.kpi,.chip,.term-tests{font-size:.8rem}
 .filters>small{grid-column:1/-1}
 :is(.filters,.quotes){
 	label{font-size:.75rem;font-weight:700}
-	input,select{width:100%;height:34px;padding:4px 8px;border:var(--line);background:var(--sheet)}
+	:is(input,select){width:100%;height:34px;padding:4px 8px}
 }
 .scroll{overflow:auto}
 #active-filters,.quotes{gap:6px}
@@ -151,8 +151,7 @@ dialog{margin:0 0 0 auto;height:100%;max-height:none;width:min(640px,100%)}
 	nav{order:3;width:100%}
 	.intro{align-items:start;flex-direction:column}
 	.kpis,.filters{grid:auto/1fr 1fr}
-	.kpi:nth-child(2){grid-column:1/-1}
-	.filters label:first-child{grid-column:span 2}
+	.kpi:nth-child(2),.filters label:first-child{grid-column:1/-1}
 	.detail{grid:auto/1fr}
 }
 @media(max-width:500px){.kpis,.steps li{grid:auto/1fr}}

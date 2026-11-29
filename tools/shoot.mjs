@@ -442,6 +442,11 @@ function readPage() {
     loadMs: performance.getEntriesByType("navigation")[0].domContentLoadedEventEnd,
     checks: read("#checks"), checksPass: document.querySelector("#checks")?.dataset.pass,
     integrity, integrityPass, integrityLines, title: read("h1"), count: read("#shown"), first: read("tbody tr th a"),
+    ledger: read(".intro p")?.replaceAll("\u00a0", " "),
+    ledgerSingleLine: visible(".intro p") && (() => {
+      const line = document.querySelector(".intro p");
+      return line.getBoundingClientRect().height <= parseFloat(getComputedStyle(line).lineHeight);
+    })(),
     tokenLinks, laneHeadings, snapshotHeading: read(".kpi h2"), tokenRows, tokenSearch,
     projection: read(".projection"), projectionVisible: visible(".projection"),
     tokenDetail: read(".intro p:has(br) span"), tokenDetailVisible: visible(".intro p:has(br) span"),
@@ -693,7 +698,7 @@ async function shoot(output, destination) {
     const { name } = plan.chain;
     const steps = boardBySlug.get(slug).farm_steps;
     const chainCount = new Set(chains).size;
-    if (!chains.includes(name) || !steps[0].includes(`Plan route: ${name} (cheapest priced of ${chainCount} listed)`)
+    if (!chains.includes(name) || !steps[0].includes(`Plan route: ${name} (cheapest of ${chainCount} listed)`)
       || !steps.some(step => step.includes(`fund ${name},`)) || !steps.some(step => step.includes(`position opens on ${name}, exit`))
       || JSON.stringify(steps) !== JSON.stringify(plan.steps.map(([, body, terms]) => body + " " + terms))
       || steps[0].endsWith(waiting) !== !!plan.trigger) {
@@ -736,7 +741,7 @@ async function shoot(output, destination) {
   const oddsRows = [["Split", "AUC", "TVL AUC", "Brier"],
     ...Object.entries(oddsLabels).map(([key, label]) =>
       [label, ...["auc", "tvl", "brier"].map(metric => oddsMetric(key, metric))])];
-  const oddsCounts = `Holdout n · ${Object.keys(oddsLabels).map(key => odds.validation[key].n).join(" / ")}`;
+  const oddsCounts = `Holdout n ${Object.keys(oddsLabels).map(key => odds.validation[key].n).join(" / ")}`;
   const ageNote = "AUC vs TVL-only " + ["loo", "family", "walk"].map(key => {
     const { auc, tvl } = odds.validation[key];
     const change = auc === null || tvl === null ? null : auc - tvl;
@@ -834,10 +839,10 @@ async function shoot(output, destination) {
     }
     const rowProof = "ranks and values match board.json";
     const lanes = {
-      ranked: ["Pre-token · ranked", "Watchlist products/exchanges. No token evidence."],
+      ranked: ["Pre-token · ranked", "Tokenless, incl. watchlist exceptions."],
       traded: ["Token trades · market cap", "Positive market cap."],
       recorded: ["Token recorded · no cap", "CoinGecko ID or symbol, no cap."],
-      setAside: ["Set aside · products/exchanges", "Tokenless product/exchange by name/category, off watchlist."]
+      setAside: ["Set aside · products/exchanges", "Tokenless, off watchlist."]
     };
     const reasonNames = {
       cap: "Positive market cap", id: "Token ID or symbol recorded", product: "Wrapped, staked or bridged product",
@@ -849,6 +854,13 @@ async function shoot(output, destination) {
         throw new Error(`${name}: ${info.checks}`);
       }
       if (info.jargon.length) throw new Error(`${name}: jargon rendered: ${info.jargon.join(", ")}`);
+      if (["1-board.jpg", "3-filtered.jpg"].includes(name)) {
+        const { total, ranked, traded, recorded, setAside, byReason } = counts;
+        const ledger = `30–365 d farms · ${total} in snapshot = ${ranked} ranked + ${traded + recorded} tokened (${traded} with cap · ${recorded} ID/symbol) + ${setAside} excluded (${byReason.product} products · ${byReason.exchange} exchanges)`;
+        if (info.ledger !== ledger || !info.ledgerSingleLine) {
+          throw new Error(`${name}: snapshot ledger differs or wraps (${info.ledger}).`);
+        }
+      }
       if (["1-board.jpg", "3-filtered.jpg", "watchlist-skip"].includes(name)) {
         if (!info.integrityPass || info.integrity[1] !== `✓ ${exportedWatchlist}/${snapshot.watchlist.length} watchlist rows exported`
           || info.integrity[2] !== `✓ ${checkCount} self-checks pass`) {
@@ -887,8 +899,8 @@ async function shoot(output, destination) {
       const page = pages.find(page => page.name === name);
       if (page.hash.startsWith("#detail/")) {
         const p = modelBySlug.get(decodeURIComponent(page.hash.slice(8)));
-        const reason = p.reason === "watch" ? `watchlist exception — kept despite ${p.nameRule || p.category}`
-          : `no CoinGecko ID, symbol or ${p.mcap_usd == null ? "" : "positive "}market cap in snapshot`;
+        const reason = p.reason === "watch" ? `watchlist exception for ${p.nameRule || p.category}`
+          : `no CoinGecko ID, symbol or positive cap`;
         if (!info.projectionVisible
           || info.projection !== projection(p)) {
           throw new Error(`${name}: 90-day conditional projection differs or clips.`);
@@ -950,10 +962,10 @@ async function shoot(output, destination) {
       if (["1-board.jpg", "calibration"].includes(name) && (
         !Object.entries(scheme).every(([key, label]) => {
           const { miss, flat } = headline[key];
-          const outcome = miss !== null && miss >= flat ? "Flat ratio ties or wins." : "";
+          const outcome = miss !== null && miss >= flat ? "Flat ratio matches or wins." : "";
           return info.heldOut?.includes(`${label}${mult(miss)} / ${mult(flat)}${outcome}`);
         })
-        || !info.coverageVisible || info.coverage !== coverage || info.nested !== "Training rows select form and weight"
+        || !info.coverageVisible || info.coverage !== coverage || info.nested !== "Training selects form and weight"
         || info.termHeading !== termHeading
         || info.ageNote !== ageNote
         || JSON.stringify(info.termColumns) !== JSON.stringify(termColumns)
@@ -965,7 +977,7 @@ async function shoot(output, destination) {
           throw new Error(`The full board did not render with 14 complete rows in view (${info.completeRows}; row 14 ends at ${info.fourteenthRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
         }
         if (!info.termsVisible) throw new Error("The four paired term results must fit inside the validation card.");
-        if (info.screenNote !== "First match: cap > 0 → traded, ID/symbol → recorded, unwatchlisted product/exchange → set aside, else ranked."
+        if (info.screenNote !== "Order: cap, ID/symbol, off-list product/exchange, ranked."
           || info.chainNote !== "Cheapest priced chain.") {
           throw new Error("The token-screen order or chain-route note differs from the board rules.");
         }
@@ -975,7 +987,7 @@ async function shoot(output, destination) {
         if (info.loadMs >= 3000) console.log(`DOM ready in ${Math.round(info.loadMs)} ms, above the 3000 ms target.`);
       }
       if (["1-board.jpg", "3-filtered.jpg"].includes(name)) {
-        if (!info.oddsVisible || !info.oddsCard?.startsWith("Token-status odds")
+        if (!info.oddsVisible || !info.oddsCard?.startsWith("Token odds")
           || !info.oddsCard.includes("Λ(a) = (a/λ)^k · e^(β·x)")
           || !info.oddsCard.includes(aucBasis) || !info.oddsCard.includes(oddsCounts)
           || JSON.stringify(info.oddsRows) !== JSON.stringify(oddsRows)) {
@@ -1005,7 +1017,7 @@ async function shoot(output, destination) {
         if (!info.farmsVisible || info.farmHeading !== `Top plans by net ${scopedCounts} in this view`
           || info.coverCounts !== actionCounts || info.coverHeading !== `First actions · all ${board.length}`
           || info.farmLinks.length !== best.length || new Set(info.farmLinks).size !== best.length
-          || info.farmRanks.join() !== best.map(({ rank }) => `value #${rank}`).join()
+          || info.farmRanks.join() !== best.map(({ rank }) => `Rank #${rank}`).join()
           || info.farmActions.join() !== best.map(({ plan }) => displayUnits(api.firstAction(plan))).join()
           || info.farmLinks.some((href, i) => href.split("?")[0] !== `#detail/${encodeURIComponent(best[i].slug)}`)
           || info.farmNets.join() !== best.map(({ plan }) => `${signedMoney(plan.net)} net`).join()
@@ -1064,7 +1076,7 @@ async function shoot(output, destination) {
           const flips = extremes.flatMap(({ verdict }, i) => verdict === plan.verdict ? [] :
             [`flips to ${actionNames[verdict]} at ${i ? "high" : "low"} end`]);
           const expected = `Expected net ${extremes.map(plan => signedMoney(plan.net)).join(" / ")} · `
-            + (flips.join(" · ") || `same action at both ${rangeLabel} ends`);
+            + (flips.join(" · ") || `same action at ${rangeLabel} ends`);
           if (info.edgePlans !== expected) throw new Error(`${name}: the valuation range verdict differs from the plan.`);
         }
         const stresses = plan.capital ? Object.values(plan.stress).map(({ verdict, net }, i) =>
@@ -1152,7 +1164,7 @@ async function shoot(output, destination) {
         || JSON.stringify(info.steps) !== JSON.stringify(detailSteps("upshift", upshift.plan))
         || !info.planVisible || !info.quoteVisible || !info.quotePass || !info.peersVisible
         || !info.steps[1].startsWith(`Enter only if ${upshift.plan.trigger.rule}.`)
-        || !info.steps[3].includes("put in $80 USDC and withdraw it")
+        || !info.steps[3].includes("deposit and withdraw $80 USDC")
         || !info.steps[4].startsWith("If entry trigger is met and rehearsal passes")
         || !info.steps.at(-1).includes(`assume sale at ~${money(Math.round(upshift.launchCap)).replace(/\.\d{2}$/, "")} implied circulating cap`)
         || !info.payVisible || !info.pay?.includes(`What would make it pay · ${chain.name} ·`))) {

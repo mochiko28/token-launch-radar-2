@@ -59,7 +59,8 @@ function compactDashboard(dir: string) {
   for (const file of ["app.js", "model.js"]) write(file, source => source
     .replace(/^\t*\/\/[^\n]*\n/gm, "")
     .replace(/(?<=>)\n(?=<)/g, "")
-    .replace(/(?<=[({[,]|=>)\n\t+|\n\t*(?=[\]})])/g, "")
+    .replace(/(?<=[({[;]|=>)\n\t+|\n\t*(?=[\]})])/g, "")
+    .replace(/(?<=,)\n\t+/g, "")
     .replace(/(?<=[?:])\n\t+|\n\t+(?=&&|\|\||\.(?:map|sort|filter)\()/g, "")
     .replace(/^\t+|\n(?=\n)/gm, "").trimEnd());
   write("style.css", source => source.replace(/(?<=[{};])\n\t*(?=\S)|\n(?=})/g, "").trimEnd());
