@@ -21,7 +21,7 @@ const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel
 	{rows:ranked,recs:all,counts,verdicts,value:{headline:report,candidates:fits,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation,comparisons},assumptions:{timing,notes},board:{rows:board}}=model,
 	hashOk=digest(board)===hash&&same(manifest,exportManifest(board)),
 	{total,ranked:rankCount,traded,recorded,setAside,byReason,watchCovered:covered,watchTotal:watchN}=counts,
-	oddsMetric=(k,m="auc")=>validation[k][m]?.toFixed(3)??dash,
+	oddsMetric=(k,m)=>validation[k][m]?.toFixed(3)??dash,
 	aucBasis="Held-out status",
 	oddsTitle=h=>`${h} d scenario odds`,
 	families=coverage[wide].family,
@@ -83,7 +83,7 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	calLink=st=>anchor("calibration",st,"Calibration →"," class=evidence"),
 	days=({ageDays:n})=>n==null?dash:integer(n),
 	watch=({trial})=>watchText(trial,short).join("<br>"),
-	watchRow=(fp,{capital,horizon,mins,cost}=fp.cheapestTest)=>`<b title="${actionTerms(fp)}">needs ${aprLabel(fp.trigger.apr)}</b> ${planSmall(`· ${net(fp.trial)} at ${short(fp.trial.capital)} · Test ${short(capital)} · ${horizon} d · ${mins} min · ${usd(cost)} cost`)}`,
+	watchRow=(fp,{capital,horizon,mins,cost}=fp.cheapestTest)=>`<b title="${actionTerms(fp)}">≥ ${aprLabel(fp.trigger.apr)}</b> ${planSmall(`· ${net(fp.trial)} at ${short(fp.trial.capital)} · Test ${short(capital)}, ${horizon} d, ${mins} min, ${usd(cost)} cost`)}`,
 	fundedRow=p=>`${short(p.capital)} <b>${net(p)}</b>${planSmall(`${p.horizon} d · ${esc(p.chain.name)} · ${perHour(p)}`)}`,
 	planRow=p=>p.trial?watchRow(p):fundedRow(p),
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
@@ -91,7 +91,7 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	card=(title,body,kind="kpi")=>`<section class="panel ${kind}"><h2>${title}</h2>${body}</section>`,
 	inset=(title,body,kind="")=>card(title,body,"inset"+kind),
 	tokenGroups="<div id=token-groups></div>",
-	ledger=`${total} in snapshot = ${rankCount} ranked + ${traded+recorded} tokened (${traded} with cap · ${recorded} ID/symbol) + ${setAside} excluded (${byReason.product} products · ${byReason.exchange} exchanges)`
+	ledger=`${total} = ${rankCount} ranked + ${traded+recorded} tokened (${traded} with cap · ${recorded} ID/symbol) + ${setAside} excluded (${byReason.product} products · ${byReason.exchange} exchanges)`
 
 const table=(head,body,attrs="")=>`<table${attrs}><thead><tr>${head}<tbody>${body}</table>`,
 	th=labels=>"<th>"+labels.join("<th>"),td=cells=>"<td>"+cells.join("<td>"),
@@ -124,11 +124,11 @@ ${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchl
 	optName=(k,v,name)=>name??(k==="tvl"?short(v)+"+":k==="verdict"?stages[v]:v)
 function plans(st,rows){
 	const best=rows.filter(p=>p.plan.capital).sort((a,b)=>b.plan.net-a.plan.net).slice(0,5)
-	return inset("Top plans by net "+small(tallyOf(byGrade(plansOf(rows)))+" in this view"),
+	return inset("Top plans by net "+small(tallyOf(byGrade(plansOf(rows)))),
 		html(best,p=>{
 			const f=p.plan
 			return`<div><b class=pos>${net(f)} net</b>${rowLink(p,st)}
-${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${perHour(f)}`,money(f.cost)+" total cost"],planSmall)}</div>`
+${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${perHour(f)}`,`${money(f.cost)} cost · via ${esc(f.chain.name)}`],planSmall)}</div>`
 		})
 		||"<p>No funded plans."," plans")
 }
@@ -138,7 +138,7 @@ ${aside}<div id=results></div></section>`,
 	rankPage=st=>`${intro("Pre-token rankings","30–365 d farms · "+ledger)}
 <div class=integrity role=group aria-label=Checks></div>
 ${kpis(st)}
-<div class=board>${listing(st,`<h2>Protocols</h2><small>Amber bar: range · Tick: estimate · <b class=watch>◆</b> Watchlist · ⚑ issuer flag</small><small id=compare-count role=status></small>`,
+<div class=board>${listing(st,`<h2>Protocols</h2><small>Range · Estimate tick · <b class=watch>◆</b> Watchlist · ⚑ Issuer flag</small><small id=compare-count role=status></small>`,
 	html(filters,([lbl,k,opts,...names])=>select(lbl,k,html(opts,(v,i)=>option(v,optName(k,v,names[i]),v===st[k])))),"<div id=active-filters></div><div id=compare></div>")}<aside id=plans></aside></div>`
 function filtered({scope,family,chain,verdict,flag,tvl,q,sort,dir}){
 	const field=cols[sort][1],read=typeof field==="string"?p=>p[field]:field,sign=dir==="asc"?1:-1

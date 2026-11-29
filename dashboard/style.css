@@ -11,7 +11,8 @@ button,select,input{font:inherit;color:inherit}
 button,select{cursor:pointer}
 :focus-visible{outline:2px solid}
 h1{font:700 clamp(2.4rem,4vw,3.9rem)/1 FreeSerif,serif;letter-spacing:-.035em}
-h2{font-size:1.14rem;line-height:1.25}
+h2{font-size:1.14rem}
+h2,.kpi{line-height:1.25}
 .frame{width:min(1376px,95%);margin:auto}
 body>header{background:var(--ink);color:var(--sheet);border-bottom:2px solid var(--gold)}
 .chip,.panel,dialog,.dialog-top,input,select{background:var(--sheet)}
@@ -38,7 +39,6 @@ small{color:#4f5e66}
 .kpis{grid:auto/232fr 380fr 245fr 205fr;margin-bottom:8px}
 .kpi,.btn,.age{padding:4px 12px}
 .kpi{
-	line-height:1.25;
 	strong{font-size:1.94rem}
 	:is(p,small,#token-groups a){text-wrap:balance}
 	.misses{
@@ -75,14 +75,13 @@ th{text-align:left}
 thead,.ranks td small{font-size:.75rem}
 .ranks{
 	min-width:1020px;font-size:.88rem;line-height:1.15;
-	tbody{
-		vertical-align:top;
-		th{white-space:nowrap;small{display:inline;font-weight:400}}
-	}
+	tbody{vertical-align:top}
+	tbody th small{display:inline;font-weight:400}
 	th,td{padding:1px .25px}
 	tr[data-slug]>*{padding-block:3px}
-	td{white-space:nowrap}
+	td,tbody th{white-space:nowrap}
 	tr>:first-child{text-align:center}
+	tr>:nth-child(n+4):nth-child(-n+5){text-align:right;padding-right:9px}
 	.badge{display:inline-block;min-width:8ch;text-align:center;border:1px solid;font-size:11px}
 	tr:has(.Watch) td:last-child small{display:inline;font-size:.67rem}
 	.category{text-align:right;padding-right:.6em}

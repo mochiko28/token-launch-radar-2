@@ -478,7 +478,6 @@ function readPage() {
     farmLinks: [...document.querySelectorAll(".plans a")].map(a => a.getAttribute("href")),
     farmRanks: railCards.map(([line]) => line.split(" · ")[0]),
     farmActions: railCards.map(([line]) => line.split(" · ").slice(1).join(" · ")),
-    farmRoutes: railCards.flat().filter(line => line.startsWith("Plan route:")),
     farmTimes: railCards.map(([, time]) => time),
     farmCosts: railCards.map(([,, cost]) => cost),
     farmNets: [...document.querySelectorAll(".plans .pos")].map(line => line.textContent),
@@ -882,7 +881,7 @@ async function shoot(output, destination) {
       if (info.jargon.length) throw new Error(`${name}: jargon rendered: ${info.jargon.join(", ")}`);
       if (["1-board.jpg", "3-filtered.jpg"].includes(name)) {
         const { total, ranked, traded, recorded, setAside, byReason } = counts;
-        const ledger = `30–365 d farms · ${total} in snapshot = ${ranked} ranked + ${traded + recorded} tokened (${traded} with cap · ${recorded} ID/symbol) + ${setAside} excluded (${byReason.product} products · ${byReason.exchange} exchanges)`;
+        const ledger = `30–365 d farms · ${total} = ${ranked} ranked + ${traded + recorded} tokened (${traded} with cap · ${recorded} ID/symbol) + ${setAside} excluded (${byReason.product} products · ${byReason.exchange} exchanges)`;
         if (info.ledger !== ledger || !info.ledgerSingleLine) {
           throw new Error(`${name}: snapshot ledger differs or wraps (${info.ledger}).`);
         }
@@ -892,7 +891,7 @@ async function shoot(output, destination) {
           || info.integrity[2] !== `✓ ${checkCount} self-checks pass`) {
           throw new Error(`${name}: integrity strip failed: ${info.integrity.join(" · ")}`);
         }
-        if (!info.gridKeyVisible || info.gridKey !== "Amber bar: range · Tick: estimate · ◆ Watchlist · ⚑ issuer flag") {
+        if (!info.gridKeyVisible || info.gridKey !== "Range · Estimate tick · ◆ Watchlist · ⚑ Issuer flag") {
           throw new Error(`${name}: the grid key is missing or out of view.`);
         }
       }
@@ -952,7 +951,7 @@ async function shoot(output, destination) {
           : `${first} · expected net ${net}`;
         const terms = plan.trial ? (() => {
           const { capital, horizon, mins, cost } = cheapestTest(plan);
-          return `needs ${watchMinimum(plan)} · ${signedMoney(plan.trial.net)} at ${compact(plan.trial.capital)} · Test ${compact(capital)} · ${horizon} d · ${mins} min · ${money(cost)} cost`;
+          return `≥ ${watchMinimum(plan)} · ${signedMoney(plan.trial.net)} at ${compact(plan.trial.capital)} · Test ${compact(capital)}, ${horizon} d, ${mins} min, ${money(cost)} cost`;
         })() : `${compact(plan.capital)} ${net}\n${plan.horizon} d · ${plan.chain.name} · ${hourlyNet(plan)}`;
         const previous = info.rows[i - 1];
         const order = previous && netOrder * (displayedNet(info.rows[i]) - displayedNet(previous));
@@ -1042,7 +1041,7 @@ async function shoot(output, destination) {
           [key, visibleRows.filter(({ plan }) => plan.verdict === key).length])));
         const best = visibleRows.filter(row => row.plan.capital)
           .sort((a, b) => b.plan.net - a.plan.net).slice(0, 5);
-        if ((!page.viewWidth && !info.farmsVisible) || info.farmHeading !== `Top plans by net ${scopedCounts} in this view`
+        if ((!page.viewWidth && !info.farmsVisible) || info.farmHeading !== `Top plans by net ${scopedCounts}`
           || info.coverCounts !== actionCounts || info.coverHeading !== `First actions · all ${board.length}`
           || info.farmLinks.length !== best.length || new Set(info.farmLinks).size !== best.length
           || info.farmRanks.join() !== best.map(({ rank }) => `Rank #${rank}`).join()
@@ -1050,8 +1049,7 @@ async function shoot(output, destination) {
           || info.farmLinks.some((href, i) => href.split("?")[0] !== `#detail/${encodeURIComponent(best[i].slug)}`)
           || info.farmNets.join() !== best.map(({ plan }) => `${signedMoney(plan.net)} net`).join()
           || info.farmTimes.join() !== best.map(({ plan }) => displayUnits(`${plan.mins} min hands-on · ${hourlyNet(plan)}`)).join()
-          || info.farmCosts.join() !== best.map(({ plan }) => `${money(plan.cost)} total cost`).join()
-          || info.farmRoutes.length
+          || info.farmCosts.join() !== best.map(({ plan }) => displayUnits(`${money(plan.cost)} cost · via ${plan.chain.name}`)).join()
           || (!best.length && !info.farms.includes("No funded plans."))) {
           throw new Error(`${name}: the break-even panel differs from the visible rows. ${JSON.stringify({
             visible: info.farmsVisible, bounds: info.farmBounds, links: info.farmLinks, expected: best.map(row => row.slug),
