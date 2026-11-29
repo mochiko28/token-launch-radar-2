@@ -200,27 +200,40 @@ function replayChecks(model) {
       }
       for (const [split, folds] of Object.entries(splits)) {
         const selected = replay(folds, odds.fit.dropped, false, odds.fit.exponential);
-        require(eq(odds.validation[split], { ...selected, tvl: replay(folds, [], true).auc }), `${split}: odds metrics differ`);
+        const { miss, ...validation } = odds.validation[split];
+        require(eq(validation, { ...selected, tvl: replay(folds, [], true).auc }), `${split}: odds metrics differ`);
       }
-      const dropped = [];
-      let exponential = false;
-      for (const [term, { with: included, without, decision }] of Object.entries(odds.comparisons)) {
-        const failed = [];
-        for (const [split, label] of [["walk", "date"], ["family", "family"]]) {
-          const folds = splits[split], a = replay(folds, dropped, false, exponential);
-          const b = replay(folds, term === "age" ? dropped : [...dropped, term], false, exponential || term === "age");
-          require(eq(a, included[split]) && eq(b, without[split]), `${term}: ${label} ablation metrics differ`);
-          require(eq(odds.before[split], replay(folds))
-            && eq(odds.weibullNoGrowth[split], replay(folds, ["growth"])), "Original Weibull metrics differ");
-          if (!(a.auc != null && b.auc != null && a.auc > b.auc
-            || a.brier != null && b.brier != null && a.brier < b.brier)) failed.push(label);
+      let dropped = [], exponential = false, includedHeadline;
+      const lower = (a, b) => a != null && b != null && a < b;
+      for (const [term, label] of Object.entries(api.oddsTerms)) {
+        const { with: included, without, decision } = odds.comparisons[term];
+        const omitted = term === "age" ? dropped : [...dropped, term];
+        const constant = exponential || term === "age";
+        includedHeadline ??= api.testValue(model.calibration, recs, dropped, exponential).headline;
+        const omittedHeadline = api.testValue(model.calibration, recs, omitted, constant).headline;
+        const oddsPasses = [], missPasses = [];
+        for (const split of ["walk", "family"]) {
+          const a = replay(splits[split], dropped, false, exponential);
+          const b = replay(splits[split], omitted, false, constant);
+          const withMiss = includedHeadline[split].miss, withoutMiss = omittedHeadline[split].miss;
+          require(eq(included[split], { ...a, miss: withMiss }) && eq(without[split], { ...b, miss: withoutMiss }),
+            `${label}: ${split} ablation metrics differ`);
+          oddsPasses.push(lower(b.auc, a.auc) || lower(a.brier, b.brier));
+          missPasses.push(lower(withMiss, withoutMiss));
         }
-        require(decision === (failed.length ? `dropped · fails ${failed.join("+")}` : "kept · passes date+family"),
-          `${term}: decision differs`);
-        if (failed.length && term === "age") exponential = true;
-        if (failed.length && term !== "age") dropped.push(term);
+        const reasons = [];
+        if (oddsPasses.every(Boolean)) reasons.push("passes odds date+family");
+        if (missPasses.every(Boolean)) reasons.push("lowers value miss date+family");
+        require(decision === (reasons.length ? `kept · ${reasons.join(" · ")}` : "dropped"),
+          `${label}: decision differs`);
+        if (!reasons.length) {
+          dropped = omitted;
+          exponential = constant;
+          includedHeadline = omittedHeadline;
+        }
       }
-      require(eq(odds.fit.dropped, dropped) && odds.fit.exponential === exponential, "Shipped odds terms differ");
+      require(eq(odds.fit.dropped, dropped) && odds.fit.exponential === exponential
+        && eq(headline, includedHeadline), "Shipped terms or value headline differ");
     }),
     checked("shipped_band_replay", () => {
       for (const fold of outer) {
@@ -313,10 +326,13 @@ function report(output, input) {
     const outcome = miss !== null && miss >= flat ? " · Flat ratio ties or wins." : "";
     console.log(`${label} median miss ${show(miss)} vs ${show(flat)} flat (n=${n} across ${tests[key].length} folds)${outcome}`);
   }
-  const metrics = ({ auc, brier }) => [auc, brier].map(n => n?.toFixed(5) ?? "—").join(" / ");
+  const metrics = (included, without) => ["auc", "brier", "miss"].map(metric =>
+    [included, without].map(result => metric === "miss" ? show(result.miss) : result[metric]?.toFixed(5) ?? "—")
+      .join(" → ")).join(" · ");
+  console.log("Term ablations · AUC / Brier / median miss · with → without");
   console.table(Object.entries(model.odds.comparisons).map(([term, { with: included, without, decision }]) => ({
-    term: api.oddsTerms[term], date: `${metrics(included.walk)} → ${metrics(without.walk)}`,
-    family: `${metrics(included.family)} → ${metrics(without.family)}`, decision
+    term: api.oddsTerms[term], date: metrics(included.walk, without.walk),
+    family: metrics(included.family, without.family), decision
   })));
   for (const band of [80, 50]) {
     const coverage = ranges.coverage[band];

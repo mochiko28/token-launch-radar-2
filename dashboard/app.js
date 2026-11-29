@@ -16,7 +16,7 @@ const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel
 	money=n=>n==null?"unreachable":signed(usd(n)),short=compactUsd,
 	net=p=>netUsd(p.net),dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
 	perHour=p=>netUsd(p.net/p.mins*60)+"/h",
-	chg=n=>delta(n,"%",2),
+	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%",
 	esc=value=>String(value??"").replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`),
 	{rows:ranked,recs:all,counts,verdicts,value:{headline:report,candidates:fits,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation,comparisons},assumptions:{timing,notes},board:{rows:board}}=model,
 	hashOk=digest(board)===hash&&same(manifest,exportManifest(board)),
@@ -37,10 +37,10 @@ const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel
 	},
 	choices=items=>["",...unique(items).sort()],
 	scenarios=["2× cost","Reward share halved"],
-	rowFailure="Row check failed",oddsLabel="Token-likeness",netTitle="Expected net",empty="<p class=inset>No matches.",
+	rowFailure="Row check failed",netTitle="Expected net",empty="<p class=inset>No matches.",
 	cols={
 	rank:["Rank","rank","asc"],name:["Protocol","name","asc"],
-	value:["Implied value","score"],odds:[oddsLabel,"tokenOdds"],tvl:["TVL","tvl_usd"],
+	value:["Implied value","score"],odds:["Token-likeness","tokenOdds"],tvl:["TVL","tvl_usd"],
 	growth:["7d TVL","change_7d"],days:["Tokenless d","ageDays"],
 	verdict:["Action",p=>grades.indexOf(p.plan.verdict),"asc"],
 	net:[netTitle,({plan:p})=>+usd(priced(p).net).replace(/[$,]/g,"")]
@@ -93,7 +93,7 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	tokenGroups="<div id=token-groups></div>",
 	ledger=`${total} in snapshot = ${rankCount} ranked + ${traded+recorded} tokened (${traded} with cap · ${recorded} ID/symbol) + ${setAside} excluded (${byReason.product} products · ${byReason.exchange} exchanges)`
 
-const table=(head,body,attrs)=>`<table${attrs}><thead><tr>${head}<tbody>${body}</table>`,
+const table=(head,body,attrs="")=>`<table${attrs}><thead><tr>${head}<tbody>${body}</table>`,
 	th=labels=>"<th>"+labels.join("<th>"),td=cells=>"<td>"+cells.join("<td>"),
 	factRow=([label,...cells])=>`<tr><th scope=row>${label}${td(cells)}`,
 	misses=`<p>Training selects form and weight
@@ -102,13 +102,13 @@ const table=(head,body,attrs)=>`<table${attrs}><thead><tr>${head}<tbody>${body}<
 		return`<div><span>${lbl}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!==null&&miss>=flat?small("Flat ratio matches or wins."):""}</div>`
 	})}</div>`,
 	coverageLine="<p>"+rangeCoverage,
-	delta=(n,unit="×",digits=3)=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(digits))+unit,
-	termTable=`<b>AUC / Brier · with → without</b>
+	termTable=`<b>AUC / Brier / median miss · with → without</b>
 ${table(th(["Term","Date","Family","Decision"]),html(keys(oddsTerms),term=>{
-		const {with:included,without,decision}=comparisons[term],
-			metrics=({auc,brier})=>[auc,brier].map(n=>n?.toFixed(5)??dash).join(" / ")
-		return factRow([oddsTerms[term],...modes.map(k=>metrics(included[k])+" → "+metrics(without[k])),decision])
-	}),"")}`,
+		const {with:included,without,decision}=comparisons[term]
+		return factRow([oddsTerms[term],...modes.map(k=>["auc","brier","miss"].map(m=>
+			[included,without].map(s=>m==="miss"?mult(s[k][m]):s[k][m]?.toFixed(5)??dash).join(" → ")
+		).join(" · ")),decision])
+	}))}`,
 	laneLinks=(st,sep)=>html(pairs(lanes),([k,[lbl]])=>
 	anchor("tokens",st,`<b>${counts[k]}</b> ${lbl}`,st.slug===k?" aria-current=page":"",k),sep),
 	matches=(p,q)=>`${p.name} ${p.slug}`.toLowerCase().includes(q.trim().toLowerCase())
@@ -341,8 +341,7 @@ function calibration(){
 ${inset(missTitle,misses+coverageLine)}
 ${inset("Outer-fold scores",scores)}
 ${inset("Odds terms",termTable," term-tests")}
-${inset("Held-out range coverage",bandTable)}
-${inset(oddsLabel,`<p>${aucBasis}. Walk-forward AUC ${oddsMetric("walk")}. ${timing}`)}`
+${inset("Held-out range coverage",bandTable)}`
 }
 function drawTokens(st){
 	const {slug,q}=st,lane=hasOwn(lanes,slug),rows=all.filter(p=>(!lane||p.status===slug)&&matches(p,q)),

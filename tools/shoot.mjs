@@ -198,7 +198,7 @@ function encodeJpeg(png, work, candidates = []) {
   throw new Error(`No JPEG met the byte budget. ${candidates.join(", ")}`);
 }
 
-const filteredComparison = "compare=doppler-finance&compare=ipor-fusion";
+const filteredComparison = "compare=re7-labs&compare=yuzu-money";
 const filteredHash = `#board?chain=Ethereum&verdict=MARGINAL&${filteredComparison}`;
 const shots = [
   { name: "1-board.jpg", hash: "#board", viewHeight: boardHeight },
@@ -232,7 +232,6 @@ function readPage() {
   const stress = section("Same ticket · defaults");
   const candidates = section("Outer-fold scores");
   const bands = section("Held-out range coverage");
-  const likeness = section("Token-likeness");
   const boardNet = cell => cell.closest("tr").querySelector(".Watch")
     ? read("small", cell).split(" at ")[0].slice(2) : read("b", cell);
   const picked = () => [...document.querySelectorAll("#compare input")];
@@ -493,7 +492,7 @@ function readPage() {
     sources: [...document.querySelectorAll(".sources p")].map(node => node.textContent.trim()),
     sourcesVisible: visible(".sources"),
     peersVisible: visible(peers), peersBounds: peers?.getBoundingClientRect().toJSON(),
-    heldOut: read(".misses"), likeness: read("p", likeness),
+    heldOut: read(".misses"),
     termHeading: read(".term-tests b"),
     screenNote: read(".kpi #token-groups + small"),
     chainNote: read(".filters > small"),
@@ -762,14 +761,12 @@ async function shoot(output, destination) {
   const needed = (value, q) => value == null || value > 1 ? `unreachable at ${chance(q)}` : `needs ${chance(value)} vs ${chance(q)}`;
   const gasLine = `${tx} tx × ${money(chain.gas)} on ${chain.name} = ${money(gas)}`;
   const oddsMetric = (key, metric) => odds.validation[key][metric]?.toFixed(3) ?? "—";
-  const auc = key => oddsMetric(key, "auc");
   const oddsLabels = { loo: "Leave-one-out", walk: "Date", family: "Family" };
   const oddsRows = [["Split", "AUC", "TVL AUC", "Brier"],
     ...Object.entries(oddsLabels).map(([key, label]) =>
       [label, ...["auc", "tvl", "brier"].map(metric => oddsMetric(key, metric))])];
   const oddsCounts = `Holdout n ${Object.keys(oddsLabels).map(key => odds.validation[key].n).join(" / ")}`;
   const aucBasis = "Held-out status";
-  const likenessTest = `${aucBasis}. Walk-forward AUC ${auc("walk")}.`;
   const oddsTitle = horizon => `${horizon} d scenario odds`;
   const mult = miss => miss == null ? "—" : `${miss.toFixed(3)}×`;
   const { headline, ranges, candidates } = value;
@@ -848,12 +845,14 @@ async function shoot(output, destination) {
   const candidateRows = Object.entries(api.forms).map(([key, label]) => [
     label, ...comparisons.map(test => mult(candidates[key][test]))
   ]);
-  const termHeading = "AUC / Brier · with → without";
+  const termHeading = "AUC / Brier / median miss · with → without";
   const termColumns = ["Term", "Date", "Family", "Decision"];
   const termRows = Object.entries(api.oddsTerms).map(([term, label]) => {
     const { with: included, without, decision } = odds.comparisons[term];
-    const metrics = result => [result.auc, result.brier].map(n => n?.toFixed(5) ?? "—").join(" / ");
-    return [label, ...["walk", "family"].map(k => `${metrics(included[k])} → ${metrics(without[k])}`), decision];
+    const metrics = split => ["auc", "brier", "miss"].map(metric =>
+      [included[split], without[split]].map(result => metric === "miss" ? mult(result.miss) : result[metric]?.toFixed(5) ?? "—")
+        .join(" → ")).join(" · ");
+    return [label, metrics("walk"), metrics("family"), decision];
   });
   const work = mkdtempSync("/work/.tmp/rw-firefox-");
   try {
@@ -1173,7 +1172,6 @@ async function shoot(output, destination) {
         console.log(`${protocol} · ${info.checks}\n${info.summary}\n${plan.trigger ? info.steps[1] : `${info.steps[0]} · ${info.venue}`}\n${info.decision.join("\n")}`);
       }
       if (name === "calibration") {
-        if (!info.likeness?.includes(likenessTest)) throw new Error("Missing token-screen ranking accuracy.");
         if (JSON.stringify(info.candidateRows) !== JSON.stringify(candidateRows)
           || info.candidateHeading !== "Outer-fold scores") {
           throw new Error("Reference candidate rows differ from the outer tests.");
