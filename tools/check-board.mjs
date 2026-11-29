@@ -203,7 +203,8 @@ function replayChecks(model) {
       for (const [split, folds] of Object.entries(splits)) {
         const selected = replay(folds, odds.fit.dropped, false, odds.fit.exponential);
         const { miss, ...validation } = odds.validation[split];
-        require(eq(validation, { ...selected, tvl: replay(folds, [], true).auc }), `${split}: odds metrics differ`);
+        const { auc: tvl, brier: tvlBrier } = replay(folds, [], true);
+        require(eq(validation, { ...selected, tvl, tvlBrier }), `${split}: odds metrics differ`);
       }
       let dropped = [], exponential = false, includedHeadline;
       const lower = (a, b) => a != null && b != null && a < b;

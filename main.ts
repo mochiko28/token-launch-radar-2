@@ -2,6 +2,7 @@ import { cpSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:f
 import { join } from "node:path";
 import { buildDossier } from "./vendor/makefun-board.ts";
 import chainData from "./chain-quotes.js";
+import farmRoutes from "./farm-routes.js";
 import modelApi from "./dashboard/model.js";
 import { assetChecks, boardChecks } from "./tools/check-board.mjs";
 
@@ -44,7 +45,7 @@ function run() {
   if (dossier.byteLength > 1.5 * 1024 * 1024) throw new Error("Dossier exceeds the gate's 1.5 MiB limit.");
   const dossierText = JSON.parse(new TextDecoder().decode(dossier)).text;
   if (/^\[Cut at 65536 bytes:/m.test(dossierText)) throw new Error("Dashboard source exceeds the dossier text budget.");
-  const data = JSON.stringify({ snapshot, boardDigest, manifest, boardBytes, chainData });
+  const data = JSON.stringify({ snapshot, boardDigest, manifest, boardBytes, chainData, farmRoutes });
   writeFileSync(join(output, "board.json"), boardText);
   writeFileSync(join(output, "data.js"), `globalThis.LaunchRadarData = ${data};\n`);
   writeFileSync(join(output, "dossier.json"), dossier);
@@ -56,9 +57,9 @@ function compactDashboard(dir: string) {
     const path = join(dir, file);
     writeFileSync(path, format(readFileSync(path, "utf8")));
   };
-  // The browser receives chain data from data.js, so it needs no Node module wiring.
+  // The browser receives static tables from data.js, so it needs no Node module wiring.
   write("model.js", source => source
-    .replace('typeof module==="object"?require("../chain-quotes.js"):', "")
+    .replace(/typeof module==="object"\?require\("\.\.\/(?:chain-quotes|farm-routes)\.js"\):/g, "")
     .replace(/^if\(typeof module==="object"\) module\.exports=[\s\S]*$/m, ""));
   // Keep statement boundaries and the unindented template data intact.
   for (const file of ["app.js", "model.js"]) write(file, source => source

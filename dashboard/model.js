@@ -5,6 +5,7 @@ const {entries:pairs,fromEntries:object,groupBy,hasOwn,keys,values:vals}=Object,
 	return[k,xs.map((v,i)=>i<n?+(v||defaults[i]):v)]
 })),
 	chainData=typeof module==="object"?require("../chain-quotes.js"):LaunchRadarData.chainData,
+	farmRoutes=typeof module==="object"?require("../farm-routes.js"):LaunchRadarData.farmRoutes,
 	chainQuotes=parse(3,chainData,[NaN,1.5,12]),
 	fallback=[1.5,5,30],
 	rules={
@@ -20,34 +21,7 @@ const {entries:pairs,fromEntries:object,groupBy,hasOwn,keys,values:vals}=Object,
 	}
 const {hourlyUsd,refTvl,haircut,year,claimTx,riskFreeRate,depositorShare,farmRatio,tickets,tvlShare,exitTvlShare,weeklyMins,testUsd}=rules,
 	baseYield=.03,baseYieldFor=family=>["Vault","Lending","Staking","RWA"].includes(family)?baseYield:0,
-	methods=parse(3,`
-Lending|3|4|9|supply|to deepest stablecoin market. If borrowing, <30% LTV|utilization, LTV|Lending|Uncollateralized Lending|Collateral Markets|Collateral Management
-Vault|3|12|12|deposit|in liquid vault. Hold shares|share price, exits|Yield|Farm|Indexes|Options Vault|CeDeFi
-LP|4|30|14|pair|in deepest pool. Stay in range|depth, range|Dexs
-Perps|4|25|14|post|as margin. 1 unlevered min-size round trip/wk if needed|fills, margin|Derivatives|Synthetics|Options|Interest Rate Derivatives
-Staking|3|12|11|stake|in pool. Hold receipt|slashing, unbonding|Liquid Staking|Staking Pool|Token Locker|Governance Incentives
-RWA|3|25|16|subscribe with|in KYC fund with open redemptions|NAV, redemption dates|RWA
-Stablecoin|4|18|13|supply|to deepest reserve|peg, liquidity|Algo-Stables|Dual-Token Stablecoin|Stablecoin Issuer|Reserve Currency
-Network|3|15|13|deposit|and verify settlement|return liquidity|Chain|Payments|Decentralized BTC|Anchor BTC|Cross Chain Bridge
-Insurance|3|25|14|supply|to underwriting pool|claims, exit queue|Insurance
-Other|3|20|13|deposit|in the rewards product|eligible balance`),
-	plays=parse(0,`
-CDP|post|as collateral. Mint <30% LTV|peg, LTV|Stablecoin
-CDP Manager|post|in managed vault. Mint <30% LTV|debt ceiling, LTV|Stablecoin
-Prediction Market|post|as collateral. 2 min-size trades if needed|fills, resolution|Perps
-Liquid Restaking|restake|and hold receipt|slashing, redemptions|Staking
-Restaking|restake|with operator. Hold receipt|delegation, unbonding|Staking
-Liquidity Manager|pair|in managed range vault. Hold LP shares|range, rebalances|LP
-Yield Aggregator|deposit|in auto-compound vault. Hold shares|harvests, share price|Vault
-Risk Curators|supply|to liquid curator vault. Hold shares|caps, idle liquidity|Vault
-Onchain Capital Allocator|deposit|in allocator vault. Hold shares|allocations, idle liquidity|Vault
-Basis Trading|deposit|in hedged vault. Hold shares|funding, hedge drift|Vault
-Leveraged Farming|deposit|in farm at 1× if supported|debt, liquidation buffer|Vault
-Stablecoin Wrapper|wrap|and hold receipt|peg, unwrap liquidity|Stablecoin
-Bridge|bridge|via eligible lane. Verify receipt|return liquidity
-OTC Marketplace|fund with|for eligible min-size order|settlement
-Crypto Card Issuer|load|if card top-ups qualify|redemption
-Privacy|deposit|in eligible privacy pool|withdrawal access`),
+	methods=parse(3,farmRoutes.methods),plays=parse(0,farmRoutes.plays),
 	{abs,ceil,exp,expm1,floor,log,log1p,max,min,round,sqrt}=Math
 const dict=(ks,read)=>object(ks.map(k=>[k,read(k)])),unique=items=>[...new Set(items)],
 	same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),
@@ -332,9 +306,10 @@ function series(fit,p,h){
 	return{age,end,points:days.map(d=>[d,launch(fit,p,h,d)])}
 }
 const refM=refTvl/1e6,scoreEq=([base,tvl,slope,...xs])=>score(xs.reduce((v,[,n])=>v*n,base*1e6*(tvl/refM)**slope),1)
+const capBase=fit=>exp(fit.coefs[0])
 function equationFor(fit,p){
-	const [offset,slope]=fit.coefs
-	return [exp(offset)/1e6,p.tvl_usd/1e6,slope,
+	const [,slope]=fit.coefs
+	return [capBase(fit)/1e6,p.tvl_usd/1e6,slope,
 		["growth",exp((p.size-p.rawSize)*slope)],
 		fit.age?["age",exp(dot(capX(fit,p).slice(2),fit.coefs.slice(2)))]:["odds factor",p.valueAge]]
 }
@@ -372,7 +347,10 @@ function testOdds(pts,all){
 		if(!passed.length) current=trial
 	}
 	const {dropped,exponential,value,metrics}=current,
-		validation=dict(keys(splits),k=>({...metrics[k]??aucTest(splits[k],dropped,exponential),tvl:aucTest(splits[k],[],false,true).auc}))
+		validation=dict(keys(splits),k=>{
+			const {auc:tvl,brier:tvlBrier}=aucTest(splits[k],[],false,true)
+			return{...metrics[k]??aucTest(splits[k],dropped,exponential),tvl,tvlBrier}
+		})
 	return{value,fit:fitOdds(screen,dropped,false,exponential),validation,comparisons}
 }
 function peersOf({rawSize,category,family},pts){

@@ -545,8 +545,9 @@ function readPage() {
     assumptionTables: [...document.querySelectorAll("#assumptions table")].map(table => table.textContent),
     coverCounts: read(".kpi:last-child b"),
     coverHeading: read(".kpi:last-child h2"),
+    coverStress: document.querySelector(".kpi:last-child p")?.innerText.split("\n").slice(1),
     expectedNetSort: document.querySelector("#sort-net")?.parentElement.ariaSort,
-    gridKey: read(".board .bar h2 + small"), gridKeyVisible: visible(".board .bar h2 + small"),
+    gridKey: document.querySelector(".board .bar h2 + small")?.innerText, gridKeyVisible: visible(".board .bar h2 + small"),
     stressRows: [...stress?.querySelectorAll("tbody tr") ?? []].map(tr =>
       [...tr.cells].map(cell => cell.textContent.trim())),
     rowCheck: chips[0]?.textContent,
@@ -754,6 +755,7 @@ async function shoot(output, destination) {
     const rounded = Number(value.toFixed(2));
     return (rounded > 0 ? "+" : "") + displaySigns(money(rounded));
   };
+  const yearlyNet = p => displaySigns((p.net * api.rules.year * 100 / (p.capital * p.horizon)).toFixed(2)) + "%/yr";
   const hourlyNet = p => `${signedMoney(p.net / p.mins * 60)}/h`;
   const totalTime = p => `${p.mins} min hands-on (${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking)`;
   const totalCost = p => `${money(p.cost)} total (gas ${money(p.gas)} + funding ${money(p.funding)} + slippage ${money(p.slip)} + time ${money(p.labor)} + capital cost ${money(p.carry)})`;
@@ -783,12 +785,16 @@ async function shoot(output, destination) {
   const gasLine = `${tx} tx × ${money(chain.gas)} on ${chain.name} = ${money(gas)}`;
   const oddsMetric = (key, metric) => odds.validation[key][metric]?.toFixed(3) ?? "—";
   const oddsLabels = { loo: "Leave-one-out", walk: "Date", family: "Family" };
-  const oddsRows = [["Split", "AUC", "TVL AUC (Δ)", "Brier"],
+  const dateOdds = odds.validation.walk;
+  const dateBrierWin = Number.isFinite(dateOdds.brier) && Number.isFinite(dateOdds.tvlBrier) && dateOdds.brier < dateOdds.tvlBrier;
+  const oddsRows = [["Split", "AUC", "TVL AUC (Δ)", dateBrierWin ? "Brier / TVL" : "Brier"],
     ...Object.entries(oddsLabels).map(([key, label]) => {
       const baseline = oddsMetric(key, "tvl"), delta = oddsMetric(key, "auc") - baseline;
       const difference = Number.isFinite(delta)
         ? displaySigns((delta < 0 ? "" : "+") + delta.toFixed(3)) : "—";
-      return [label, oddsMetric(key, "auc"), `${baseline} (${difference})`, oddsMetric(key, "brier")];
+      const brier = oddsMetric(key, "brier");
+      return [label, oddsMetric(key, "auc"), `${baseline} (${difference})`,
+        key === "walk" && dateBrierWin ? `${brier} / ${oddsMetric(key, "tvlBrier")}` : brier];
     })];
   const oddsCounts = `Holdout n ${Object.keys(oddsLabels).map(key => odds.validation[key].n).join(" / ")}`;
   const aucBasis = "Held-out token odds";
@@ -837,7 +843,7 @@ async function shoot(output, destination) {
     const dot = `${x(age)},${y(q)}`;
     const curve = days.map((day, i) => `${x(day)},${y(probabilities[i])}`).join(" ");
     return graph.visible && graph.height >= 100
-      && graph.title === `${oddsTitle(horizon)} by days without a token`
+      && graph.title === `Next ${horizon} d launch odds by days without a token`
       && graph.caption === projection(row) + assumptions.timing + `Held-out test · Weibull shape ${odds.comparisons.age.decision}`
       && graph.current === `${Math.round(age).toLocaleString("en-US")} d${row.ageDays == null ? " (median)" : ""} · ${chance(q)}`
       && graph.ticks.join() === [top, top / 2, 0].map(p => `${Number((p * 100).toFixed(2))}%`).join()
@@ -918,7 +924,9 @@ async function shoot(output, destination) {
           || info.integrity[2] !== `✓ ${checkCount} self-checks pass`) {
           throw new Error(`${name}: integrity strip failed: ${info.integrity.join(" · ")}`);
         }
-        if (!info.gridKeyVisible || info.gridKey !== "Amber bar: range · Tick: estimate · ◆ Watchlist · ⚑ Issuer flag") {
+        const baseCap = compact(Number(Math.exp(value.fit.coefs[0]).toPrecision(3)));
+        const capLegend = `${baseCap} = fitted cap at ${compact(api.rules.refTvl)} TVL · ${api.forms[value.form]}`;
+        if (!info.gridKeyVisible || info.gridKey !== `Amber bar: range · Tick: estimate · ◆ Watchlist · ⚑ Issuer flag · ${capLegend}`) {
           throw new Error(`${name}: the grid key is missing or out of view.`);
         }
       }
@@ -979,7 +987,7 @@ async function shoot(output, destination) {
         const terms = plan.trial ? (() => {
           const { capital, horizon, mins, cost } = cheapestTest(plan);
           return `needs ${watchMinimum(plan)} · ${signedMoney(plan.trial.net)} at ${compact(plan.trial.capital)} · Test ${compact(capital)}, ${horizon} d, ${mins} min, ${money(cost)} cost`;
-        })() : `${compact(plan.capital)} ${net}\n${plan.horizon} d · ${plan.chain.name} · ${hourlyNet(plan)}`;
+        })() : `${compact(plan.capital)} ${net} · ${yearlyNet(plan)}\n${plan.horizon} d · ${plan.chain.name} · ${hourlyNet(plan)}`;
         const previous = info.rows[i - 1];
         const order = previous && netOrder * (displayedNet(info.rows[i]) - displayedNet(previous));
         return row?.rank !== rank || value !== compact(row.implied_value_usd)
@@ -1049,8 +1057,10 @@ async function shoot(output, destination) {
           throw new Error(`${name}: odds card differs or clips the Brier column.`);
         }
       }
+      const coverStress = [`2× cost: ${model.stress.doubleCost.farm.FARM} stay Farm`,
+        `Reward share halved: ${model.stress.halfShare.farm.FARM} stay Farm`];
       if (["1-board.jpg", "3-filtered.jpg"].includes(name) &&
-        (!info.firstActionsSingleLine || info.kpiHeight > 206)) {
+        (!info.firstActionsSingleLine || info.kpiHeight > 206 || info.coverStress.join() !== coverStress.join())) {
         throw new Error(`${name}: the KPI row is ${info.kpiHeight}px high, first actions fit on one line: ${info.firstActionsSingleLine}.`);
       }
       if (name === "1-board.jpg" && !info.comparePass) throw new Error("Compare limit, route updates, filtering or removal failed.");
@@ -1079,7 +1089,7 @@ async function shoot(output, destination) {
           || info.farmRanks.join() !== best.map(({ rank }) => `Rank #${rank}`).join()
           || info.farmActions.join() !== best.map(({ plan }) => displayUnits(api.firstAction(plan))).join()
           || info.farmLinks.some((href, i) => href.split("?")[0] !== `#detail/${encodeURIComponent(best[i].slug)}`)
-          || info.farmNets.join() !== best.map(({ plan }) => `${signedMoney(plan.net)} net`).join()
+          || info.farmNets.join() !== best.map(({ plan }) => `${signedMoney(plan.net)} net · ${yearlyNet(plan)}`).join()
           || info.farmTimes.join() !== best.map(({ plan }) => displayUnits(`${plan.mins} min hands-on · ${hourlyNet(plan)}`)).join()
           || info.farmCosts.join() !== best.map(({ plan }) => displayUnits(`${money(plan.cost)} cost · via ${plan.chain.name}`)).join()
           || (!best.length && !info.farms.includes("No funded plans."))) {
@@ -1121,7 +1131,7 @@ async function shoot(output, destination) {
         const statusBasis = `${api.forms[value.form]} · ${listingAge}`;
         if (!showsValue(info.equation, score, info.amount, row) || !info.sourcesVisible || !info.equationVisible
           || info.sources[0] !== statusBasis
-          || info.sources[1] !== `Odds factor = 1 − ${value.weight} × (1 − token odds).`
+          || info.sources[1] !== `Odds factor = 1 − ${value.weight} × (1 − ${chance(row.tokenOdds)} token odds now).`
           || ![payoff, "7-day growth", "Calibration →"].every(label => info.sources.some(line => line.includes(label)))) {
           throw new Error(`${name}: value equation or held-out evidence is incomplete.`);
         }

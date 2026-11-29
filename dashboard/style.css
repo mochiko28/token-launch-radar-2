@@ -47,6 +47,7 @@ small{color:#4f5e66}
 	}
 }
 .odds-tests :is(td,th+th){text-align:right}
+.odds-tests td:last-child{white-space:nowrap}
 .term-tests{
 	th,td{padding:1px 4px;vertical-align:top}
 	th{white-space:nowrap}
@@ -60,6 +61,7 @@ small,.sources,#plans,.back,.kpi,.chip,.term-tests{font-size:.8rem}
 .board{grid:auto/1fr 215px}
 .kpis,.detail>div{gap:12px}
 .bar{padding:12px 16px 8px}
+.board .bar{padding-top:6px}
 .filters{grid:auto/1.4fr repeat(6,1fr);padding:0 16px 8px}
 .filters,.quotes{
 	label{font-size:.75rem;font-weight:700}
@@ -111,7 +113,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 	line-height:1.2;
 	.plan-caption{margin:4px 0 8px}
 	div{padding-block:8px}
-	b{float:right}
+	b{display:block}
 }
 .detail{grid:auto/5fr 6fr}
 .age{

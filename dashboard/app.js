@@ -12,16 +12,19 @@ const {snapshot:snap,boardDigest:hash,manifest,boardBytes}=LaunchRadarData,model
 	shown=(n,total)=>$("#shown").textContent=`${n}/${total} shown`,
 	signed=s=>s.replace(/(?<=^|[\s$(,])-(?=\$?\d)/g,"−"),
 	money=n=>n==null?"unreachable":signed(usd(n)),short=compactUsd,
-	net=p=>netUsd(p.net),dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
+	net=p=>netUsd(p.net),yearly=p=>signed(pct(p.net/p.capital/p.horizon*year))+"/yr",dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
 	perHour=p=>netUsd(p.net/p.mins*60)+"/h",
 	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%",
 	esc=value=>String(value??"").replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`),
-	{rows:ranked,recs:all,counts,verdicts,value:{headline:report,candidates:fits,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation,comparisons},assumptions:{timing,notes},board:{rows:board}}=model,
+	{rows:ranked,recs:all,counts,verdicts,stress,value:{headline:report,candidates:fits,fit:capFit,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation,comparisons},assumptions:{timing,notes},board:{rows:board}}=model,
 	hashOk=digest(board)===hash&&same(manifest,exportManifest(board)),
 	checks=[...boardChecks(model.board,snap,boardBytes).map(c=>({...c,pass:c.pass&&hashOk})),...selfChecks(model,snap,hash)],
 	passed=count(checks,c=>c.pass),n=checks.length,allPass=passed===n,selfLine=`${passed}/${n} self-checks pass`,
 	{total,ranked:rankCount,traded,recorded,setAside,byReason,watchCovered:covered,watchTotal:watchN}=counts,
 	oddsMetric=(k,m)=>validation[k][m]?.toFixed(3)??dash,
+	dateOdds=validation.walk,
+	dateBrierWin=finite(dateOdds.brier)&&finite(dateOdds.tvlBrier)&&dateOdds.brier<dateOdds.tvlBrier,
+	dateOddsNote=dateBrierWin?"":finite(dateOdds.auc)&&finite(dateOdds.tvl)&&dateOdds.auc<dateOdds.tvl?"Date: TVL-only ahead on AUC":"Date: no Brier gain over TVL-only",
 	tokenOddsTitle="Token odds",
 	oddsTitle=h=>`${h} d token odds`,
 	oddsBaseline=k=>{
@@ -88,7 +91,7 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	days=({ageDays:n})=>n==null?dash:integer(n),
 	watch=({trial})=>watchText(trial,short).join("<br>"),
 	watchRow=(fp,{capital,horizon,mins,cost}=fp.cheapestTest)=>`<b title="${actionTerms(fp)}">needs ${aprLabel(fp.trigger.apr)}</b> ${planSmall(`· ${net(fp.trial)} at ${short(fp.trial.capital)} · Test ${short(capital)}, ${horizon} d, ${mins} min, ${usd(cost)} cost`)}`,
-	fundedRow=p=>`${short(p.capital)} <b>${net(p)}</b>${planSmall(`${p.horizon} d · ${esc(p.chain.name)} · ${perHour(p)}`)}`,
+	fundedRow=p=>`${short(p.capital)} <b>${net(p)}</b> · ${yearly(p)}${planSmall(`${p.horizon} d · ${esc(p.chain.name)} · ${perHour(p)}`)}`,
 	planRow=p=>p.trial?watchRow(p):fundedRow(p),
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
 	missTitle="Median miss · full model vs flat",
@@ -119,10 +122,10 @@ ${table(th(["Term","Date","Family","Decision"]),html(keys(oddsTerms),term=>{
 const kpis=st=>`<section class=kpis>
 ${card(`Snapshot <strong>${total}</strong>`,tokenGroups+small("Cap → ID/symbol → exclude → rank."))}
 ${card(missTitle,misses+calLink(st)+coverageLine)}
-${card(tokenOddsTitle,table(th(["Split","AUC","TVL AUC (Δ)","Brier"]),
-	html(keys(oddsNames),k=>factRow([oddsNames[k],oddsMetric(k,"auc"),oddsBaseline(k),oddsMetric(k,"brier")])),
-	" class=odds-tests")+`<p>Held-out token odds.<br>${curve.exponential?"Constant hazard":"Weibull baseline"}<br>Holdout n ${vals(validation).map(v=>v.n).join(" / ")}`)}
-${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist floor ${short(snap.floor_usd)}`)}</section>`,
+${card(tokenOddsTitle,table(th(["Split","AUC","TVL AUC (Δ)",dateBrierWin?"Brier / TVL":"Brier"]),
+	html(keys(oddsNames),k=>factRow([oddsNames[k],oddsMetric(k,"auc"),oddsBaseline(k),oddsMetric(k,"brier")+(k==="walk"&&dateBrierWin?" / "+oddsMetric(k,"tvlBrier"):"")])),
+	" class=odds-tests")+`<p>Held-out token odds.<br>${curve.exponential?"Constant hazard":"Weibull baseline"}<br>Holdout n ${vals(validation).map(v=>v.n).join(" / ")}${dateOddsNote?"<br>"+dateOddsNote:""}`)}
+${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist floor ${short(snap.floor_usd)}${html(stressIds,(k,i)=>`<br>${scenarios[i]}: ${stress[k].farm.FARM} stay Farm`)}`)}</section>`,
 	option=(v,lbl,selected)=>`<option value="${esc(v)}"${selected?" selected":""}>${esc(lbl)}`,
 	select=(lbl,k,opts)=>`<label>${lbl}<select name=${k}>${opts}</select></label>`,
 	optName=(k,v,name)=>name??(k==="tvl"?short(v)+"+":k==="verdict"?stages[v]:v)
@@ -134,7 +137,7 @@ function plans(st,rows){
 	return inset("Top plans by net "+small(tallyOf(byGrade(plansOf(rows)))),
 		caption+(html(best,p=>{
 			const f=p.plan
-			return`<div><b class=pos>${net(f)} net</b>${rowLink(p,st)}
+			return`<div>${rowLink(p,st)}<b class=pos>${net(f)} net · ${yearly(f)}</b>
 ${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${perHour(f)}`,`${money(f.cost)} cost · via ${esc(f.chain.name)}`],planSmall)}</div>`
 		})
 		||"<p>No funded plans.")," plans")
@@ -145,7 +148,7 @@ ${aside}<div id=results></div></section>`,
 	rankPage=st=>`${intro("Pre-token rankings","30–365 d farms · "+ledger)}
 <div class=integrity role=group aria-label=Checks></div>
 ${kpis(st)}
-<div class=board>${listing(st,`<h2>Protocols</h2><small>Amber bar: range · Tick: estimate · <b class=watch>◆</b> Watchlist · ⚑ Issuer flag</small><small id=compare-count role=status></small>`,
+<div class=board>${listing(st,`<h2>Protocols</h2><small>Amber bar: range · Tick: estimate · <b class=watch>◆</b> Watchlist · ⚑ Issuer flag · ${short(sig(capBase(capFit)))} = fitted cap at ${short(refTvl)} TVL · ${forms[form]}</small><small id=compare-count role=status></small>`,
 	html(filters,([lbl,k,opts,...names])=>select(lbl,k,html(opts,(v,i)=>option(v,optName(k,v,names[i]),v===st[k])))),"<div id=active-filters></div><div id=compare></div>")}<aside id=plans></aside></div>`
 function filtered({scope,family,chain,verdict,flag,tvl,q,sort,dir}){
 	const field=cols[sort][1],read=typeof field==="string"?p=>p[field]:field,sign=dir==="asc"?1:-1
@@ -283,7 +286,7 @@ function chart(r,p){
 	const {horizon,pStar,q}=priced(p),{age,end,points}=series(curve,r,horizon),
 		top=min(1,ceil(220*max(.005,...points.map(([,p])=>p)))/200),
 		x=d=>(2+296*(d-1)/(end-1)).toFixed(2),y=p=>(92-84*p/top).toFixed(2)
-	return`<h3>${oddsTitle(horizon)} by days without a token</h3>
+	return`<h3>Next ${horizon} d launch odds by days without a token</h3>
 <div><b>${integer(age)} d${r.ageDays==null?" (median)":""} · ${pct(q,1)}</b>
 <span>${breakEven(pStar,top)}</span></div>
 <div class=plot><div class=ticks>${html([top,top/2,0],n=>small(+(n*100).toFixed(2)+"%"))}</div>
@@ -323,7 +326,7 @@ ${small(rangeCoverage)}
 ${small(`${kind}: ${hits}/${n} wide family hits`)}
 ${equation(r)}
 <div class=sources><p>${forms[form]} · ${r.ageDays==null?"Median age":days(r)+" tokenless d"}
-<p>Odds factor = 1 − ${weight} × (1 − token odds).
+<p>Odds factor = 1 − ${weight} × (1 − ${pct(r.tokenOdds,1)} token odds now).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}
 <p>Farm payoff at cap · ${capValue(r)}<br>Farm gate (${esc(r.flags.join(" · "))||"no flags"})
 <p>${calLink(st)}</div>`," valuation")}
