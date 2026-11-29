@@ -15,7 +15,7 @@ h2{font-size:1.14rem;line-height:1.25}
 .frame{width:min(1376px,95%);margin:auto}
 body>header{background:var(--ink);color:var(--sheet);border-bottom:2px solid var(--gold)}
 .chip,.panel,dialog,.dialog-top,.filters :is(input,select),.quotes :is(input,select){background:var(--sheet)}
-.brand,.mast,.bar,.dialog-top,#active-filters:not(:empty){display:flex;align-items:center}
+.brand,.mast,.bar,.dialog-top,#active-filters{display:flex;align-items:center}
 .intro,.integrity,nav,.age div,.validation{display:flex}
 .mast{min-height:56px;gap:32px}
 .brand,#token-groups [aria-current]{font-weight:700}
@@ -29,18 +29,18 @@ nav{gap:24px;margin-right:auto}
 #checks,.rank,.kicker{font:.76rem monospace}
 small,.validation>p{color:#4f5e66}
 .intro,.bar,.dialog-top,.age div{justify-content:space-between}
-.integrity,.validation,#active-filters{flex-wrap:wrap}
+.integrity,.validation{flex-wrap:wrap}
 .intro{align-items:end;margin:12px 0 24px}
 .integrity{gap:4px;margin:-17px 0 8px}
 .chip{padding:2px 6px}
 .back{margin-top:16px}
-.kpis,.groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age,.age .plot,.stats{display:grid}
+.kpis,.kpi #token-groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age,.age .plot,.stats{display:grid}
 .kpis{grid:auto/290fr 657fr 179fr 206fr;margin-bottom:8px}
 .kpi,.btn,.age{padding:4px 12px}
 .kpi{
 	line-height:1.25;
 	strong{font-size:1.94rem}
-	:is(p,small,.groups a){text-wrap:balance}
+	:is(p,small,#token-groups a){text-wrap:balance}
 	.stats{grid-template-columns:1fr 1fr;column-gap:8px}
 	.misses{grid-template-columns:1fr;gap:3px;margin-block:4px}
 	.misses strong{font-size:1.2rem}
@@ -65,21 +65,21 @@ small,.validation>p{color:#4f5e66}
 #token-groups a,.evidence,a:hover{text-decoration:underline}
 .board,.detail{gap:1rem;align-items:start}
 small,.stats span,.back{display:block}
-small,.sources,.rail,.back,.kpi,.chip,.term-tests{font-size:.8rem}
-.valuation,.decision,.steps small,thead,.rank,.range,.age svg{background:var(--wash)}
+small,.sources,#plans,.back,.kpi,.chip,.term-tests{font-size:.8rem}
+.valuation,.decision,.steps small,thead,.rank,.range,.age svg,#active-filters .chip{background:var(--wash)}
 .board{grid:auto/1fr 215px}
 .kpis,.detail>div{gap:12px}
-.bar,.filters{padding:0 16px 8px}
-.bar{padding-top:12px}
-.filters{grid:auto/1.4fr repeat(6,1fr)}
+.bar{padding:12px 16px 8px}
+.filters{grid:auto/1.4fr repeat(6,1fr);padding:0 16px 8px}
 .filters>small{grid-column:1/-1}
 :is(.filters,.quotes){
 	label{font-size:.75rem;font-weight:700}
 	input,select{width:100%;height:34px;padding:4px 8px;border:var(--line)}
 }
 .scroll{overflow:auto}
-#active-filters:not(:empty){gap:6px;margin:0 16px 8px}
-#active-filters .chip{padding:2px 8px;background:var(--wash)}
+#active-filters{gap:6px;flex-wrap:wrap}
+#active-filters:not(:empty){margin:0 16px 8px}
+#active-filters .chip{padding-inline:8px}
 #results .scroll{max-height:675px}
 table{width:100%;border-collapse:collapse}
 th{text-align:left}
@@ -88,13 +88,17 @@ thead,.ranks td small{font-size:.75rem}
 	min-width:1020px;font-size:.88rem;line-height:1.15;
 	tbody{
 		vertical-align:top;
-		th{width:17%;small{display:inline;font-weight:400}}
+		th{width:17%;overflow-x:clip;small{display:inline;font-weight:400}}
 	}
 	th,td{padding:1px}
 	td{white-space:nowrap}
 	tr>:first-child{text-align:center}
 	.badge{display:inline-block;min-width:8ch;text-align:center;border:1px solid;font-size:11px}
 	.equation{white-space:normal}
+	.category{
+		display:inline-block;position:relative;white-space:nowrap;
+		&::before{content:"·";position:absolute;right:100%;margin-right:.2em}
+	}
 }
 .btn,dialog{border:0}
 .range,[name=compare]{vertical-align:middle;margin-left:4px}

@@ -209,7 +209,14 @@ const pages = [...shots,
 ];
 
 function readPage() {
-  const read = selector => document.querySelector(selector)?.textContent.trim();
+  const read = (selector, root = document) => root?.querySelector(selector)?.textContent.trim();
+  const section = title => [...document.querySelectorAll("section > h2")]
+    .find(heading => heading.textContent === title)?.parentElement;
+  const peers = section("Nearest traded peers");
+  const stress = section("Same ticket · snapshot defaults");
+  const candidates = section("Outer-fold scores");
+  const bands = section("Held-out range coverage");
+  const likeness = section("Token-likeness");
   const picked = () => [...document.querySelectorAll("#compare input")];
   const selection = hash => new URLSearchParams(hash.split("?")[1]).getAll("compare").join();
   let comparePass;
@@ -276,17 +283,29 @@ function readPage() {
     return value && range && range.width >= 42 && range.left >= value.right
       && range.top >= value.top && range.bottom <= value.bottom;
   });
-  const wrappedSeparators = rows.flatMap(row => {
-    const category = row.cells[1].querySelector("small");
-    const preceding = category.previousElementSibling;
+  const sameLine = (a, b) => a.top < b.bottom && a.bottom > b.top;
+  // The category's separator extends to the left and is clipped at the cell edge when it wraps.
+  const nameLayout = rows.map(row => {
+    const cell = row.cells[1];
+    const name = cell.querySelector(".protocol");
+    const diamond = cell.querySelector(".watch");
+    const category = cell.querySelector(".category");
     const range = document.createRange();
-    range.selectNodeContents(preceding);
-    const lastLine = [...range.getClientRects()].at(-1);
-    range.setStart(category.firstChild, 1);
-    range.setEnd(category.firstChild, 2);
-    const dot = range.getBoundingClientRect();
-    return dot.left >= lastLine.right && dot.top < lastLine.bottom && dot.bottom > lastLine.top
-      ? [] : [row.dataset.slug];
+    range.selectNodeContents(name);
+    const nameEnd = [...range.getClientRects()].at(-1);
+    const preceding = category.previousElementSibling;
+    const previousEnd = preceding === name ? nameEnd : preceding.getBoundingClientRect();
+    const categoryBox = category.getBoundingClientRect();
+    const inline = sameLine(previousEnd, categoryBox);
+    range.selectNodeContents(category);
+    return {
+      slug: row.dataset.slug,
+      diamondJoined: diamond ? sameLine(nameEnd, diamond.getBoundingClientRect()) : null,
+      categoryWhole: range.getClientRects().length === 1
+        && categoryBox.right <= cell.getBoundingClientRect().right,
+      separatorFits: inline ? categoryBox.left > previousEnd.right
+        : categoryBox.left <= cell.getBoundingClientRect().left + parseFloat(getComputedStyle(cell).paddingLeft),
+    };
   });
   const splitUnits = [...document.querySelectorAll(".board .plans small, .ranks tr[data-slug] td:last-child small, #compare td, body:has(.board) .intro p")]
     .flatMap(line => [...line.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).flatMap(node =>
@@ -313,14 +332,18 @@ function readPage() {
     return box.top >= 0 && row.nextElementSibling.getBoundingClientRect().bottom <= Math.min(tableBottom, innerHeight);
   }).length;
   const watchlist = new Set(globalThis.LaunchRadarData.snapshot.watchlist);
-  const visible = selector => {
-    const box = document.querySelector(selector)?.getBoundingClientRect();
+  const visible = target => {
+    const node = typeof target === "string" ? document.querySelector(target) : target;
+    const box = node?.getBoundingClientRect();
     return Boolean(box && box.height && box.top >= 0 && box.bottom <= innerHeight && box.right <= innerWidth);
   };
   const form = document.querySelector("#quote");
   const graph = document.querySelector(".age");
   const kpis = document.querySelector(".kpis");
+  const coverageSelector = ".valuation .value-range + small, .validation > p:last-child, .inset .misses + p";
   const decision = () => [...document.querySelectorAll(".decision p")].map(p => p.textContent.trim());
+  const quoteLead = prefix => [...document.querySelectorAll("#quote-result > p:has(~ .decision)")]
+    .find(node => node.textContent.startsWith(prefix))?.textContent.trim();
   const halfOdds = () => read(".half-q");
   let quotePass, defaultHalfOdds;
   const quotes = [];
@@ -333,12 +356,12 @@ function readPage() {
       overrides: Object.fromEntries(inputs.filter(input => input.validity.valid && input.value)
         .map(input => [input.name, input.valueAsNumber])),
       decision: decision(),
-      headline: read(".route"),
-      editedAction: read(".quote-action"),
-      watchTerms: document.querySelector(".watch-terms")?.innerText,
-      conditional: read(".conditional"),
+      headline: read(".intro p b"),
+      editedAction: quoteLead("With edited inputs"),
+      watchTerms: document.querySelector(".decision > div")?.innerText,
+      conditional: quoteLead("Conditional ticket"),
       pay: read(".pay"),
-      gas: read(".gas"),
+      gas: read(".decision + p"),
       halfChance: halfOdds(),
       age: {
         title: read(".age h3"), caption: read(".age figcaption"),
@@ -350,7 +373,7 @@ function readPage() {
         grid: graph.querySelector(".grid")?.getAttribute("d"),
         line: graph.querySelector("path:not(.grid)")?.getAttribute("d")
       },
-      context: [document.querySelector(".steps").closest("section").textContent, read(".stress")]
+      context: [document.querySelector(".steps").closest("section").textContent, stress?.textContent.trim()]
     });
     const initial = quoteState();
     quotes.push(initial);
@@ -417,16 +440,16 @@ function readPage() {
     checks: read("#checks"), checksPass: document.querySelector("#checks")?.dataset.pass,
     integrity, integrityPass, integrityLines, title: read("h1"), count: read("#shown"), first: read("tbody tr th a"),
     tokenLinks, laneHeadings, snapshotHeading: read(".kpi h2"), tokenRows, tokenSearch,
-    tokenDetail: read("#token-reason"), tokenDetailVisible: visible("#token-reason"),
+    tokenDetail: read(".intro p:has(br) span"), tokenDetailVisible: visible(".intro p:has(br) span"),
     activeFilters: [...document.querySelectorAll("#active-filters .chip")].map(node => node.textContent),
     reset: document.querySelector("#active-filters a")?.getAttribute("href"),
     rankLabel: read("#sort-rank"),
     jargon: (`${document.querySelector("#view").textContent}\n${read("#assumptions .drawer")}`
       .match(/\bp\*|\bx\d+(?:\.\d+)?\s+q\b|\bq\s*(?:=|\(|≥|\d)|½\s*q\b|F walk-forward|\bp10\b|circ\. cap|gecko_id|\bcarry\b|Board F\/M\/S/giu) ?? []),
-    summary: read(".route"), route: read(".plan-route"), defaultHalfOdds,
+    summary: read(".intro p b"), route: read(".intro p:has(b) span"), defaultHalfOdds,
     decision: decision(), decisionVisible: visible(".decision"),
-    coverage: read(".coverage"), coverageVisible: visible(".coverage"), nested: read(".nested"),
-    coverageSingleLine: [...document.querySelectorAll(".validation .coverage")].every(node =>
+    coverage: read(coverageSelector), coverageVisible: visible(coverageSelector), nested: read("p:has(+ .misses)"),
+    coverageSingleLine: [...document.querySelectorAll(".validation > p:last-child")].every(node =>
       node.getBoundingClientRect().height <= parseFloat(getComputedStyle(node).lineHeight)),
     valueRange: read(".value-range"), edgePlans: read(".range-net"),
     ageVisible: Boolean(graph), familyCoverage: read(".value-range+small+small"),
@@ -441,19 +464,19 @@ function readPage() {
     farmCosts: railCards.map(([,,, cost]) => cost),
     farmNets: [...document.querySelectorAll(".plans .pos")].map(line => line.textContent),
     labels, steps, venue, venueHref,
-    gas: document.querySelector(".gas")?.innerText.replace("\n", " · "), gasVisible: visible(".gas"),
+    gas: document.querySelector(".decision + p")?.innerText.replace("\n", " · "), gasVisible: visible(".decision + p"),
     exits: [...document.querySelectorAll(".exits li")].map(li => li.textContent),
     exitsVisible: visible(".exits"),
     planVisible: visible(".steps"),
-    quoteVisible: visible(".quote"), quotePass, quotes,
+    quoteVisible: visible(form?.closest("section")), quotePass, quotes,
     equation: read(".valuation .equation"), equationVisible: visible(".valuation .equation"), amount: read(".amount"),
     sources: [...document.querySelectorAll(".sources p")].map(node => node.textContent.trim()),
     sourcesVisible: visible(".sources"),
-    peersVisible: visible(".peers"), peersBounds: document.querySelector(".peers")?.getBoundingClientRect().toJSON(),
-    heldOut: read(".misses"), likeness: read(".likeness"),
+    peersVisible: visible(peers), peersBounds: peers?.getBoundingClientRect().toJSON(),
+    heldOut: read(".misses"), likeness: read("p", likeness),
     termHeading: read(".term-tests b"),
     termNote: read(".term-tests + p"),
-    screenNote: read(".kpi .groups + small"),
+    screenNote: read(".kpi #token-groups + small"),
     chainNote: read(".filters > small"),
     termColumns: [...document.querySelectorAll(".term-tests thead th")].map(node => node.textContent),
     aucCard: read(".kpi:nth-child(3)"),
@@ -461,7 +484,7 @@ function readPage() {
       && document.querySelector(".term-tests table").getBoundingClientRect().right
         <= document.querySelector(".term-tests").getBoundingClientRect().right,
     kpiHeight: kpis?.getBoundingClientRect().height,
-    snapshotLanesSingleLine: [...document.querySelectorAll(".kpi .groups a")].every(node =>
+    snapshotLanesSingleLine: [...document.querySelectorAll(".kpi #token-groups a")].every(node =>
       node.getBoundingClientRect().height <= parseFloat(getComputedStyle(node).lineHeight)),
     firstActionsSingleLine: [".kpi:last-child h2", ".kpi:last-child b"].every(selector => {
       const node = document.querySelector(selector);
@@ -470,11 +493,11 @@ function readPage() {
       range.selectNodeContents(node);
       return range.getClientRects().length === 1;
     }),
-    candidateHeading: read(".candidates h2"),
-    candidateRows: [...document.querySelectorAll(".candidates tbody tr")]
+    candidateHeading: read("h2", candidates),
+    candidateRows: [...candidates?.querySelectorAll("tbody tr") ?? []]
       .map(tr => [...tr.cells].map(cell => cell.textContent.trim())),
     termRows: [...document.querySelectorAll(".term-tests tbody tr")].map(row => [...row.cells].map(cell => cell.textContent)),
-    bandRows: [...document.querySelectorAll(".bands tr")]
+    bandRows: [...bands?.querySelectorAll("tr") ?? []]
       .map(tr => [...tr.cells].map(cell => cell.textContent.trim())),
     comparePass, compareVisible: visible("#compare"), compareSlugs: picked().map(input => input.value),
     compareRows: [...document.querySelectorAll("#compare tbody tr")]
@@ -484,8 +507,8 @@ function readPage() {
     coverCounts: read(".kpi:last-child b"),
     coverHeading: read(".kpi:last-child h2"),
     expectedNetSort: document.querySelector("#sort-net")?.parentElement.ariaSort,
-    gridKey: read(".grid-key"), gridKeyVisible: visible(".grid-key"),
-    stressRows: [...document.querySelectorAll(".stress tbody tr")].map(tr =>
+    gridKey: read(".board .bar h2 + small"), gridKeyVisible: visible(".board .bar h2 + small"),
+    stressRows: [...stress?.querySelectorAll("tbody tr") ?? []].map(tr =>
       [...tr.cells].map(cell => cell.textContent.trim())),
     rowCheck: chips[0]?.textContent,
     rowPass: chips[0]?.dataset.pass,
@@ -497,7 +520,7 @@ function readPage() {
     }),
     completeRows, incompleteNames, planHeadingFits, tableBottom, tableOverflow,
     fourteenthRowBottom: rows[13]?.nextElementSibling.getBoundingClientRect().bottom,
-    rangesInline, wrappedSeparators, splitUnits, equationOverflow, width: innerWidth, height: innerHeight, dpr: devicePixelRatio,
+    rangesInline, nameLayout, splitUnits, equationOverflow, width: innerWidth, height: innerHeight, dpr: devicePixelRatio,
     scrollbar: innerWidth - document.documentElement.clientWidth
   };
 }
@@ -645,7 +668,7 @@ async function shoot(output, destination) {
   const checks = api.selfChecks(model, snapshot, boardDigest);
   const checkCount = `${checks.filter(check => check.pass).length}/${checks.length}`;
   const exportedWatchlist = snapshot.watchlist.filter(slug => boardBySlug.has(slug)).length;
-  const [lowGrowth, highGrowth] = assumptions.parameters.clip;
+  const [lowGrowth, highGrowth] = api.rules.clip;
   const clipped = ({ change_7d: growth }) => growth < lowGrowth || growth > highGrowth;
   const actionNames = { SKIP: "Watch", MARGINAL: "Test", FARM: "Farm" };
   const actionBySlug = new Map(manifest.map(([, slug, , verdict]) => [slug, actionNames[verdict]]));
@@ -653,7 +676,7 @@ async function shoot(output, destination) {
   const { exits: rawExits, trial: { gas }, chain, tx } = upshift.plan;
   const exits = rawExits.map(displayStep);
   const modelBySlug = new Map(rows.map(row => [row.slug, row]));
-  const { checkDays, weeklyMins: watchCheckMins } = assumptions.parameters;
+  const { checkDays, weeklyMins: watchCheckMins } = api.rules;
   const watchDate = new Date(snapshot.as_of);
   watchDate.setUTCDate(watchDate.getUTCDate() + checkDays);
   const watchDay = watchDate.toISOString().slice(0, 10);
@@ -686,7 +709,7 @@ async function shoot(output, destination) {
   };
   const watchTerms = (p, format = compact) => {
     const { capital, horizon, net } = p.trial;
-    const apr = Math.ceil((-net / (capital * horizon / assumptions.parameters.year) * 100) * 10) / 10;
+    const apr = Math.ceil((-net / (capital * horizon / api.rules.year) * 100) * 10) / 10;
     return [`Watch · needs ${apr.toFixed(1)}% APR`, aprBasis(p.trial), `${signedMoney(net)} at ${format(capital)}, ${horizon} d`];
   };
   const watchMinimum = p => watchTerms(p)[0].replace("Watch · needs ", "");
@@ -732,7 +755,7 @@ async function shoot(output, destination) {
       .sort((a, b) => a - b);
     const [intercept, tvl, listingAge] = odds.fit.beta;
     const score = day => {
-      const logit = intercept + row.rawSize * tvl + Math.log(day / assumptions.parameters.year) * listingAge;
+      const logit = intercept + row.rawSize * tvl + Math.log(day / api.rules.year) * listingAge;
       return 1 / (1 + Math.exp(-Math.min(35, Math.max(-35, logit))));
     };
     const probabilities = days.map(day => Math.max(0, (score(day + horizon) - score(day)) / (1 - score(day))));
@@ -889,9 +912,10 @@ async function shoot(output, destination) {
       if (info.incompleteNames.length) {
         throw new Error(`${name}: clipped protocol names, oversized name rows or missing titles: ${info.incompleteNames.join(", ")}`);
       }
-      if (info.wrappedSeparators.length || info.splitUnits.length) {
-        throw new Error(`${name}: wrapped category separators (${info.wrappedSeparators.join(", ")}) or units (${info.splitUnits.join(", ")})`);
-      }
+      const badNames = info.nameLayout.filter(({ slug, diamondJoined, categoryWhole, separatorFits }) =>
+        diamondJoined !== (modelBySlug.get(slug).watchlist ? true : null) || !categoryWhole || !separatorFits);
+      if (badNames.length) throw new Error(`${name}: watchlist diamond or category placement ${JSON.stringify(badNames)}`);
+      if (info.splitUnits.length) throw new Error(`${name}: wrapped units (${info.splitUnits.join(", ")})`);
       if (info.farmHeading && !info.planHeadingFits) throw new Error(`${name}: the plans heading must fit on one line.`);
       if (["1-board.jpg", "3-filtered.jpg"].includes(name) && info.tableOverflow) {
         throw new Error(`${name}: the rankings table overflows horizontally by ${info.tableOverflow}px.`);
@@ -969,8 +993,8 @@ async function shoot(output, destination) {
         const { name: protocol, plan, score, haircut, family } = row;
         const site = [row.website || row.url].find(value => /^https?:\/\/\S+$/i.test(value));
         const venue = `Entry asset is ${plan.asset} · ${site ?? "verify the official venue URL first ($0 committed)"}`;
-        const rate = (100 * assumptions.parameters.riskFreeRate).toFixed(0);
-        const hourly = assumptions.parameters.hourlyUsd;
+        const rate = (100 * api.rules.riskFreeRate).toFixed(0);
+        const hourly = api.rules.hourlyUsd;
         if (!info.decisionVisible || !info.quotePass || info.quotes.length !== 10 || info.route !== plan.route
           || info.summary !== actionLine(plan)
           || !info.checks.endsWith(" · Rank, value, range and checklist match board.json")

@@ -156,7 +156,7 @@ function replayChecks(model) {
   const require = (pass, message) => { if (!pass) throw new Error(message); };
   const rescore = (fold, refit, key) => {
     const replay = { inputs: fold.inputs, rows: fold.inputs.map(() => ({})) };
-    api.rescore(replay, refit, refit.weight, key);
+    api.rescore(replay, refit, key);
     return replay.rows.every((row, i) => Number.isFinite(row[key]) && row[key] === fold.rows[i][key]);
   };
   return [
@@ -228,7 +228,7 @@ function replayChecks(model) {
         "Watch checklist enables entry before the trigger");
     }),
     checked("hands_on_total_replay", () => {
-      const { weeklyMins } = model.assumptions.parameters;
+      const { weeklyMins } = api.rules;
       const quotes = plans.flatMap(p => [p.trial ?? p, ...Object.values(p.stress).filter(s => s.capital)]);
       require(quotes.every(p => p.mins === p.prepMins + p.exitMins + p.checkMins
         && p.checkMins === Math.floor(p.horizon / 7) * weeklyMins), "hands-on total differs from checklist time");
@@ -237,8 +237,9 @@ function replayChecks(model) {
       for (const plan of plans.filter(p => p.verdict === "SKIP")) {
         const { apr, rule } = plan.trigger;
         const { capital, horizon, net } = plan.trial;
+        const cashReward = capital * horizon / api.rules.year * apr / 100;
         require(plan.steps[1][1].includes(rule) && rule.includes(api.aprLabel(apr))
-          && net < 0 && Math.abs(api.priceFarm(plan, capital, { horizon, apr }).net) < 1e-8
+          && net < 0 && Math.abs(api.priceFarm(plan, capital, { horizon }).net + cashReward) < 1e-8
           && api.aprCeil(apr) >= apr, "Watch trigger differs from break-even APR");
       }
     }),
@@ -246,7 +247,8 @@ function replayChecks(model) {
       require(samples.length >= 3, "too few plans with break-even samples");
       for (const i of [0, Math.floor(samples.length / 2), -1]) {
         const plan = samples.at(i), p = plan.trial ?? plan;
-        const [{ odds: q, share }] = api.targets(p, plan.quote).targets;
+        const [{ odds: q, drop }] = api.targets(p, plan.quote).targets;
+        const share = drop !== null && p.drop ? drop / p.drop : null;
         require([{ q }, { share }].every(s => Math.abs(api.priceFarm(plan, p.capital, { horizon: p.horizon, ...s }).net) <= .01),
           "break-even outcome differs from quoted inputs");
       }
@@ -268,7 +270,9 @@ function report(output, input) {
   const self = api.selfChecks(model, snapshot, api.digest(actualRows));
   const passed = self.filter(check => check.pass).length;
   console.log(`${passed}/${self.length} model self-checks pass (including board digest)`);
-  const { traded, recorded, setAside, ranked, watchCovered, watchTotal, total, valueFit, oddsFit } = model.counts;
+  const { traded, recorded, setAside, ranked, watchCovered, watchTotal, total } = model.counts;
+  const valueFit = model.calibration.length;
+  const oddsFit = model.recs.filter(p => !p.product).length;
   console.log(`${traded} traded with cap + ${recorded} token recorded without cap + ${setAside} set aside + ${ranked} pre-token ranked = ${total} | watchlist ${watchCovered}/${watchTotal}`);
   const replay = replayChecks(model);
   for (const { name, pass, detail } of replay) console.log(`${pass ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);

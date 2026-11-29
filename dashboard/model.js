@@ -2,40 +2,40 @@
 const {entries:pairs,fromEntries:object,groupBy,hasOwn,keys,values:vals}=Object,{isFinite:finite,isInteger:isInt}=Number
 const parse=(n,table,defaults=[])=>object(table.trim().split("\n").map(line=>{
 	const [k,...xs]=line.split("|")
-	return[k,n<0?xs[0]:xs.map((v,i)=>i<n?+(v||defaults[i]):v)]
+	return[k,xs.map((v,i)=>i<n?+(v||defaults[i]):v)]
 })),
 	chainQuotes=parse(3,`
-Ethereum|4.5|9|25
-Bitcoin|3|9|60
-Solana|.08|1.8|8
-Base|.16|.8|8
-Arbitrum|.23|1.2|10
-Optimism|.19|1|10
+Ethereum|4.5|9|25|ETH
+Bitcoin|3|9|60|BTC
+Solana|.08|1.8|8|SOL
+Base|.16|.8|8|ETH
+Arbitrum|.23|1.2|10|ETH
+Optimism|.19|1|10|ETH
 Binance|.18|1.2|9
 Polygon|.12|.9|9
 Avalanche|.3||
-Monad|.15|1.2|
-Ink|.17|1.1|10
+Monad|.15|1.2||MON
+Ink|.17|1.1|10|ETH
 Plasma|.14|1.3|14
-Hyperliquid L1|.23|1.6|15
-Sui|.12|1.6|
+Hyperliquid L1|.23|1.6|15|HYPE
+Sui|.12|1.6||SUI
 Aptos|.12||
 Stellar|.08|1.8|
-Flare|.16|1.9|15
-Algorand|.09|2|
+Flare|.16|1.9|15|FLR
+Algorand|.09|2||ALGO
 Ripple|.12|2.1|14
 Tron|1.2|3.5|16
-Linea|.24|1.3|15
+Linea|.24|1.3|15|ETH
 Mantle|.22||14
 Sonic|.15||
-Scroll|.25||15
+Scroll|.25||15|ETH
 xDai|.13|1.4|
 Berachain|.24||15
-TON|.25|2|15
-Near|.18|2|15
-Starknet|.26||18
+TON|.25|2|15|TON
+Near|.18|2|15|NEAR
+Starknet|.26||18|STRK
 Celo|.13||
-zkSync Era|.24||16
+zkSync Era|.24||16|ETH
 Unichain|.18|1.3|
 World Chain|.21||
 Ronin|.21|1.7|15
@@ -44,33 +44,19 @@ Cardano|.32|2.5|20
 Plume Mainnet|.24|1.7|16
 Arc|.2|1.7|15
 Pharos|.25|2|18
-CORE|.27|2.3|18
+CORE|.27|2.3|18|CORE
 Bittensor|.32|2.7|18
-BSquared|.35|3|22
+BSquared|.35|3|22|BTC
 Noble|.25|2|15
-Mezo|.34|2.6|17`,[0,1.5,12]),
-	fallback=[1.5,5,30],ethChains=["Ethereum","Base","Arbitrum","Optimism","Linea","Ink","Scroll","zkSync Era"],
-	assets=parse(-1,`
-Algorand|ALGO
-Bitcoin|BTC
-BSquared|BTC
-CORE|CORE
-Flare|FLR
-Hyperliquid L1|HYPE
-Mezo|BTC
-Monad|MON
-Near|NEAR
-Qubic|QU
-Solana|SOL
-Stacks|STX
-Starknet|STRK
-Sui|SUI
-TON|TON
-XDC|XDC
-Bifrost Network|BNC
-Mixin|XIN
-XION|XION
-ZIGChain|ZIG`),
+Mezo|.34|2.6|17|BTC
+Qubic||||QU
+Stacks||||STX
+XDC||||XDC
+Bifrost Network||||BNC
+Mixin||||XIN
+XION||||XION
+ZIGChain||||ZIG`,[NaN,1.5,12]),
+	fallback=[1.5,5,30],
 	rules={
 		clip:[-30,30],haircut:.65,year:365,refTvl:1e8,fallbackAge:365,
 		oddsRidge:1,capWarmup:25,oddsWarmup:60,
@@ -82,7 +68,7 @@ ZIGChain|ZIG`),
 		claimMins:8,claimTx:2,
 		peerCount:3,categoryGap:1,familyGap:.45
 	}
-const {hourlyUsd,refTvl,haircut,year,oddsRidge,claimTx,riskFreeRate,depositorShare,farmRatio,tickets,tvlShare,exitTvlShare,weeklyMins,testUsd}=rules
+const {hourlyUsd,refTvl,haircut,year,claimTx,riskFreeRate,depositorShare,farmRatio,tickets,tvlShare,exitTvlShare,weeklyMins,testUsd}=rules
 const methods=parse(3,`
 Lending|3|4|9|supply|to deepest stablecoin market. Borrow <30% LTV if needed|utilization, LTV|Lending|Uncollateralized Lending|Collateral Markets|Collateral Management
 Vault|3|12|12|deposit|in liquid yield vault. Hold shares|share price, exits|Yield|Farm|Indexes|Options Vault|CeDeFi
@@ -133,9 +119,9 @@ const hasCap=p=>p.mcap_usd>0,hasToken=p=>hasCap(p)||!!(p.gecko_id||p.symbol),
 	moneyFmt=opts=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",...opts}).format,usd=moneyFmt(),
 	integer=n=>round(n).toLocaleString("en-US"),whole=n=>"$"+integer(n),
 	pct=(n,d=2)=>(n*100).toFixed(d)+"%",
-	chance=n=>pct(n,1),breakEven=(n,top=1)=>n==null||n>1?"No break-even odds for this ticket":
-		`Break-even ${n>top?"↑ ":""}${chance(n)}`,
-	needs=(n,q)=>(n==null||n>1?"unreachable at ":`needs ${chance(n)} vs `)+chance(q),
+	breakEven=(n,top=1)=>n==null||n>1?"No break-even odds for this ticket":
+		`Break-even ${n>top?"↑ ":""}${pct(n,1)}`,
+	needs=(n,q)=>(n==null||n>1?"unreachable at ":`needs ${pct(n,1)} vs `)+pct(q,1),
 	wage=min=>min*hourlyUsd/60,
 	reviewDate=asOf=>new Date(Date.parse(asOf)+rules.checkDays*DAY).toISOString().slice(0,10),
 	checks=checks=>pairs(checks).map(([name,pass])=>({name,pass:!!pass}))
@@ -196,8 +182,8 @@ function solve({matrix,target}){
 const dot=(row,coef)=>row.reduce((sum,x,i)=>sum+x*coef[i],0),
 	zero=n=>Array(n).fill(0),
 	normal=pen=>{
-	const zeros=zero(pen.length)
-	return{target:zeros,matrix:pen.map((v,i)=>zeros.with(i,v))}
+	const target=zero(pen.length)
+	return{target,matrix:pen.map((v,i)=>target.with(i,v))}
 }
 function accum({matrix,target},x,resid,w=1){
 	for(let i=0;i<x.length;i++){
@@ -226,11 +212,10 @@ function capX({age,families,useTvl,useGrowth},p){
 	}
 	return x
 }
-const capFor=(fit,p)=>exp(dot(capX(fit,p),fit.coefs)),
-	leaveOut=(pts,group)=>[...Map.groupBy(pts,group).values()]
-	.map(test=>[pts.filter(p=>!test.includes(p)),test]).filter(([train])=>train.length)
+const capFor=(fit,p)=>exp(dot(capX(fit,p),fit.coefs))
 function folds(pts,walk,warm,group=p=>p){
-	if(!walk) return leaveOut(pts,group)
+	if(!walk) return Array.from(Map.groupBy(pts,group).values(),test=>[pts.filter(p=>!test.includes(p)),test])
+		.filter(([train])=>train.length)
 	const dated=pts.filter(p=>p.date!==null).sort((a,b)=>a.date-b.date||bySlug(a,b)),
 		groups=Map.groupBy(dated,p=>p.date),splits=[]
 	let i=0
@@ -277,18 +262,13 @@ const forms={current:"Full token-likeness",direct:"Age power on cap",pooled:"Fam
 	rangeCoverage=(tests,groups)=>dict(bands,p=>byTest(k=>coverageFor(tests[k],groups,p===wide?0:2))),
 	weights=[.125,.25,.5,.75,1],
 	mixFor=(form,w)=>form==="current"?1:form==="shrink"?w:0,
-	ageMul=(s,w)=>1-w*(1-s),
-	errFor=(fit,p,s,h,w)=>p.response-log(score(capFor(fit,p),ageMul(s,w),h))
-function training(test,all,k){
-	const held=new Set(test.map(tokenKey)),{date,family}=test[0]
-	return all.filter(p=>!held.has(tokenKey(p))&&
-		(k==="walk"?p.date!==null&&p.date<date:p.family!==family))
-}
+	ageMul=(s,w)=>1-w*(1-s)
 const capForms=keys(forms).slice(0,-1),variants=[...capForms,...weights]
-function rescore({inputs,rows},fit,weight,key){
+function rescore({inputs,rows},{cap,odds,useIssuer=true,weight},key){
 	inputs.forEach(([p,status,issuer],i)=>{
-		const likeness=fit.odds?oddsAt(fit.odds,p):status
-		rows[i][key]=errFor(fit.cap,p,likeness,fit.useIssuer?issuer:1,weight)
+		const likeness=odds?oddsAt(odds,p):status,
+			value=score(capFor(cap,p),ageMul(likeness,weight),useIssuer?issuer:1)
+		rows[i][key]=p.response-log(value)
 	})
 }
 function fitValue(train,screen,form,weight,dropped=[]){
@@ -297,7 +277,7 @@ function fitValue(train,screen,form,weight,dropped=[]){
 }
 function fitFold(fold,kinds){
 	const base=fitCap(fold.train,"current")
-	for(const k of kinds) rescore(fold,{cap:usesAge(k)?fitCap(fold.train,k):base,useIssuer:true},k==="current"?1:+k||0,k)
+	for(const k of kinds) rescore(fold,{cap:usesAge(k)?fitCap(fold.train,k):base,weight:k==="current"?1:+k||0},k)
 }
 const rowsOf=fs=>fs.flatMap(f=>f.rows),allFolds=tests=>vals(tests).flat(),
 	missOf=(rows,k)=>rows.length?exp(quant(rows.map(r=>abs(r[k])))):null,
@@ -320,7 +300,7 @@ function confirm(fold,scores){
 		weight=mixFor(form,w)
 	fold.choice={form,weight,scores}
 	for(const key of ["confirmed",...terms]) rescore(fold,
-		fitValue(fold.train,fold.screen,form,weight,key==="confirmed"?[]:[key]),weight,key)
+		fitValue(fold.train,fold.screen,form,weight,key==="confirmed"?[]:[key]),key)
 }
 function pairedTerms(tests,headline){
 	return dict(terms,term=>{
@@ -340,7 +320,9 @@ function testValue(pts,all){
 	const cache=new Map,tests=testFolds(pts,all)
 	function testFolds(pts,all,warm=rules.capWarmup){
 		return byTest(k=>folds(pts,k==="walk",warm,familyKey).map(([train,test])=>{
-			const pool=training(test,all,k),ratio=quant(train.map(p=>p.mcap_usd/p.tvl_usd)),
+			const held=new Set(test.map(tokenKey)),{date,family}=test[0],
+				pool=all.filter(p=>!held.has(tokenKey(p))&&(k==="walk"?p.date!==null&&p.date<date:p.family!==family)),
+				ratio=quant(train.map(p=>p.mcap_usd/p.tvl_usd)),
 				screen=pool.filter(screened),key=screen.map(slugOf).join("\n"),
 				odds=cache.get(key)??fitOdds(screen),words=issuers(pool)
 			cache.set(key,odds)
@@ -362,7 +344,7 @@ function testValue(pts,all){
 		report=confirmed(tests),paired=pairedTerms(tests,report),
 		weight=form==="shrink"?bestMix(innerMiss(inner),"pooled"):mixFor(form,0),
 		fit=fitCap(pts,form),
-		ship=(f,{form,weight})=>rescore(f,{cap:fitCap(f.train,form),useIssuer:true},weight,"shipped")
+		ship=(f,{form,weight})=>rescore(f,{cap:fitCap(f.train,form),weight},"shipped")
 	for(const f of allFolds(tests)){
 		for(const inner of f.inner) ship(inner,f.choice)
 		f.bounds=bandsFor(f.inner)
@@ -372,16 +354,16 @@ function testValue(pts,all){
 	return{tests,candidates:fits,form,weight,fit,headline:report,paired,ranges:{
 		bounds:bandsFor(inner.family),coverage,summary:rangeSummary(coverage[wide])}}
 }
-const confirmed=(tests,term="confirmed")=>byTest(k=>{
+const confirmed=tests=>byTest(k=>{
 	const rs=rowsOf(tests[k])
-	return{miss:missOf(rs,term),flat:missOf(rs,"flat"),n:rs.length}
+	return{miss:missOf(rs,"confirmed"),flat:missOf(rs,"flat"),n:rs.length}
 }),
 	sigmoid=x=>1/(1+exp(-limit(x,-35,35))),
 	oddsX=({age,useTvl,useAge},p)=>[1,...(useTvl?[p.rawSize]:[]),...(useAge?[logAge(p,age)]:[])]
 function fitOdds(pts,dropped=[]){
 	const fit={age:medAge(pts),useTvl:kept(dropped,"tvl"),useAge:kept(dropped,"age")},
 		inputs=pts.map(p=>oddsX(fit,p)),
-		pen=[1e-6,...[fit.useTvl,fit.useAge].filter(Boolean).map(()=>oddsRidge)]
+		pen=[1e-6,...[fit.useTvl,fit.useAge].filter(Boolean).map(()=>rules.oddsRidge)]
 	let beta=zero(pen.length)
 	for(let i=0;i<20;i++){
 		const eq=normal(pen)
@@ -434,11 +416,10 @@ function peersOf({rawSize,category,family},pts){
 	return pts.toSorted((a,b)=>gap(a)-gap(b)||bySlug(a,b)).slice(0,rules.peerCount)
 }
 const routeFor=(chains,tx)=>chains.map(name=>{
-	const [gas,bridge,bridgeMins]=hasOwn(chainQuotes,name)?chainQuotes[name]:fallback
+	const rates=chainQuotes[name],[gas,bridge,bridgeMins]=rates?.[0]>=0?rates:fallback
 	return{name,gas,bridge,bridgeMins,total:bridge+gas*(tx+claimTx)}
 }).sort((a,b)=>a.total-b.total||a.bridgeMins-b.bridgeMins||byText(a.name,b.name))[0]
-function priceFarm(fp,cap,{horizon:h=fp.horizon,quote=fp.quote,cost=1,share=1,
-	q=fp.chances[h],apr=0}={}){
+function priceFarm(fp,cap,{horizon:h=fp.horizon,quote=fp.quote,cost=1,share=1,q=fp.chances[h]}={}){
 	const {entryGas,exitGas,slippage,delay,lockup}=quote,
 		{prepMins,exitMins,chain:{bridge,gas:txGas}}=fp,
 		checkMins=floor(h/rules.checkDays)*weeklyMins,mins=prepMins+exitMins+checkMins,
@@ -451,16 +432,15 @@ function priceFarm(fp,cap,{horizon:h=fp.horizon,quote=fp.quote,cost=1,share=1,
 			carry:cap*(riskFreeRate*hold/year)*cost
 		},
 		loss=sum(vals(costs)),
-		reward=cap*h/year*apr/100,
 		drop=fp.grossCap*(cap/(fp.rivalTvl+cap))*depositorShare*share,
 		claimCost=(txGas*claimTx+wage(rules.claimMins)+drop*slippage/100)*cost,
 		payoff=drop-claimCost,
-		pStar=payoff>0?(loss-reward)/payoff:null,
-		multiple=(q*payoff+reward)/loss,
+		pStar=payoff>0?loss/payoff:null,
+		multiple=q*payoff/loss,
 		verdict=multiple<1?"SKIP":multiple>=farmRatio&&!fp.flagged?"FARM":"MARGINAL",
-		net=q*payoff-loss+reward
+		net=q*payoff-loss
 	return{capital:cap,horizon:h,q,cost:loss,...costs,hold,drop,claimCost,pStar,
-		prepMins,exitMins,checkMins,mins,noToken:reward-loss,tokenNet:payoff-loss+reward,net,verdict}
+		prepMins,exitMins,checkMins,mins,noToken:-loss,tokenNet:payoff-loss,net,verdict}
 }
 function chooseFarm(fp,quote=fp.quote,h=0){
 	const byNet=(a,b)=>b.net>a.net?b:a,horizons=h?[h]:rules.horizons,ladder=tickets.map(cap=>horizons.map(horizon=>priceFarm(fp,cap,{quote,horizon}))),
@@ -476,11 +456,10 @@ const stages={SKIP:"Watch",MARGINAL:"Test",FARM:"Farm"},stageKeys=keys(stages),
 function targets({q,pStar,cost,drop,claimCost:claim},{slippage}){
 	slippage/=100
 	const fixed=claim-drop*slippage,maxCost=q*(drop-claim)
-	return{maxCost:maxCost<0?null:maxCost,targets:[1,farmRatio].map(m=>{
-		const odds=pStar===null?null:m*pStar,
-			reward=q&&slippage<1?(m*cost/q+fixed)/(1-slippage):null
-		return{odds,drop:reward,share:reward!==null&&drop?reward/drop:null}
-	})}
+	return{maxCost:maxCost<0?null:maxCost,targets:[1,farmRatio].map(m=>({
+		odds:pStar===null?null:m*pStar,
+		drop:q&&slippage<1?(m*cost/q+fixed)/(1-slippage):null
+	}))}
 }
 const fee=(mins,fees=0)=>`${usd(wage(mins)+fees)} · ${mins} min`,
 	handsOn=p=>p.mins+" min hands-on",
@@ -502,9 +481,9 @@ function farmPlan(p,review,curve,exitCut){
 	const {name:protocol,category:cat,family,tvl_usd:tvl}=p,[actions,bps,entryMin,...cols]=methods[family],
 		[verb,entry,monitor]=cat?.endsWith("Bridge")?plays.Bridge:hasOwn(plays,cat)?plays[cat]:cols,
 		tx=2*actions,chains=unique(p.chains),chain=routeFor(chains,tx),{name,gas,bridge,bridgeMins}=chain,
-		native=assets[name],asset={
-			Staking:native||(ethChains.includes(name)?"ETH":name+" native asset"),
-			Network:/BTC$/.test(cat)?"BTC":native,LP:"USDC/USDT"
+		native=chainQuotes[name]?.[3],asset={
+			Staking:native||name+" native asset",
+			Network:/BTC$/.test(cat)?"BTC":native==="ETH"?null:native,LP:"USDC/USDT"
 		}[family]||"USDC",
 		ticket=cap=>family==="LP"?`${whole(cap/2)} USDC + ${whole(cap/2)} USDT`:`${whole(cap)} ${asset}`,
 		{verifyMinutes:verify,exitMins,claimMins}=rules,
@@ -526,7 +505,7 @@ function farmPlan(p,review,curve,exitCut){
 	if(exitCut!=null) exits.push(`7d TVL growth < ${exitCut.toFixed(2)}% (${cat}, bottom 10% cutoff) two weeks running`)
 	const steps=[
 		["First action",`${actionTerms(result)}. ${route}.`,
-			trigger?`${fee(0)} to wait. Review ${reviewLine(trigger.review)}.`:`${costLine(price)} · ${timeLine(price)}`],
+			trigger?`${fee(0)} to wait. Review ${reviewLine(review)}.`:`${costLine(price)} · ${timeLine(price)}`],
 		["Verify",`${trigger?gate+", confirm":"Confirm"} ${protocol} venue, reward rules, assets, KYC, caps and withdrawals. Wait if unverified or ineligible.${site?" "+site:""}`,fee(verify)],
 		["Rehearse",`${gate} and venue is verified, fund ${name}, put in ${ticket(testUsd)} and withdraw it. Stop on failure or delay.`,
 			`${fee(prep,probeFees)} + ${2*bridgeMins} min funding wait`],
@@ -567,14 +546,16 @@ function boardChecks(board,{protocols,watchlist},bytes){
 			return known.has(slug)&&/^\S{1,128}$/u.test(slug)&&typeof name==="string"&&name.trim()
 				&&isInt(rank)&&rank>0&&isInt(v)&&v>0&&v<=1e14&&Array.isArray(steps)
 		}),
-		sorted_by_value:new Set(rs.map(p=>p?.implied_value_usd)).size>1&&inOrder(rs.toSorted((a,b)=>a?.rank-b?.rank)),
+		sorted_by_value:new Set(rs.map(p=>p?.implied_value_usd)).size>1&&rs.toSorted((a,b)=>a?.rank-b?.rank)
+			.every((p,i,rows)=>p?.rank===i+1&&(!i||p.implied_value_usd<=rows[i-1]?.implied_value_usd)),
 		coverage:watchlist.every(slug=>slugs.has(slug)),
-		farm_steps:rs.every(p=>validSteps(p?.farm_steps))
+		farm_steps:rs.every(p=>{
+			const steps=p?.farm_steps
+			return Array.isArray(steps)&&steps.length>=3&&steps.length<=12
+				&&steps.every(s=>typeof s==="string"&&/^.{20,600}$/s.test(s.trim())&&/\$\d.*\d+ min/u.test(s))
+		})
 	})
 }
-const inOrder=rs=>rs.every((p,i)=>p?.rank===i+1&&(!i||p.implied_value_usd<=rs[i-1]?.implied_value_usd)),
-	validSteps=steps=>Array.isArray(steps)&&steps.length>=3&&steps.length<=12
-		&&steps.every(s=>typeof s==="string"&&/^.{20,600}$/s.test(s.trim())&&/\$\d.*\d+ min/u.test(s))
 function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:caps,value,odds:{fit:curve}},snap,hash){
 	const {rows}=board,{protocols}=snap,{total,ranked}=counts,
 		{tests,fit,weight,ranges:{coverage,summary}}=value,
@@ -652,7 +633,7 @@ function buildModel(snap){
 		p.edgePlans=fp.capital?band.map(v=>priceFarm(fp,fp.capital,{share:v/score})):[]
 	}
 	const counts={...dict(statuses,k=>groups[k]?.length??0),total:all.length,watchCovered:count(rs,p=>p.watchlist),
-		watchTotal:snap.watchlist.length,valueFit:pts.length,oddsFit:oddsPts.length},
+		watchTotal:snap.watchlist.length},
 		plans=plansOf(rs),verdicts=byGrade(plans),farms=plans.filter(isFarm),
 		stress=dict(stressIds,k=>{
 			const get=p=>p.stress[k].verdict
@@ -666,10 +647,10 @@ const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or 
 		pre:["ranked","Pre-token"],watch:["ranked","Watchlist exception"]},
 	statuses=unique(vals(reasons).map(([status])=>status)),
 	timing="Scenario odds = rise in token-likeness over the horizon ÷ (1 − starting score), with TVL fixed. Snapshot has no launch dates.",
-	settings={parameters:rules,timing,
+	settings={timing,
 	notes:[`Test cap ${whole(tickets.at(-2))}. Farm requires ${farmRatio}× cost in expected proceeds and no flags.`,
 		`Depositors get ${pct(depositorShare,0)} of rewards. ${pct(tvlShare,0)} of TVL competes.`,
 		`Rank and farm EV assume a ${haircut} issuer factor on flagged rows. Excludes yield, taxes and price moves.`]}
-if(typeof module==="object") module.exports={buildModel,boardChecks,selfChecks,boardRows,digest,exportManifest,
+if(typeof module==="object") module.exports={buildModel,boardChecks,selfChecks,boardRows,digest,exportManifest,rules,
 	priceFarm,chooseFarm,firstAction,actionCounts:tallyOf,forms,outerTerms:termNames,
 	fitValue,rescore,capX,oddsX,bestMix,mixFor,pickForm,scoresFor,confirmed,bandsFor,aprLabel,aprCeil,targets}
