@@ -80,9 +80,9 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	calLink=st=>anchor("calibration",st,"Calibration →"," class=evidence"),
 	days=({ageDays:n})=>n==null?dash:integer(n),
 	watch=({trial})=>watchText(trial,short).join("<br>"),
-	watchRow=fp=>`<b title="${actionTerms(fp)}">${net(fp.trial)}</b> `+testTicket(fp.cheapestTest),
-	testTicket=({capital,horizon,mins,cost})=>planSmall(`· Test ${short(capital)} · ${horizon} d · ${mins} min · ${usd(cost)} cost`),
+	watchRow=(fp,{capital,horizon,mins,cost}=fp.cheapestTest)=>`<b title="${actionTerms(fp)}">needs ${aprLabel(fp.trigger.apr)}</b> ${planSmall(`· ${net(fp.trial)} · Test ${short(capital)} · ${horizon} d · ${mins} min · ${usd(cost)} cost`)}`,
 	fundedRow=p=>`${short(p.capital)} <b>${net(p)}</b>${planSmall(`${p.horizon} d · ${esc(p.chain.name)} · ${perHour(p)}`)}`,
+	planRow=p=>p.trial?watchRow(p):fundedRow(p),
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
 	missTitle="Median miss · full model vs flat",
 	card=(title,body,kind="kpi")=>`<section class="panel ${kind}"><h2>${title}</h2>${body}</section>`,
@@ -137,7 +137,7 @@ ${aside}<div id=results></div></section>`,
 	rankPage=st=>`${intro("Pre-token rankings","30–365 d farms · "+ledger)}
 <div class=integrity role=group aria-label=Checks></div>
 ${kpis(st)}
-<div class=board>${listing(st,`<h2>Protocols</h2><small>Amber bar: range · Tick: estimate · <b class=watch>◆</b> Watchlist</small><small id=compare-count role=status></small>`,
+<div class=board>${listing(st,`<h2>Protocols</h2><small>Amber bar: range · Tick: estimate · <b class=watch>◆</b> Watchlist · ⚑ issuer flag</small><small id=compare-count role=status></small>`,
 	html(filters,([lbl,k,opts,...names])=>select(lbl,k,html(opts,(v,i)=>option(v,optName(k,v,names[i]),v===st[k]))))+
 	"<small>Cheapest priced chain.</small>","<div id=active-filters></div><div id=compare></div>")}<aside id=plans></aside></div>`
 function filtered({scope,family,chain,verdict,flag,tvl,q,sort,dir}){
@@ -158,8 +158,16 @@ const rangeText=(r,p)=>r[p].map(short).join("–"),
 	logMin=log(min(...ends)),logSpan=log(max(...ends))-logMin||1,
 	barX=n=>1+40*(log(n)-logMin)/logSpan,
 	clipped=r=>r.growth!==(r.change_7d??0),
-	equation=(r,fmt,[base,tvl,slope,...parts]=r.equation)=>
-	`<small class=equation>$${base}M × (${tvl}M/${refM}M)^${slope}${html(parts,([lbl,n])=>` × ${lbl} ${n}${lbl==="growth"&&clipped(r)?" (clipped)":""}`)} = ${fmt(r.score)}</small>`
+	sig=n=>+n.toPrecision(3),
+	effect=n=>{
+		const change=sig(sig(n)*100-100)
+		return signed((change<0?"":"+")+change+"%")
+	},
+	eqText=(r,compact,[base,tvl,slope,...parts]=r.equation)=>{
+		const format=compact?sig:Number
+		return `$${format(base)}M × (${format(tvl)}M/${refM}M)^${format(slope)}${html(parts,([lbl,n])=>` × ${compact?`(1${effect(n)} ${lbl})`:`${lbl} ${n}`}${lbl==="growth"&&clipped(r)?" (clipped)":""}`)} ${compact?"≈":"="} ${(compact?short:whole)(r.score)}`
+	},
+	equation=(r,compact)=>`<small class=equation>${eqText(r,compact)}</small>`
 function rankRow(r,st){
 	const {slug,score,tokenOdds,ranges,rank,plan:fp,watchlist,tvl_usd,change_7d:d}=r,
 		[lo,hi]=ranges[wide].map(barX)
@@ -168,16 +176,17 @@ function rankRow(r,st){
 <th scope=row>${rowLink(r,st)}${watchlist?"<small class=watch title=Watchlist> ◆</small>":""}${r.flags.length?" <small title='Issuer flag bars Farm'>⚑</small>":""}
 <td class=value title="${valRange(ranges)}"><b>${short(score)}</b><svg class=range aria-hidden=true><path d="M${lo} 4H${hi}"/><path d="M${barX(score)} 0v8"/></svg>
 ${td([pct(tokenOdds,1),short(tvl_usd),`<b class="${d>0?"pos":d<0?"neg":""}">${chg(d)}</b>`,days(r),
-	badge(fp.verdict),fp.trial?watchRow(fp):fundedRow(fp)])}<tr><td colspan=2 class=category>${small(esc(r.category||r.family))}<td colspan=7>${equation(r,short)}`
+	badge(fp.verdict),planRow(fp)])}<tr><td colspan=2 class=category>${small(esc(r.category||r.family))}<td colspan=7>${equation(r,true)}`
 }
 const exported=(rank,slug,value,verdict,fmt,[n,s,v,a]=manifest[rank-1]??[])=>
 	n===rank&&s===slug&&fmt(v)===value&&stages[a]===verdict
 function rowCheck(rows,st){
 	const trs=$$("tr[data-slug]"),total=rows.length,pass=hashOk&&trs.length===total&&trs.every((tr,i)=>{
-		const [rank,,value,odds]=tr.cells,n=+rank.textContent,{slug}=tr.dataset,{slug:expected,plan}=rows[i],cell=tr.lastElementChild
-		return slug===expected&&exported(n,slug,text("b",value),text(".badge",tr),short)
+		const [rank,,value,odds]=tr.cells,n=+rank.textContent,{slug}=tr.dataset,r=rows[i]
+		return slug===r.slug&&exported(n,slug,text("b",value),text(".badge",tr),short)
 			&&odds.textContent===pct(board[n-1].token_odds,1)
-			&&(plan.trial?cell.innerHTML===watchRow(plan):text("b",cell)===net(plan)&&text("small",cell).endsWith(perHour(plan)))
+			&&text(".equation",tr.nextElementSibling)===eqText(r,true)
+			&&tr.lastElementChild.innerHTML===planRow(r.plan)
 	})&&$(`#sort-${st.sort}`)?.parentNode.ariaSort===ariaSort(st.dir)
 	put(".integrity",html([
 		[total?pass:null,!total?"No rows to verify":pass?`${total}/${total} ranks and values match board.json`:rowFailure],
@@ -212,7 +221,7 @@ const scroll=(kind,head,body,attrs="")=>`<div class=scroll tabindex=0${attrs}>${
 	facts=(heads,rows)=>scroll("facts",th(heads),html(rows,factRow)),
 	pick=({slug,name})=>`<input type=checkbox name=compare value="${esc(slug)}" aria-label="Compare ${esc(name)}">`
 function compare(st){
-	const {picked}=st,rows=picked.map(slug=>bySlug.get(slug)),n=rows.length
+	const {picked}=st,rows=picked.map(slug=>bySlug.get(slug)),n=picked.length
 	$("#compare-count").textContent=`Compare ${n}/3`
 	put("#compare",n?facts(["Compare",...rows.map(r=>rowLink(r,st)+pick(r))],[
 		[cols.value[0],(_,r)=>whole(r.score)],
@@ -287,7 +296,7 @@ function detail(st,r){
 	if(!r) return back+intro("Unavailable")
 	const {plan:fp,ranges,edgePlans:edges,family,score,watchlist}=r,url=venueFor(r),site=esc(url),
 		venue=`<span> Entry asset is ${esc(fp.asset)} · ${/^https?:\/\/\S+$/i.test(url)?`<a href="${site}"><u>${site}</u></a>`:
-			"verify official URL ($0 committed)"}</span>`,
+			"find the official site · $0"}</span>`,
 		kind=families[family]?family:"Other",{hits=0,n=0}=families[kind]??{},
 		tokenLine=r.reason==="watch"?`watchlist exception for ${r.nameRule||r.category}`:
 			`no CoinGecko ID, symbol or positive cap`,
@@ -307,7 +316,7 @@ ${inset("Implied token value",`<div class=amount>${whole(score)}</div>
 <small class=value-range>${detailRange(ranges)}</small>
 ${small(rangeCoverage)}
 ${small(`${kind}: ${hits}/${n} family-test values in 80% range`)}
-${equation(r,whole)}
+${equation(r)}
 <div class=sources><p>${forms[form]} · Token-likeness: TVL, growth, age (${r.ageDays==null?"median age":days(r)+" d listed"}).
 <p>Status = 1 − ${weight} × (1 − token-likeness).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}
@@ -351,10 +360,11 @@ function drawTokens(st){
 					...[p.gecko_id,p.symbol,p.category,p.nameRule].map(v=>esc(v||dash))])):empty)
 	}))
 }
-function detailCheck({rank,plan}){
-	const {implied_value_ranges_usd:ranges,farm_steps:steps}=board[rank-1],
+function detailCheck(r){
+	const {rank,plan}=r,{implied_value_ranges_usd:ranges,farm_steps:steps}=board[rank-1],
 		terms=watchNext(plan.trigger)
 	return hashOk&&exported(rank,$("#quote").dataset.slug,text(".amount"),stages[plan.verdict],whole)
+		&&text(".equation")===eqText(r)
 		&&text(".intro p b")===planLine(plan)
 		&&text(".value-range")===detailRange(ranges)
 		&&same($$(".steps li").map(li=>li.querySelector("p").firstChild.textContent+" "+li.lastElementChild.textContent),

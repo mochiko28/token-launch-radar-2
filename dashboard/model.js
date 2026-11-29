@@ -401,16 +401,12 @@ function series(fit,p,h){
 		days=unique([age,...Array.from({length:41},(_,i)=>1+(end-1)*(i/40)**2)]).sort(asc)
 	return{age,end,points:days.map(d=>[d,launch(fit,p,h,d)])}
 }
-const refM=refTvl/1e6,scoreEq=([base,tvl,slope,...xs])=>max(1,round(xs.reduce((v,[,n])=>v*n,base*1e6*(tvl/refM)**slope)))
+const refM=refTvl/1e6,scoreEq=([base,tvl,slope,...xs])=>score(xs.reduce((v,[,n])=>v*n,base*1e6*(tvl/refM)**slope),1)
 function equationFor(fit,p){
-	const [offset,slope]=fit.coefs,parts=[
+	const [offset,slope]=fit.coefs
+	return [exp(offset)/1e6,p.tvl_usd/1e6,slope,
 		["growth",exp((p.size-p.rawSize)*slope)],
 		fit.age?["age",exp(dot(capX(fit,p).slice(2),fit.coefs.slice(2)))]:["status",p.valueAge]]
-	const base=+(exp(offset)/1e6).toPrecision(9),power=+slope.toPrecision(9),tvl=p.tvl_usd/1e6
-	for(let digits=4;;digits++){
-		const print=n=>+n.toPrecision(digits),eq=[base,print(tvl),power,...parts.map(([lbl,n])=>[lbl,print(n)])]
-		if(scoreEq(eq)===p.score||digits===17) return eq
-	}
 }
 function aucTest(splits,baseline){
 	const scored=splits.flatMap(([train,test])=>{
@@ -511,7 +507,7 @@ function farmPlan(p,review,curve,exitCut){
 		result=chooseFarm(fp),price=priced(result),
 		{capital:cap,horizon:h}=price,apr=result.trial?cashApr(price):null,
 		trigger=apr===null?null:{apr,review,rule:`venue quotes ≥ ${aprLabel(apr)} extra cash on ${ticket(cap)} for ${h} d (${aprBasis(price)})`},
-		route=`Plan route: ${name} (cheapest of ${chains.length} listed)`,
+		route=`Plan route: ${name} (${chains.length>1?`cheapest of ${chains.length} listed`:"only listed chain"})`,
 		gate=trigger?"If entry trigger is met":"If eligible",opens="If position opens",
 		exits=[
 			`TVL < ${whole(tvl*exitTvlShare)} (${pct(exitTvlShare,0)} of snapshot TVL)`,
@@ -581,21 +577,21 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 		"token screen":all.length===total&&total===snap.protocols.length&&slugSet(all).size===total&&ranked===rs.length
 			&&all.every((p,i)=>p.slug===snap.protocols[i].slug&&reasons[p.reason]?.[0]===p.status)
 			&&statuses.every(k=>count(all,p=>p.status===k)===counts[k]),
-		"snapshot partition":sum(vals(byReason))===total
+		"snapshot counts":sum(vals(byReason))===total
 			&&keys(reasons).every(k=>count(all,p=>p.reason===k)===byReason[k]),
-		"deployed value factors":rs.every((p,i)=>{
+		"value factors":rs.every((p,i)=>{
 			const cap=capFor(fit,{...p,size:grownSize(p.tvl_usd,growthFor(p))}),odds=oddsAt(curve,p),factor=ageMul(odds,weight)
 			return p.rank===i+1&&p.launchCap===cap&&p.tokenOdds===odds&&p.valueAge===factor
 				&&p.score===score(cap,factor)&&p.plan.grossCap===cap
 		}),
-		"displayed value equation":rs.every(p=>scoreEq(p.equation)===p.score),
-		"token score bounds":curve.beta.at(-1)>=0&&rs.every(p=>p.tokenOdds>=0&&p.tokenOdds<=1),
-		"held-out range coverage":same(ranges.coverage,replay),
-		"displayed range coverage":ranges.summary===rangeSummary(replay[wide]),
+		"value equation":rs.every(p=>scoreEq(p.equation)===p.score),
+		"token odds bounds":curve.beta.at(-1)>=0&&rs.every(p=>p.tokenOdds>=0&&p.tokenOdds<=1),
+		"range coverage":same(ranges.coverage,replay),
+		"range summary":ranges.summary===rangeSummary(replay[wide]),
 		"flagged plans":plans.every(p=>!p.flagged||!isFarm(p)),
 		"scenario odds":rs.every(p=>vals(p.plan.chances).every((q,i,qs)=>
 			q===launch(curve,p,rules.horizons[i])&&q>=(qs[i-1]??0)&&q<=1)),
-		"age chart horizon":rs.every((p,i)=>{
+		"age chart":rs.every((p,i)=>{
 			const {horizon,q}=prices[i],{age,points}=series(curve,p,horizon)
 			return points.some(([d,s])=>d===age&&s===q)
 		}),
@@ -610,14 +606,14 @@ function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:c
 				&&close(noToken,-loss)&&close(tokenNet,payoff-loss)
 				&&(payoff<=0?pStar===null:close(pStar,loss/payoff))
 		}),
-		"first actions and review dates":plans.every((p,i)=>{
+		"actions and reviews":plans.every((p,i)=>{
 			const next=chooseFarm(p),review=p.trigger?.review
 			return ["verdict","capital","horizon","net"].every(k=>p[k]===next[k])
 				&&rows[i].farm_steps[0].startsWith(actionTerms(p)+".")
 				&&(next.trial?review===reviewDate(snap.as_of)&&p.steps[0][2].includes(reviewLine(review)):!review)
 		}),
 		"action counts":same(verdicts,byGrade(plans))&&sum(vals(verdicts))===rs.length,
-		"expected net identity":prices.every(({q,tokenNet,noToken,net})=>close(net,q*tokenNet+(1-q)*noToken)),
+		"expected net":prices.every(({q,tokenNet,noToken,net})=>close(net,q*tokenNet+(1-q)*noToken)),
 		"stress counts":same(stress,stressCounts(plans)),
 		"board digest":digest(rows)===hash&&same(rows,boardRows(rs))
 	})]
@@ -637,7 +633,8 @@ function buildModel(snap){
 			row={...p,launchCap,tokenOdds,valueAge,peers:peersOf(p,pts),score:score(launchCap,valueAge)},
 			growth=quant((cats.get(p.category)||[]).map(r=>r.change_7d).filter(finite),rules.exitQ)
 		row.equation=equationFor(fit,row)
-		return{...row,plan:farmPlan(row,review,curve,p.category?growth:null)}
+		row.plan=farmPlan(row,review,curve,p.category?growth:null)
+		return row
 	}).sort(rankBy("score"))
 	for(const [i,p] of rs.entries()){
 		p.rank=i+1
