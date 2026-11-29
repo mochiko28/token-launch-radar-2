@@ -800,7 +800,7 @@ async function shoot(output, destination) {
   const totalTime = p => `${p.mins} min hands-on (${p.prepMins} setup + ${p.exitMins} exit + ${p.checkMins} checking)`;
   const partCost = value => money(cents(value) / 100);
   const totalCost = p => `${money(displayCost(p))} total (gas ${partCost(p.gas)} + funding ${partCost(p.funding)} + slippage ${partCost(p.slip)} + time ${partCost(p.labor)} + capital cost ${partCost(p.carry)})`;
-  const actionLine = p => api.firstAction(p) + (p.trial ? "" : ` · Expected net ${signedMoney(planNet(p))} · ${yearlyNet(p)}`);
+  const actionLine = p => api.firstAction(p) + (p.trial ? "" : ` · Expected net ${signedMoney(planNet(p))} · ${yearlyNet(p)} over ${100 * api.rules.riskFreeRate}% cash`);
   const aprBasis = trial => {
     const contribution = trial.q * (trial.drop - trial.claimCost);
     return contribution === 0 ? "cash APR alone" : `after token EV ${signedMoney(contribution)}`;
@@ -871,7 +871,8 @@ async function shoot(output, destination) {
     const hazard = age => scale * (age / api.rules.year) ** shape;
     return -Math.expm1(-(hazard(day + horizon) - hazard(day)));
   };
-  const projection = row => `90 d launch odds if tokenless · ${chance(conditional(row, 90))} · not back-tested`;
+  const projection = row => `90 d launch odds if tokenless · ${chance(conditional(row, 90))}`;
+  const chartValidation = `Recorded token status · held-out date AUC ${oddsMetric("walk", "auc")} · Brier ${oddsMetric("walk", "brier")}`;
   const verifyAgeGraph = (graph, row, plan) => {
     const { horizon, q } = plan, pStar = planOdds(plan);
     const age = row.ageDays ?? odds.fit.age;
@@ -887,7 +888,7 @@ async function shoot(output, destination) {
     const curve = days.map((day, i) => `${x(day)},${y(probabilities[i])}`).join(" ");
     return graph.visible && graph.height >= 100
       && graph.title === `Next ${horizon} d launch odds by days without a token`
-      && graph.caption === projection(row) + assumptions.timing
+      && graph.caption === projection(row) + chartValidation + assumptions.timing
       && graph.current === `${Math.round(age).toLocaleString("en-US")} d${row.ageDays == null ? " (median)" : ""} · next ${horizon} d launch odds ${chance(q)}`
       && graph.ticks.join() === ticks.map(p => `${p}%`).join()
       && graph.grid === ticks.map(p => `M2 ${y(p / 100)}H298`).join("")
@@ -920,10 +921,10 @@ async function shoot(output, destination) {
     label, ...comparisons.map(test => mult(candidates[key][test]))
   ]);
   const termLines = Object.entries(api.termNames).map(([term, label]) => {
-    const { with: included, without, decision, control, brier } = odds.comparisons[term];
+    const { with: included, without, decision, control, brier, reason } = odds.comparisons[term];
     const deltas = brier ? brier.map(pair => delta(...pair)) :
       ["walk", "family"].map(split => `${delta(included[split].miss, without[split].miss)}×`);
-    let role = control ? `control · ${decision}` : decision;
+    let role = control ? `control · ${decision === "dropped" ? "out" : decision}` : decision;
     if (decision === "required input") {
       const [date, family] = ["walk", "family"].map(split => {
         const a = included[split].miss, b = without[split].miss;
@@ -932,7 +933,7 @@ async function shoot(output, destination) {
       });
       role = `brief input · ${date === "helps" && family === "helps" ? "helps both" : `${family} family, ${date} date`}`;
     }
-    return [label, role, ...deltas];
+    return [label, role + (reason ? ` · ${reason}` : ""), ...deltas];
   });
   const termHead = ["Term", "Role", "Date Δ", "Family Δ"];
   const termTables = [[termHead, ...termLines.slice(0, 7)], [termHead, ...termLines.slice(7)]];
@@ -1146,7 +1147,7 @@ async function shoot(output, destination) {
           || info.farmLinks.some((href, i) => href.split("?")[0] !== `#detail/${encodeURIComponent(best[i].slug)}`)
           || info.farmNets.join() !== best.map(({ plan }) => `${signedMoney(planNet(plan))} net · ${yearlyNet(plan)}`).join()
           || info.farmTimes.join() !== best.map(({ plan }) => displayUnits(`${plan.mins} min hands-on · ${hourlyNet(plan)}`)).join()
-          || info.farmCosts.join() !== best.map(({ plan }) => displayUnits(`${money(displayCost(plan))} cost · via ${plan.chain.name}`)).join()
+          || info.farmCosts.join() !== best.map(({ plan }) => `${money(displayCost(plan))} cost`).join()
           || (!best.length && !info.farms.includes("No funded plans."))) {
           throw new Error(`${name}: the break-even panel differs from the visible rows. ${JSON.stringify({
             visible: info.farmsVisible, bounds: info.farmBounds, links: info.farmLinks, expected: best.map(row => row.slug),
@@ -1257,7 +1258,7 @@ async function shoot(output, destination) {
           const cost = displayCost(result), pStar = planOdds(result);
           const { chain, tx } = plan;
           const poolShare = (100 * (capital / (plan.rivalTvl + capital))).toFixed(3);
-          const reward = `Reward = ${100 * api.rules.depositorShare}% × ${compact(plan.grossCap)} circulating cap × ${poolShare}% pool share ≈ ${money(drop)} · claim & sell ${money(claimCost)}`;
+          const reward = `Reward = ${100 * api.rules.depositorShare}% × ${compact(plan.grossCap)} fitted cap before odds factor × ${poolShare}% pool share ≈ ${money(drop)} · claim & sell ${money(claimCost)}`;
           const half = api.priceFarm(plan, capital, { quote, horizon, q: q / 2 });
           const quotedGas = quote.entryGas !== plan.quote.entryGas || quote.exitGas !== plan.quote.exitGas;
           const gasLabel = quotedGas ? "Quoted gas" : `${tx} tx × ${money(chain.gas)}`;

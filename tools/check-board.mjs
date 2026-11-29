@@ -213,7 +213,7 @@ function replayChecks(model) {
       let dropped = [], exponential = false, omit = {};
       let headlineBefore = api.testValue(model.calibration, recs, dropped, exponential, omit).headline;
       for (const term of ["shape", "oddsGrowth", "oddsTvl", "slope", "shrink", ...required]) {
-        const { with: included, without, decision, brier: reported } = odds.comparisons[term];
+        const { with: included, without, decision, brier: reported, reason } = odds.comparisons[term];
         const oddsOnly = term === "oddsGrowth" || term === "oddsTvl";
         const shape = exponential || term === "shape";
         const feature = { oddsGrowth: "growth", oddsTvl: "tvl", tvl: "tvl", growth: "growth" }[term];
@@ -232,8 +232,16 @@ function replayChecks(model) {
         const missPass = schemes.every(scheme => lower(headlineBefore[scheme].miss, headlineAfter[scheme].miss));
         const keep = oddsOnly ? oddsPass : missPass || term === "shape" && oddsPass;
         const input = required.includes(term);
+        const brierPass = pairs && pairs.every(([a, b]) => lower(a.brier, b.brier));
+        let expectedReason = "";
+        if (term === "shape" && keep && !brierPass) {
+          const aucPass = pairs.every(([a, b]) => lower(b.auc, a.auc));
+          expectedReason = aucPass ? "AUC" : oddsPass ? "AUC/Brier" : "value miss";
+        }
+        if (oddsOnly && (keep || brierPass)) expectedReason = "AUC";
         require(eq(included, headlineBefore) && eq(without, headlineAfter), `${term}: ablation metrics differ`);
         require(decision === (input ? "required input" : keep ? "kept" : "dropped"), `${term}: decision differs`);
+        require(reason === expectedReason, `${term}: displayed decision reason differs`);
         if (!input && !keep) [dropped, exponential, omit, headlineBefore] = [features, shape, skip, headlineAfter];
       }
       const growthOmit = { ...omit, tiedGrowth: true };
@@ -248,7 +256,7 @@ function replayChecks(model) {
         && eq(value.fit.omit, omit) && eq(headline, headlineBefore), "Shipped terms or value headline differ");
       require(odds.comparisons.shape.decision === "kept", "Weibull shape must pass the paired rule");
       for (const term of ["placebo", "oddsPlacebo"]) {
-        const { with: included, without, decision, control } = odds.comparisons[term];
+        const { with: included, without, decision, control, reason } = odds.comparisons[term];
         const controlHeadline = api.testValue(model.calibration, recs, dropped, exponential, { ...omit, [term]: true }).headline;
         const pairs = term === "oddsPlacebo" && schemes.map(scheme => [
           replay(splits[scheme], dropped, false, exponential, true),
@@ -260,6 +268,8 @@ function replayChecks(model) {
           schemes.every(scheme => lower(controlHeadline[scheme].miss, headline[scheme].miss));
         require(control && eq(included, controlHeadline) && eq(without, headline)
           && decision === (keep ? "kept" : "dropped"), `${term}: control metrics or decision differ`);
+        require(reason === (pairs && pairs.every(([a, b]) => lower(a.brier, b.brier)) ? "AUC" : ""),
+          `${term}: displayed control decision reason differs`);
       }
     }),
     checked("shipped_band_replay", () => {

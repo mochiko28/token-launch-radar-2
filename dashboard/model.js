@@ -427,8 +427,16 @@ function testOdds(pts,all){
 				return shape?auc||brier:auc&&brier
 			}),
 			keep=oddsOnly?oddsPass:missPass||oddsPass,
-			decision=required.includes(term)?"required input":keep?"kept":"dropped"
-		comparisons[term]={with:included,without,decision,control,brier:oddsPairs&&oddsPairs.map(pair=>pair.map(p=>p.brier))}
+			decision=required.includes(term)?"required input":keep?"kept":"dropped",
+			brier=oddsPairs&&oddsPairs.map(pair=>pair.map(p=>p.brier)),
+			betterBrier=brier&&brier.every(([a,b])=>lower(a,b))
+		let reason=""
+		if(shape&&keep&&!betterBrier){
+			const betterAuc=oddsPairs.every(([a,b])=>lower(b.auc,a.auc))
+			reason=betterAuc?"AUC":oddsPass?"AUC/Brier":"value miss"
+		}
+		if(oddsOnly&&(keep||betterBrier)) reason="AUC"
+		comparisons[term]={with:included,without,decision,control,brier,reason}
 		if(untie) comparisons[term].beta=next.fit.coefs[2]
 		if(!control&&decision===(untie?"kept":"dropped")) [config,cache,value]=[trial,nextCache,next]
 	}

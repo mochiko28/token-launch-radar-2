@@ -93,6 +93,12 @@ function compactDashboard(dir: string) {
     oddsShape: "$os", termGroup: "$gr", valueInputs: "$vi",
     tiedGrowth: "$ut", growthSlope: "$gs", comparisons: "$tc",
     nextCache: "$nc", placeboLabel: "$pb",
+    priceFarm: "$pf", chooseFarm: "$cf",
+    oddsPairs: "$ob", oddsControl: "$oc", oddsOnly: "$oo", oddsPass: "$ov",
+    betterBrier: "$bb", termNames: "$tm", claimTime: "$ctm",
+    brierDelta: "$bd", aucDelta: "$ac", breakEven: "$be", poolShare: "$psh",
+    watchText: "$wt", missTitle: "$mt", laneLinks: "$ll", firstFarm: "$fi",
+    scoresFor: "$sfm", innerMiss: "$im", byGrade: "$bg", factRow: "$fw",
   };
   const browserIdentifiers = new RegExp(`\\b(${Object.keys(browserNames).join("|")})\\b`, "g");
   // Top-level function declarations end at an unindented brace.

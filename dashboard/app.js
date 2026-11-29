@@ -111,10 +111,10 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	`<div><span>${testNames[k]}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!=null&&miss>=flat?small("Flat ties or wins."):""}</div>`)}</div>`,
 	termGroup=(terms,caption)=>`<p>${caption} Δ · with − without (− helps)`+
 		table(th(["Term","Role","Date Δ","Family Δ"]),html(terms,term=>{
-			const {with:a,without:b,brier,decision,control}=comparisons[term],
+			const {with:a,without:b,brier,decision,control,reason}=comparisons[term],
 				errors=brier||modes.map(k=>[a[k].miss,b[k].miss]),
-				role=required.includes(term)?briefRole(errors):control?"control · "+decision:decision
-			return factRow([termNames[term],role,
+				role=required.includes(term)?briefRole(errors):control?"control · "+(decision==="dropped"?"out":decision):decision
+			return factRow([termNames[term],role+(reason?" · "+reason:""),
 				...errors.map(pair=>delta(...pair)+(brier?"":"×"))])
 		}),"term-tests"),
 	laneLinks=(st,sep)=>html(pairs(lanes),([k,[lbl]])=>
@@ -143,7 +143,7 @@ function plans(st,rows){
 		caption+(html(best,p=>{
 			const f=p.plan
 			return`<div>${rowLink(p,st)}<b class=pos>${figure(net(f))} net · ${figure(yearly(f))}</b>
-${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${figure(perHour(f))}`,`${figure(money(displayCost(f)))} cost · via ${esc(f.chain.name)}`],planSmall)}</div>`
+${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${figure(perHour(f))}`,`${figure(money(displayCost(f)))} cost`],planSmall)}</div>`
 		})
 		||"<p>No funded plans.")," plans")
 }
@@ -250,7 +250,7 @@ const fields=[
 	["entryGas","Entry gas $"],["exitGas","Exit gas $"],["slippage","Slippage %",100],
 	["delay","Exit delay (d)",36500],["lockup","Lockup days",36500]
 ],
-	planLine=p=>firstAction(p)+(p.trial?"":` · ${netTitle} ${net(p)} · ${yearly(p)}`)
+	planLine=p=>firstAction(p)+(p.trial?"":` · ${netTitle} ${net(p)} · ${yearly(p)} over ${pct(riskFreeRate,0)} cash`)
 function flows(fp,quote=fp.quote,action=fp,edited){
 	const p=priced(action),{trial}=action,
 		{horizon:h,q,capital,gas,hold,drop,claimCost:claim,verdict}=p,cost=displayCost(p),
@@ -269,7 +269,7 @@ ${trial?`<div>${watch(action)}</div>`:""}
 <p>${breakEven(displayOdds(p))} · ${badge(verdict)}
 <p><b>${trial?"Net before extra cash reward":netTitle} ${net(p)}</b> = launch odds × token outcome + (1 − odds) × no-token outcome.</div>
 <p>${gasLabel} on ${name} = ${money(gas)}
-<p class=reward>Reward = ${pct(depositorShare,0)} × ${short(fp.grossCap)} circulating cap × ${pct(poolShare(fp,capital),3)} pool share ≈ ${money(drop)} · claim &amp; sell ${money(claim)}
+<p class=reward>Reward = ${pct(depositorShare,0)} × ${short(fp.grossCap)} fitted cap before odds factor × ${pct(poolShare(fp,capital),3)} pool share ≈ ${money(drop)} · claim &amp; sell ${money(claim)}
 <p class=half-q>Stress · ${oddsTitle(h)} halved to ${pct(q/2,1)} · ${net(half)} · ${badge(half.verdict)}
 <p class=pay><b>What would make it pay</b> · ${name} · ${h} d
 <br>Test ${test} · all-in cost ≤ ${money(pay.maxCost)}<br>Farm ${farm}`
@@ -298,7 +298,7 @@ ${pStar!=null&&pStar<=top/100?`<path d="M2 ${y(pStar)}H298"/>`:""}
 <polyline points="${html(points,([d,p])=>x(d)+","+y(p)," ")}"/>
 <circle cx=${x(age)} cy=${y(q)} r=2 /></svg>
 </div><div><span>1 d</span><span>${integer(end)} d</span></div>
-<figcaption><b class=projection>${oddsTitle(90)} if tokenless · ${pct(r.plan.chances[90],1)} · not back-tested</b><br>${timing}</figcaption>`
+<figcaption><b class=projection>${oddsTitle(90)} if tokenless · ${pct(r.plan.chances[90],1)}</b><br>Recorded token status · held-out date AUC ${fixed(auc)} · Brier ${fixed(brier)}<br>${timing}</figcaption>`
 }
 function valueMoves({equation:[,tvl,slope,...terms]}){
 	const factors=[["TVL",(tvl/refM)**slope],...terms].sort((a,b)=>abs(b[1]-1)-abs(a[1]-1))
