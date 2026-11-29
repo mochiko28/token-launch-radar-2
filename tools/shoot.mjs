@@ -222,7 +222,7 @@ function readPage() {
   const candidates = section("Outer-fold scores");
   const bands = section("Held-out range coverage");
   const boardNet = cell => cell.closest("tr").querySelector(".Watch")
-    ? cell.lastElementChild.textContent.split(" net at ")[0].slice(2) : read("b", cell);
+    ? cell.firstElementChild.lastElementChild.textContent.split(" net at ")[0].slice(2) : read("b", cell);
   const picked = () => [...document.querySelectorAll("#compare input")];
   const selection = hash => new URLSearchParams(hash.split("?")[1]).getAll("compare").join();
   let comparePass;
@@ -502,6 +502,8 @@ function readPage() {
     labels, steps, venue, venueHref,
     fees: stepItems.map(li => li.querySelector("small").textContent),
     gas: document.querySelector(".decision + p")?.innerText.replace("\n", " · "), gasVisible: visible(".decision + p"),
+    probe: read(".probe"), probeVisible: visible(".probe"),
+    peerRows: [...peers?.querySelectorAll("tr") ?? []].map(tr => [...tr.cells].map(cell => cell.textContent)),
     planVisible: visible(".steps"),
     quoteVisible: visible(form?.closest("section")), quotePass, quotes,
     equation: read(".valuation .equation"), equationVisible: visible(".valuation .equation"), amount: read(".amount"),
@@ -576,10 +578,11 @@ function readPage() {
       const { right } = cell.getBoundingClientRect();
       const net = cell.querySelector("b").getBoundingClientRect();
       const range = document.createRange();
-      range.selectNodeContents(cell);
+      range.selectNodeContents(cell.firstElementChild);
       const lines = [...range.getClientRects()];
       const limit = Math.min(right, panel.right - 6);
-      return lines.every(line => sameLine(line, net) && line.right <= limit) ? [] :
+      const share = cell.lastElementChild.getBoundingClientRect();
+      return lines.every(line => sameLine(line, net) && line.right <= limit) && share.right <= limit ? [] :
         [[row.dataset.slug, Math.ceil(Math.max(...lines.map(line => line.right - limit)))]];
     }),
     rows: rows.map(row => {
@@ -704,8 +707,7 @@ async function shootCli(output, work, pages, verify) {
   writeFileSync(page, html);
   writeFileSync(join(dashboard, "capture-probe.js"), `${readPage}\n(${installProbe})();\n`);
   const url = pathToFileURL(page).href;
-  const images = [];
-  for (const { name, hash, probeOnly, viewWidth = width, viewHeight = height } of pages) {
+  const capture = async ({ name, hash, probeOnly, viewWidth = width, viewHeight = height }) => {
     const png = join(work, name + ".png");
     const browser = startFirefox(work, ["--window-size", `${viewWidth},${viewHeight}`, "--screenshot", png, url + hash],
       'user_pref("browser.dom.window.dump.enabled", true);\n');
@@ -722,10 +724,20 @@ async function shootCli(output, work, pages, verify) {
       const result = /^RADAR info (.*)$/m.exec(log);
       if (!result || !existsSync(png)) throw new Error(`Firefox did not return diagnostics and a PNG for ${name}.\n${browser.output.stderr}`);
       const info = JSON.parse(result[1]);
-      verify(name, info);
-      if (!probeOnly) images.push({ name, info, ...encodeJpeg(png, work) });
+      return { name, info, png, probeOnly };
     } finally {
       await browser.stop();
+    }
+  };
+  const images = [];
+  const batchSize = 4;
+  for (let i = 0; i < pages.length; i += batchSize) {
+    const captures = await Promise.allSettled(pages.slice(i, i + batchSize).map(capture));
+    for (const capture of captures) {
+      if (capture.status === "rejected") throw capture.reason;
+      const { name, info, png, probeOnly } = capture.value;
+      verify(name, info);
+      if (!probeOnly) images.push({ name, info, ...encodeJpeg(png, work) });
     }
   }
   return images;
@@ -818,9 +830,8 @@ async function shoot(output, destination) {
     notation: "compact", maximumFractionDigits: 2 }).format;
   const { horizon: bestHorizon, capital: bestCapital } = bestFarm.plan;
   const bestNet = planNet(bestFarm.plan);
-  const netPeriod = bestHorizon === api.rules.year ? "/yr" : `/${bestHorizon} d`;
   const boardHeadline = `${board.length} pre-token protocols ranked by implied value · ${farms.length} Farm plans`
-    + ` · best net +$${Math.round(bestNet).toLocaleString("en-US")}${netPeriod} on ${compact(bestCapital)}`;
+    + ` · largest net +$${Math.round(bestNet).toLocaleString("en-US")} over ${bestHorizon} d on ${compact(bestCapital)}`;
   const signedMoney = value => {
     const rounded = Number(value.toFixed(2));
     return (rounded > 0 ? "+" : "") + displaySigns(money(rounded));
@@ -1087,7 +1098,7 @@ async function shoot(output, destination) {
           : `${first} · expected net ${net}`;
         const terms = plan.trial ? (() => {
           const test = cheapestTest(plan), { capital, horizon, mins } = test;
-          return `Probe ${compact(capital)}, ${horizon} d, ${mins} min, ${money(displayCost(test))} cost · needs ${watchMinimum(plan)} · ${signedMoney(planNet(plan.trial))} net at ${compact(plan.trial.capital)}/${plan.trial.horizon} d`;
+          return `Probe ${compact(capital)}, ${horizon} d, ${mins} min, ${money(displayCost(test))} cost · needs ${watchMinimum(plan)} · ${signedMoney(planNet(plan.trial))} net at ${compact(plan.trial.capital)}/${plan.trial.horizon} d · ${(100 * plan.trial.capital / (plan.rivalTvl + plan.trial.capital)).toFixed(3)}% share`;
         })() : `${compact(plan.capital)} ${net} · ${yearlyNet(plan)}\n${plan.horizon} d · ${plan.chain.name} · ${hourlyNet(plan)}`;
         const previous = info.rows[i - 1];
         const order = previous && netOrder * (displayedNet(info.rows[i]) - displayedNet(previous));
@@ -1096,7 +1107,7 @@ async function shoot(output, destination) {
           || !showsValue(equation, row.implied_value_usd, value, modelRow, true) || actionBySlug.get(slug) !== verdict
           || (flag ?? "") !== (modelRow.flags.length ? "⚑" : "")
           || watchTitle !== (plan.trial ? checklist : null)
-          || net !== signedMoney(planNet(plan.trial ?? plan)) || ticket !== displayUnits(terms)
+          || net !== signedMoney(planNet(plan.trial ?? plan)) || (plan.trial ? ticket.replace(/\s*\n\s*/g, " ") : ticket) !== displayUnits(terms)
           || !row.farm_steps[0].startsWith(`${checklist}.`)
           || (previous && (order < 0 || (!order && previous[1] >= rank)));
       })) {
@@ -1192,7 +1203,7 @@ async function shoot(output, destination) {
           [key, visibleRows.filter(({ plan }) => plan.verdict === key).length])));
         const best = visibleRows.filter(row => row.plan.capital)
           .sort((a, b) => planNet(b.plan) - planNet(a.plan)).slice(0, 5);
-        if ((!page.viewWidth && !info.farmsVisible) || info.farmHeading !== `Top plans by net ${scopedCounts}`
+        if ((!page.viewWidth && !info.farmsVisible) || info.farmHeading !== `Top net plans ↓ ${scopedCounts}`
           || info.farmCaption !== caption || info.coverCounts !== actionCounts || info.coverHeading !== `First actions · all ${board.length}`
           || info.farmLinks.length !== best.length || new Set(info.farmLinks).size !== best.length
           || info.farmRanks.join() !== best.map(({ rank }) => `Rank #${rank}`).join()
@@ -1243,12 +1254,19 @@ async function shoot(output, destination) {
           }
         }
         if (plan.trigger) {
+          const probe = cheapestTest(plan);
+          const expectedProbe = `Cheapest probe: ${compact(probe.capital)}, ${probe.horizon} d, ${probe.mins} min, ${totalCost(probe)}`;
+          if (!info.probeVisible || info.probe !== expectedProbe) throw new Error(`${name}: cheapest probe differs from the ticket ladder.`);
           const [minimum, basis] = watchTerms(plan);
           if (!info.steps[1].includes(`≥ ${minimum.replace("Watch · needs ", "")}`)
             || !info.steps[1].includes(`(${basis})`) || !info.steps[0].endsWith(watchNext(plan))) {
             throw new Error(`${name}: checklist threshold or review date differs from the board.`);
           }
         }
+        if (!plan.trigger && info.probe) throw new Error(`${name}: unexpected Watch probe.`);
+        const peers = [["Protocol", "TVL", "Cap", "Cap/TVL"], ...row.peers.map(p =>
+          [p.name, compact(p.tvl_usd), compact(p.mcap_usd), (p.mcap_usd / p.tvl_usd).toFixed(3) + "×"])];
+        if (JSON.stringify(info.peerRows) !== JSON.stringify(peers)) throw new Error(`${name}: traded-peer ratios differ.`);
         const dollars = amount => `$${Math.round(amount).toLocaleString("en-US")}`;
         const capSummary = info.sources.find(line => line.includes(" cap × "));
         const [, shownFactor] = / cap × ([\d.]+) odds factor/.exec(capSummary ?? "") ?? [];
@@ -1341,7 +1359,7 @@ async function shoot(output, destination) {
           const { chain, tx } = plan;
           const [, poolShare] = / × ([\d.]+)% pool share/.exec(state.reward ?? "") ?? [];
           const reproducesDrop = share => Math.abs(api.rules.depositorShare * readCash(money(plan.grossCap)) * share / 100 - readCash(money(drop))) <= .5;
-          const reward = `Reward = ${100 * api.rules.depositorShare}% × ${money(plan.grossCap)} TVL-scaled cap${plan.flagged ? " after issuer factor" : ""} before odds factor × ${poolShare}% pool share (${money(capital)} / (${money(plan.rivalTvl)} rivals + ${money(capital)})) ≈ ${money(drop)} · claim & sell ${money(claimCost)}`;
+          const reward = `Reward = ${100 * api.rules.depositorShare}% × ${money(plan.grossCap)} TVL-scaled cap${plan.flagged ? " after issuer factor" : ""} before odds factor × ${poolShare}% pool share (${money(capital)} / (${money(plan.rivalTvl)} rivals + ${money(capital)}), rivals = ${100 * api.rules.tvlShare}% of TVL) ≈ ${money(drop)} · claim & sell ${money(claimCost)}`;
           const half = api.priceFarm(plan, capital, { quote, horizon, q: q / 2 });
           const quotedGas = quote.entryGas !== plan.quote.entryGas || quote.exitGas !== plan.quote.exitGas;
           const gasLabel = quotedGas ? "Quoted gas" : `${tx} tx × ${money(chain.gas)}`;
@@ -1382,12 +1400,13 @@ async function shoot(output, destination) {
           const [noToken] = state.decision[1].match(/[+−]?\$[\d,.]+/);
           const [shownNet] = state.decision[5].match(/[+−]?\$[\d,.]+/);
           const [breakEven] = state.decision[4].match(/[\d.]+%/) ?? [];
-          const [share, cap, pool, stake, rivals, repeatedStake, dropShown] = state.reward.match(/[\d.]+%|\$[\d,.]+/g);
+          const [share, cap, pool, stake, rivals, repeatedStake, rivalPercent, dropShown] = state.reward.match(/[\d.]+%|\$[\d,.]+/g);
           const odds = parseFloat(launch) / 100, tokenNet = readCash(token), noTokenNet = readCash(noToken);
           const recomputedNet = odds * tokenNet + (1 - odds) * noTokenNet;
           const breakEvenNet = parseFloat(breakEven) / 100 * (tokenNet - noTokenNet) + noTokenNet;
           const recomputedDrop = parseFloat(share) / 100 * readCash(cap) * parseFloat(pool) / 100;
-          if (stake !== repeatedStake || !least(pool.slice(0, -1), 100 * readCash(stake) / (readCash(rivals) + readCash(stake)), reproducesDrop)
+          if (stake !== repeatedStake || money(row.tvl_usd * (parseFloat(rivalPercent) / 100)) !== rivals
+            || !least(pool.slice(0, -1), 100 * readCash(stake) / (readCash(rivals) + readCash(stake)), reproducesDrop)
             || Math.abs(recomputedNet - readCash(shownNet)) > .5 || (breakEven && Math.abs(breakEvenNet) > .5)
             || Math.abs(recomputedDrop - readCash(dropShown)) > .5) {
             throw new Error(`${name}: displayed quote arithmetic does not reproduce at ${horizon} d.`);

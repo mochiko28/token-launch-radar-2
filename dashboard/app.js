@@ -25,9 +25,9 @@ const {snapshot:snap,boardDigest:hash,boardBytes}=LaunchRadarData,
 	byNet=(a,b)=>netEV(b)-netEV(a),
 	topFarm=plansOf(ranked).filter(isFarm).sort(byNet)[0],
 	headline=`${rankCount} pre-token protocols ranked by implied value · ${verdicts.FARM} Farm plans`+(topFarm
-		?` · best net +${whole(netEV(topFarm))}${topFarm.horizon===year?"/yr":`/${topFarm.horizon} d`} on ${short(topFarm.capital)}`:""),
-	checks=[...boardChecks(model.board,snap,boardBytes),...selfChecks(model,snap,hash)],
+		?` · largest net +${whole(netEV(topFarm))} over ${topFarm.horizon} d on ${short(topFarm.capital)}`:""),
 	hashOk=digest(board)===hash,
+	checks=[...boardReplay(board,boardBytes,hashOk,covered===watchN),...selfChecks(model,snap,hash)],
 	passed=count(checks,c=>c.pass),n=checks.length,allPass=passed===n,selfLine=`${passed}/${n} self-checks pass`,
 
 	delta=(a,b)=>finite(a)&&finite(b)?sign(a-b)+fixed(abs(a-b)):dash,
@@ -138,18 +138,19 @@ function plans(st,rows){
 		firstFarm=ranked.find(p=>isFarm(p.plan)),
 		caption=firstFarm?.rank>1&&rows.includes(ranked[0])
 			?`<p class=plan-caption>Farms start at rank ${firstFarm.rank}.`:""
-	return inset("Top plans by net "+small(tallyOf(byGrade(plansOf(rows)))),
+	return inset("Top net plans ↓ "+small(tallyOf(byGrade(plansOf(rows)))),
 		caption+(html(best,p=>{
 			const f=p.plan
 			return`<div>${rowLink(p,st)}<b class=pos>${span(net(f))} net · ${span(yearly(f))}</b>
-${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${span(perHour(f))}`,`${span(money(displayCost(f)))} cost · via ${esc(f.chain.name)}`],small)}</div>`
+${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${span(perHour(f))}`,`${span(usd(displayCost(f)))} cost · via ${esc(f.chain.name)}`],small)}</div>`
 		})
 		||"<p>No funded plans.")," plans")
 }
+const probeTicket=({capital,horizon,mins})=>`${short(capital)}, ${horizon} d, ${mins} min`
 function watchCell(fp){
-	const {trial,cheapestTest:p=fp}=fp,{capital,horizon,mins}=p
+	const {trial,cheapestTest,capital,horizon}=fp
 	if(!trial) return `${short(capital)} <b>${net(fp)}</b> · ${yearly(fp)}${small(`${horizon} d · ${esc(fp.chain.name)} · ${perHour(fp)}`)}`
-	return `${small(`Probe ${short(capital)}, ${horizon} d, ${mins} min, ${usd(displayCost(p))} cost ·`)} <b title="${actionTerms(fp)}">needs ${watchApr(trial)}</b> ${small(`· ${net(trial)} net at ${short(trial.capital)}/${trial.horizon} d`)}`
+	return `<span>${small(`Probe ${probeTicket(cheapestTest)}, ${usd(displayCost(cheapestTest))} cost ·`)} <b title="${actionTerms(fp)}">needs ${watchApr(trial)}</b> ${small(`· ${net(trial)} net at ${short(trial.capital)}/${trial.horizon} d`)}</span> ${small(`· ${pct(poolShare(fp,trial.capital),3)} share`)}`
 }
 const listing=({q},head,opts="",aside="")=>`<section class=panel><div class=bar>${head}<small id=shown role=status></small></div>
 <div class=filters><label>Search<input id=search type=search value="${esc(q)}" placeholder="Name or slug" autocomplete=off></label>${opts}</div>
@@ -242,7 +243,7 @@ const scroll=(kind,head,body,attrs="")=>`<div class=scroll tabindex=0${attrs}>${
 	facts=(heads,rows)=>scroll("facts",th(heads),html(rows,factRow)),
 	pick=({slug,name})=>`<input type=checkbox name=compare value="${esc(slug)}" aria-label="Compare ${esc(name)}">`
 function compare(st){
-	const {picked}=st,rows=picked.map(slug=>bySlug.get(slug)),n=rows.length
+	const {picked}=st,rows=picked.map(slug=>bySlug.get(slug)),n=picked.length
 	put("#compare-size",`Compare ${n}/3`)
 	const columns=rows.map(({score,plan:p})=>[whole(score),units(firstAction(p)),badge(p.verdict),
 		...(p.trial?[units(watch(p)),dash]:[net(p),units(`${handsOn(p)} · ${money(displayCost(p))}`)])])
@@ -285,7 +286,7 @@ ${trial?`<div>${watch(action)}</div>`:""}
 <p>${breakEven(p)} · ${badge(verdict)}
 <p><b>${trial?"Net before extra cash reward":netTitle} ${expected}</b> = launch odds × token outcome + (1 − odds) × no-token outcome.</div>
 <p>${gasLabel} on ${name} = ${money(gas)}
-<p>Reward = ${pct(depositorShare,0)} × ${cap} TVL-scaled cap${fp.flagged?" after "+issuerLabel:""} before odds factor × ${pool}% pool share (${usd(capital)} / (${usd(fp.rivalTvl)} rivals + ${usd(capital)})) ≈ ${reward} · claim & sell ${money(claim)}
+<p>Reward = ${pct(depositorShare,0)} × ${cap} TVL-scaled cap${fp.flagged?" after "+issuerLabel:""} before odds factor × ${pool}% pool share (${usd(capital)} / (${usd(fp.rivalTvl)} rivals + ${usd(capital)}), rivals = ${pct(tvlShare,0)} of TVL) ≈ ${reward} · claim & sell ${money(claim)}
 <p class=half-q>Stress · ${oddsTitle(h)} halved to ${quotePct(half)} · ${net(half)} · ${badge(half.verdict)}
 <p class=pay><b>What would make it pay</b> · ${name} · ${h} d<br>Test ${test} · all-in cost ≤ ${money(pay.maxCost)}<br>Farm ${farm}`
 }
@@ -355,13 +356,13 @@ ${valueMoves(r)}
 <p>${cap} cap × ${factor} odds factor${r.issuer===1?"":` × ${r.issuer} ${issuerLabel}`} ≈ ${whole(score)} implied value
 <p>Farm gate (${esc(r.flags.join(" · "))||"no flags"})
 <p>${anchor("calibration",st,"Calibration →")}</div>`," valuation")}
-${inset("Nearest traded peers",facts(["Protocol","TVL","Cap"],
-		r.peers.map(p=>[esc(p.name),short(p.tvl_usd),short(p.mcap_usd)])))}
+${inset("Nearest traded peers",facts(["Protocol","TVL","Cap","Cap/TVL"],
+		r.peers.map(p=>[esc(p.name),short(p.tvl_usd),short(p.mcap_usd),mult(p.mcap_usd/p.tvl_usd)])))}
 </div><div>
 <figure class="panel age">${chart(r,fp)}</figure>
 ${inset("Farm checklist · defaults",`${fp.capital?`<p class=range-net>Range-end net ${html(edges,net," / ")} · ${flips.join(" · ")||"same action at both ends"}`:""}
 ${farmFloor?`<p class=range-net>Stays Farm while implied value ≥ ${short(farmFloor)}`:""}
-${tree(fp)}`)}
+${fp.trial?`<p class=probe>Cheapest probe: ${probeTicket(fp.cheapestTest)}, ${costLine(fp.cheapestTest)}`:""}${tree(fp)}`)}
 ${fp.capital?inset("Same ticket · defaults",facts(["Scenario","Action","Net"],stressRows)):""}
 </div></div>`
 }

@@ -71,7 +71,15 @@ ZIGChain||||ZIG`,[NaN,1.5,12]),
 		peerCount:3,categoryGap:1,familyGap:.45
 	},
 	{hourlyUsd,refTvl,haircut,year,claimTx,claimMins,riskFreeRate,depositorShare,farmRatio,tickets,tvlShare,exitTvlShare,weeklyMins,testUsd,horizons,checkDays}=rules,
-	{routePlays,carryYieldCategories,rehearsals}=typeof module==="object"?require("../farm-routes.js"):LaunchRadarData.routeOverrides,
+	{routePlays}=typeof module==="object"?require("../farm-routes.js"):LaunchRadarData.routeOverrides,
+	carryYieldCategories=[
+		"Lending", "Uncollateralized Lending", "Liquid Staking", "Staking Pool",
+		"Liquid Restaking", "Restaking", "RWA", "Yield", "Yield Aggregator",
+		"Risk Curators", "Onchain Capital Allocator",
+	],
+	depositRehearsals=["Yield","Yield Aggregator","Risk Curators","Onchain Capital Allocator"],
+	rehearsalFor=cat=>cat==="Indexes"?"test a buy and sale with":
+		depositRehearsals.includes(cat)?"deposit and withdraw":"test the round trip with",
 	baseYield=.03,baseYieldFor=category=>carryYieldCategories.includes(category)?baseYield:0,
 	// Family | setup tx | slippage bps | entry minutes | entry | instructions | checks | categories
 	methods=parse(3,`
@@ -567,7 +575,7 @@ function farmPlan(p,review,curve,exitCut){
 			trigger?`${noFee} to wait. Review ${reviewLine(review)}.`:`${costLine(price)} · ${handsOn(price)} (${workSplit(price)} + ${claimMins} claim & sell)`],
 		["Verify",`${trigger?gate+", confirm":"Confirm"} ${protocol} venue, rewards, assets, KYC, caps and withdrawals. Wait if unverified or ineligible.`,stepFee(verify,verifyCost)],
 		["Fund",`${gate} and venue verified, ${name==="Ethereum"?"withdraw from exchange to Ethereum":`bridge from Ethereum to ${name}`}.`,stepFee(fundWait,fundCost)+" wait"],
-		["Rehearse",`Once funded, ${hasOwn(rehearsals,cat)?rehearsals[cat]:rehearsals.default} ${ticket(testUsd)}. Stop on failure or delay.`,stepFee(prep,probeCost)],
+		["Rehearse",`Once funded, ${rehearsalFor(cat)} ${ticket(testUsd)}. Stop on failure or delay.`,stepFee(prep,probeCost)],
 		["Entry",`${gate} and rehearsal passes on ${name}, ${verb} ${ticket(cap)} ${entry}.`,
 			`${stepFee(entryMin,entryCost)} + capital cost ${cash(cents(price.carry))} over ${price.hold} d`],
 		["Monitor",`${opens}, log points, TVL, ${monitor} weekly.`,stepFee(price.checkMins,monitorCost)],
@@ -592,25 +600,15 @@ function hash32(text){
 	return hash>>>0
 }
 const digest=rs=>hash32(JSON.stringify(rs)).toString(16).padStart(8,"0")
-function boardChecks(board,{protocols,watchlist},bytes){
-	const rows=board?.rows??board
-	if(!Array.isArray(rows)) return checks({board_file:false})
-	const known=slugSet(protocols),slugs=slugSet(rows),n=rows.length,amount=row=>row?.implied_value_usd
+// The browser verifies its rebuilt rows against the validated export digest.
+function boardReplay(board,bytes,hashOk,coverage){
+	const n=board.length
 	return checks({
-		board_file:bytes<=8*1024*1024&&n>=100&&n<=4000&&slugs.size===n
-			&&rows.every(row=>{
-				const {slug,name,rank,farm_steps}=row??{},value=amount(row)
-				return known.has(slug)&&/^\S{1,128}$/u.test(slug)&&typeof name==="string"&&name.trim()
-					&&[rank,value].every(Number.isInteger)&&rank>0&&value>0&&value<=1e14&&Array.isArray(farm_steps)
-			}),
-		sorted_by_value:new Set(rows.map(amount)).size>1&&rows.toSorted((a,b)=>a?.rank-b?.rank)
-			.every((row,i,sorted)=>row?.rank===i+1&&(!i||amount(row)<=amount(sorted[i-1]))),
-		coverage:watchlist.every(slug=>slugs.has(slug)),
-		farm_steps:rows.every(row=>{
-			const steps=row?.farm_steps
-			return Array.isArray(steps)&&steps.length>=3&&steps.length<=12
-				&&steps.every(step=>typeof step==="string"&&/^.{20,600}$/s.test(step.trim())&&/\$\d.*\d+ min/u.test(step))
-		})
+		board_file:hashOk&&bytes<=8*1024*1024&&n>=100&&n<=4000,
+		sorted_by_value:board.every((row,i)=>row.rank===i+1&&(!i||row.implied_value_usd<=board[i-1].implied_value_usd))
+			&&board[0]?.implied_value_usd>board.at(-1)?.implied_value_usd,
+		coverage,
+		farm_steps:board.every(row=>row.farm_steps.length>=3&&row.farm_steps.length<=12)
 	})
 }
 function selfChecks({rows:rs,board,counts,recs:all,verdicts,stress,calibration:caps,value,odds:{fit:curve}},snap,hash){
@@ -701,7 +699,7 @@ const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or 
 		`Depositors ${pct(depositorShare,0)} · rival TVL ${pct(tvlShare,0)}.`,
 		`Issuer flag ⚑ cuts value and farm reward by ${pct(1-haircut,0)} (×${haircut}).`,
 		"Excludes tax and price moves."]}
-if(typeof module==="object") module.exports={buildModel,selfChecks,boardChecks,boardRows,digest,rules,
+if(typeof module==="object") module.exports={buildModel,selfChecks,boardRows,digest,rules,
 	priceFarm,chooseFarm,firstAction,actionCounts:tallyOf,forms,
 	fitCap,rescore,capX,oddsX,oddsAt,oddsSplits,
 	fitOdds:(pts,dropped,baseline,exponential,control)=>fitOdds(pts,{dropped,baseline,exponential,omit:{oddsPlacebo:control}}),

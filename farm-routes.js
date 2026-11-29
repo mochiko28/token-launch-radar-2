@@ -28,19 +28,4 @@ OTC Marketplace|fund with|for eligible min-size order|settlement
 Crypto Card Issuer|load|if card top-ups qualify|redemption
 Privacy|deposit|in eligible privacy pool|withdrawal access`;
 
-const carryYieldCategories = [
-  "Lending", "Uncollateralized Lending", "Liquid Staking", "Staking Pool",
-  "Liquid Restaking", "Restaking", "RWA", "Yield", "Yield Aggregator",
-  "Risk Curators", "Onchain Capital Allocator",
-];
-
-const rehearsals = {
-  Indexes: "test a buy and sale with",
-  Yield: "deposit and withdraw",
-  "Yield Aggregator": "deposit and withdraw",
-  "Risk Curators": "deposit and withdraw",
-  "Onchain Capital Allocator": "deposit and withdraw",
-  default: "test the round trip with",
-};
-
-module.exports = { routePlays, carryYieldCategories, rehearsals };
+module.exports = { routePlays };

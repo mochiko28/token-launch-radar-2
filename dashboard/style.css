@@ -16,12 +16,11 @@ h2,.kpi{line-height:1.25}
 .frame{width:min(1410px,98%);margin:auto}
 body>header{background:var(--ink);color:var(--sheet);border-bottom:2px solid var(--gold)}
 .chip,.panel,dialog,.dialog-top,input,select{background:var(--sheet)}
-.brand,.mast,.bar,.dialog-top,#tags{display:flex;align-items:center}
+.mast,.bar,.dialog-top,#tags{display:flex;align-items:center}
 .intro,.integrity,nav,.age div{display:flex}
 .mast{min-height:56px;gap:32px}
 .brand,#lanes [aria-current]{font-weight:700}
 nav [aria-current]{color:var(--gold)}
-.brand::before{content:"";width:10px;height:10px;border:1px solid var(--gold);border-radius:50%}
 nav{gap:24px;margin-right:auto}
 [aria-sort] a,.watch,.back,.kicker,.steps h3{color:#873a10}
 .panel,.detail>div{min-width:0}
@@ -87,7 +86,8 @@ thead,td small{font-size:.75rem}
 	tr>:is(:nth-child(4),:nth-child(5)){text-align:right;padding-right:3px}
 	.badge{display:inline-block;min-width:7ch;text-align:center;border:1px solid;font-size:11px}
 	tr:has(.Watch)>:last-child{
-		font-size:.69rem;
+		font-size:.69rem;white-space:normal;
+		span,small:last-child{white-space:nowrap}
 		small{display:inline;font-size:.64rem}
 	}
 	.category{padding-right:.6em}
@@ -125,7 +125,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 	circle{fill:var(--gold)}
 }
 .decision{border-left:3px solid var(--gold);padding:8px}
-.filters,.brand,.steps li{gap:8px}
+.filters,.steps li{gap:8px}
 .steps{
 	list-style:none;margin:6px 0 0;padding:0;
 	li{grid:auto/7fr 3fr}
@@ -133,8 +133,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 }
 .detail h3,:is(.steps,.quote) p,.facts,.kpi h2,.range-net,.age{font-size:.85rem}
 .value b,.decision p,.misses strong{font-size:1rem}
-.half-q,.quotes,.pay,.valuation .equation{margin-block:8px}
-.decision,.plot{margin-block:4px}
+.half-q,.quotes,.pay,.valuation .equation,.decision,.plot{margin-block:4px}
 .quotes{grid:auto/repeat(auto-fit,minmax(80px,1fr))}
 .amount{font-size:2.8rem}
 .facts{td,th{padding:7px}}

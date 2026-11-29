@@ -9,7 +9,32 @@ const decoder = new TextDecoder("utf-8", { fatal: true });
 const url = /https?:\/\//i;
 const remoteImport = /\b(?:(?:import|require)\s*\(\s*|(?:from|import)\s*)["'`]https?:\/\//i;
 
-export const { boardChecks } = api;
+const boardResults = results => Object.entries(results).map(([name, pass]) => ({ name, pass: Boolean(pass) }));
+
+export function boardChecks(board, { protocols, watchlist }, bytes) {
+  const rows = board?.rows ?? board;
+  if (!Array.isArray(rows)) return boardResults({ board_file: false });
+  const known = new Set(protocols.map(protocol => protocol?.slug));
+  const slugs = new Set(rows.map(row => row?.slug));
+  const amount = row => row?.implied_value_usd;
+  return boardResults({
+    board_file: bytes <= 8 * 1024 * 1024 && rows.length >= 100 && rows.length <= 4000 && slugs.size === rows.length
+      && rows.every(row => {
+        const { slug, name, rank, farm_steps } = row ?? {};
+        const value = amount(row);
+        return known.has(slug) && /^\S{1,128}$/u.test(slug) && typeof name === "string" && name.trim()
+          && [rank, value].every(Number.isInteger) && rank > 0 && value > 0 && value <= 1e14 && Array.isArray(farm_steps);
+      }),
+    sorted_by_value: new Set(rows.map(amount)).size > 1 && rows.toSorted((a, b) => a?.rank - b?.rank)
+      .every((row, i, sorted) => row?.rank === i + 1 && (!i || amount(row) <= amount(sorted[i - 1]))),
+    coverage: watchlist.every(slug => slugs.has(slug)),
+    farm_steps: rows.every(row => {
+      const steps = row?.farm_steps;
+      return Array.isArray(steps) && steps.length >= 3 && steps.length <= 12
+        && steps.every(step => typeof step === "string" && /^.{20,600}$/s.test(step.trim()) && /\$\d.*\d+ min/u.test(step));
+    })
+  });
+}
 
 function filesUnder(root, dir = root) {
   const files = [];
