@@ -30,8 +30,8 @@ nav{gap:24px;margin-right:auto}
 .btn{background:var(--gold);color:var(--ink)}
 .rank,.kicker{font:.76rem monospace}
 small,.badge.Watch{color:#4f5e66}
-small{display:block}
-.back{display:block;margin-top:16px}
+small,.back,.plans b{display:block}
+.back{margin-top:16px}
 .intro,.bar,.dialog-top,.age div{justify-content:space-between}
 .integrity,#tags{flex-wrap:wrap}
 .intro{align-items:end;margin:12px 0 24px}
@@ -45,7 +45,6 @@ small{display:block}
 	.misses{
 		gap:2px;margin-block:2px;
 		span{margin-right:5px}
-		strong{font-size:1rem}
 	}
 	table{
 		font-size:.71rem;
@@ -58,7 +57,7 @@ small{display:block}
 	/* Long roles use the gap after short term names without moving the delta columns. */
 	span{display:flex;justify-content:end;contain:inline-size}
 }
-.ranks,.kpi table,.plans span{white-space:nowrap}
+.ranks,.kpi tbody,.plans span{white-space:nowrap}
 .kpi h2,.filters label,.kicker{text-transform:uppercase}
 #lanes a,:is(.sources,.steps) a,a:hover{text-decoration:underline}
 .board,.detail{gap:1rem;align-items:start}
@@ -117,7 +116,6 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 	line-height:1.2;
 	.plan-caption{margin:4px 0 8px}
 	div{padding:8px 0}
-	b{display:block}
 }
 .detail{grid:auto/5fr 6fr}
 .age{
@@ -128,7 +126,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 	polyline{fill:none}
 	circle{fill:var(--gold)}
 }
-.decision{border-left:3px solid var(--gold);padding:8px;margin:4px 0}
+.decision{border-left:3px solid var(--gold);padding:8px}
 .filters,.brand,.steps li{gap:8px}
 .steps{
 	list-style:none;margin:6px 0 0;padding:0;
@@ -136,9 +134,9 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 	small{align-self:center;padding:4px 6px}
 }
 .detail h3,:is(.steps,.quote) p,.facts,.kpi h2,.range-net,.age{font-size:.85rem}
-.value b,.decision p{font-size:1rem}
+.value b,.decision p,.misses strong{font-size:1rem}
 .half-q,.quotes,.pay,.valuation .equation{margin-block:8px}
-.plot{margin-block:4px}
+.decision,.plot{margin-block:4px}
 .quotes{grid:auto/repeat(auto-fit,minmax(80px,1fr))}
 .amount{font-size:2.8rem}
 .sources{padding:4px 0}

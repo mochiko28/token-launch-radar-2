@@ -387,12 +387,12 @@ function readPage() {
       conditional: quoteLead("Conditional ticket"),
       pay: read(".pay"),
       gas: read(".decision + p"),
-      reward: read(".reward"),
+      reward: read("p:has(+ .half-q)"),
       halfChance: halfOdds(),
       age: {
         title: read(".age h3"), caption: read(".age figcaption"),
         ticks: [...graph.querySelectorAll(".ticks small")].map(tick => tick.textContent),
-        current: read(".age b"), threshold: read(".age span"),
+        current: read(".age b"), threshold: graph.querySelector("b").nextSibling.textContent.trim(),
         height: graph.querySelector("svg").getBoundingClientRect().height, visible: visible(".age"),
         dot: ["cx", "cy"].map(key => graph.querySelector("circle")?.getAttribute(key)).join(","),
         curve: graph.querySelector("polyline")?.getAttribute("points"),
@@ -471,7 +471,7 @@ function readPage() {
       return line.getBoundingClientRect().height <= parseFloat(getComputedStyle(line).lineHeight);
     })(),
     tokenLinks, laneHeadings, snapshotHeading: read(".kpi h2"), tokenRows, tokenSearch,
-    projection: read(".projection"), projectionVisible: visible(".projection"),
+    projection: read(".age figcaption b"), projectionVisible: visible(".age figcaption b"),
     tokenDetail: tokenDetail?.toString().trim(), tokenDetailVisible: visible(tokenDetail),
     routeChains: [...document.querySelectorAll("[name=chain] option")].map(option => option.value),
     activeFilters: [...document.querySelectorAll("#tags .chip")].map(node => node.textContent),
@@ -479,7 +479,7 @@ function readPage() {
     rankLabel: read("#sort-rank"),
     jargon: (`${document.querySelector("#view").textContent}\n${read("#assumptions .drawer")}`
       .match(/\bp\*|\bx\d+(?:\.\d+)?\s+q\b|\bq\s*(?:=|\(|≥|\d)|½\s*q\b|F walk-forward|\bp10\b|circ\. cap|gecko_id|\bcarry\b|Board F\/M\/S/giu) ?? []),
-    summary: read(".intro p b"), route: read(".intro p:has(b) span"), defaultHalfOdds,
+    summary: read(".intro p b"), route: document.querySelector(".intro p:has(b) b")?.nextSibling.textContent.trim().slice(2), defaultHalfOdds,
     header: read(".intro p:has(br)"),
     decision: decision(), decisionVisible: visible(".decision"),
     coverage: read(coverageSelector), coverageVisible: visible(coverageSelector),
@@ -529,9 +529,9 @@ function readPage() {
     oddsTooltip: document.querySelector("#sort-odds")?.closest("th").title,
     oddsRows: [...document.querySelectorAll(".odds tr")].map(row => [...row.cells].map(cell => cell.textContent)),
     looLabel: document.querySelector(".odds abbr")?.title,
-    oddsVisible: [...document.querySelectorAll(".odds tr > :last-child")].every(cell =>
+    oddsVisible: [...document.querySelectorAll(".odds :is(th,td)")].every(cell =>
       visible(cell) && cell.getBoundingClientRect().right <= cell.closest("section").getBoundingClientRect().right),
-    oddsSingleLine: [...document.querySelectorAll(".odds :is(th,td)")].every(cell => {
+    oddsSingleLine: [...document.querySelectorAll(".odds tbody :is(th,td)")].every(cell => {
       const range = document.createRange();
       range.selectNodeContents(cell);
       return new Set([...range.getClientRects()].map(rect => rect.top)).size === 1;
@@ -559,7 +559,8 @@ function readPage() {
     assumptionTables: [...document.querySelectorAll("#assumptions table")].map(table => table.textContent),
     coverCounts: read(".kpi:last-child b"),
     coverHeading: read(".kpi:last-child h2"),
-    coverStress: document.querySelector(".kpi:last-child p")?.innerText.split("\n").slice(1),
+    watchlistAndStress: document.querySelector(".kpi:last-child p")?.innerText.split("\n"),
+    ageCoverage: read(".kpi:first-child small"), ageCoverageVisible: visible(".kpi:first-child small"),
     expectedNetSort: document.querySelector("#sort-net")?.parentElement.ariaSort,
     gridKey: document.querySelector(".board .bar h2 + small")?.innerText, gridKeyVisible: visible(".board .bar h2 + small"),
     stressRows: [...stress?.querySelectorAll("tbody tr") ?? []].map(tr =>
@@ -779,6 +780,7 @@ async function shoot(output, destination) {
   const checks = [...verified, ...api.selfChecks(model, snapshot, boardDigest)];
   const checkCount = `${checks.filter(check => check.pass).length}/${checks.length}`;
   const exportedWatchlist = snapshot.watchlist.filter(slug => boardBySlug.has(slug)).length;
+  const knownAges = rows.filter(row => row.ageDays != null).length;
   const actionNames = { SKIP: "Watch", MARGINAL: "Test", FARM: "Farm" };
   const actionBySlug = new Map(board.map(({ slug, farm_steps }) => [slug, farm_steps[0].split(" · ")[0]]));
   const upshift = rows.find(row => row.slug === "upshift");
@@ -860,10 +862,10 @@ async function shoot(output, destination) {
     && dateOdds.brier < dateOdds.tvlBrier;
   const oddsLead = brierWins ? `${brierDelta} (better)` : undefined;
   const dateVerdict = `Date vs TVL: ${(oddsLead ? [oddsLead, aucDelta] : [aucDelta, brierDelta]).join("\n")}`;
-  const oddsRows = [["Split", "AUC", "TVL AUC", "AUC Δ", "Brier"],
+  const oddsRows = [["Split", "AUC", "TVL AUC", "AUC Δ", "Brier", "TVL Brier"],
     ...Object.entries(oddsLabels).map(([key, label]) =>
       [label, oddsMetric(key, "auc"), oddsMetric(key, "tvl"),
-        metricDelta(key, "auc", "tvl"), oddsMetric(key, "brier")])];
+        metricDelta(key, "auc", "tvl"), oddsMetric(key, "brier"), oddsMetric(key, "tvlBrier")])];
   const oddsTitle = horizon => `${horizon} d launch odds`;
   const mult = miss => miss == null ? "—" : `${miss.toFixed(3)}×`;
   const { headline, ranges, candidates } = value;
@@ -898,7 +900,7 @@ async function shoot(output, destination) {
   };
   const ageText = row => `${Math.round(row.ageDays ?? odds.fit.age).toLocaleString("en-US")} d${row.ageDays == null ? " (median)" : ""}`;
   const projection = row => `90 d launch odds if tokenless · ${chance(conditional(row, 90))}`;
-  const chartValidation = `Recorded token status · held-out date AUC ${oddsMetric("walk", "auc")} · Brier ${oddsMetric("walk", "brier")}`;
+  const chartValidation = `Held-out date AUC ${oddsMetric("walk", "auc")} on recorded token status · Brier ${oddsMetric("walk", "brier")}`;
   const verifyAgeGraph = (graph, row, plan) => {
     const { horizon, q } = plan, pStar = planOdds(plan);
     const age = row.ageDays ?? odds.fit.age;
@@ -913,7 +915,7 @@ async function shoot(output, destination) {
     const dot = `${x(age)},${y(q)}`;
     const curve = days.map((day, i) => `${x(day)},${y(probabilities[i])}`).join(" ");
     return graph.visible && graph.height >= 100
-      && graph.title === `Next ${horizon} d launch odds by days without a token · Fitted odds by ${ageText(row)} ${chance(row.tokenOdds)}`
+      && graph.title === `Launch odds · Tokened by age: ${chance(row.tokenOdds)}`
       && graph.caption === projection(row) + chartValidation + assumptions.timing
       && graph.current === `${ageText(row)} · next ${horizon} d launch odds ${quoteChance(plan)}`
       && graph.ticks.join() === ticks.map(p => `${p}%`).join()
@@ -1008,7 +1010,7 @@ async function shoot(output, destination) {
           throw new Error(`${name}: integrity strip failed: ${info.integrity.join(" · ")}`);
         }
         const baseCap = compact(Number(Math.exp(value.fit.coefs[0]).toPrecision(3)));
-        const capLegend = `${baseCap} = fitted cap at ${compact(api.rules.refTvl)} TVL · ${api.forms[value.form]}`;
+        const capLegend = `${baseCap} = fitted cap at ${compact(api.rules.refTvl)} TVL before growth & odds factor · ${api.forms[value.form]}`;
         if (!info.gridKeyVisible || info.gridKey !== `Amber bar: range · Tick: estimate · ◆ Watchlist · ⚑ Issuer flag · ${capLegend}`) {
           throw new Error(`${name}: the grid key is missing or out of view.`);
         }
@@ -1141,11 +1143,15 @@ async function shoot(output, destination) {
       const { stressNet } = api.rules;
       const stressCount = key => farms.filter(({ plan }) =>
         plan.stress[key].verdict === "FARM" && plan.stress[key].net >= stressNet).length;
-      const coverStress = [`Still Farm · net ≥ $${stressNet}`,
-        `2× cost: ${stressCount("doubleCost")} · Reward share halved: ${stressCount("halfShare")}`];
+      const watchlistAndStress = [`Watchlist: ${snapshot.watchlist.length} given · min TVL ${compact(snapshot.floor_usd)}`,
+        `Still Farm · net ≥ $${stressNet}`,
+        `2× cost ${stressCount("doubleCost")}/${farms.length} · Reward share halved ${stressCount("halfShare")}/${farms.length}`];
       if (["1-board.jpg", "3-filtered.jpg"].includes(name) &&
-        (!info.firstActionsSingleLine || info.kpiHeight > 206 || info.coverStress.join() !== coverStress.join())) {
+        (!info.firstActionsSingleLine || info.kpiHeight > 206 || info.watchlistAndStress.join() !== watchlistAndStress.join())) {
         throw new Error(`${name}: the KPI row is ${info.kpiHeight}px high, first actions fit on one line: ${info.firstActionsSingleLine}.`);
+      }
+      if (boardLayout && (!info.ageCoverageVisible || info.ageCoverage !== `Known tokenless ages: ${knownAges}/${rows.length}`)) {
+        throw new Error(`${name}: listing-age coverage is missing or clipped.`);
       }
       if (page.viewWidth) console.log(`${name}: ${info.completeRows} complete rows with full names`);
       if (name === "1-board.jpg" && !info.comparePass) throw new Error("Compare limit, route updates, filtering or removal failed.");
@@ -1241,7 +1247,7 @@ async function shoot(output, destination) {
           || info.sources[0] !== statusBasis
           || !least(shownFactor, row.valueAge, impliesValue)
           || !least(shownOdds, row.tokenOdds * 100, impliesFactor)
-          || info.sources[1] !== `Odds factor = 1 − ${value.weight} × (1 − ${shownOdds}% token odds at ${oddsAge}).`
+          || info.sources[1] !== `Odds factor = 1 − ${value.weight} × (1 − ${shownOdds}% tokened by age ${oddsAge}).`
           || capSummary !== `${money(row.launchCap)} cap × ${shownFactor} odds factor${row.issuer === 1 ? "" : ` × ${row.issuer} issuer factor`} ≈ ${dollars(score)} implied value`
           || ![farmGate, "7-day growth", "Calibration →"].every(label => info.sources.some(line => line.includes(label)))) {
           throw new Error(`${name}: value equation or held-out evidence is incomplete.`);

@@ -18,7 +18,7 @@ const {snapshot:snap,boardDigest:hash,boardBytes}=LaunchRadarData,
 	money=n=>n==null?"unreachable":signed(usd(n)),
 	yearly=p=>signed(pct(netEV(p)/p.capital/p.horizon*year))+"/yr",dash="—",fixed=n=>n?.toFixed(3)??dash,
 	mult=n=>n==null?dash:fixed(n)+"×",perHour=p=>netUsd(netEV(p)/p.mins*60)+" net/h hands-on",
-	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%",
+	chg=n=>n==null?dash:(n?sign(n):"")+abs(n).toFixed(2)+"%",
 
 	{rows:ranked,recs:all,counts,verdicts,stress,value:{headline:report,candidates:fits,fit:capFit,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation,comparisons},assumptions:{timing,notes},board:{rows:board}}=model,
 	{total,ranked:rankCount,watchCovered:covered,watchTotal:watchN}=counts,
@@ -120,15 +120,15 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	anchor("tokens",st,`<b>${counts[k]}</b> ${lbl}`,st.slug===k?" aria-current=page":"",k),sep),
 	matches=(p,q)=>`${p.name} ${p.slug}`.toLowerCase().includes(q.trim().toLowerCase()),
 	kpis=`<section class=kpis>
-${card(`Snapshot <strong>${total}</strong>`,tokenGroups)}
+${card(`Snapshot <strong>${total}</strong>`,tokenGroups+small(`Known tokenless ages: ${count(ranked,p=>p.ageDays!=null)}/${rankCount}`))}
 ${card(missTitle,misses+termGroup(valueTerms,`Value error ×. ${termNote} Flat = TVL only.`))}
-${card("Token odds",table(th(["Split","AUC","TVL AUC","AUC Δ","Brier"]),
-	html(pairs(validation),([k,{auc,tvl,brier}])=>factRow([
+${card("Token odds",table(th(["Split","AUC","TVL AUC","AUC Δ","Brier","TVL Brier"]),
+	html(pairs(validation),([k,{auc,tvl,brier,tvlBrier}])=>factRow([
 		{loo:'<abbr title="Leave-one-out">LOO</abbr>',walk:"Date",family:"Family"}[k],
-		fixed(auc),fixed(tvl),metricDelta(auc,tvl),fixed(brier)
+		fixed(auc),fixed(tvl),metricDelta(auc,tvl),fixed(brier),fixed(tvlBrier)
 	])),"odds")+
 	"<p>Date vs TVL: "+dateOddsNote)}
-${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist floor ${short(snap.floor_usd)}<br>Still Farm · net ≥ ${whole(rules.stressNet)}<br>${html(stressIds,(k,i)=>`${scenarios[i]}: ${stress[k]}`," · ")}`+termGroup(oddsChoices,"Brier score. "+termNote))}</section>`,
+${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist: ${watchN} given · min TVL ${short(snap.floor_usd)}<br>Still Farm · net ≥ ${whole(rules.stressNet)}<br>${html(stressIds,(k,i)=>`${scenarios[i]} ${stress[k]}/${verdicts.FARM}`," · ")}`+termGroup(oddsChoices,"Brier score. "+termNote))}</section>`,
 	option=(v,lbl,selected)=>`<option value="${esc(v)}"${selected?" selected":""}>${esc(lbl)}`,
 	select=(lbl,k,opts)=>`<label>${lbl}<select name=${k}>${opts}</select></label>`,
 	optName=(k,v,name)=>name??(k==="tvl"?short(v)+"+":k==="verdict"?stages[v]:v)
@@ -156,7 +156,7 @@ const listing=({q},head,opts="",aside="")=>`<section class=panel><div class=bar>
 ${aside}<div id=results></div></section>`,
 	rankPage=st=>`${intro("Pre-token rankings",headline)}
 <div class=integrity role=group aria-label=Checks></div>
-<div class=board>${listing(st,`<h2>Protocols</h2><small>Amber bar: range · Tick: estimate · <b class=watch>◆</b> Watchlist · ⚑ Issuer flag · ${short(sig(capBase(capFit),3))} = fitted cap at ${short(refTvl)} TVL · ${forms[form]}</small><small id=compare-size role=status></small>`,
+<div class=board>${listing(st,`<h2>Protocols</h2><small>Amber bar: range · Tick: estimate · <b class=watch>◆</b> Watchlist · ⚑ Issuer flag · ${short(sig(capBase(capFit),3))} = fitted cap at ${short(refTvl)} TVL before growth & odds factor · ${forms[form]}</small><small id=compare-size role=status></small>`,
 	html(filters,([lbl,k,opts,...names])=>select(lbl,k,html(opts,(v,i)=>option(v,optName(k,v,names[i]),v===st[k])))),"<div id=tags></div><div id=compare></div>")}${kpis}<aside id=plans></aside></div>`
 function filtered({scope,family,chain,verdict,flag,tvl,q,sort,dir}){
 	const field=cols[sort][1],read=typeof field==="string"?p=>p[field]:field,sign=dir==="asc"?1:-1
@@ -291,7 +291,7 @@ ${trial?`<div>${watch(action)}</div>`:""}
 <p>${breakEven(p)} · ${badge(verdict)}
 <p><b>${trial?"Net before extra cash reward":netTitle} ${expected}</b> = launch odds × token outcome + (1 − odds) × no-token outcome.</div>
 <p>${gasLabel} on ${name} = ${money(gas)}
-<p class=reward>Reward = ${pct(depositorShare,0)} × ${cap} TVL-scaled cap${fp.flagged?" after "+issuerLabel:""} before odds factor × ${pool}% pool share ≈ ${reward} · claim & sell ${money(claim)}
+<p>Reward = ${pct(depositorShare,0)} × ${cap} TVL-scaled cap${fp.flagged?" after "+issuerLabel:""} before odds factor × ${pool}% pool share ≈ ${reward} · claim & sell ${money(claim)}
 <p class=half-q>Stress · ${oddsTitle(h)} halved to ${quotePct(half)} · ${net(half)} · ${badge(half.verdict)}
 <p class=pay><b>What would make it pay</b> · ${name} · ${h} d
 <br>Test ${test} · all-in cost ≤ ${money(pay.maxCost)}<br>Farm ${farm}`
@@ -310,9 +310,9 @@ function chart(r,p){
 		top=min(100,5*ceil(22*max(.005,...points.map(([,p])=>p)))),
 		ticks=Array.from({length:top/5+1},(_,i)=>top-5*i),
 		x=d=>(2+296*(d-1)/(end-1)).toFixed(2),y=p=>(92-8400*p/top).toFixed(2)
-	return`<h3>Next ${oddsTitle(horizon)} by days without a token · Fitted odds by ${oddsAge(r)} ${pct(r.tokenOdds,1)}</h3>
+	return`<h3>Launch odds · Tokened by age: ${pct(r.tokenOdds,1)}</h3>
 <div><b>${oddsAge(r)} · next ${oddsTitle(horizon)} ${quotePct(quote)}</b>
-<span>${breakEven(quote,top/100)}</span></div>
+${breakEven(quote,top/100)}</div>
 <div class=plot style="height:${max(100,14*ticks.length)}px"><div class=ticks>${html(ticks,n=>small(n+"%"))}</div>
 <svg viewBox="0 0 300 100" preserveAspectRatio=none aria-hidden=true>
 <path class=grid d="${html(ticks,n=>`M2 ${y(n/100)}H298`)}"/>
@@ -320,7 +320,7 @@ ${pStar!=null&&pStar<=top/100?`<path d="M2 ${y(pStar)}H298"/>`:""}
 <polyline points="${html(points,([d,p])=>x(d)+","+y(p)," ")}"/>
 <circle cx=${x(age)} cy=${y(q)} r=2 /></svg>
 </div><div><span>1 d</span><span>${integer(end)} d</span></div>
-<figcaption><b class=projection>${oddsTitle(90)} if tokenless · ${pct(r.plan.chances[90],1)}</b><br>Recorded token status · held-out date AUC ${fixed(auc)} · Brier ${fixed(brier)}<br>${timing}</figcaption>`
+<figcaption><b>${oddsTitle(90)} if tokenless · ${pct(r.plan.chances[90],1)}</b><br>Held-out date AUC ${fixed(auc)} on recorded token status · Brier ${fixed(brier)}<br>${timing}</figcaption>`
 }
 function valueMoves({equation:[,tvl,slope,...terms]}){
 	const factors=[["TVL",(tvl/refM)**slope],...terms].sort((a,b)=>abs(b[1]-1)-abs(a[1]-1))
@@ -339,7 +339,7 @@ function detail(st,r){
 		tokenLine=r.reason==="watch"?`watchlist exception for ${r.nameRule||r.category}`:"no CoinGecko ID, symbol or positive cap",
 		summary=`${esc(r.category||r.family)} · ${short(r.tvl_usd)} TVL · ${chg(r.change_7d)} 7d · ${oddsAge(r)} tokenless<br>Token screen · ${lanes[r.status][0]} · ${esc(tokenLine)}`,
 		lbl=`<p class=kicker>#${r.rank}/${rankCount}${watchlist?" · ◆ Watchlist":""}`,
-		lead=`<p><b>${planLine(fp)}</b> · <span>${esc(fp.route)}</span>`,
+		lead=`<p><b>${planLine(fp)}</b> · ${esc(fp.route)}`,
 		stressRows=stressIds.map((k,i)=>{
 			const p=fp.stress[k]
 			return [scenarios[i],badge(p.verdict),net(p)]
@@ -359,7 +359,7 @@ ${small(`${kind}: ${hits}/${n} wide family hits`)}
 ${equation(r)}
 ${valueMoves(r)}
 <div class=sources><p>${forms[form]} · ${r.ageDays==null?"Median age":days(r)+" tokenless d"}
-<p>Odds factor = 1 − ${weight} × (1 − ${odds}% token odds at ${oddsAge(r)}).
+<p>Odds factor = 1 − ${weight} × (1 − ${odds}% tokened by age ${oddsAge(r)}).
 <p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""}
 <p>${cap} cap × ${factor} odds factor${r.issuer===1?"":` × ${r.issuer} ${issuerLabel}`} ≈ ${whole(score)} implied value
 <p>Farm gate (${esc(r.flags.join(" · "))||"no flags"})

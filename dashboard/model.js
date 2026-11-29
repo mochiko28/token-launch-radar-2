@@ -281,7 +281,7 @@ const bestMix=(scores,k)=>scores[weights[0]]?.[k]==null?.5:
 		pickForm(omit.shrink?{...scores,shrink:null}:scores)??"current"
 function testValue(pts,all,config,cache=new Map){
 	const {omit}=config,tests=testFolds(pts,all,rules.capWarmup),
-		ship=(f,form,weight)=>rescore(f,fitCap(f.train,form,omit),weight,"shipped")
+		ship=(folds,form,weight)=>folds.forEach(f=>rescore(f,fitCap(f.train,form,omit),weight,"shipped"))
 	function testFolds(pts,all,warm=12){
 		return byTest(k=>folds(pts,k==="walk",warm,familyKey).map(([train,test])=>{
 			const held=new Set(test.map(tokenKey)),{date,family}=test[0],
@@ -302,7 +302,7 @@ function testValue(pts,all,config,cache=new Map){
 			weight=mixFor(form,mix)
 		fold.inner=inner.family
 		fold.choice={form,weight,scores}
-		fold.inner.forEach(f=>ship(f,form,weight))
+		ship(fold.inner,form,weight)
 		fold.bounds=bandsFor(fold.inner)
 		fitFold(fold,new Set([...capForms,w,mix,"neutral"]),omit)
 		for(const row of fold.rows){
@@ -314,7 +314,7 @@ function testValue(pts,all,config,cache=new Map){
 		form=chooseForm(fits,omit),inner=testFolds(pts,all),
 		weight=form==="shrink"?bestMix(innerMiss(inner,omit),"pooled"):mixFor(form,0),
 		fit=fitCap(pts,form,omit)
-	inner.family.forEach(f=>ship(f,form,weight))
+	ship(inner.family,form,weight)
 	const coverage=rangeCoverage(tests,byFamily(pts))
 	return{tests,candidates:fits,form,weight,fit,headline:confirmed(tests),ranges:{
 		bounds:bandsFor(inner.family),coverage,summary:rangeSummary(coverage[wide])}}
@@ -429,10 +429,8 @@ function testOdds(pts,all){
 			brier=oddsPairs&&oddsPairs.map(pair=>pair.map(p=>p.brier)),
 			betterBrier=brier&&brier.every(([a,b])=>lower(a,b))
 		let reason=""
-		if(shape&&keep&&!betterBrier){
-			const betterAuc=oddsPairs.every(([a,b])=>lower(b.auc,a.auc))
-			reason=betterAuc?"AUC":oddsPass?"AUC/Brier":"value miss"
-		}
+		if(shape&&keep&&!betterBrier)
+			reason=oddsPairs.every(([a,b])=>lower(b.auc,a.auc))?"AUC":oddsPass?"AUC/Brier":"value miss"
 		if(oddsOnly&&(keep||betterBrier)) reason="AUC"
 		comparisons[term]={with:included,without,decision,control,brier,reason}
 		if(untie) comparisons[term].beta=next.fit.coefs[2]
@@ -688,7 +686,7 @@ function buildModel(snap){
 	const counts={...countBy(all,statuses,"status"),total:all.length,watchCovered:count(rs,p=>p.watchlist),
 		watchTotal:snap.watchlist.length,byReason:countBy(all,keys(reasons),"reason")},plans=plansOf(rs)
 	return{rows:rs,recs:all,board:{rows:boardRows(rs)},counts,verdicts:byGrade(plans),stress:stressCounts(plans),
-		value,odds,calibration:pts,assumptions:settings}
+		value,odds,calibration:pts,assumptions}
 }
 const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or symbol recorded"],
 		product:["setAside","Wrapped, staked or bridged product"],exchange:["setAside","CEX category"],
@@ -696,7 +694,7 @@ const reasons={cap:["traded","Positive market cap"],id:["recorded","Token ID or 
 	statuses=unique(vals(reasons).map(r=>r[0])),
 	countBy=(rs,ks,field)=>dict(ks,k=>count(rs,p=>p[field]===k)),
 	timing="Fixed TVL/growth, no launch dates.",
-	settings={timing,notes:[`Farm ≥ ${farmRatio}× cost, no flags. Test net ≥ $0 up to ${whole(tickets.at(-2))}. Otherwise Watch.`,
+	assumptions={timing,notes:[`Farm ≥ ${farmRatio}× cost, no flags. Test net ≥ $0 up to ${whole(tickets.at(-2))}. Otherwise Watch.`,
 		`Capital ${pct(riskFreeRate,0)}/yr. Yield ${pct(baseYield,0)} in vaults/lending/staking/RWA only. Watch APR is extra.`,
 		`Depositors ${pct(depositorShare,0)} · rival TVL ${pct(tvlShare,0)}.`,
 		`Issuer flag ⚑ cuts value and farm reward by ${pct(1-haircut,0)} (×${haircut}).`,
