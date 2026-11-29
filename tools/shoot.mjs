@@ -8,7 +8,7 @@ import api from "../dashboard/model.js";
 
 const width = 1440;
 const height = 980;
-const boardHeight = 1120;
+const boardHeight = 1140;
 const detailHeight = 1440;
 const minimum = 300_000;
 const maximum = 320_000;
@@ -95,16 +95,20 @@ const displaySigns = text => text.replace(/(^|[\s$(,])-(?=\$?\d)/g, "$1−");
 const displayStep = text => displaySigns(text).replaceAll(/ p10\)(?= two weeks)/g, ", bottom 10% cutoff)")
   .replaceAll(" + carry ", " + capital cost ");
 
-function provesValue(line, score, displayed, clipped) {
+function provesValue(line, score, displayed, clipped, useTvl, labels) {
   const marks = line.match(/ \(clipped\)/g)?.length ?? 0;
-  if (clipped ? marks !== 1 || !/ × growth [\d.e+-]+ \(clipped\) × /.test(line) : marks) return false;
+  if (clipped ? marks !== 1 || !/ × growth [\d.e+-]+ \(clipped\)/.test(line) : marks) return false;
   line = line.replace(" (clipped)", "");
   const [product, result] = line.split(" = ");
-  const [base, scale, ...factors] = product.split(" × ");
-  const [, tvl, reference, exponent] = /^\((.+)M\/(.+)M\)\^(.+)$/.exec(scale) ?? [];
-  const initial = Number(base.slice(1, -1)) * 1e6 * (Number(tvl) / Number(reference)) ** Number(exponent);
+  const [base, ...factors] = product.split(" × ");
+  let initial = Number(base.slice(1, -1)) * 1e6;
+  if (useTvl) {
+    const [, tvl, reference, exponent] = /^\((.+)M\/(.+)M\)\^(.+)$/.exec(factors.shift()) ?? [];
+    initial *= (Number(tvl) / Number(reference)) ** Number(exponent);
+  }
   const total = factors.reduce((value, factor) => value * Number(factor.split(" ").at(-1)), initial);
-  return Math.max(1, Math.round(total)) === score && result === displayed;
+  return factors.map(factor => factor.split(" ")[0]).join() === labels.join()
+    && Math.max(1, Math.round(total)) === score && result === displayed;
 }
 
 async function captureJpeg(call, context, work) {
@@ -183,7 +187,7 @@ function encodeJpeg(png, work, candidates = []) {
   throw new Error(`No JPEG met the byte budget. ${candidates.join(", ")}`);
 }
 
-const filteredHash = "#board?chain=Ethereum&verdict=MARGINAL&compare=august-digital&compare=nuva";
+const filteredHash = "#board?chain=Ethereum&verdict=MARGINAL&compare=drakewell&compare=august-digital";
 const shots = [
   { name: "1-board.jpg", hash: "#board", viewHeight: boardHeight },
   { name: "2-detail.jpg", hash: "#detail/loopscale-curation", viewHeight: detailHeight },
@@ -388,12 +392,17 @@ function readPage() {
     exitsVisible: visible(".exits"),
     planVisible: visible(".steps"),
     quoteVisible: visible(".quote"), quotePass, quotes,
-    equation: read(".valuation .equation"), amount: read(".amount"),
+    equation: read(".valuation .equation"), equationVisible: visible(".valuation .equation"), amount: read(".amount"),
     sources: read(".sources"), sourcesVisible: visible(".sources"),
     peersVisible: visible(".peers"), peersBounds: document.querySelector(".peers")?.getBoundingClientRect().toJSON(),
-    heldOut: read(".misses"), dropLine: read(".drop"), likeness: read(".likeness"),
+    heldOut: read(".misses"), likeness: read(".likeness"),
+    termHeading: read(".term-tests b"), termReason: read(".term-tests small"),
     aucCard: read(".kpi:nth-child(3)"),
-    dropVisible: visible(".drop"),
+    termsVisible: visible(".term-tests") && [...document.querySelectorAll(".term")].every(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return range.getClientRects().length === 1;
+    }),
     kpiHeight: kpis?.getBoundingClientRect().height,
     firstActionsSingleLine: [".kpi:last-child h2", ".kpi:last-child b"].every(selector => {
       const node = document.querySelector(selector);
@@ -405,8 +414,7 @@ function readPage() {
     candidateHeading: read(".candidates h2"),
     candidateRows: [...document.querySelectorAll(".candidates tbody tr")]
       .map(tr => [...tr.cells].map(cell => cell.textContent.trim())),
-    termRows: [...document.querySelectorAll(".ablation tr")]
-      .map(tr => [...tr.cells].map(cell => cell.textContent.trim())),
+    termRows: [...document.querySelectorAll(".term")].map(node => node.textContent),
     bandRows: [...document.querySelectorAll(".bands tr")]
       .map(tr => [...tr.cells].map(cell => cell.textContent.trim())),
     comparePass, compareVisible: visible("#compare"), compareSlugs: picked().map(input => input.value),
@@ -626,7 +634,10 @@ async function shoot(output, destination) {
   const oddsNote = `Token-status score · held-out AUC ${auc("loo")}/${auc("walk")} · no launch dates.`;
   const oddsTitle = horizon => `${horizon} d scenario odds`;
   const mult = miss => miss == null ? "—" : `${miss.toFixed(3)}×`;
-  const { headline, ranges, candidates, form } = value;
+  const { headline, ranges, candidates, paired } = value;
+  const expectedTerms = Object.keys(paired).filter(term => paired[term].decision === "kept");
+  const showsValue = (line, score, displayed, row) => provesValue(line, score, displayed,
+    expectedTerms.includes("growth") && clipped(row), expectedTerms.includes("tvl"), expectedTerms.filter(term => term !== "tvl"));
   const countsByFamily = Object.groupBy(model.calibration, p => p.family);
   const bandPcts = [80, 50];
   const coverageFor = offset => Object.fromEntries(Object.entries(value.tests).map(([scheme, folds]) => {
@@ -674,7 +685,7 @@ async function shoot(output, destination) {
   const scheme = { walk: "Walk-forward", family: "Leave-one-family-out" };
   const coveragePct = ({ hits, n } = {}) => n ? `${(100 * hits / n).toFixed(0)}%` : "—";
   const rangeLabel = foldCoverage.family.Pooled.n ? "80% range" : "Uncalibrated range";
-  const coverage = `${rangeLabel} · Coverage ${coveragePct(foldCoverage.walk.Pooled)} date / ${coveragePct(foldCoverage.family.Pooled)} family`;
+  const coverage = `${rangeLabel} · ${coveragePct(foldCoverage.walk.Pooled)} date / ${coveragePct(foldCoverage.family.Pooled)} family`;
   const bandRows = [
     ["Family", ...bandPcts.flatMap(p => [`${p}% date`, `${p}% family`])],
     ...Object.keys(foldCoverage.family).map(family => [family, ...[foldCoverage, middleCoverage].flatMap(band =>
@@ -686,29 +697,16 @@ async function shoot(output, destination) {
   ];
   const comparisons = ["walk", "family", "pooled"];
   const candidateRows = Object.entries(api.forms).map(([key, label]) => [
-    label + (key === form ? " · deployed" : ""), ...comparisons.map(test => mult(candidates[key][test]))
+    label, ...comparisons.map(test => mult(candidates[key][test]))
   ]);
-  const tests = Object.keys(scheme);
-  const issuerRows = Object.fromEntries(tests.map(key => [key, value.tests[key].flatMap(fold => fold.rows)]));
-  const issuerMiss = Object.values(issuerRows).flat().some(row => row.issuer !== row.confirmed)
-    ? Object.fromEntries(tests.map(key => {
-      const errors = issuerRows[key].map(row => Math.abs(row.issuer)).sort((a, b) => a - b);
-      const center = (errors.length - 1) / 2;
-      return [key, errors.length ? Math.exp((errors[Math.floor(center)] + errors[Math.ceil(center)]) / 2) : null];
-    })) : null;
-  const dropPairs = Object.entries(api.outerTerms).map(([term, label]) => {
-    const misses = tests.map(key => term === "issuer" ? issuerMiss?.[key] : value.ablation[term][key].miss);
-    const verdict = term === "issuer" && !issuerMiss ? "no traded peer carries an issuer flag: untestable"
-      : ["kept", "mixed: kept", "dropped"][misses.filter((miss, i) => miss < headline[tests[i]].miss).length];
-    return { term, label, misses: misses.map(mult), verdict };
+  const delta = n => n > 0 ? "+" + mult(n) : displaySigns(mult(n));
+  const termHeading = `Date Δ (n=${headline.walk.n}) · Family Δ (n=${headline.family.n})`;
+  const termRows = Object.entries(api.outerTerms).map(([term, label]) => {
+    const { deltas, decision } = paired[term];
+    return `${label} · ${delta(deltas.walk)} · ${delta(deltas.family)} · ${decision}`;
   });
-  const dropLine = "Held out without · " + dropPairs.filter(({ term }) => term !== "issuer")
-    .map(({ label, misses }) => `${label} ${misses.join("/")}`).join(" · ");
-  const termRows = [
-    ["Model", ...tests.map(key => `${scheme[key]} · n=${headline[key].n}`), "Tests improved without it → verdict"],
-    ["Full model", ...tests.map(key => mult(headline[key].miss)), "—"],
-    ...dropPairs.map(({ label, misses, verdict }) => [`Without ${label}`, ...misses, verdict])
-  ];
+  const termReason = Object.entries(paired).filter(([, { reason }]) => reason)
+    .map(([term, { reason }]) => `${api.outerTerms[term]} · ${reason}`)[0];
   const work = mkdtempSync("/work/.tmp/rw-firefox-");
   try {
     let port;
@@ -741,7 +739,7 @@ async function shoot(output, destination) {
           || info.integrity[2] !== `✓ ${checkCount} self-checks pass`) {
           throw new Error(`${name}: integrity strip failed: ${info.integrity.join(" · ")}`);
         }
-        if (!info.gridKeyVisible || info.gridKey !== "Amber bar = value range · Tick = estimate · ◆ Watchlist · Status = token-likeness factor (TVL, age)") {
+        if (!info.gridKeyVisible || info.gridKey !== "Amber bar = value range · Tick = estimate · ◆ Watchlist · Token-likeness uses TVL and age") {
           throw new Error(`${name}: the grid key is missing or out of view.`);
         }
       }
@@ -801,7 +799,7 @@ async function shoot(output, destination) {
         const previous = info.rows[i - 1];
         const order = previous && netOrder * (displayedNet(info.rows[i]) - displayedNet(previous));
         return row?.rank !== rank || value !== compact(row.implied_value_usd)
-          || !provesValue(equation, row.implied_value_usd, value, clipped(modelRow)) || actionBySlug.get(slug) !== verdict
+          || !showsValue(equation, row.implied_value_usd, value, modelRow) || actionBySlug.get(slug) !== verdict
           || (!plan.trial && net !== signedMoney(plan.net)) || ticket !== terms
           || !row.farm_steps[0].startsWith(`${checklist}.`)
           || (previous && (order < 0 || (!order && previous[1] >= rank)));
@@ -822,24 +820,24 @@ async function shoot(output, destination) {
           const outcome = miss !== null && miss >= flat ? "Flat ratio ties or wins." : "";
           return info.heldOut?.includes(`${label} · n=${n}${mult(miss)} / ${mult(flat)}${outcome}`);
         })
-        || info.coverage !== coverage || info.nested !== "Misses: form chosen inside each training fold")) {
+        || info.coverage !== coverage || info.nested !== "Form and weight chosen on training rows"
+        || info.termHeading !== termHeading || info.termReason !== termReason
+        || JSON.stringify(info.termRows) !== JSON.stringify(termRows))) {
         throw new Error(`${name}: calibration summary is incomplete.`);
       }
       if (name === "1-board.jpg") {
         if (info.rows.length !== board.length || info.completeRows < 10) {
           throw new Error(`The full board did not render with 10 complete rows in view (${info.completeRows}; row 10 ends at ${info.tenthRowBottom}px, table at ${info.tableBottom}px, viewport at ${info.height}px).`);
         }
-        if (info.dropLine !== dropLine.replace("7d growth", "7d growth") || !info.dropVisible) {
-          throw new Error("Drop-one results or the non-breaking growth label are missing from the board KPI.");
-        }
+        if (!info.termsVisible) throw new Error("The five paired term results must each fit on one visible line.");
         if (!info.aucCard?.includes(`Token-status AUC${auc("loo")}Leave-one-out${auc("walk")}Walk-forward`)
           || !info.aucCard.includes(aucBasis)) throw new Error("The board AUC results or their basis are missing.");
         if (!(info.loadMs > 0)) throw new Error("Missing DOM ready timing.");
         if (info.loadMs >= 3000) console.log(`DOM ready in ${Math.round(info.loadMs)} ms, above the 3000 ms target.`);
       }
       if (["1-board.jpg", "3-filtered.jpg"].includes(name) &&
-        (!info.firstActionsSingleLine || info.kpiHeight > 136)) {
-        throw new Error(`${name}: the ${info.kpiHeight}px KPI row is too tall or the first actions wrap.`);
+        (!info.firstActionsSingleLine || info.kpiHeight > 140)) {
+        throw new Error(`${name}: the KPI row is ${info.kpiHeight}px high, first actions fit on one line: ${info.firstActionsSingleLine}.`);
       }
       if (name === "1-board.jpg" && !info.comparePass) throw new Error("Compare limit, route updates, filtering or removal failed.");
       if (name === "compare-validation" && info.compareSlugs.join() !== "august-digital,nuva,gauntlet") {
@@ -877,7 +875,7 @@ async function shoot(output, destination) {
       if (page.hash.startsWith("#detail/")) {
         const slug = page.hash.slice(8);
         const row = modelBySlug.get(slug);
-        const { name: protocol, plan, score, launchCap, haircut, family } = row;
+        const { name: protocol, plan, score, farmIssuer, family } = row;
         const rate = (100 * assumptions.parameters.riskFreeRate).toFixed(0);
         const hourly = assumptions.parameters.hourlyUsd;
         if (!info.decisionVisible || !info.quotePass || info.quotes.length !== 10 || info.route !== plan.route
@@ -893,11 +891,9 @@ async function shoot(output, destination) {
             throw new Error(`${name}: checklist APR threshold differs from the priced trial.`);
           }
         }
-        const launch = compact(launchCap * haircut);
-        const relation = `Value at launch ${launch} (traded-peer fit${haircut === 1 ? "" : " × issuer factor"}) · Ranked value ${compact(score)} = that × status (rounded${score === 1 ? ", min $1" : ""})`;
-        if (!provesValue(info.equation, score, info.amount, clipped(row)) || !info.sourcesVisible
-          || ![relation, "7-day growth", "d listed",
-            "Issuer factor", "Calibration →"].every(label => info.sources.includes(label))) {
+        const payoff = `Farm payoff cap ${compact(plan.grossCap)} · Issuer factor ${farmIssuer}`;
+        if (!showsValue(info.equation, score, info.amount, row) || !info.sourcesVisible || !info.equationVisible
+          || ![payoff, "7-day growth", "d listed", "Calibration →"].every(label => info.sources.includes(label))) {
           throw new Error(`${name}: value equation or held-out evidence is incomplete.`);
         }
         const key = foldCoverage.family[family] ? family : "Other";
@@ -968,20 +964,19 @@ async function shoot(output, destination) {
           || info.candidateHeading !== "Reference scores on outer folds") {
           throw new Error("Reference candidate rows differ from the outer tests.");
         }
-        if (JSON.stringify(info.termRows) !== JSON.stringify(termRows)) throw new Error("Ablation rows differ from the outer tests.");
         if (JSON.stringify(ranges.coverage[50]) !== JSON.stringify(middleCoverage)
           || JSON.stringify(ranges.coverage[80]) !== JSON.stringify(foldCoverage)) {
           throw new Error("Model range coverage differs from the held-out residuals.");
         }
         if (JSON.stringify(info.bandRows) !== JSON.stringify(bandRows)) throw new Error("Range coverage differs from the outer tests.");
-        if (!info.assumptions?.includes("Issuer haircut is fixed.")) throw new Error("Missing issuer rule in Assumptions.");
+        if (!info.assumptions?.includes("Farm EV assumes a 0.65 issuer factor on flagged rows.")) throw new Error("Missing issuer rule in Assumptions.");
         if (info.assumptionTables.length) {
           throw new Error("Assumptions unexpectedly include a quote table.");
         }
         console.log(info.candidateHeading);
         for (const row of info.candidateRows) console.log(`  ${row.join(" | ")}`);
-        console.log("Held-out median miss by omitted term:");
-        for (const row of info.termRows) console.log(`  ${row.join(" | ")}`);
+        console.log(info.termHeading);
+        for (const row of [...info.termRows, info.termReason].filter(Boolean)) console.log(`  ${row}`);
         console.log("Held-out range coverage:");
         for (const row of info.bandRows) console.log(`  ${row.join(" | ")}`);
       }
@@ -1000,7 +995,7 @@ async function shoot(output, destination) {
         || !info.steps[1].startsWith(`Enter only if ${upshift.plan.trigger.rule}.`)
         || !info.steps[3].includes("put in $80 USDC and withdraw it")
         || !info.steps[4].startsWith("If entry trigger is met and rehearsal passes")
-        || !info.steps.at(-1).includes("the model assumes sale at ~$26,591,080 implied circulating cap")
+        || !info.steps.at(-1).includes(`the model assumes sale at ~${money(Math.round(upshift.launchCap)).replace(/\.\d{2}$/, "")} implied circulating cap`)
         || !info.payVisible || !info.pay?.includes(`What would make it pay · ${chain.name} ·`))) {
         const { quotes, ...detail } = info;
         throw new Error(`Upshift detail checks failed: ${JSON.stringify(detail)}`);
@@ -1020,7 +1015,7 @@ async function shoot(output, destination) {
         if (info.completeRows < 5 || expected.length >= board.length || info.rows.length !== expected.length
           || expected.some(row => !slugs.has(row.slug)) || !info.rankLabel.startsWith(`Rank (of ${board.length})`)
           || info.activeFilters.join() !== "Action: Test,Listed on: Ethereum"
-          || info.reset !== "#board?compare=august-digital&compare=nuva") {
+          || info.reset !== "#board?compare=drakewell&compare=august-digital") {
           throw new Error("The filtered board did not render with five complete rows, global ranks, and active filters.");
         }
       }

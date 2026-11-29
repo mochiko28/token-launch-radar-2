@@ -14,7 +14,7 @@ const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel
 	net=p=>netUsd(p.net),dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
 	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%",
 	esc=value=>String(value??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]),
-	{rows:ranked,recs:all,counts,verdicts,value:{headline:report,ablation:omits,candidates:fits,form,weight,ranges:{coverage}},odds:{fit:curve,validation},assumptions:{timing,notes},board:{rows:board}}=model,
+	{rows:ranked,recs:all,counts,verdicts,value:{headline:report,paired,candidates:fits,deployed,ranges:{coverage}},odds:{fit:curve,validation},assumptions:{timing,notes},board:{rows:board}}=model,
 	hashOk=digest(board)===hash&&same(manifest,exportManifest(board)),
 	{total,watchCovered:covered,watchTotal:watchN}=counts,
 	auc=k=>validation[k].auc?.toFixed(3)??dash,
@@ -81,20 +81,23 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	rowName=({category,family})=>esc(category||family),
 	watch=p=>watchText(p,short).join("<br>"),
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
-	missTitle="Median miss · full model vs flat ratio",
+	missTitle="Median miss · full model vs flat",
 	panel=(kind,title,body)=>`<section class="panel ${kind}"><h2>${title}</h2>${body}</section>`,
 	card=(title,body)=>panel("kpi",title,body),inset=(title,body,kind="")=>panel("inset"+kind,title,body)
 
-const misses=`<p class=nested>Misses: form chosen inside each training fold</p>
+const misses=`<p class=nested>Form and weight chosen on training rows</p>
 <div class="stats misses">${html(pairs(testNames),([k,lbl])=>{
 		const {miss,flat,n}=report[k]
 		return`<div><span>${lbl} · n=${n}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!==null&&miss>=flat?small("Flat ratio ties or wins."):""}</div>`
 	})}</div>
-<p class=coverage>${bandName} · Coverage ${covPct(dates.Pooled)} date / ${covPct(families.Pooled)} family</p>`,
-	dropMiss=t=>modes.map(s=>mult(omits[t]?.[s].miss)),
-	kept=t=>omits[t]?["kept","mixed: kept","dropped"][count(modes,s=>omits[t][s].miss<report[s].miss)]:
-		"no traded peer carries an issuer flag: untestable",
-	dropLine=`<p class=drop>Held out without · ${html(terms,t=>termNames[t].replace(" "," ")+" "+dropMiss(t).join("/")," · ")}</p>`,
+<p class=coverage>${bandName} · ${covPct(dates.Pooled)} date / ${covPct(families.Pooled)} family</p>`,
+	delta=n=>n>0?"+"+mult(n):signed(mult(n)),
+	termTable=`<div class=term-tests><b>Date Δ (n=${report.walk.n}) · Family Δ (n=${report.family.n})</b>
+${html(pairs(termNames),([term,label])=>{
+		const {deltas,decision}=paired[term]
+		return`<div class=term>${label} · ${delta(deltas.walk)} · ${delta(deltas.family)} · ${decision}</div>`
+	})}
+${html(terms.filter(t=>paired[t].reason),t=>small(termNames[t]+" · "+paired[t].reason))}</div>`,
 	laneLinks=(st,sep)=>html(pairs(lanes),([k,[lbl]])=>
 	anchor("tokens",st,`<b>${counts[k]}</b> ${lbl}`,
 		st.slug===k&&st.route==="tokens"?" aria-current=page":"",k),sep),
@@ -103,7 +106,7 @@ const misses=`<p class=nested>Misses: form chosen inside each training fold</p>
 const kpis=st=>`<section class=kpis>
 ${card(`Snapshot <strong>${total}</strong>`,`<div class=groups id=token-groups></div>
 <small>First match: cap > 0 → trades, CoinGecko ID or symbol → recorded, product/exchange off watchlist → set aside, else ranked.</small>`)}
-${card(missTitle,misses+dropLine+calLink(st))}
+${card(missTitle,`<div class=validation><div>${misses}${calLink(st)}</div>${termTable}</div>`)}
 ${card(aucLabel,`<div class=stats>${html([["loo","Leave-one-out"],["walk",testNames.walk]],([k,lbl])=>
 	`<div><strong>${auc(k)}</strong><span>${lbl}</span></div>`)}</div><p>${aucBasis}. TVL and listing age.`)}
 ${card(`First actions · all ${counts.ranked}`,`<b>${actions}</b><p>Watchlist floor ${short(snap.floor_usd)}`)}</section>`
@@ -126,7 +129,7 @@ const listing=(st,head,opts="",aside="")=>`<section class=panel><div class=bar>$
 	rankPage=st=>`${intro("Pre-token rankings","30–365 d farms")}
 <div class=integrity role=group aria-label=Checks></div>
 ${kpis(st)}
-<div class=board>${listing(st,`<h2>Protocols</h2><small class=grid-key>Amber bar = value range · Tick = estimate · <b class=watch>◆</b> Watchlist · Status = token-likeness factor (TVL, age)</small><small id=compare-count role=status></small>`,`
+<div class=board>${listing(st,`<h2>Protocols</h2><small class=grid-key>Amber bar = value range · Tick = estimate · <b class=watch>◆</b> Watchlist · Token-likeness uses TVL and age</small><small id=compare-count role=status></small>`,`
 ${html(filters,f=>filter(f,st))}
 <small class=chain-note>Plan route uses the cheapest priced listed chain.</small>`,`
 <div id=active-filters></div><div id=compare></div>`)}<aside class=rail id=plans></aside></div>`
@@ -150,7 +153,7 @@ const rangeText=(r,p)=>r[p].map(short).join("–"),
 	clipped=r=>r.growth!==(r.change_7d??0)
 function equation(r,fmt){
 	const [base,tvl,slope,...parts]=r.equation,cut=clipped(r)
-	return`<small class=equation>$${base}M × (${tvl}M/${refM}M)^${slope}${html(parts,([lbl,n])=>` × ${lbl} ${n}${lbl==="growth"&&cut?" (clipped)":""}`)} = ${fmt(r.score)}</small>`
+	return`<small class=equation>$${base}M${deployed.cap.useTvl?` × (${tvl}M/${refM}M)^${slope}`:""}${html(parts,([lbl,n])=>` × ${lbl} ${n}${lbl==="growth"&&cut?" (clipped)":""}`)} = ${fmt(r.score)}</small>`
 }
 function rankRow(r,st){
 	const {slug,score,tokenOdds,ranges,rank,plan:fp,watchlist,tvl_usd,change_7d:d}=r,
@@ -222,10 +225,9 @@ function compare(st){
 		box.disabled=n===3&&!box.checked
 	}
 }
-const sources=(r,st)=>`<div class=sources><p>Value at launch ${short(r.plan.grossCap)} (traded-peer fit${r.haircut===1?"":" × issuer factor"}) · Ranked value ${short(r.score)} = that × status (rounded${r.score===1?", min "+whole(1):""})
-<p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (uses ${chg(r.growth)})`:""}
-<p>${forms[form]} · ${r.ageDays==null?"median age":days(r)+" d listed"}${form==="shrink"?` · 1 − ${weight} × (1 − token-likeness)`:""}
-<p>Issuer factor · ${html(r.flags,esc," · ")||"No flags"}
+const sources=(r,st)=>`<div class=sources><p>Ranked value is rounded to dollars (min $1).
+<p>7-day growth ${chg(r.change_7d)}${clipped(r)?` (clipped to ${chg(r.growth)})`:""} · ${days(r)} d listed
+<p>Farm payoff cap ${short(r.plan.grossCap)} · Issuer factor ${r.farmIssuer} (${html(r.flags,esc," · ")||"no flags"})
 <p>${calLink(st)}</div>`,
 	fields=[
 	["entryGas","Entry gas $"],["exitGas","Exit gas $"],["slippage","Slippage %",100],
@@ -314,19 +316,16 @@ ${fp.capital?inset("Same ticket · snapshot defaults",facts(["Scenario","Action"
 function calibration(){
 	const tests=[...modes,"pooled"],
 		scores=facts(["Value form",...vals(testNames),"Pooled"],pairs(forms).map(([f,label])=>
-			[label+(f===form?" · deployed":""),...tests.map(k=>mult(fits[f][k]))])),
-		table=facts(["Model",...modes.map(k=>`${testNames[k]} · n=${report[k].n}`),"Tests improved without it → verdict"],[
-			["Full model",...modes.map(k=>mult(report[k].miss)),dash],
-			...pairs(termNames).map(([t,label])=>["Without "+label,...dropMiss(t),kept(t)])]),
+			[label,...tests.map(k=>mult(fits[f][k]))])),
 		bandTable=facts(["Family",...bands.flatMap(p=>[`${p}% date`,`${p}% family`])],keys(families).map(f=>[f,...bands.flatMap(p=>modes.map(k=>{
 			const b=coverage[p][k][f]
 			return b?.n?`${covPct(b)} (${b.hits}/${b.n})`:dash
 		}))]))
 	return`${intro("Trading-token calibration")}
-${inset(missTitle,misses+`<p>Flat uses median training cap/TVL.`)}
+${inset(missTitle,misses)}
 ${inset("Reference scores on outer folds",scores," candidates")}
-${inset("Held-out median miss by omitted term",table," ablation")}
-${inset("Held-out range coverage",`<p>Fixed deployed formula. Training-only residuals, families under 8 pooled as Other, widths shrunk toward pooled.`+bandTable," bands")}
+${inset("Paired tests · change in median miss when dropped",termTable)}
+${inset("Held-out range coverage",bandTable," bands")}
 ${inset(oddsLabel,`<p class=likeness>${aucBasis}. Walk-forward AUC ${auc("walk")}. ${timing}`)}`
 }
 const tokens=st=>`${intro("Token screen")}

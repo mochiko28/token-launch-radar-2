@@ -142,6 +142,116 @@ function validate(output, snapshot) {
   return { actualBoard, checks: [...assetChecks(output), ...boardChecks, dossierCheck] };
 }
 
+function replayChecks(model) {
+  const { value, rows } = model;
+  const { tests, candidates, headline, paired, form, deployedForm, weight } = value;
+  const outer = Object.values(tests).flat();
+  const terms = Object.keys(api.outerTerms);
+  const dropped = terms.filter(term => paired[term].decision !== "kept");
+  const eq = (actual, expected) => JSON.stringify(actual) === JSON.stringify(expected);
+  const plans = rows.map(row => row.plan);
+  const samples = plans.filter(plan => {
+    const { pStar, q, drop } = plan.trial ?? plan;
+    return pStar !== null && q > 0 && drop > 0;
+  });
+  const require = (pass, message) => { if (!pass) throw new Error(message); };
+  const rescore = (fold, refit, key) => {
+    const replay = { inputs: fold.inputs, rows: fold.inputs.map(() => ({})) };
+    api.rescore(replay, refit, refit.weight, key);
+    return replay.rows.every((row, i) => Number.isFinite(row[key]) && row[key] === fold.rows[i][key]);
+  };
+  return [
+    checked("outer_candidate_replay", () => {
+      require(form === (api.pickForm(candidates) ?? "current")
+        && eq(candidates, api.scoresFor(tests, Object.keys(candidates))), "reference scores differ");
+    }),
+    checked("training_only_headline", () => {
+      require(eq(headline, api.confirmed(tests)), "headline differs from paired baseline");
+      for (const [scheme, folds] of Object.entries(tests)) for (const fold of folds) {
+        const { choice, train, inputs, eligible } = fold;
+        const { current, direct, pooled, flat } = choice.scores;
+        const mix = api.bestMix(choice.scores, "pooled");
+        const selected = api.pickForm({ current, direct, pooled, flat, shrink: choice.scores[mix] }) ?? "current";
+        const isTraining = p => inputs.every(([held]) => p.slug !== held.slug
+          && (scheme === "walk" ? p.date !== null && p.date < held.date : p.family !== held.family));
+        require(train.every(isTraining) && eligible.every(isTraining)
+          && choice.form === selected && choice.weight === api.mixFor(selected, mix)
+          && rescore(fold, api.fitValue(train, fold.screen, selected, choice.weight), "confirmed"),
+        "outer fold selection, training rows or baseline differ");
+      }
+    }),
+    checked("paired_term_replay", () => {
+      for (const term of terms) {
+        const deltas = Object.fromEntries(Object.entries(tests).map(([scheme, folds]) => {
+          const errors = folds.flatMap(fold => {
+            const { train, screen, choice, inputs, rows } = fold;
+            const refit = api.fitValue(train, screen, choice.form, choice.weight, [term]);
+            require(rescore(fold, refit, term), `${term}: fixed-form refit differs`);
+            const [peer] = inputs[0], probe = {
+              ...peer,
+              ...(term === "age" ? { ageDays: (peer.ageDays ?? 365) + 91 }
+                : term === "tvl" ? { rawSize: peer.rawSize + 1, size: peer.size + 1 }
+                  : term === "growth" ? { growth: peer.growth + 1, size: peer.size + 1 } : {})
+            };
+            require(eq(api.capX(refit.cap, peer), api.capX(refit.cap, probe))
+              && (!refit.odds || eq(api.oddsX(refit.odds, peer), api.oddsX(refit.odds, probe)))
+              && (term !== "status" || refit.weight === 0)
+              && (term !== "issuer" || !refit.useIssuer), `${term}: omitted feature still active`);
+            return rows.map(row => Math.abs(row[term]));
+          }).sort((a, b) => a - b);
+          require(errors.length === headline[scheme].n, `${term}: held-out counts differ`);
+          if (!errors.length || (term === "issuer" && !folds.some(f => f.inputs.some(([, , issuer]) => issuer !== 1)))) {
+            return [scheme, null];
+          }
+          const middle = (errors.length - 1) / 2;
+          const miss = Math.exp((errors[Math.floor(middle)] + errors[Math.ceil(middle)]) / 2);
+          return [scheme, miss - headline[scheme].miss];
+        }));
+        const results = Object.values(deltas);
+        const decision = results.includes(null) ? "assumption" : results.every(delta => delta > 0) ? "kept" : "dropped";
+        require(eq(deltas, paired[term].deltas) && decision === paired[term].decision, `${term}: delta or decision differs`);
+      }
+    }),
+    checked("shipped_band_replay", () => {
+      for (const fold of outer) {
+        const train = new Set(fold.train);
+        require(fold.inner.every(f => f.train.every(p => train.has(p)) && f.inputs.every(([p]) => train.has(p)))
+          && [fold, ...fold.inner].every(f => rescore(f, api.fitValue(f.train, f.screen, deployedForm, weight, dropped), "shipped"))
+          && eq(fold.bounds, api.bandsFor(fold.inner)), "band residuals or training boundaries differ");
+      }
+    }),
+    checked("watch_conditional_entry", () => {
+      require(plans.filter(p => p.verdict === "SKIP").every(p =>
+        p.steps.slice(2).every(([, body]) => /^If (entry trigger is met|position )/.test(body))),
+        "Watch checklist enables entry before the trigger");
+    }),
+    checked("hands_on_total_replay", () => {
+      const { weeklyMins } = model.assumptions.parameters;
+      const quotes = plans.flatMap(p => [p.trial ?? p, ...Object.values(p.stress).filter(s => s.capital)]);
+      require(quotes.every(p => p.mins === p.prepMins + p.exitMins + p.checkMins
+        && p.checkMins === Math.floor(p.horizon / 7) * weeklyMins), "hands-on total differs from checklist time");
+    }),
+    checked("watch_trigger_replay", () => {
+      for (const plan of plans.filter(p => p.verdict === "SKIP")) {
+        const { apr, rule } = plan.trigger;
+        const { capital, horizon, net } = plan.trial;
+        require(plan.steps[1][1].includes(rule) && rule.includes(api.aprLabel(apr))
+          && net < 0 && Math.abs(api.priceFarm(plan, capital, { horizon, apr }).net) < 1e-8
+          && api.aprCeil(apr) >= apr, "Watch trigger differs from break-even APR");
+      }
+    }),
+    checked("break_even_replay", () => {
+      require(samples.length >= 3, "too few plans with break-even samples");
+      for (const i of [0, Math.floor(samples.length / 2), -1]) {
+        const plan = samples.at(i), p = plan.trial ?? plan;
+        const [{ odds: q, share }] = api.targets(p, plan.quote).targets;
+        require([{ q }, { share }].every(s => Math.abs(api.priceFarm(plan, p.capital, { horizon: p.horizon, ...s }).net) <= .01),
+          "break-even outcome differs from quoted inputs");
+      }
+    })
+  ];
+}
+
 function report(output, input) {
   const snapshot = JSON.parse(decoder.decode(readFileSync(input)));
   const { actualBoard, checks } = validate(output, snapshot);
@@ -158,28 +268,28 @@ function report(output, input) {
   console.log(`${passed}/${self.length} model self-checks pass (including board digest)`);
   const { traded, recorded, setAside, ranked, watchCovered, watchTotal, total, valueFit, oddsFit } = model.counts;
   console.log(`${traded} traded with cap + ${recorded} token recorded without cap + ${setAside} set aside + ${ranked} pre-token ranked = ${total} | watchlist ${watchCovered}/${watchTotal}`);
-  const { fit, headline, tests, ablation, ranges, form, winner, weight, candidates } = model.value;
-  const names = ["intercept", "logGrowthAdjustedTvl"];
-  const curve = names.map((name, i) => `${name}=${fit.coefs[i].toFixed(6)}`).join(", ");
+  const replay = replayChecks(model);
+  for (const { name, pass, detail } of replay) console.log(`${pass ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
+  const { deployed: { cap: fit }, headline, tests, paired, ranges, candidates } = model.value;
+  const curve = fit.coefs.map(coefficient => coefficient.toFixed(6)).join(", ");
   console.log(`Log market-cap fit (${valueFit} tokens, TVL divided by $100M): ${curve}`);
   const show = miss => miss == null ? "unavailable" : `${miss.toFixed(3)}x`;
   console.table(Object.entries(candidates).map(([key, { walk, family, pooled }]) => ({
     form: api.forms[key] ?? "Flat ratio", walk: show(walk), family: show(family), pooled: show(pooled)
   })));
-  console.log(`Deployed ${api.forms[form]}${form === "shrink" ? ` (full-data weight ${weight})` : ""}. ${winner
-    ? "Lowest pooled miss among forms beating the flat ratio on both tests."
-    : "No form beat the flat ratio on both tests."}`);
-  console.log("Form chosen inside training only");
+  console.log("Deployed terms " + Object.keys(paired).filter(term => paired[term].decision === "kept")
+    .map(term => api.outerTerms[term]).join(", "));
+  console.log("Form and weight chosen inside each training fold");
   for (const [key, label] of [["walk", "Walk-forward"], ["family", "Leave-one-family-out"]]) {
     const { miss, flat, n } = headline[key];
     const outcome = miss !== null && miss >= flat ? " · Flat ratio ties or wins." : "";
     console.log(`${label} median miss ${show(miss)} vs ${show(flat)} flat (n=${n} across ${tests[key].length} folds)${outcome}`);
   }
-  console.table([["Full model", headline], ...Object.entries(api.outerTerms).map(([key, label]) =>
-    [`Without ${label}`, ablation[key]])].map(([model, result]) => ({
-      model, ...(result ? Object.fromEntries(Object.entries(result).map(([scheme, { miss, n }]) =>
-        [scheme, `${show(miss)} (n=${n})`])) : { note: "no traded peer carries an issuer flag: untestable" })
-    })));
+  console.table(Object.entries(paired).map(([term, { deltas, decision, reason }]) => ({
+    term: api.outerTerms[term], ...Object.fromEntries(Object.entries(deltas).map(([scheme, delta]) =>
+      [scheme, `${delta > 0 ? "+" : ""}${show(delta)} (n=${headline[scheme].n})`])),
+    decision, reason
+  })));
   for (const band of [80, 50]) {
     const coverage = ranges.coverage[band];
     console.log(`${band}% held-out range coverage`);
@@ -202,7 +312,7 @@ function report(output, input) {
   console.table(model.rows.slice(0, 10).map(p => ({
     name: p.name, value_usd: p.score, token_odds: p.tokenOdds.toFixed(4), verdict: p.plan.verdict
   })));
-  if (passed !== self.length) process.exitCode = 1;
+  if (passed !== self.length || replay.some(check => !check.pass)) process.exitCode = 1;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

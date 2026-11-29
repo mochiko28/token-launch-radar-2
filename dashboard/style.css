@@ -37,12 +37,18 @@ small{color:#4f5e66}
 .chip{padding:2px 6px}
 .back{margin-top:16px}
 .kpis,.groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age{display:grid}
-.kpis{grid:auto/405fr 473fr 248fr 206fr;margin-bottom:8px}
+.kpis{grid:auto/378fr 500fr 248fr 206fr;margin-bottom:8px}
 .kpi{line-height:1.25}
 .kpi strong{font-size:1.94rem}
 .kpi,.btn,.age{padding:4px 12px}
 .kpi :is(p,small,.groups a){text-wrap:balance}
-.kpi:nth-child(2){line-height:1.18}
+.validation{display:flex;flex-wrap:wrap;gap:4px 16px;line-height:1.2}
+.validation>div:first-child{flex:1 1 200px}
+.validation>.term-tests{border-left:var(--line);padding-left:12px}
+.kpi .stats{gap:0 8px}
+.kpi .misses strong{font-size:1.2rem}
+.kpi .misses{display:grid;grid-template-columns:1fr 1fr}
+.term-tests{font-size:.8rem}
 .kpi h2,.filters label,.kicker{text-transform:uppercase}
 .groups{grid:auto/min(165px,48%) 1fr;column-gap:8px}
 #token-groups a,.evidence{text-decoration:underline}
