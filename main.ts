@@ -61,18 +61,18 @@ function compactDashboard(dir: string) {
     .replace(/^if\(typeof module==="object"\) module\.exports=[\s\S]*$/m, ""));
   // These model identifiers are private to the generated browser scripts.
   const browserNames: Record<string, string> = {
-    rules: "$r", tokenOdds: "$od", rangeCoverage: "$rc", depositorShare: "$ds",
-    firstAction: "$fa", priceFarm: "$pf", riskFreeRate: "$rf", bridgeMins: "$bm",
+    rangeCoverage: "$rc", depositorShare: "$ds",
+    firstAction: "$fa", riskFreeRate: "$rf", bridgeMins: "$bm",
     claimCost: "$cc", baseYield: "$by", exitMins: "$em", checkMins: "$cm",
     prepMins: "$pm", actionTerms: "$at", grossCap: "$gc", rivalTvl: "$rt",
-    displayCost: "$dc", displayNet: "$dn", displayOdds: "$do", breakEvenOdds: "$bo",
+    displayOdds: "$do", breakEvenOdds: "$bo",
     watchApr: "$wa", costParts: "$cp", cheapestTest: "$ct",
     hourlyUsd: "$hu", watchNext: "$wn", planLine: "$pl", targets: "$tg",
-    oddsPlacebo: "$op", ageDays: "$ad", launchCap: "$lc", detailRange: "$dr",
+    oddsPlacebo: "$op", launchCap: "$lc", detailRange: "$dr",
     valueAge: "$va", rankCount: "$rn", familyKey: "$fk", exitTvlShare: "$es",
     rawSize: "$rs", tokenOddsTitle: "$ot", stressIds: "$si", claimMins: "$cj",
     farmRatio: "$fr", reviewLine: "$rl", compactUsd: "$cu", stepFee: "$sf",
-    chooseFarm: "$cf", weeklyMins: "$wm", baseYieldFor: "$bf", stressCounts: "$sc",
+    weeklyMins: "$wm", baseYieldFor: "$bf", stressCounts: "$sc",
     rangeSummary: "$ry", bySlug: "$bs", tvlBrier: "$tb", netTitle: "$nt",
     planSmall: "$ps", oddsTitle: "$ht", testNames: "$tn", excludedCap: "$ec",
     hashParts: "$hp", topFarm: "$tf", chainQuotes: "$cq", tokenGroups: "$tk",
@@ -83,7 +83,7 @@ function compactDashboard(dir: string) {
     maxCost: "$mc", formKeys: "$fs", testUsd: "$tu", tvlShare: "$vs",
     entryMin: "$ei", readURL: "$ru", nameRule: "$nr",
     allFolds: "$af", byFamily: "$fy", tokenKey: "$ky", cashApr: "$ap",
-    rowLink: "$lk", bandClass: "$bc", watchCovered: "$wc", oddsAt: "$oa",
+    rowLink: "$lk", bandClass: "$bc", watchCovered: "$wc",
     oddsShape: "$os", termGroup: "$gr", valueInputs: "$vi",
   };
   const browserIdentifiers = new RegExp(`\\b(${Object.keys(browserNames).join("|")})\\b`, "g");
