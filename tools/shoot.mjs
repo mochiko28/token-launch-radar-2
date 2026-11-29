@@ -500,7 +500,7 @@ function readPage() {
     termsFit: [...document.querySelectorAll(".term-tests tr")].every(row => {
       const tops = [...row.cells].flatMap(cell => {
         const range = document.createRange();
-        range.selectNodeContents(cell);
+        range.selectNodeContents(cell.firstElementChild ?? cell);
         return [...range.getClientRects()].map(rect => rect.top);
       });
       return new Set(tops).size === 1 && visible(row) &&
@@ -923,7 +923,15 @@ async function shoot(output, destination) {
     const { with: included, without, decision, control, brier } = odds.comparisons[term];
     const deltas = brier ? brier.map(pair => delta(...pair)) :
       ["walk", "family"].map(split => `${delta(included[split].miss, without[split].miss)}×`);
-    const role = control ? `control · ${decision}` : decision;
+    let role = control ? `control · ${decision}` : decision;
+    if (decision === "required input") {
+      const [date, family] = ["walk", "family"].map(split => {
+        const a = included[split].miss, b = without[split].miss;
+        if (!Number.isFinite(a) || !Number.isFinite(b)) return "n/a";
+        return a < b ? "helps" : a > b ? "costs" : "ties";
+      });
+      role = `brief input · ${date === "helps" && family === "helps" ? "helps both" : `${family} family, ${date} date`}`;
+    }
     return [label, role, ...deltas];
   });
   const termHead = ["Term", "Role", "Date Δ", "Family Δ"];

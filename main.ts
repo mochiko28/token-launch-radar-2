@@ -58,6 +58,11 @@ function compactDashboard(dir: string) {
     .replace("fold.choice={form,weight,scores}", "fold.choice={form,weight}")
     .replace("return{train,eligible:pool,screen,", "return{train,eligible:pool,")
     .replace("features,baseline,exponential,dropped},inputs", "features,baseline,exponential},inputs")
+    .replace(/^\s*if\(untie\) comparisons\[term\]\.beta=next\.fit\.coefs\[2\]$/m, "")
+    .replace(",n:rows.length}", "}")
+    .replace(")/n:null,n}", ")/n:null}")
+    .replace("{apr,review,rule:", "{review,rule:")
+    .replace(",steps,exits,tx,stress}", ",steps,tx,stress}")
     .replace(/^if\(typeof module==="object"\) module\.exports=[\s\S]*$/m, ""));
   // These model identifiers are private to the generated browser scripts.
   const browserNames: Record<string, string> = {
@@ -90,10 +95,12 @@ function compactDashboard(dir: string) {
     nextCache: "$nc", placeboLabel: "$pb",
   };
   const browserIdentifiers = new RegExp(`\\b(${Object.keys(browserNames).join("|")})\\b`, "g");
-  // Keep statement boundaries and the unindented template data intact.
+  // Top-level function declarations end at an unindented brace.
+  // Keep other statement boundaries and the unindented template data intact.
   for (const file of ["app.js", "model.js"]) write(file, source => source
     .replace(browserIdentifiers, name => browserNames[name])
     .replace(/^\t*\/\/[^\n]*\n/gm, "")
+    .replace(/(^function [^\n]+\{\n[\s\S]*?^})\n/gm, "$1")
     .replace(/(?<=[>}])\n(?=<|\$\{)/g, "")
     .replace(/(?<=[({[;]|=>)\n\t+|\n\t*(?=[\]})])/g, "")
     .replace(/(?<=,)\n\t+/g, "")
@@ -101,7 +108,9 @@ function compactDashboard(dir: string) {
     .replace(/^\t+|\n(?=\n)/gm, "")
     .replace(/\b(const|let|return) (?=[{\[(`"!])/g, "$1")
     .replace(/\) (?=(?:return|throw|break)\b|[\w$]+[.\[(=])/g, ")").trimEnd());
-  write("style.css", source => source.replace(/(?<=[{};])\n\t*(?=\S)|\n(?=})/g, "").trimEnd());
+  write("style.css", source => source
+    .replace(/^\s*\/\*[^\n]*\*\/\n/gm, "")
+    .replace(/(?<=[{};])\n\t*(?=\S)|\n(?=})/g, "").trimEnd());
   write("index.html", source => source.replace(/(?<=>)\n(?=<)/g, "").trimEnd());
 }
 

@@ -52,7 +52,11 @@ small{color:#4f5e66}
 	th,td{padding:0 1px}
 	:is(td,th+th){text-align:right}
 }
-.term-tests tr>:nth-child(2){text-align:left}
+.term-tests{
+	tr>:nth-child(2){text-align:left}
+	/* Long roles use the gap after short term names without moving the delta columns. */
+	span{display:flex;justify-content:end;contain:inline-size}
+}
 .kpi h2,.filters label,.kicker{text-transform:uppercase}
 #token-groups a,.sources a,.steps a,a:hover{text-decoration:underline}
 .board,.detail{gap:1rem;align-items:start}
@@ -81,7 +85,7 @@ thead,td small{font-size:.75rem}
 	tbody{vertical-align:top}
 	tbody th small{display:inline;font-weight:400}
 	th,td{padding:1px 0}
-	tr[data-slug]>*{padding-block:3px}
+	tr[data-slug]>*{padding:3px 0}
 	tr>:last-child{padding-right:8px}
 	#sort-verdict{margin-left:5px}
 	tr>:first-child{text-align:center}
@@ -113,7 +117,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .plans{
 	line-height:1.2;
 	.plan-caption{margin:4px 0 8px}
-	div{padding-block:8px}
+	div{padding:8px 0}
 	b{display:block}
 	span{white-space:nowrap}
 }
@@ -141,13 +145,16 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .facts{td,th{padding:7px}}
 dialog{margin:0 0 0 auto;height:100%;max-height:none;width:min(640px,100%)}
 .dialog-top,#results thead{position:sticky;top:0;z-index:1}
-@media(max-width:1439px){
+@media(width<=1439px){
 	.board{grid:auto/1fr}
-	.kpi{padding-inline:5px}
+	.kpi{padding:4px 5px}
 	#compare:not(:empty){margin-bottom:1rem}
 }
-@media(max-width:1080px){.kpis{grid:auto/1fr 1fr}}
-@media(max-width:780px){
+@media(width<=1179px){
+	.kpis{grid:auto/1fr 1fr}
+	.term-tests span{display:inline;white-space:normal}
+}
+@media(width<=780px){
 	.mast{flex-wrap:wrap;gap:5px 12px}
 	nav{order:3;width:100%}
 	.intro{align-items:start;flex-direction:column}
@@ -155,4 +162,4 @@ dialog{margin:0 0 0 auto;height:100%;max-height:none;width:min(640px,100%)}
 	.filters label:first-child{grid-column:1/-1}
 	.detail{grid:auto/1fr}
 }
-@media(max-width:500px){.kpis,.steps li{grid:auto/1fr}}
+@media(width<=500px){.kpis,.steps li{grid:auto/1fr}}

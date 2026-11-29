@@ -1,67 +1,73 @@
 "use strict";
 {
-const {snapshot:snap,boardDigest:hash,boardBytes}=LaunchRadarData
-const model=buildModel(snap)
+const {snapshot:snap,boardDigest:hash,boardBytes}=LaunchRadarData,
+	model=buildModel(snap)
 const $=(sel,root=document)=>root.querySelector(sel),$$=sel=>[...document.querySelectorAll(sel)],
 	view=$("#view"),check=$("#checks"),
-	text=(sel,root)=>$(sel,root)?.textContent,put=(sel,body)=>$(sel).innerHTML=body
-const html=(xs,fn,sep="")=>xs.map(fn).join(sep),small=body=>`<small>${body}</small>`,
+	text=(sel,root)=>$(sel,root)?.textContent,put=(sel,body)=>$(sel).innerHTML=body,
+
+	html=(xs,fn,sep="")=>xs.map(fn).join(sep),small=body=>`<small>${body}</small>`,
 	units=line=>line.replace(/(?<=\d) (?=(?:d|min)\b)/g,"&nbsp;"),
 	planSmall=line=>small(units(line)),
-	esc=value=>String(value??"").replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`)
-const shown=(n,total)=>put("#shown",`${n}/${total} shown`),
+	esc=value=>String(value??"").replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`),
+	shown=(n,total)=>put("#shown",`${n}/${total} shown`),
 	mark=ok=>ok==null?"":ok?"✓ ":"✗ ",
-	chip=(label,ok)=>`<span class=chip data-pass=${ok}>${mark(ok)}${label}</span>`
-const signed=s=>s.replace(/(?<=^|[\s$(,])-(?=\$?\d)/g,"−"),
+	chip=(label,ok)=>`<span class=chip data-pass=${ok}>${mark(ok)}${label}</span>`,
+
+	signed=s=>s.replace(/(?<=^|[\s$(,])-(?=\$?\d)/g,"−"),
 	money=n=>n==null?"unreachable":signed(usd(n)),short=compactUsd,
 	net=p=>netUsd(displayNet(p)),yearly=p=>signed(pct(displayNet(p)/p.capital/p.horizon*year))+"/yr",dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
 	fixed=n=>n?.toFixed(3)??dash,perHour=p=>netUsd(displayNet(p)/p.mins*60)+"/h",
-	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%"
-const {rows:ranked,recs:all,counts,verdicts,stress,value:{headline:report,candidates:fits,fit:capFit,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation,comparisons},assumptions:{timing,notes},board:{rows:board}}=model
-const {total,ranked:rankCount,watchCovered:covered,watchTotal:watchN}=counts,
-	topFarm=plansOf(ranked).filter(isFarm).sort((a,b)=>displayNet(b)-displayNet(a))[0],
+	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%",
+
+	{rows:ranked,recs:all,counts,verdicts,stress,value:{headline:report,candidates:fits,fit:capFit,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation,comparisons},assumptions:{timing,notes},board:{rows:board}}=model,
+	{total,ranked:rankCount,watchCovered:covered,watchTotal:watchN}=counts,
+	byNet=(a,b)=>displayNet(b)-displayNet(a),
+	topFarm=plansOf(ranked).filter(isFarm).sort(byNet)[0],
 	headline=`${rankCount} pre-token protocols ranked by implied value · ${verdicts.FARM} Farm plans`+(topFarm
-		?` · best net +${whole(displayNet(topFarm))}${topFarm.horizon===year?"/yr":`/${topFarm.horizon} d`} on ${short(topFarm.capital)}`:"")
-const hashOk=digest(board)===hash,
+		?` · best net +${whole(displayNet(topFarm))}${topFarm.horizon===year?"/yr":`/${topFarm.horizon} d`} on ${short(topFarm.capital)}`:""),
+	hashOk=digest(board)===hash,
 	checks=[...boardChecks(model.board,snap,boardBytes),...selfChecks(model,snap,hash)],
-	passed=count(checks,c=>c.pass),n=checks.length,allPass=passed===n,selfLine=`${passed}/${n} self-checks pass`
-const sign=n=>n<0?"−":"+",
+	passed=count(checks,c=>c.pass),n=checks.length,allPass=passed===n,selfLine=`${passed}/${n} self-checks pass`,
+
+	sign=n=>n<0?"−":"+",
 	delta=(a,b)=>finite(a)&&finite(b)?sign(a-b)+abs(a-b).toFixed(3):dash,
 	{auc,brier,tvl,tvlBrier}=validation.walk,
 	aucDelta="AUC "+delta(auc,tvl),brierDelta="Brier "+delta(brier,tvlBrier),
 	dateOddsNote=(lower(brier,tvlBrier)?[`<b>${brierDelta} (better)</b>`,aucDelta]:[aucDelta,brierDelta]).join("<br>"),
 	tokenOddsTitle="Token odds",
-	oddsTitle=h=>`${h} d launch odds`
-const families=coverage[wide].family,
+	oddsTitle=h=>`${h} d launch odds`,
+	families=coverage[wide].family,
 	bandNames=dict(bands,p=>{
 		const rates=vals(coverage[p]).flatMap(({Pooled:{hits,n}})=>n?[round(100*hits/n)]:[])
 		return rates.length?"held-out "+unique(rates.sort(asc)).join("–")+"%":"—"
-	})
-const lanes={
+	}),
+
+	lanes={
 		ranked:["Pre-token · ranked","Tokenless, incl. watchlist exceptions."],
 		traded:["Token trades · market cap","Positive market cap."],
 		recorded:["Token recorded · no cap","CoinGecko ID or symbol, no cap."],
 		setAside:["Set aside · products/exchanges","Tokenless, off watchlist."]
-	}
-const choices=items=>["",...unique(items).sort()],
+	},
+	choices=items=>["",...unique(items).sort()],
 	scenarios=["2× cost","Reward share halved"],
 	rowFailure="Row check failed",netTitle="Expected net",empty="<p class=inset>No matches.",
 	cols={
-	rank:["Rank","rank","asc"],name:["Protocol","name","asc"],
-	value:["Implied value","score"],odds:[tokenOddsTitle,"tokenOdds"],tvl:["TVL","tvl_usd"],
-	growth:["7d TVL","change_7d"],days:["Tokenless d",r=>r.ageDays??curve.age],
-	verdict:["Action",p=>grades.indexOf(p.plan.verdict),"asc"],
-	net:[netTitle,({plan:p})=>+usd(displayNet(priced(p))).replace(/[$,]/g,"")]
-},
+		rank:["Rank","rank","asc"],name:["Protocol","name","asc"],
+		value:["Implied value","score"],odds:[tokenOddsTitle,"tokenOdds"],tvl:["TVL","tvl_usd"],
+		growth:["7d TVL","change_7d"],days:["Tokenless d",r=>r.ageDays??curve.age],
+		verdict:["Action",p=>grades.indexOf(p.plan.verdict),"asc"],
+		net:[netTitle,({plan:p})=>+usd(displayNet(priced(p))).replace(/[$,]/g,"")]
+	},
 	order=k=>cols[k][2]||"desc",filters=[
-	["Scope","scope",["all","watchlist"],"All ranked","Watchlist"],
-	["Family","family",choices(ranked.map(familyKey)),"All families"],
-	["Action","verdict",["",...grades],"All actions"],
-	["Route chain","chain",choices(ranked.map(p=>p.plan.chain.name)),"All chains"],
-	["Min TVL","tvl",["",1e7,5e7,1e8,5e8].map(String),"Any TVL"],
-	["Issuer","flag",["","flagged","clear"],"Any issuer","Flagged","No flags"]
-]
-const ariaSort=dir=>dir+"ending",base={q:"",sort:"rank",...object(filters.map(([,k,[v]])=>[k,v]))},
+		["Scope","scope",["all","watchlist"],"All ranked","Watchlist"],
+		["Family","family",choices(ranked.map(familyKey)),"All families"],
+		["Action","verdict",["",...grades],"All actions"],
+		["Route chain","chain",choices(ranked.map(p=>p.plan.chain.name)),"All chains"],
+		["Min TVL","tvl",["",1e7,5e7,1e8,5e8].map(String),"Any TVL"],
+		["Issuer","flag",["","flagged","clear"],"Any issuer","Flagged","No flags"]
+	],
+	ariaSort=dir=>dir+"ending",base={q:"",sort:"rank",...object(filters.map(([,k,[v]])=>[k,v]))},
 	bySlug=new Map(ranked.map(p=>[p.slug,p])),hashParts=({hash})=>hash.slice(1).split("?")
 function readURL(){
 	const [path,query]=hashParts(location),[route,slug]=path.split("/"),qs=new URLSearchParams(query),
@@ -87,45 +93,48 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	rowLink=({name,slug},st,label=esc(name))=>anchor("detail",st,label,` class=protocol title="${label}"`,encodeURIComponent(slug)),
 	days=({ageDays:n})=>integer(n??curve.age)+(n==null?" med.":""),
 	watch=({trial})=>watchText(trial,short).join("<br>"),
-	watchRow=(fp,p=fp.cheapestTest,{capital,horizon,mins}=p)=>`${planSmall(`Test ${short(capital)}, ${horizon} d, ${mins} min, ${usd(displayCost(p))} cost ·`)} <b title="${actionTerms(fp)}">needs ${watchApr(fp.trial)}</b> ${small(`· ${net(fp.trial)} at ${short(fp.trial.capital)}`)}`,
-	fundedRow=p=>`${short(p.capital)} <b>${net(p)}</b> · ${yearly(p)}${planSmall(`${p.horizon} d · ${esc(p.chain.name)} · ${perHour(p)}`)}`,
-	planRow=p=>p.trial?watchRow(p):fundedRow(p),
 	intro=(title,copy="",lead="",lbl="")=>`<header class=intro><div>${lbl}<h1>${title}</h1>${lead}<p>${copy}</div><small>DefiLlama<br>${esc(snap.as_of)} UTC</small></header>`,
 	missTitle="Median miss / flat",
 	card=(title,body,kind="kpi")=>`<section class="panel ${kind}"><h2>${title}</h2>${body}</section>`,
 	inset=(title,body,kind="")=>card(title,body,"inset"+kind),
-	tokenGroups="<div id=token-groups></div>"
+	tokenGroups="<div id=token-groups></div>",
 
-const table=(head,body,attrs="")=>`<table${attrs}><thead><tr>${head}<tbody>${body}</table>`,
+	table=(head,body,kind)=>`<table class=${kind}><thead><tr>${head}<tbody>${body}</table>`,
 	th=labels=>"<th>"+labels.join("<th>"),td=cells=>"<td>"+cells.join("<td>"),
 	factRow=([label,...cells])=>`<tr><th scope=row>${label}${td(cells)}`,
+	effect=([a,b])=>!finite(a)||!finite(b)?"n/a":a<b?"helps":a>b?"costs":"ties",
+	briefRole=errors=>{
+		const [date,family]=errors.map(effect)
+		return `<span>brief input · ${date==="helps"&&family===date?"helps both":`${family} family, ${date} date`}</span>`
+	},
 	misses=`<div class=misses>${html(pairs(report),([k,{miss,flat}])=>
 	`<div><span>${testNames[k]}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!=null&&miss>=flat?small("Flat ties or wins."):""}</div>`)}</div>`,
 	termGroup=(terms,caption)=>`<p>${caption} Δ · with − without (− helps)`+
 		table(th(["Term","Role","Date Δ","Family Δ"]),html(terms,term=>{
-			const {with:a,without:b,brier,decision,control}=comparisons[term]
-			const role=control?"control · "+decision:decision
+			const {with:a,without:b,brier,decision,control}=comparisons[term],
+				errors=brier||modes.map(k=>[a[k].miss,b[k].miss]),
+				role=required.includes(term)?briefRole(errors):control?"control · "+decision:decision
 			return factRow([termNames[term],role,
-				...modes.map((k,i)=>brier?delta(...brier[i]):delta(a[k].miss,b[k].miss)+"×")])
-		})," class=term-tests"),
+				...errors.map(pair=>delta(...pair)+(brier?"":"×"))])
+		}),"term-tests"),
 	laneLinks=(st,sep)=>html(pairs(lanes),([k,[lbl]])=>
 	anchor("tokens",st,`<b>${counts[k]}</b> ${lbl}`,st.slug===k?" aria-current=page":"",k),sep),
-	matches=(p,q)=>`${p.name} ${p.slug}`.toLowerCase().includes(q.trim().toLowerCase())
-const kpis=`<section class=kpis>
+	matches=(p,q)=>`${p.name} ${p.slug}`.toLowerCase().includes(q.trim().toLowerCase()),
+	kpis=`<section class=kpis>
 ${card(`Snapshot <strong>${total}</strong>`,tokenGroups)}
 ${card(missTitle,misses+termGroup(valueTerms,"Miss"))}
 ${card(tokenOddsTitle,table(th(["Split","AUC","TVL AUC","AUC Δ","Brier"]),
 	html(pairs(validation),([k,{auc,tvl,brier}])=>factRow([
 		{loo:'<abbr title="Leave-one-out">LOO</abbr>',walk:"Date",family:"Family"}[k],
 		fixed(auc),fixed(tvl),delta(auc,tvl),fixed(brier)
-	]))," class=odds-tests")+
+	])),"odds-tests")+
 	"<p>Date vs TVL: "+dateOddsNote)}
 ${card(`First actions · all ${rankCount}`,`<b>${tallyOf(verdicts)}</b><p>Watchlist floor ${short(snap.floor_usd)}<br>Farm net ≥ ${whole(rules.stressNet)}<br>${html(stressIds,(k,i)=>`${scenarios[i]}: ${stress[k]}`," · ")}`+termGroup(oddsChoices,"Brier"))}</section>`,
 	option=(v,lbl,selected)=>`<option value="${esc(v)}"${selected?" selected":""}>${esc(lbl)}`,
 	select=(lbl,k,opts)=>`<label>${lbl}<select name=${k}>${opts}</select></label>`,
 	optName=(k,v,name)=>name??(k==="tvl"?short(v)+"+":k==="verdict"?stages[v]:v)
 function plans(st,rows){
-	const best=rows.filter(p=>p.plan.capital).sort((a,b)=>displayNet(b.plan)-displayNet(a.plan)).slice(0,5),
+	const best=rows.filter(p=>p.plan.capital).sort((a,b)=>byNet(a.plan,b.plan)).slice(0,5),
 		figure=value=>`<span>${value}</span>`,
 		firstFarm=ranked.find(p=>isFarm(p.plan)),
 		caption=firstFarm&&ranked[0].plan.trial&&rows.includes(ranked[0])
@@ -137,6 +146,11 @@ function plans(st,rows){
 ${html([`Rank #${p.rank} · ${firstAction(f)}`,`${handsOn(f)} · ${figure(perHour(f))}`,`${figure(money(displayCost(f)))} cost · via ${esc(f.chain.name)}`],planSmall)}</div>`
 		})
 		||"<p>No funded plans.")," plans")
+}
+function planRow(fp){
+	const {trial,cheapestTest:p}=fp,{capital,horizon,mins}=trial?p:fp
+	if(!trial) return `${short(capital)} <b>${net(fp)}</b> · ${yearly(fp)}${planSmall(`${horizon} d · ${esc(fp.chain.name)} · ${perHour(fp)}`)}`
+	return `${planSmall(`Test ${short(capital)}, ${horizon} d, ${mins} min, ${usd(displayCost(p))} cost ·`)} <b title="${actionTerms(fp)}">needs ${watchApr(trial)}</b> ${small(`· ${net(trial)} at ${short(trial.capital)}`)}`
 }
 const listing=({q},head,opts="",aside="")=>`<section class=panel><div class=bar>${head}<small id=shown role=status></small></div>
 <div class=filters><label>Search<input id=search type=search value="${esc(q)}" placeholder="Name or slug" autocomplete=off></label>${opts}</div>
@@ -200,8 +214,7 @@ function draw(st){
 	const {sort,dir,picked}=st,rows=filtered(st),chips=filters.flatMap(([lbl,k,opts,...names])=>{
 		const v=st[k]
 		return v===base[k]?[]:[`${lbl}: ${optName(k,v,names[opts.indexOf(v)])}`]
-	})
-	const q=st.q.trim()
+	}),q=st.q.trim()
 	if(q) chips.unshift(`Search: ${q}`)
 	put("#token-groups",laneLinks(st))
 	put("#active-filters",chips.length?`${html(chips,s=>chip(esc(s)))}
@@ -218,11 +231,11 @@ ${anchor("board",{...base,sort,dir,picked},"Reset filters"," class=btn")}`:"")
 	compare(st)
 }
 
-const scroll=(kind,head,body,attrs="")=>`<div class=scroll tabindex=0${attrs}>${table(head,body," class="+kind)}</div>`,
+const scroll=(kind,head,body,attrs="")=>`<div class=scroll tabindex=0${attrs}>${table(head,body,kind)}</div>`,
 	facts=(heads,rows)=>scroll("facts",th(heads),html(rows,factRow)),
 	pick=({slug,name})=>`<input type=checkbox name=compare value="${esc(slug)}" aria-label="Compare ${esc(name)}">`
 function compare(st){
-	const {picked}=st,rows=picked.map(slug=>bySlug.get(slug)),n=picked.length
+	const {picked}=st,rows=picked.map(slug=>bySlug.get(slug)),n=rows.length
 	$("#compare-count").textContent=`Compare ${n}/3`
 	const columns=rows.map(({score,plan:p})=>[whole(score),units(firstAction(p)),badge(p.verdict),
 		p.trial?units(watch(p)):net(p),p.trial?dash:units(`${handsOn(p)} · ${money(displayCost(p))}`)])
@@ -241,7 +254,7 @@ const fields=[
 function flows(fp,quote=fp.quote,action=fp,edited){
 	const p=priced(action),{trial}=action,
 		{horizon:h,q,capital,gas,hold,drop,claimCost:claim,verdict}=p,cost=displayCost(p),
-		{chain,tx,quote:base}=fp,name=esc(chain.name),gasLabel=quote.entryGas===base.entryGas&&quote.exitGas===base.exitGas
+		{chain,tx,quote:base}=fp,name=esc(chain.name),gasLabel=["entryGas","exitGas"].every(k=>quote[k]===base[k])
 			?`${tx} tx × ${money(chain.gas)}`:"Quoted gas",
 		half=priceFarm(fp,capital,{quote,horizon:h,q:q/2}),pay=targets(p,quote,cost),
 		[test,farm]=pay.targets.map(t=>`${needs(t.odds,q)} or reward ${money(t.drop)}`)
@@ -265,7 +278,7 @@ ${trial?`<div>${watch(action)}</div>`:""}
 const ticket=({plan:fp,slug})=>inset("Ticket economics",`
 <div id=quote-result aria-live=polite>${flows(fp)}</div>
 <form id=quote data-slug="${esc(slug)}" class=quotes>
-${select("Horizon","horizon",option(0,"Auto")+html(rules.horizons,h=>option(h,h+" days")))}
+${select("Horizon","horizon",option(0,"Auto")+html(horizons,h=>option(h,h+" days")))}
 ${html(fields,([k,lbl,max=1e6])=>`<label>${lbl}
 <input name=${k} type=number step=any min=0 max=${max} placeholder=${fp.quote[k]}>
 ${small("Default")}</label>`)}
@@ -294,8 +307,8 @@ function valueMoves({equation:[,tvl,slope,...terms]}){
 		return i?line:`<b>${line}</b>`
 	}," · ")}`
 }
-const tree=(p,{steps,trigger,asset,site}=p)=>`<ol class=steps>${html(steps,([lbl,body,terms],i)=>
-	`<li><div><h3>${lbl}</h3><p>${esc(signed(body))}${!i?`<span> Entry asset is ${esc(asset)}</span>`:lbl==="Verify"&&site?` <a href="${esc(site)}">${esc(site)}</a>`:""}</div><small>${esc(signed(!i&&trigger?watchNext(p):terms))}</small>`)}</ol>`
+const tree=(p,{steps,asset,site}=p)=>`<ol class=steps>${html(steps,([lbl,body,terms],i)=>
+	`<li><div><h3>${lbl}</h3><p>${esc(signed(body))}${!i?`<span> Entry asset is ${esc(asset)}</span>`:lbl==="Verify"&&site?` <a href="${esc(site)}">${esc(site)}</a>`:""}</div><small>${esc(signed((!i&&watchNext(p))||terms))}</small>`)}</ol>`
 function detail(st,r){
 	const back=anchor("board",st,"← Rankings"," class=back")
 	if(!r) return back+intro("Unavailable")
