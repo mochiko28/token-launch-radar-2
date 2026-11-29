@@ -261,11 +261,13 @@ function replayChecks(model) {
     }),
     checked("capital_cost_replay", () => {
       const { riskFreeRate, year, stressCost } = api.rules;
-      for (const plan of plans) {
+      for (const { family, plan } of rows) {
         const { capital, horizon } = plan.trial ?? plan;
         const quote = { ...plan.quote, lockup: horizon + 20, delay: 5 };
         const priced = api.priceFarm(plan, capital, { horizon, quote, cost: stressCost });
-        const carry = capital * (riskFreeRate - plan.baseYield) * (horizon + 25) / year * stressCost;
+        const netRate = ["Vault", "Lending", "Staking", "RWA"].includes(family) ? 0.01 : 0.04;
+        require(Math.abs(riskFreeRate - plan.baseYield - netRate) < 1e-8, `${family}: unexpected net capital rate`);
+        const carry = capital * netRate * (horizon + 25) / year * stressCost;
         require(Math.abs(priced.carry - carry) < 1e-8, "Net capital cost differs for delayed exit under stress");
       }
     }),

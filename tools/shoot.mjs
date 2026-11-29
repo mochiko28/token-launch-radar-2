@@ -185,7 +185,7 @@ function encodeJpeg(png, work, candidates = []) {
   throw new Error(`No JPEG met the byte budget. ${candidates.join(", ")}`);
 }
 
-const filteredComparison = "compare=cian-yield-layer&compare=aera-v3";
+const filteredComparison = "compare=tori-finance&compare=gami-labs";
 const filteredHash = `#board?chain=Ethereum&verdict=MARGINAL&${filteredComparison}`;
 const shots = [
   { name: "1-board.jpg", hash: "#board", viewHeight: boardHeight },
@@ -1017,7 +1017,7 @@ async function shoot(output, destination) {
         const { name: protocol, plan, score, flags, family } = row;
         const site = [row.website || row.url].find(value => /^https?:\/\/\S+$/i.test(value));
         const venue = `Entry asset is ${plan.asset} · ${site ?? "verify the official venue URL first ($0 committed)"}`;
-        const rate = (100 * (api.rules.riskFreeRate - plan.baseYield)).toFixed(0);
+        const rate = ["Vault", "Lending", "Staking", "RWA"].includes(family) ? 1 : 4;
         const hourly = api.rules.hourlyUsd;
         if (!info.decisionVisible || !info.quotePass || info.quotes.length !== 10 || info.route !== plan.route
           || info.summary !== actionLine(plan)
