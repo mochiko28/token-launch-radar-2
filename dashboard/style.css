@@ -14,7 +14,7 @@ h1{font:700 clamp(2.4rem,4vw,3.9rem)/1 FreeSerif,serif;letter-spacing:-.035em}
 h2{font-size:1.14rem;line-height:1.25}
 .frame{width:min(1376px,95%);margin:auto}
 body>header{background:var(--ink);color:var(--sheet);border-bottom:2px solid var(--gold)}
-.chip,.panel,dialog,.dialog-top,.filters :is(input,select),.quotes :is(input,select){background:var(--sheet)}
+.chip,.panel,dialog,.dialog-top,:is(.filters,.quotes) :is(input,select){background:var(--sheet)}
 .brand,.mast,.bar,.dialog-top,#active-filters{display:flex;align-items:center}
 .intro,.integrity,nav,.age div,.validation{display:flex}
 .mast{min-height:56px;gap:32px}
@@ -29,7 +29,7 @@ nav{gap:24px;margin-right:auto}
 #checks,.rank,.kicker{font:.76rem monospace}
 small,.validation>p{color:#4f5e66}
 .intro,.bar,.dialog-top,.age div{justify-content:space-between}
-.integrity,.validation{flex-wrap:wrap}
+.integrity,.validation,#active-filters{flex-wrap:wrap}
 .intro{align-items:end;margin:12px 0 24px}
 .integrity{gap:4px;margin:-17px 0 8px}
 .chip{padding:2px 6px}
@@ -73,7 +73,7 @@ small,.sources,#plans,.back,.kpi,.chip,.term-tests{font-size:.8rem}
 	input,select{width:100%;height:34px;padding:4px 8px;border:var(--line)}
 }
 .scroll{overflow:auto}
-#active-filters{gap:6px;flex-wrap:wrap}
+#active-filters,.quotes{gap:6px}
 #active-filters:not(:empty){margin:0 16px 8px}
 #active-filters .chip{padding-inline:8px}
 #results .scroll{max-height:675px}
@@ -139,7 +139,7 @@ tbody tr:not([data-slug]){border-bottom:var(--line)}
 .value b,.decision p{font-size:1rem}
 .exits{padding-left:1.25em}
 .half-q,.quotes,.pay,.valuation .equation{margin-block:8px}
-.quotes{grid:auto/repeat(auto-fit,minmax(80px,1fr));gap:6px}
+.quotes{grid:auto/repeat(auto-fit,minmax(80px,1fr))}
 .amount{font-size:2.8rem}
 .sources,.steps li{padding:4px 0}
 .facts :is(td,th){padding:7px}

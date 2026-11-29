@@ -48,14 +48,15 @@ CORE|.27|2.3|18|CORE
 Bittensor|.32|2.7|18
 BSquared|.35|3|22|BTC
 Noble|.25|2|15
-Mezo|.34|2.6|17|BTC
-Qubic||||QU
-Stacks||||STX
-XDC||||XDC
-Bifrost Network||||BNC
-Mixin||||XIN
-XION||||XION
-ZIGChain||||ZIG`,[NaN,1.5,12]),
+Mezo|.34|2.6|17|BTC`,[NaN,1.5,12]),
+	chainAssets=parse(0,`
+Qubic|QU
+Stacks|STX
+XDC|XDC
+Bifrost Network|BNC
+Mixin|XIN
+XION|XION
+ZIGChain|ZIG`),
 	fallback=[1.5,5,30],
 	rules={
 		clip:[-30,30],haircut:.65,year:365,refTvl:1e8,fallbackAge:365,
@@ -275,8 +276,8 @@ function fitValue(train,screen,form,weight,dropped=[]){
 		odds:weight?fitOdds(screen,dropped):null,useIssuer:kept(dropped,"issuer")}
 }
 function fitFold(fold,kinds){
-	const base=fitCap(fold.train,"current")
-	for(const k of kinds) rescore(fold,{cap:usesAge(k)?fitCap(fold.train,k):base,weight:k==="current"?1:+k||0},k)
+	const {train}=fold,base=fitCap(train,"current")
+	for(const k of kinds) rescore(fold,{cap:usesAge(k)?fitCap(train,k):base,weight:k==="current"?1:+k||0},k)
 }
 const rowsOf=fs=>fs.flatMap(f=>f.rows),allFolds=tests=>vals(tests).flat(),
 	missOf=(rows,k)=>rows.length?exp(quant(rows.map(r=>abs(r[k])))):null,
@@ -294,8 +295,8 @@ function innerMiss(folds){
 const bestMix=(scores,k)=>scores[weights[0]]?.[k]==null?.5:
 	weights.reduce((a,b)=>scores[b][k]<scores[a][k]?b:a)
 function confirm(fold,scores){
-	const w=bestMix(scores,"pooled"),
-		form=pickForm(dict([...capForms,"flat","shrink"],k=>scores[k==="shrink"?w:k]))??"current",
+	const w=bestMix(scores,"pooled"),{current,direct,pooled,flat}=scores,
+		form=pickForm({current,direct,pooled,flat,shrink:scores[w]})??"current",
 		weight=mixFor(form,w)
 	fold.choice={form,weight,scores}
 	for(const key of ["confirmed",...terms]) rescore(fold,
@@ -307,7 +308,7 @@ function pairedTerms(tests,headline){
 		const deltas=byTest(k=>headline[k].n&&(term!=="issuer"||flagged[k])
 			?missOf(rowsOf(tests[k]),term)-headline[k].miss:null)
 		const decision=term==="age"?"kept · time without a token required":
-			term==="issuer"?`dropped · ${vals(deltas).some(Boolean)?"held-out effect":"no held-out effect"} (${flagged.walk} date / ${flagged.family} family flagged peers)`:
+			term==="issuer"?`dropped · ${vals(deltas).some(Boolean)?"":"no "}held-out effect (${flagged.walk} date / ${flagged.family} family flagged peers)`:
 			vals(deltas).every(n=>n>0)?"kept · both splits":"kept by design"
 		return{deltas,decision}
 	})
@@ -414,7 +415,7 @@ function peersOf({rawSize,category,family},pts){
 	return pts.toSorted((a,b)=>gap(a)-gap(b)||bySlug(a,b)).slice(0,rules.peerCount)
 }
 const routeFor=(chains,tx)=>chains.map(name=>{
-	const rates=chainQuotes[name],[gas,bridge,bridgeMins]=rates?.[0]>=0?rates:fallback
+	const [gas,bridge,bridgeMins]=hasOwn(chainQuotes,name)?chainQuotes[name]:fallback
 	return{name,gas,bridge,bridgeMins,total:bridge+gas*(tx+claimTx)}
 }).sort((a,b)=>a.total-b.total||a.bridgeMins-b.bridgeMins||byText(a.name,b.name))[0]
 function priceFarm(fp,cap,{horizon:h=fp.horizon,quote=fp.quote,cost=1,share=1,q=fp.chances[h]}={}){
@@ -479,7 +480,7 @@ function farmPlan(p,review,curve,exitCut){
 	const {name:protocol,category:cat,family,tvl_usd:tvl}=p,[actions,bps,entryMin,...cols]=methods[family],
 		[verb,entry,monitor]=cat?.endsWith("Bridge")?plays.Bridge:hasOwn(plays,cat)?plays[cat]:cols,
 		tx=2*actions,chains=unique(p.chains),chain=routeFor(chains,tx),{name,gas,bridge,bridgeMins}=chain,
-		native=chainQuotes[name]?.[3],asset={
+		native=chainQuotes[name]?.[3]??chainAssets[name]?.[0],asset={
 			Staking:native||name+" native asset",
 			Network:/BTC$/.test(cat)?"BTC":native==="ETH"?null:native,LP:"USDC/USDT"
 		}[family]||"USDC",
@@ -535,7 +536,7 @@ function digest(rs){
 }
 function boardChecks(board,{protocols,watchlist},bytes){
 	const rs=board?.rows??board
-	if(!Array.isArray(rs)) return[{name:"board_file",pass:false}]
+	if(!Array.isArray(rs)) return checks({board_file:false})
 	const known=slugSet(protocols),slugs=slugSet(rs),n=rs.length
 	return checks({
 		board_file:(bytes??jsonBytes(board).length)<=8*1024*1024

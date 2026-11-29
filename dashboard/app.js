@@ -16,7 +16,7 @@ const {snapshot:snap,boardDigest:hash,manifest}=LaunchRadarData,model=buildModel
 	money=n=>n==null?"unreachable":signed(usd(n)),short=moneyFmt({notation:"compact",maximumFractionDigits:2}),
 	net=p=>netUsd(p.net),dash="—",mult=n=>n==null?dash:n.toFixed(3)+"×",
 	perHour=p=>netUsd(p.net/p.mins*60)+"/h",
-	chg=n=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(2))+"%",
+	chg=n=>delta(n,"%",2),
 	esc=value=>String(value??"").replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`),
 	{rows:ranked,recs:all,counts,verdicts,value:{headline:report,paired,candidates:fits,form,weight,ranges:{coverage,summary:rangeCoverage}},odds:{fit:curve,validation},assumptions:{timing,notes},board:{rows:board}}=model,
 	hashOk=digest(board)===hash&&same(manifest,exportManifest(board)),
@@ -92,8 +92,8 @@ const anchor=(page,st,body,attrs="",slug)=>`<a href="${esc(link(page,st,slug))}"
 	tokenGroups="<div id=token-groups></div>"
 
 const table=(head,body,attrs)=>`<table${attrs}><thead><tr>${head}<tbody>${body}</table>`,
-	th=labels=>"<th>"+labels.join("<th>"),
-	factRow=([label,...cells])=>`<tr><th scope=row>${label}<td>${cells.join("<td>")}`,
+	th=labels=>"<th>"+labels.join("<th>"),td=cells=>"<td>"+cells.join("<td>"),
+	factRow=([label,...cells])=>`<tr><th scope=row>${label}${td(cells)}`,
 	termLabel="Paired held-out tests"
 const misses=`<p>Form and weight chosen on training rows
 <div class=misses>${html(pairs(testNames),([k,lbl])=>{
@@ -101,7 +101,7 @@ const misses=`<p>Form and weight chosen on training rows
 		return`<div><span>${lbl}</span><strong>${mult(miss)}</strong> / ${mult(flat)}${miss!==null&&miss>=flat?small("Flat ratio ties or wins."):""}</div>`
 	})}</div>`,
 	coverageLine=`<p>${rangeCoverage}`,
-	delta=(n,unit="×")=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(3))+unit,
+	delta=(n,unit="×",digits=3)=>n==null?dash:(n>0?"+":"")+signed(n.toFixed(digits))+unit,
 	ageNote=`age → token odds: AUC ${["loo","family","walk"].map(k=>delta(ageLift(validation[k]),"")+" "+oddsNames[k].toLowerCase()).join(", ")}`,
 	termTable=`<div class=term-tests><b>Δ when dropped (+ = worse)</b>
 ${table(th(["Term",`Date (n=${report.walk.n})`,`Family (n=${report.family.n})`,"Decision"]),
@@ -171,10 +171,8 @@ function rankRow(r,st){
 <td class=rank>${rank} ${pick(r)}
 <th scope=row>${rowLink(r,st)}${watchlist?"<small class=watch title=Watchlist> ◆</small>":""}${r.flags.length?" <small title='Issuer flag blocks Farm'>⚑</small>":""}  <small class=category>${esc(r.category||r.family)}</small>
 <td class=value title="${valRange(ranges)}"><b>${short(score)}</b><svg class=range aria-hidden=true><path d="M${lo} 4H${hi}"/><path d="M${barX(score)} 0v8"/></svg>
-<td>${pct(tokenOdds,1)}<td>${short(tvl_usd)}
-<td><b class="${d>0?"pos":d<0?"neg":""}">${chg(d)}</b>
-<td>${days(r)}
-<td>${badge(fp.verdict)}<td>${fp.trial?watchRow(fp):fundedRow(fp)}<tr><td colspan=2><td colspan=7>${equation(r,short)}`
+${td([pct(tokenOdds,1),short(tvl_usd),`<b class="${d>0?"pos":d<0?"neg":""}">${chg(d)}</b>`,days(r),
+	badge(fp.verdict),fp.trial?watchRow(fp):fundedRow(fp)])}<tr><td colspan=2><td colspan=7>${equation(r,short)}`
 }
 const exported=(rank,slug,value,verdict,fmt,[n,s,v,a]=manifest[rank-1]??[])=>
 	n===rank&&s===slug&&fmt(v)===value&&stages[a]===verdict
