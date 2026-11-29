@@ -22,7 +22,12 @@ const {rows:rs,recs,counts:ns,verdicts,value:{headline,ablation,candidates,form,
 	bands80=coverage[bandPct],famBands=bands80.family,
 	bandName=famBands.Pooled.n?bandPct+"% range":"Uncalibrated range",
 	covPct=({n,hits})=>n?pct(hits/n,0):dash,
-	groups={traded:"traded",setAside:"set aside",recorded:"token, no cap",ranked:"ranked"},
+	lanes={
+		ranked:["Pre-token · ranked","No token evidence. Products/exchanges must be watchlisted."],
+		traded:["Token trades · market cap","Positive market cap."],
+		recorded:["Token recorded · no cap","CoinGecko ID or symbol, no positive cap."],
+		setAside:["Set aside · products/exchanges","Product/exchange category or name, no token evidence, off watchlist."]
+	},
 	choices=items=>["",...unique(items).sort()],
 	actions=actionCounts(verdicts),
 	scenarios=["Default","2× cost","Reward share halved"],
@@ -83,14 +88,14 @@ const dropMiss=t=>schemes.map(s=>mult(ablation[t]?.[s].miss)),
 	kept=t=>ablation[t]?["kept","mixed: kept","dropped"][count(schemes,s=>ablation[t][s].miss<headline[s].miss)]:
 		"no traded peer carries an issuer flag: untestable",
 	dropLine=`<p class=drop>Held out without · ${html(drops,([lbl,...miss])=>lbl+" "+miss.join("/")," · ")}</p>`
-const groupLinks=(st,sep)=>html(entries(groups),([k,lbl])=>
+const groupLinks=(st,sep)=>html(entries(lanes),([k,[lbl]])=>
 	anchor("tokens",st,`<b>${ns[k]}</b> ${lbl}`,
 		st.slug===k&&st.route==="tokens"?" aria-current=page":"",k),sep),
 	search=({q})=>`<label>Search<input id=search type=search value="${esc(q)}" autocomplete=off></label>`,
 	matches=(p,q)=>`${p.name} ${p.slug}`.toLowerCase().includes(q.trim().toLowerCase())
 const kpis=st=>`<section class=kpis>
-${card("Snapshot",`<strong>${ns.total}</strong>
-<div class=groups id=token-groups></div>`)}
+${card(`Snapshot <strong>${ns.total}</strong>`,`<div class=groups id=token-groups></div>
+<small>First match: cap > 0 → trades, CoinGecko ID or symbol → recorded, product/exchange off watchlist → set aside, else ranked.</small>`)}
 ${card(missTitle,misses+dropLine+calLink(st))}
 ${card(aucLabel,`<div class=stats>${html([["loo","Leave-one-out"],["walk",outerTests.walk]],([k,lbl])=>
 	`<div><strong>${auc(k)}</strong><span>${lbl}</span></div>`)}</div><p>Token-likeness uses TVL and listing age`)}
@@ -275,7 +280,7 @@ function detail(st,r){
 		kind=famBands[family]?family:"Other",{hits=0,n=0}=famBands[kind]??{},
 		tokenLine=r.reason==="watch"?`watchlist exception — kept despite ${r.nameRule||r.category}`:
 			`no CoinGecko ID, token symbol or ${r.mcap_usd==null?"":"positive "}market cap in the snapshot`,
-		summary=`${rowName(r)} · ${short(r.tvl_usd)} TVL · ${chg(r.change_7d)} 7d · ${days(r)} d listed<br><span id=token-reason>Token screen · ${esc(tokenLine)}</span>`,
+		summary=`${rowName(r)} · ${short(r.tvl_usd)} TVL · ${chg(r.change_7d)} 7d · ${days(r)} d listed<br><span id=token-reason>Token screen · ${lanes[r.status][0]} · ${esc(tokenLine)}</span>`,
 		lbl=`<p class=kicker>#${r.rank}/${ns.ranked}${watchlist?" · ◆ Watchlist":""}`,
 		lead=`<p><b class=route>${planLine(fp)}</b> · <span class=plan-route>${esc(fp.route)}</span>
 <small>All ${ns.ranked} · ${actions}</small>`,
@@ -316,16 +321,20 @@ ${inset("Held-out median miss by omitted term",table," ablation")}
 ${inset("Held-out range coverage",`<p>Fixed deployed formula. Training-only residuals, families under 8 pooled as Other, widths shrunk toward pooled.</p>`+bands," bands")}
 ${inset(oddsLabel,`<p class=likeness>${aucLine}. ${timing}`)}`
 }
-const tokens=st=>`${intro("Token screen","Pre-token means no token recorded.")}
+const tokens=st=>`${intro("Token screen")}
 ${listing(st,"<div id=token-groups></div>")}`
 function drawTokens(st){
-	const {slug,q}=st,pool=hasOwn(groups,slug)?recs.filter(p=>p.status===slug):recs,
-		rows=pool.filter(p=>matches(p,q)),field=v=>esc(v||dash)
+	const {slug,q}=st,lane=hasOwn(lanes,slug),rows=recs.filter(p=>(!lane||p.status===slug)&&matches(p,q)),
+		byLane=groupBy(rows,p=>p.status)
 	put("#token-groups",anchor("tokens",st,"All "+ns.total)+" · "+groupLinks(st," · "))
-	shown(rows.length,pool.length)
-	put("#results",rows.length?facts(["Protocol","Reason","Market cap ($)","CoinGecko ID","Symbol","Category","Name rule hit"],
-		rows.map(p=>[bySlug.has(p.slug)?pLink(p,st):esc(p.name),reasons[p.reason][1],esc(p.mcap_usd??dash),
-			...[p.gecko_id,p.symbol,p.category,p.nameRule].map(field)])):empty)
+	shown(rows.length,lane?ns[slug]:ns.total)
+	put("#results",html(lane?[slug]:keys(lanes),k=>{
+		const [label,rule]=lanes[k]
+		return `<div class=inset><h2>${label}</h2><small>${rule}</small></div>`+(byLane[k]?
+			facts(["Protocol","Reason","Market cap ($)","CoinGecko ID","Symbol","Category","Name rule hit"],
+				byLane[k].map(p=>[bySlug.has(p.slug)?pLink(p,st):esc(p.name),reasons[p.reason][1],esc(p.mcap_usd??dash),
+					...[p.gecko_id,p.symbol,p.category,p.nameRule].map(v=>esc(v||dash))])):empty)
+	}))
 }
 function detailCheck(){
 	const rank=parseInt(text(".kicker").slice(1)),i=rank-1,fp=rs[i].plan,

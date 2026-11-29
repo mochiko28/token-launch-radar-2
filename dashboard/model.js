@@ -560,9 +560,10 @@ function selfChecks({rows:rs,board,counts,recs,verdicts,stress,calibration:caps,
 	return[...boardChecks(board,snap),...checks({
 		"calibration caps":caps.every(p=>hasCap(p)&&!p.excludedCap),
 		"token screen":counts.total===protocols.length&&counts.ranked===rs.length
+			&&statuses.reduce((n,k)=>n+counts[k],0)===counts.total
 			&&recs.length===counts.total&&slugSet(recs).size===recs.length
 			&&recs.every((p,i)=>p.slug===protocols[i].slug&&statusOf(p.reason)===p.status)
-			&&statuses.every(k=>count(recs,p=>statusOf(p.reason)===k)===counts[k]),
+			&&statuses.every(k=>count(recs,p=>p.status===k)===counts[k]),
 		"deployed value factors":rs.length===rows.length&&rs.every((p,i)=>{
 			const cap=capFor(fit,{...p,size:grownSize(p.tvl_usd,growthFor(p))}),
 				{slug,rank,launch_value_usd,token_likeness_factor:a,token_odds:s,issuer_factor:h,implied_value_usd:v}=rows[i]

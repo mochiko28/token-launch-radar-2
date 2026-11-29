@@ -5,7 +5,7 @@ font:15px/1.5 Adwaita Sans,FreeSans,sans-serif;
 font-variant-numeric:tabular-nums;color:var(--ink);background:#f2eade
 }
 *{box-sizing:border-box}
-body,h1,h2,h3,p{margin:0}
+body,h1,h2,h3,p,.age,.exits{margin:0}
 a{color:inherit;text-decoration:none}
 a:hover{text-decoration:underline}
 button,select,input{font:inherit;color:inherit}
@@ -37,7 +37,7 @@ small{color:#4f5e66}
 .chip{padding:2px 6px}
 .back{margin-top:16px}
 .kpis,.groups,.board,.detail,.detail>div,.filters,.steps li,.quotes,.age{display:grid}
-.kpis{grid:auto/1fr 1.9fr 1fr .68fr;margin-bottom:8px}
+.kpis{grid:auto/1.28fr 1.9fr .8fr .6fr;margin-bottom:8px}
 .kpi{
 	padding:4px 12px;line-height:1.25;
 	strong{font-size:1.94rem}
@@ -105,7 +105,7 @@ tbody tr{border-bottom:var(--line)}
 .pay{padding-top:8px}
 .detail{grid:auto/5fr 6fr}
 .age{
-	margin:0;padding:4px 12px;height:140px;grid-template-rows:auto auto 1fr auto auto;
+	padding:4px 12px;height:140px;grid-template-rows:auto auto 1fr auto auto;
 	svg{width:100%;height:100%;min-height:0;stroke:currentColor}
 	path{stroke:var(--loss);stroke-dasharray:4 3}
 	polyline{fill:none}
@@ -118,7 +118,7 @@ tbody tr{border-bottom:var(--line)}
 .steps small{align-self:center;padding:4px 6px}
 .detail h3,.steps p,.quote p,.facts,.kpi h2,.exits,.range-net,.age{font-size:.85rem}
 .decision p{font-size:1rem}
-.exits{margin:0;padding-left:1.25em}
+.exits{padding-left:1.25em}
 .half-q,.quotes,.pay,.valuation .equation{margin-block:8px}
 .quotes{grid:auto/repeat(auto-fit,minmax(80px,1fr));gap:6px}
 .amount{font-size:2.8rem}

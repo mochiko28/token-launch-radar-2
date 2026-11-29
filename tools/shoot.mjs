@@ -199,7 +199,7 @@ const pages = [...shots,
   { name: "net-asc", hash: "#board?sort=net&dir=asc", probeOnly: true },
   { name: "watchlist-skip", hash: "#board?scope=watchlist&verdict=SKIP", probeOnly: true },
   { name: "empty-board", hash: "#board?q=__no_protocol__", probeOnly: true },
-  ...["", "traded", "setAside", "recorded", "ranked"].map(group => ({
+  ...["", "ranked", "traded", "recorded", "setAside"].map(group => ({
     name: "tokens-" + group, hash: "#tokens" + (group ? "/" + group : ""), probeOnly: true
   }))
 ];
@@ -336,6 +336,8 @@ function readPage() {
   const integrityPass = chips.length === 3 && visible(".integrity") && integrityLines === 1
     && chips.every(chip => chip.dataset.pass === "true" && chip.textContent.startsWith("✓ "));
   const tokenLinks = [...document.querySelectorAll("#token-groups a")].map(a => [a.textContent, a.getAttribute("href")]);
+  const laneHeadings = [...document.querySelectorAll("#results .inset")].map(node =>
+    [...node.children].map(child => child.textContent));
   const tokenTable = () => [...document.querySelectorAll("#results tbody tr")].map(tr => [...tr.cells].map(cell => cell.textContent));
   let tokenRows, tokenSearch;
   if (location.hash.startsWith("#tokens")) {
@@ -353,7 +355,8 @@ function readPage() {
     loadMs: performance.getEntriesByType("navigation")[0].domContentLoadedEventEnd,
     checks: read("#checks"), checksPass: document.querySelector("#checks")?.dataset.pass,
     integrity, integrityPass, integrityLines, title: read("h1"), count: read("#shown"), first: read("tbody tr th a"),
-    tokenLinks, tokenRows, tokenSearch, tokenDetail: read("#token-reason"), tokenDetailVisible: visible("#token-reason"),
+    tokenLinks, laneHeadings, snapshotHeading: read(".kpi h2"), laneRule: read(".groups+small"), tokenRows, tokenSearch,
+    tokenDetail: read("#token-reason"), tokenDetailVisible: visible("#token-reason"),
     activeFilters: [...document.querySelectorAll("#active-filters .chip")].map(node => node.textContent),
     reset: document.querySelector("#active-filters a")?.getAttribute("href"),
     rankLabel: read("#sort-rank"),
@@ -695,7 +698,13 @@ async function shoot(output, destination) {
       console.log("Loopback TCP unavailable. Using Firefox headless PNG capture with page diagnostics.");
     }
     const rowProof = "ranks and values match board.json";
-    const groupNames = { traded: "traded", setAside: "set aside", recorded: "token, no cap", ranked: "ranked" };
+    const lanes = {
+      ranked: ["Pre-token · ranked", "No token evidence. Products/exchanges must be watchlisted."],
+      traded: ["Token trades · market cap", "Positive market cap."],
+      recorded: ["Token recorded · no cap", "CoinGecko ID or symbol, no positive cap."],
+      setAside: ["Set aside · products/exchanges", "Product/exchange category or name, no token evidence, off watchlist."]
+    };
+    const laneRule = "First match: cap > 0 → trades, CoinGecko ID or symbol → recorded, product/exchange off watchlist → set aside, else ranked.";
     const reasonNames = {
       cap: "Positive market cap", id: "Token ID or symbol recorded", product: "Wrapped, staked or bridged product",
       exchange: "Exchange category or name", pre: "Pre-token", watch: "Watchlist exception"
@@ -715,16 +724,22 @@ async function shoot(output, destination) {
           throw new Error(`${name}: the grid key is missing or out of view.`);
         }
       }
-      if (name === "1-board.jpg" && JSON.stringify(info.tokenLinks) !== JSON.stringify(Object.entries(groupNames)
-        .map(([group, label]) => [`${counts[group]} ${label}`, `#tokens/${group}`]))) {
-        throw new Error("Snapshot counts do not link to their token filters.");
+      if (name === "1-board.jpg" || name.startsWith("tokens-")) {
+        const links = Object.entries(lanes).map(([group, [label]]) => [`${counts[group]} ${label}`, `#tokens/${group}`]);
+        if (name.startsWith("tokens-")) links.unshift([`All ${counts.total}`, "#tokens"]);
+        if (JSON.stringify(info.tokenLinks) !== JSON.stringify(links)
+          || (name === "1-board.jpg" && (info.snapshotHeading !== `Snapshot ${counts.total}` || info.laneRule !== laneRule))) {
+          throw new Error(`${name}: lane links or Snapshot rule differ.`);
+        }
       }
       if (name.startsWith("tokens-")) {
         const group = name.slice(7);
+        const groups = group ? [group] : Object.keys(lanes);
         const field = value => String(value ?? "—") || "—";
-        const expected = recs.filter(row => !group || row.status === group).map(p =>
-          [p.name, reasonNames[p.reason], ...[p.mcap_usd, p.gecko_id, p.symbol, p.category, p.nameRule].map(field)]);
+        const expected = groups.flatMap(key => recs.filter(row => row.status === key).map(p =>
+          [p.name, reasonNames[p.reason], ...[p.mcap_usd, p.gecko_id, p.symbol, p.category, p.nameRule].map(field)]));
         if (JSON.stringify(info.tokenRows) !== JSON.stringify(expected)
+          || JSON.stringify(info.laneHeadings) !== JSON.stringify(groups.map(key => lanes[key]))
           || info.count !== `${expected.length}/${expected.length} shown`
           || (group === "ranked" && JSON.stringify(info.tokenSearch) !== JSON.stringify(
             ["#tokens/ranked?q=uPsHiFt", `1/${counts.ranked} shown`, ["Upshift"]]))) {
@@ -736,6 +751,14 @@ async function shoot(output, destination) {
         throw new Error("Empty results show an export match.");
       }
       const page = pages.find(page => page.name === name);
+      if (page.hash.startsWith("#detail/")) {
+        const p = modelBySlug.get(decodeURIComponent(page.hash.slice(8)));
+        const reason = p.reason === "watch" ? `watchlist exception — kept despite ${p.nameRule || p.category}`
+          : `no CoinGecko ID, token symbol or ${p.mcap_usd == null ? "" : "positive "}market cap in the snapshot`;
+        if (info.tokenDetail !== `Token screen · ${lanes[p.status][0]} · ${reason}`) {
+          throw new Error(`${name}: detail token lane or reason differs.`);
+        }
+      }
       if (info.ageVisible !== page.hash.startsWith("#detail/") || (!info.ageVisible && info.familyCoverage)) {
         throw new Error(`${name}: age chart and family coverage belong only on the detail page.`);
       }
@@ -932,7 +955,6 @@ async function shoot(output, destination) {
       }
       if (name === "upshift" && (info.steps.length < 3
         || !info.tokenDetailVisible
-        || info.tokenDetail !== "Token screen · no CoinGecko ID, token symbol or market cap in the snapshot"
         || info.labels.join() !== "First action,Entry trigger,Verify,Rehearse,Entry,Monitor,Exit,Sale assumption"
         || !info.quotes[0]?.age.caption.includes("no launch dates") || !info.oddsNote?.includes(likenessTest)
         || !info.steps.every(step => /\d+ min/.test(step) && /\$\d/.test(step))
