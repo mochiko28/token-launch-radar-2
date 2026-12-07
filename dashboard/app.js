@@ -154,10 +154,17 @@ function radarLabels(dots) {
 	return marks.join('');
 }
 
+const displayedDollars = text => Number(text.replace(/[$,KMB]/g, '')) *
+	({ K: 1e3, M: 1e6, B: 1e9 }[text.at(-1)] ?? 1);
+function valueTvl({ p, v }) {
+	const tvl = displayedDollars(usd(p.tvl_usd));
+	return tvl ? displayedDollars(usd(v.implied)) / tvl : null;
+}
+
 const sorters = {
 	rank: r => r.rank, name: r => r.p.name, family: r => familyLabels[r.v.family],
 	tvl: r => r.p.tvl_usd, growth: r => r.p.change_7d, age: r => r.v.age,
-	peer: r => r.v.fam_multiple * r.v.size_mult, value: r => r.v.implied,
+	ratio: valueTvl, value: r => r.v.implied,
 	score: r => r.v.time_factor, apr: r => r.v.apr, net
 };
 
@@ -249,13 +256,14 @@ function boardView() {
 	const body = markup(filtered, r => {
 		const { p, v } = r, plan = planFor(r);
 		const { caution } = details[p.slug];
+		const ratio = valueTvl(r);
 		return `<tr data-row>
 			<td><b>${r.rank}</b>${small(`${r.rlo}–${r.rhi}`)}
 			<td class=name title="${esc(p.name)} · ${esc(p.category)} · ${chainList(p)}"><b>${protocol(r)}</b>
 				<small>${r.watch ? badge('watch') + ' ' : ''}${esc(p.category)} · ${chainList(p, 1)}</small>
 			<td>${esc(familyLabels[v.family])}<td>${usd(p.tvl_usd)}
 			<td>${growth(p.change_7d)}<td>${tracked(v.age)}
-			<td>×${fixed(sorters.peer(r))}
+			<td>${ratio == null ? '—' : `×${fixed(ratio)}`}
 			<td class=value><b>${usd(v.implied)}</b>${model.band(v)}${small(usd(v.low) + '–' + usd(v.high).slice(1))}
 			<td>${pct(v.time_factor)}<td>${pct(v.apr, 1)}
 			<td title="${planCost(plan)}">${caution ? `<b class=watch title="${esc(caution)}" aria-label=Caution>⚠</b> ` : ''}${badge(plan.verdict)} ${signedUsd(net(r))}

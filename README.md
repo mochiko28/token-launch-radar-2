@@ -15,7 +15,7 @@ Open `./out/dashboard/index.html` from disk with `data.js` beside the dashboard 
 
 **Export shown rows (CSV)** downloads the current table order and plan settings offline. Net if rewarded is exported to the cent.
 
-See **Model & checks** for the cross-sectional token score, conditional valuation and holdout results. The fitted cap/TVL column shows the size-adjusted trading fit before score and haircut.
+See **Model & checks** for the cross-sectional token score, conditional valuation and holdout results. **Value/TVL** divides the displayed implied value by the displayed TVL and rounds to two decimals.
 
 ## Capture and verify
 

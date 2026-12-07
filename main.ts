@@ -111,7 +111,7 @@ function boardColumns() {
   return [
     ['rank', 'Rank', 7], ['name', 'Protocol'], ['family', 'Family', 10], ['tvl', 'TVL', 7],
     ['growth', 'TVL 7d change', 7, '7d growth'], ['age', 'Time tracked', 6, 'Tracked'],
-    ['peer', 'Fitted cap/TVL on growth-adjusted TVL, before score and haircut', 7.5, 'Cap/TVL'],
+    ['ratio', 'Value/TVL', 7.5],
     ['value', 'Implied value', 12.5, 'Implied'], ['score', 'Launch odds · token-record probability', 6, 'Score'],
     ['apr', 'Launch drop APR', 6, 'Drop APR'], ['net', 'Plan · net if rewarded', 17, 'Plan · net']
   ];
@@ -128,7 +128,7 @@ function boardFilters(rows) {
       ['25000', '$25K'], ['100000', '$100K']],
     chain: [['', 'Any · auto plan chain'], ...chains],
     family: [['', 'All families'], ...radar.families],
-    sort: columns.map(([key, label]) => [key, key === 'peer' ? 'Fitted cap/TVL' : label]),
+    sort: columns.map(([key, label]) => [key, label]),
     dir: [['asc', 'Ascending'], ['desc', 'Descending']],
     budget: [['10000', '$10K'], ['25000', '$25K'], ['50000', '$50K'], ['100000', '$100K']]
   };
@@ -371,10 +371,6 @@ function boardEvidence(radar) {
   };
   const auditLine = Object.entries({ token: 'token records', excluded: 'product-rule matches',
     clipped: 'growth clips', outlier: 'ratio outliers' }).map(([key, label]) => `${auditFlags.filter(f => f[key]).length} ${label}`).join(' · ');
-  const peerFactor = fit.k === Infinity ? fit.base.toFixed(3) : 'family multiple';
-  const ref = model.usd(config.ref_tvl).replace('.0M', 'M');
-  const equation = `Implied $ = max(1, round(C × ${peerFactor} × (C / ${ref})<sup>${fit.slope.toFixed(3)}</sup> × token-record score × haircut))
-    <span class=wide><br>C = TVL × 7-day growth factor. Days tracked without a token feed the token-record score.</span>`;
   const { p: first, v: value } = rows[0];
   const worked = `$${first.tvl_usd.toLocaleString('en-US')} snapshot TVL · ${value.growth}% 7d growth · ` +
     `${value.age_used} days tracked${value.age == null ? ' (imputed)' : ''} → <b>$${value.implied.toLocaleString('en-US')}</b> implied`;
@@ -392,7 +388,7 @@ function boardEvidence(radar) {
   const atTarget = farms.filter(({ plan }) => plan.drop >= config.target_cover * (2 * plan.all_in)).length;
   const stress = `With double costs or half the depositor share, ${coverCosts} of ${farms.length} default FARM plans cover costs and ${atTarget} meet the ${config.target_cover}× target.`;
   const oddsBasis = 'Token-record probability from snapshot TVL, age, 7d growth and family.';
-  return { below, stress, scoreInputs, details, auditLine, tables, equation, worked, csv, compare, rankRefits, farmTrap, accountingBar, oddsBasis };
+  return { below, stress, scoreInputs, details, auditLine, tables, worked, csv, compare, rankRefits, farmTrap, accountingBar, oddsBasis };
 }
 
 function detailLayout(oddsBasis, targetCover, whatIf) {
@@ -419,9 +415,9 @@ function detailLayout(oddsBasis, targetCover, whatIf) {
     </div>`;
 }
 
-function boardLayout({ equation, accountingBar, below, report, plots }, count) {
+function boardLayout({ accountingBar, below, report, plots }, count) {
   return `<div class=cover><section>
-      <h1>${count} pre-token protocols, by implied value</h1><small>${equation}</small>{worked}
+      <h1>${count} pre-token protocols, by implied value</h1>{worked}
     </section><section class=kpis>
       <div>Watchlist covered<strong>{covered}/{watch}</strong><small>{outside} ranked beyond the watchlist · ${below} below ${model.usd(snapshot.floor_usd)}</small></div>
       <div>Plan verdict<strong>{farmCount} FARM</strong>{typicalFarm}</div>
@@ -443,7 +439,7 @@ function boardLayout({ equation, accountingBar, below, report, plots }, count) {
     <div class=scroll>{summary}<table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div></div>`;
 }
 
-function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plots, equation, valueEvidence }, { families, fit, live, model: config }) {
+function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plots, valueEvidence }, { families, fit, live, model: config }) {
   const splits = ['LOO', 'Walk-forward', 'Family hold-out'];
   const three = value => value.toFixed(3);
   const signed = value => (value > 0 ? '+' : '') + three(value);
@@ -515,7 +511,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
   const { frame, dots } = plots.calibration;
   const calibration = panelMarkup('Predicted vs actual market cap', '<p>LOO · parity line' + frame + dots.map(dot => dot.mark).join('') + '</svg>');
   const layout = `<h1>Model &amp; checks</h1><small>${svgText(report.cohorts + ' · ' + valueEvidence)}</small>
-    <div class=panel>${equation}<small>${svgText(report.scoreNote)}</small>
+    <div class=panel><small>${svgText(report.scoreNote)}</small>
       <p class=proof>{liveCheck}<small>${svgText(report.liveNote)}</small></div>
     <div class="evidence model-grid"><div>${termsPanel}
       ${panelMarkup('Token-record score · {verdict}', '<p>' + svgText(report.oddsTest) + '{odds}')}</div>

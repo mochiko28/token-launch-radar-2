@@ -116,13 +116,20 @@ const [cover] = openPage(page, '#tab=board');
 assert.match(cover.innerHTML, /Mismatched rows: none/);
 assert(cover.innerHTML.includes(`<b>$${rows[0].implied_value_usd.toLocaleString('en-US')}</b> implied`), 'Cover valuation matches rank 1');
 assert(!page.evidence.farmTrap || !cover.innerHTML.includes(page.evidence.farmTrap.note), 'Traced case stays in checks');
-assert.match(cover.innerHTML, />Cap\/TVL<\/a>/, 'Fitted multiple has its own board column');
-const multiples = html => [...html.matchAll(/<td>×([\d.]+)/g)].map(match => match[1]);
-const capMultiple = ({ v }) => v.fam_multiple * v.size_mult;
-assert.deepEqual(multiples(cover.innerHTML), radar.rows.map(row => capMultiple(row).toFixed(2)), 'Board multiples match the valuation fit');
-const [byMultiple] = openPage(page, '#sort=peer&dir=desc');
-assert.deepEqual(multiples(byMultiple.innerHTML), radar.rows.map(capMultiple).sort((a, b) => b - a).map(n => n.toFixed(2)),
-  'Board sorts by the fitted multiple');
+assert.match(cover.innerHTML, />Value\/TVL<\/a>/, 'Value/TVL board column');
+const shownUsd = cell => {
+  const [, amount, unit] = cell.match(/\$([\d,.]+)([KMB]?)/);
+  return Number(amount.replaceAll(',', '')) * 1000 ** ' KMB'.indexOf(unit || ' ');
+};
+const ratios = html => [...html.matchAll(/<tr data-row>([\s\S]*?)(?=<tr|<\/tbody>)/g)].map(([, row]) => {
+  const [, , , tvl, , , ratio, value] = row.split(/<td[^>]*>/).slice(1);
+  return [ratio.trim(), shownUsd(value) / shownUsd(tvl)];
+});
+const boardRatios = ratios(cover.innerHTML);
+assert(boardRatios.length === rows.length && boardRatios.every(([shown, ratio]) => shown === `×${ratio.toFixed(2)}`), 'Every Value/TVL equals displayed implied ÷ displayed TVL, rounded to two decimals');
+const [byRatio] = openPage(page, '#sort=ratio&dir=desc');
+assert.deepEqual(ratios(byRatio.innerHTML).map(([, ratio]) => ratio), boardRatios.map(([, ratio]) => ratio).sort((a, b) => b - a),
+  'Board sorts by Value/TVL');
 const changed = structuredClone(page);
 changed.board.rows[0].farm.cost_usd++;
 const removed = changed.board.rows.pop();
