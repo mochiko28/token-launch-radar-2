@@ -48,8 +48,8 @@ evidence.report = modelReport(evidence, radar);
 evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model, evidence.report.whatIf);
 evidence.boardLayout = boardLayout(evidence, rows.length);
 evidence.checkLine = `<small title="Ticker groups. Inner holdouts set test bands. Miss = median of max(implied/cap, cap/implied)."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho} · Multichain + clipped 7d calibration</small>`;
-evidence.walkLine = `<small class=walk-check tabindex=0 title="{n} priced records ordered by DefiLlama first-tracked date"><b>WALK-FORWARD</b> ({n}) · Median miss / ${100 * radar.model.value_coverage}% hit / Spearman · Model {model} · 0.25× TVL {flat} · Holdout TVL {holdout}</small>`;
-evidence.launchLine = `<small class=walk-check tabindex=0 title="Fifths in order (predicted/observed, count), grouped holdout then walk-forward · {title}"><b>${radar.model.farm_days}D LAUNCH ODDS</b> · Grouped {results}</small>`;
+evidence.walkLine = `<small class=walk-check style="font-size:13px" tabindex=0 title="{n} priced records ordered by DefiLlama first-tracked date"><b>WALK-FORWARD</b> ({n}) · Median miss / ${100 * radar.model.value_coverage}% hit / Spearman · Model {model} · 0.25× TVL {flat} · Holdout TVL {holdout}</small>`;
+evidence.launchLine = `<small class=walk-check style="font-size:13px" tabindex=0 title="Fifths in order (predicted/observed, count), grouped holdout then walk-forward · {title}"><b>${radar.model.farm_days}D LAUNCH ODDS</b> · Grouped {results}</small>`;
 evidence.launchUnavailable = `<small class=walk-check><b>${radar.model.farm_days}D LAUNCH ODDS CHECK</b> · unavailable: 0 dated observations</small>`;
 evidence.oddsInput = '<label>Launch odds scenario (%)<input data-field=odds type=number min=0 max=100 step=any value={value}></label>';
 evidence.mismatchLayout = '<details><summary>{count} mismatched rows</summary><ul>{items}</ul></details>';
@@ -508,7 +508,8 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         <p>Net APR if rewarded <b>{netApr}</b></p>
         {metrics}<p>{dropFormula}</p>
       </section>
-    </div>`;
+    </div>
+    <style>#steps tbody tr:is(:nth-child(-n+2),:nth-child(4)) td:last-child{font-size:13px}</style>`;
 }
 
 function boardLayout({ equation, accountingBar, below, report, plots }, count) {
@@ -534,7 +535,11 @@ function boardLayout({ equation, accountingBar, below, report, plots }, count) {
         <p>{basket}</p>{basketTotals}<small>Excludes cautioned rows.</small></div>
       <figure class="panel radar" style="max-width:560px"><h2>Launch radar</h2>{chart}${plots.radar.legend}</figure>
     </details>
-    <div class=scroll>{summary}{checklist}<table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div></div>`;
+    <div class=scroll>{summary}{checklist}<table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div></div>
+    <style>
+      .board .tvl,.board .value small,.board td:nth-child(8),
+      .board td:last-child small:first-of-type,.steps td:last-child{font-size:13px}
+    </style>`;
 }
 
 function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plots, equation, valueEvidence }, { families, fit, priced, model: config }) {
