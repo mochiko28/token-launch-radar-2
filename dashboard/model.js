@@ -1,7 +1,7 @@
 (function (root) {
 'use strict';
 
-var { modelCheck, fitTokenScore, M, useFamilies, family, clamp, sevenDayGrowth, trackedDays, impliedValue,
+var { modelCheck, fitTokenScore, M, useFamilies, family, clamp, sevenDayGrowth, trackedDays, impliedValue, solve, dot,
  tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID } =
  typeof module === 'object' ? require('./1-value.js') : root.RadarValue;
 var { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars } =
@@ -44,7 +44,7 @@ function calibrate(snap, medianAge = 365) {
  });
  var score = fitTokenScore(snap);
  return {bands,k,slope: full.b,elasticity: 1 + full.b,base: exp(full.all),families: full.fams,n: pts.length,points: pts,score,
-  rankScales: rankScales(pts, full, score.F, snap.as_of, medianAge),
+  rankScale: fitRankScale(pts, full, score.F, snap.as_of, medianAge),
   band_low: exp(quantile(sorted, tail)), band_high: exp(quantile(sorted, 1 - tail)) };
 }
 
@@ -77,19 +77,17 @@ function quantile(a,t) {var i = (a.length - 1)*t,lo = floor(i); return a[lo] + (
 function median(values) { return quantile(values.sort(asc), .5); }
 function predict(f, q) { return q.tc*exp(f.fams[q.f].ln + f.b*q.x); }
 
-// Ridge on log(cap / initial rank value), with an unpenalized intercept.
-function rankScales(pts, curve, score, asOf, medianAge) {
- let weightedSum = 0, weight = 0;
- const groups = FAMILIES.map(([key]) => {
-  const peers = pts.filter(q => q.f === key), n = peers.length;
-  const sum = peers.reduce((s, q) => s + log(q.mcap/(predict(curve, q)*score(q.p, trackedDays(asOf, q.p.listed_at) ?? medianAge))), 0);
-  const denom = n + M.rank_ridge;
-  weightedSum += sum/denom;
-  weight += n/denom;
-  return [key, n, sum, denom];
- });
- const base = weightedSum/weight;
- return Object.fromEntries(groups.map(([key, n, sum, denom]) => [key, exp(base + (sum - n*base)/denom)]));
+function fitRankScale(pts, curve, score, asOf, medianAge) {
+ const keys = FAMILIES.map(([key]) => key);
+ const rankInputs = p => [Number(p.chains.length > 1), 3*Math.log1p(clamp(p.change_7d ?? 0, -25, 40)/100)];
+ const inputs = pts.map(q => [1, ...keys.map(key => Number(q.f === key)), ...rankInputs(q.p)]);
+ const penalty = [0, ...keys.map(() => M.rank_ridge), M.rank_feature_ridge, M.rank_feature_ridge];
+ const columns = penalty.map((_, i) => inputs.map(row => row[i]));
+ const y = pts.map(q => log(q.mcap/(predict(curve, q)*score(q.p, trackedDays(asOf, q.p.listed_at) ?? medianAge))));
+ const gram = columns.map((x, i) => columns.map((z, j) => dot(x, z) + (i === j ? penalty[i] : 0)));
+ const [base, ...weights] = solve(gram, columns.map(x => dot(x, y)));
+ const terms = weights.slice(keys.length);
+ return (key, p) => exp(base + weights[keys.indexOf(key)] + (p ? dot(terms, rankInputs(p)) : 0));
 }
 
 function fitCurve(pts, k) {
@@ -134,10 +132,10 @@ function build(snap) {
  rows.forEach(r => { r.draws = []; });
  for (var d = 0; d < M.rank_refits; d++) {
   var bs = fit.points.map(() => fit.points[floor(rnd()*fit.points.length)]),bf = fitCurve(bs,fit.k),Fb = fit.score.boot(rnd);
-  var scales = rankScales(bs, bf, Fb, snap.as_of, medianAge);
+  var scale = fitRankScale(bs, bf, Fb, snap.as_of, medianAge);
   rows.map(r => {
    var { family: f, drift, age_used, haircut } = r.v, tc = r.p.tvl_usd*drift;
-   return {r,s: predict(bf, { f, tc, x: log(tc/M.ref_tvl) })*Fb(r.p, age_used)*scales[f]*haircut};
+   return {r,s: predict(bf, { f, tc, x: log(tc/M.ref_tvl) })*Fb(r.p, age_used)*scale(f,r.p)*haircut};
   })
    .sort((a,b) => b.s - a.s || bySlug(a.r.p,b.r.p)).forEach((o,i) => {o.r.draws.push(i + 1);});
  }

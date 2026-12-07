@@ -5,8 +5,8 @@ Launch Radar ranks eligible protocols with no token record in the sealed DefiLla
 
 ## Dashboard guide
 
-- Implied ranks, snapshot ledger and parity with shipped rows.
-- Detail with peer caps, residual band and costed steps.
+- Implied ranks, ledger and parity with shipped rows.
+- Peer caps, residual band and costed steps.
 - Below-floor DEX/markets FARM plans by net if rewarded and all watchlist ranks.
 
 FARM needs modeled drop ≥ 2× all-in cost and no caution. MARGINAL meets cost and misses FARM. SKIP falls below cost.
@@ -21,7 +21,7 @@ MAKEFUN_OUTPUT_DIR=./out node main.ts --input /input/snapshot.json
 
 Open `./out/dashboard/index.html` from disk with `data.js` beside the dashboard directory. The URL hash preserves the view, comparison, filters and sort.
 
-The fitted token-record score uses snapshot token fields as labels. Implied rank value multiplies conditional market cap by the score, a ridge-shrunk family calibration factor and any product haircut, then rounds to at least $1. The family factor fits log cap-to-value residuals inside each training split. The diagnostic cap band uses leave-one-token-out cap residuals. The nominal 80% rank-value band uses grouped five-fold cap-to-implied residuals.
+The fitted token-record score uses snapshot token fields as labels. Implied value multiplies conditional cap by the score, ridge calibration and any product haircut, then rounds to at least $1. Each split fits log cap-to-value residuals on family, multichain status and clipped 7-day TVL change. The diagnostic cap band uses leave-one-token-out cap residuals. The 80% value band uses grouped five-fold residuals.
 
 **Export shown rows (CSV)** downloads the current table order and plan settings offline. The score and APR fields are fractions, and 7-day TVL change is in percent. Plan dollar amounts round to cents after calculation. In `board.json`, `cost_usd` is fees including claim, `round_trip_usd` excludes the claim fee, and `all_in_cost_usd` includes time. The legacy `net_apr_if_launched` field annualizes modeled net if rewarded over total plan capital.
 

@@ -246,25 +246,36 @@ function refit(outer, inner = new Set()) {
   const fit = model.calibrate({ ...snapshot, protocols }, medianAge);
   assert(fit.k === Infinity || fit.k === 4, 'Family intercepts use shrinkage');
   const families = page.tables.families.map(([key]) => key);
-  const n = families.length + 1;
-  const gram = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => i && i === j ? 16 : 0));
+  const penalty = [0, ...families.map(() => 5), 64, 64];
+  const n = penalty.length;
+  const gram = penalty.map((d, i) => penalty.map((_, j) => i === j ? d : 0));
   const target = Array(n).fill(0);
-  assert.equal(config.rank_ridge, 16, 'Rank family calibration ridge');
+  assert.equal(config.rank_ridge, 5, 'Rank family calibration ridge');
+  assert.equal(config.rank_feature_ridge, 64, 'Rank feature calibration ridge');
   for (const { p, tc, mcap } of fit.points) {
     const { family, cap, score } = factors(p, fit, tc);
-    const i = 1 + families.indexOf(family);
+    const x = [1, ...families.map(key => Number(family === key)), ...rankFeatures(p)];
     const residual = Math.log(mcap) - Math.log(cap * score);
-    for (const j of [0, i]) {
-      target[j] += residual;
-      for (const k of [0, i]) gram[j][k]++;
+    for (let j = 0; j < n; j++) {
+      target[j] += x[j] * residual;
+      for (let k = 0; k < n; k++) gram[j][k] += x[j] * x[k];
     }
   }
   const [base, ...weights] = value.solve(gram, target);
   const scales = new Map(families.map((family, i) => [family, Math.exp(base + weights[i])]));
+  const coefficients = weights.slice(families.length);
   for (const [family, scale] of scales) {
-    assert(Math.abs(fit.rankScales[family] / scale - 1) < 1e-12, 'Group ridge factor for ' + family);
+    assert(Math.abs(fit.rankScale(family) / scale - 1) < 1e-12, 'Group ridge factor for ' + family);
   }
-  return { fit, scales };
+  for (const { p, f } of fit.points) {
+    const factor = rankFactor(p, f, { scales, coefficients });
+    assert(Math.abs(fit.rankScale(f, p) / factor - 1) < 1e-12, 'Rank feature factor for ' + p.slug);
+  }
+  return { fit, scales, coefficients };
+}
+function rankFeatures(p) {
+  const growth = Math.max(-25, Math.min(40, p.change_7d ?? 0));
+  return [Number(p.chains.length >= 2), 3 * Math.log1p(growth * .01)];
 }
 function factors(p, fit, carried) {
   const family = familyByCategory.get(p.category) || 'infra';
@@ -277,9 +288,14 @@ function factors(p, fit, carried) {
   const haircut = /^Liquid (Staking|Restaking)$/.test(p.category) || /\s([Vv]\d+(\.\d+)?|\d+\.\d+)$/.test(p.name) ? .65 : 1;
   return { family, cap: tvl * fit.families[family].multiple * (tvl / 1e8) ** fit.slope, score, haircut };
 }
-function predict(p, { fit, scales }) {
+function rankFactor(p, family, { scales, coefficients }) {
+  const logFactor = rankFeatures(p).reduce((sum, x, i) => sum + x * coefficients[i], 0);
+  return scales.get(family) * Math.exp(logFactor);
+}
+function predict(p, refit) {
+  const { fit } = refit;
   const { family, cap, score, haircut } = factors(p, fit);
-  return Math.max(1, Math.round(cap * score * scales.get(family) * haircut));
+  return Math.max(1, Math.round(cap * score * rankFactor(p, family, refit) * haircut));
 }
 const priced = partitions.map(fold => [...fold].filter(p => p.mcap_usd > 0));
 const logError = (p, fit) => Math.log(p.mcap_usd) - Math.log(predict(p, fit));
@@ -347,7 +363,7 @@ for (const row of rows) {
 }
 assert(cover.innerHTML.includes('token-record score × rank calibration × haircut'), 'Board formula includes rank calibration');
 const expectedModelCheck = `<b>HOLDOUT CHECK</b> · 5 folds · ${n} priced / ${recorded} token records · ${medianMiss?.toFixed(1) ?? '—'}× median miss · ` +
-  `${share == null ? '—' : (100 * share).toFixed(1) + '%'} hit (${valuePercent}% band) · Spearman ${rho?.toFixed(2) ?? '—'}`;
+  `${share == null ? '—' : (100 * share).toFixed(1) + '%'} hit (${valuePercent}% band) · Spearman ${rho?.toFixed(2) ?? '—'} · Multichain + clipped 7d calibration`;
 const renderedModelCheck = html => html.match(/<small[^>]*>(<b>HOLDOUT CHECK<\/b>[^<]*)<\/small>/)?.[1];
 assert.equal(renderedModelCheck(cover.innerHTML), expectedModelCheck, 'Board model check display');
 console.log('Model check verified:', expectedModelCheck.replace(/<\/?b>/g, ''));
@@ -527,7 +543,7 @@ for (const { slug, farm, farm_steps } of rows) {
   assert(pageView.innerHTML.includes(`<p>${chains}</div>`), slug + ': full detail chain list');
   assert(pageView.innerHTML.includes(`<strong>${model.usd(v.implied)}</strong>`), slug + ': detail and board rank value');
   assert(pageView.innerHTML.includes(`${model.usd(v.low)} – ${model.usd(v.high)} · ${valuePercent}% residual band`));
-  assert(pageView.innerHTML.includes(`<small>Rank calibration</small><b>×${fullFit.scales.get(v.family).toFixed(3)}</b>`),
+  assert(pageView.innerHTML.includes(`<small>Rank calibration</small><b>×${rankFactor(protocols.get(slug), v.family, fullFit).toFixed(3)}</b>`),
     slug + ': detail formula uses the independently fitted rank factor');
   assert(pageView.innerHTML.includes(`<b>Token-record score</b> ${(100 * v.score).toFixed(1)}%`));
   assert(pageView.innerHTML.includes(`Fees before claim ${usdExact(farm.round_trip_usd)}`));

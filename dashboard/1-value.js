@@ -4,7 +4,7 @@
 var DAY = 86400000;
 var { exp, floor, log, max, min, pow, round } = Math;
 var M = {
- version: 'radar-fit-5',
+ version: 'radar-fit-6',
  ref_tvl: 1e8,
  ratio_floor: 0.02,
  ratio_cap: 20,
@@ -12,7 +12,8 @@ var M = {
  growth_cap: 50,
  score_ridge: 1,
  family_prior: 4,
- rank_ridge: 16,
+ rank_ridge: 5,
+ rank_feature_ridge: 64,
  value_coverage: .8,
  cap_coverage: .5,
  rank_refits: 40,
@@ -140,7 +141,7 @@ function impliedValue(p, fit, asOf, medianAge, haircut) {
  var fitted = tvl*fam.multiple*size;
  var age = trackedDays(asOf, p.listed_at), ageUsed = age ?? medianAge;
  var score = fit.score.F(p, ageUsed);
- var rankScale = fit.rankScales[fam.key];
+ var rankScale = fit.rankScale(fam.key, p); // Family, multichain and clipped 7d trend.
  var implied = max(1, round(fitted*score*rankScale*haircut));
 
  var apr = fitted*M.drop_share/(tvl*(min(ageUsed, M.season_days) + M.farm_days))*365;
@@ -162,15 +163,13 @@ function modelCheck(snap, { calibrate, quantile, median }, medianAge) {
  const score = (outer, test = outer) => {
   const protocols = snap.protocols.filter(p => ![outer, test].includes(foldOf(p)));
   const fit = calibrate({ ...snap, protocols }, medianAge);
-  return folds[test].map(p => {
-   const { implied } = impliedValue(p, fit, snap.as_of, medianAge, productFlag(p) ? M.product_haircut : 1);
-   return { implied, actual: p.mcap_usd };
-  });
+  return folds[test].map(p => ({ actual: p.mcap_usd,
+   implied: impliedValue(p, fit, snap.as_of, medianAge, productFlag(p) ? M.product_haircut : 1).implied }));
  };
  const tail = (1 - M.value_coverage)/2;
  const band = points => {
   const errors = points.map(p => log(p.actual/p.implied)).sort((a, b) => a - b);
-  return errors.length ? [tail, 1 - tail].map(q => exp(quantile(errors, q))) : [1, 1];
+  return [tail, 1 - tail].map(q => errors.length ? exp(quantile(errors, q)) : 1);
  };
  // Inner validation excludes the outer test fold from every fit.
  let hits = 0;

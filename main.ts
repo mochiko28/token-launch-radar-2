@@ -55,7 +55,7 @@ evidence.boardRow = `<tr data-row>
   <td class=value title="${100 * radar.model.value_coverage}% residual band · {exactBounds}"><b>{implied}</b>{band}<small>{bounds}</small>
   <td>{score}<td>{apr}
   <td>{caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small>`;
-evidence.checkLine = `<small title="Group by symbol or token key. Inner training holdouts set test bands. Miss = median of max(implied/cap, cap/implied). Spearman compares their ranks."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho}</small>`;
+evidence.checkLine = `<small title="Ticker groups. Inner holdouts set test bands. Miss = median of max(implied/cap, cap/implied)."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho} · Multichain + clipped 7d calibration</small>`;
 evidence.mismatchLayout = '<details><summary>{count} mismatched rows</summary><ul>{items}</ul></details>';
 evidence.stepLayout = {
   header: '<small><b>{cost} over {days}d · {net} net EV if rewarded</b></small>',
@@ -415,7 +415,7 @@ function boardEvidence(radar) {
   const peerFactor = fit.k === Infinity ? fit.base.toFixed(3) : 'family multiple';
   const ref = model.usd(config.ref_tvl);
   const equation = `Implied value = max($1, round(C × ${peerFactor} × (C / ${ref})<sup>${fit.slope.toFixed(3)}</sup> × token-record score × rank calibration × haircut))
-    <span class=wide><br>C = snapshot TVL × clipped 7d drift. Rank calibration varies by family.</span>`;
+    <span class=wide><br>C = snapshot TVL × clipped 7d drift. Rank calibration uses family, multichain status and clipped 7d trend.</span>`;
   const { p: first, v: value } = rows[0];
   const worked = `${model.usd(first.tvl_usd)} snapshot TVL · ${value.growth.toFixed(1)}% 7d change used · ` +
     `${value.age_used}d tracked${value.age == null ? ' (imputed)' : ''} → <b>${model.usd(value.implied)}</b> implied`;
@@ -523,7 +523,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
       `Fit clips cap/TVL to ${config.ratio_floor}×…${config.ratio_cap}×. Family intercepts shrink toward the pooled intercept with weight ${config.family_prior}/(peers + ${config.family_prior}). They must improve all three internal tests.`,
       `Conditional-cap LOO multipliers · ${bandMultipliers.join(' · ')}.`,
       `Shrinkage τ ${pooling.tau ?? '∞'} · unseen families get zero adjustment.`,
-      `Rank calibration fits log(actual cap ÷ (conditional cap × token-record score)) on the priced fit set. Ridge ${config.rank_ridge} shrinks family adjustments toward the fitted intercept.`,
+      `Rank calibration fits log(actual cap ÷ (conditional cap × token-record score)). Ridge ${config.rank_ridge} on family and ${config.rank_feature_ridge} on multichain (2+ chains) and 3 × log(1 + 7d TVL change ÷ 100), clipped to −25%…40% before the log with 0% for missing.`,
       `Refit ranks: central 80% of ${config.rank_refits} seeded bootstrap refits of the cap curve, token-record score and rank calibration.`
     ],
     rules: `Haircut ${multiple(config.product_haircut)} for Liquid Staking, Liquid Restaking or version-suffixed names, ${multiple(1)} otherwise. Receipt tokens can obscure governance token status, and versions can share a token. The dollar output is rounded and floored at $1.`,
@@ -533,8 +533,8 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
       ...term.values.map((v, i) => [three(v) + '×', term.change && 'Δ ' + signed(term.change[i])]),
       [termStatus(term), term.wins == null ? '' : `${term.wins}/3 improve`]
     ])],
-    pooling: ['Family|Peers|Cap log adjustment|Cap verdict|Rank calibration', pooling.families.map(f =>
-      [labels[f.family], f.n, signed(f.adjustment), verdict(pooling), multiple(fit.rankScales[f.family])])],
+    pooling: ['Family|Peers|Cap log adjustment|Cap verdict|Rank family factor', pooling.families.map(f =>
+      [labels[f.family], f.n, signed(f.adjustment), verdict(pooling), multiple(fit.rankScale(f.family))])],
     weights: ['Input|Weight', fit.score.w.map((weight, i) => [scoreInputs[i], weight.toFixed(4)])],
     oddsNote: `Ridge ${config.score_ridge} · ${fit.score.with_token}/${fit.score.n} record a token. A record means any token ID, symbol or market cap is present. The omitted family is ${families.at(-1)[1]}.`,
     boardAssumptions: [controlsNote, farmNote, aprNote, stress, 'Score-weighted net = Σ(score × drop − all-in cost).'].join(' '),

@@ -5,7 +5,7 @@ h1,h2,h3,p,figure,ol,ul{margin:0}
 h1,h2,.brand{font:bold 22px/1.1 Georgia,FreeSerif,serif}
 h1,.intro strong{font-size:36px}
 h3{font-size:inherit;margin-top:16px}
-small,label,th,.badge,.cover p,.kpis,.scatter,figcaption,summary,.board-links,.scope-summary,.plan,#steps,nav a,.board{font-size:13px}
+small,label,th,.badge,.cover p,.kpis,.scatter,figcaption,summary,.board-links,.scope-summary,.plan,#steps,nav a,.board,.steps{font-size:13px}
 small,.kpis strong,.intro strong,input,select,.scatter,.what-if output{display:block}
 small,th,.legend{color:var(--muted)}
 sup{font-size:inherit;line-height:0}
@@ -24,43 +24,42 @@ nav [aria-current]{background:#31485f;color:white;border-radius:4px}
 .stamp,.quote,.eq,.flow b{text-align:right}
 .cover,.kpis,.farms,.fields,.detail,.evidence,.build{display:grid;gap:16px}
 .cover{grid-template-columns:3fr 2fr;align-items:center}
-.cover p{margin-top:8px}
 .kpis{grid-template-columns:1.5fr 1.1fr 1fr;border-left:1px solid var(--line);padding-left:16px}
 .kpis strong{font-size:22px}
 .farms{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
-.panel,.closest{background:var(--card);border-radius:8px;padding:16px}
+.panel,.closest,.chips a,.checklist,.board{background:var(--card)}
+.panel,.closest{padding:16px;border-radius:8px}
 .evidence,.proof,.fields,.farms,.toolbar{margin-block:16px}
-.proof,.account,.basket,.callout,.what-if{padding:8px 16px;background:var(--wash);border-radius:4px}
+.proof,.account,.basket,.callout,.what-if,.badge,.scope-summary,.checklist li,.board tr:hover td,.flow li{background:var(--wash)}
+.proof,.account,.basket,.callout,.what-if{padding:8px 16px;border-radius:4px}
 .basket,.featured .callout{background:var(--gain)}
 .chips,.legend,.audits{display:flex;gap:8px 16px;flex-wrap:wrap}
 .stack{display:flex;height:8px;gap:1px;margin-block:8px}
 .legend i,.chips i,figcaption p i{display:inline-block;padding:3px;margin-right:4px;background:currentColor;border-radius:50%}
 .fields,.assumptions{position:relative}
 .fields{align-items:end;grid-template-columns:1.4fr repeat(3,minmax(0,1fr)) auto;gap:12px}
-input,select{width:100%;min-width:0;height:40px;padding:0 8px;border:1px solid var(--line);border-radius:4px;color:inherit;background:var(--card);font:inherit}
+input,select,.fields summary,.plan-fields{border:1px solid var(--line);background:var(--card);border-radius:4px}
+input,select{width:100%;min-width:0;height:40px;padding:0 8px;color:inherit;font:inherit}
 label :is(input,select){margin-top:4px}
-.fields summary{padding:10px 12px;border:1px solid var(--line);border-radius:4px;background:var(--card);white-space:nowrap}
-.plan-fields{position:absolute;right:0;z-index:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:12px;width:min(100%,420px);padding:16px;background:var(--card);border:1px solid var(--line);border-radius:4px}
+.fields summary{padding:10px 12px}
+.plan-fields{position:absolute;right:0;z-index:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:12px;width:min(100%,420px);padding:16px}
 .assumptions{margin:-4px 0 12px;padding:4px 0;border-block:1px solid var(--line)}
-.assumptions summary{color:var(--green);white-space:nowrap}
+.assumptions summary{color:var(--green)}
 .board-links,.eq{justify-content:flex-start;flex-wrap:wrap}
-.board-links{margin-bottom:12px}
+.board-links,.highlights{margin-bottom:12px}
 .board-links details[open]{order:1;width:100%}
 .context>*+*{margin-top:16px}
 .export{margin-left:auto}
-.highlights{margin-bottom:12px}
-.highlights>:not(summary){padding:20px}
+.highlights>:not(summary,.featured){padding:20px}
 .highlights>*+*{margin-top:20px}
 .highlights h2,.featured .callout{margin-bottom:10px}
-.highlights>.featured{padding:16px}
 .featured>a{display:inline-block;margin-top:10px;color:var(--green);font-weight:bold}
 .chips a,.badge{display:inline-block;padding:0 6px;border-radius:16px}
-.chips a{background:var(--card)}
 .chips [aria-current]{background:#e5ebf0}
 .farm,.gain,.value,.quote strong{color:var(--green)}
 .skip,.loss{color:#96352f}
 .watch,.risk{color:#754d08}
-.badge{text-transform:uppercase;background:var(--wash)}
+.badge{text-transform:uppercase}
 .badge:is(.farm,.skip,.watch,.marginal){background:color-mix(in srgb,currentColor 13%,var(--card))}
 figcaption{text-align:center}
 figcaption p i:nth-child(2){padding:5px}
@@ -70,23 +69,22 @@ table{width:100%;border-collapse:collapse}
 th,td{padding:8px;text-align:left;border-bottom:1px solid var(--line)}
 th{background:#eeeae1}
 .board-grid>.scroll{border-radius:8px}
-.scope-summary{background:var(--wash);padding:4px 8px}
-.checklist{background:var(--card);padding:6px 8px;font-size:14px;line-height:1.25}
+.scope-summary{padding:4px 8px}
+.checklist{padding:6px 8px;font-size:14px;line-height:1.25}
 .checklist h2{font:inherit;font-weight:bold;margin-bottom:4px}
 .checklist ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,164px),1fr));gap:2px 6px;padding:0;list-style:none}
-.checklist li{background:var(--wash);padding:1px 4px;border-radius:4px}
+.checklist li{padding:1px 4px;border-radius:4px}
 .checklist b{display:inline-flex;justify-content:space-between;width:5.5ch}
 .plan{line-height:1.15}
 .closest h3,.what-if h3{margin:0}
 .closest :is(th,td){padding:1px 5px}
-.closest th,.farm-risk .loss{white-space:nowrap}
-.board{background:var(--card);table-layout:fixed;min-width:720px;line-height:1.25}
+.fields summary,.assumptions summary,.closest th,.farm-risk .loss,.steps tr>:nth-child(4){white-space:nowrap}
+.board{table-layout:fixed;min-width:720px;line-height:1.25}
 .board :is(th,td){padding:4px;border-color:#ede9df}
 .board tr>:last-child{padding-right:8px}
 .board th{padding-block:8px}
 .board tr[data-row]{height:64px}
 .board th[aria-sort]{color:var(--ink)}
-.board tr:hover td{background:var(--wash)}
 .name{overflow-wrap:anywhere}
 .name .badge{flex:none}
 .board :is(.name,.value)>b{font-size:15px}
@@ -102,21 +100,20 @@ th{background:#eeeae1}
 .band em{background:#486f90}
 .intro>:nth-child(2){flex:1}
 .detail,.evidence,.build{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
-.build,.eq,.farm-risk,.plan{margin-top:8px}
+.cover p,.build,.eq,.farm-risk,.plan{margin-top:8px}
 .what-if input{accent-color:var(--green);margin:0}
-.what-if output,.detail p{margin-top:4px}
+.what-if output,.detail p,.steps{margin-top:4px}
 .model-grid{grid-template-columns:3fr 2fr}
-.steps{margin-top:4px;font-size:13px;line-height:1.25}
+.steps{line-height:1.25}
 .steps :is(th,td){padding:3px 4px;vertical-align:top}
 .steps tbody th{background:none;color:var(--ink)}
-.steps tr>:nth-child(4){text-align:right;white-space:nowrap}
+.steps tr>:nth-child(4){text-align:right}
 .steps summary{color:var(--green)}
 .flow,.checks{padding:0}
-.flow li{padding:8px;background:var(--wash)}
+.flow li{padding:8px}
 .flow li:nth-child(3),.waterfall tr:last-child{background:var(--gain);font-weight:bold}
-.checks li{padding-block:8px;border-bottom:1px solid var(--line)}
+.checks li{display:flex;gap:8px;padding-block:8px;border-bottom:1px solid var(--line)}
 #steps{margin:8px 0;line-height:1.2}
-.checks li{display:flex;gap:8px}
 .checks code{margin-left:auto}
 @media (min-width:1360px){
   .board-grid{display:grid;grid-template-columns:minmax(0,1fr) 416px;gap:24px;align-items:start}
