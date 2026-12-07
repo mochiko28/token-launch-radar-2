@@ -181,7 +181,7 @@ function boardView() {
 		const plan = planFor(r);
 		return populate(details[r.p.slug].boardRow, {
 			protocol: protocol(r), verdict: badge(plan.verdict), net: signedUsd(plan.net),
-			risk: esc(plan.risk), trip: planCost(plan), breakEvenOdds: page.breakEvenOdds(plan.break_even_odds)
+			risk: esc(plan.risk), trip: planCost(plan), breakEvenOdds: page.thresholdOdds(plan.break_even_odds)
 		});
 	});
 	const parityDetail = mismatches.length ? populate(evidence.mismatchLayout, {

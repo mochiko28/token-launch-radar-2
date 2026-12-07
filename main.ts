@@ -150,8 +150,8 @@ function csvColumns() {
 
 function boardColumns() {
   return [
-    ['rank', 'Board rank · central 80% of refit ranks', 7, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 9], ['tvl', 'Snapshot TVL', 6.5, 'TVL'],
-    ['growth', 'TVL 7d change', 6.5, '7d<br>change'], ['breakEven', 'Break-even odds', 8, 'Break-even<br>odds'],
+    ['rank', 'Board rank · central 80% of refit ranks', 7, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 9], ['tvl', 'Snapshot TVL and time tracked', 6.5, 'TVL'],
+    ['growth', 'TVL 7d change', 6.5, '7d<br>change'], ['breakEven', 'Launch odds for $0 expected net', 9, 'Break-even<br>odds'],
     ['value', 'Implied rank value', 12, 'Rank value'], ['score', 'Fitted token-record score', 5.25, 'Token<br>score'],
     ['apr', 'Gross drop APR if rewarded', 5.25, 'Drop<br>APR'], ['net', 'Plan · expected net', 17, 'Plan · net']
   ];
@@ -365,13 +365,14 @@ function boardEvidence(radar) {
     const chainList = (limit = p.chains.length) => boardText(p.chains.slice(0, limit).join(', ') || 'Chain unreported') +
       (p.chains.length > limit ? ` +${p.chains.length - limit}` : '');
     const category = boardText(p.category), age = v.age == null ? '—' : `${v.age}d`;
+    const tracked = v.age >= 365 ? `${(v.age / 365).toFixed(1)}y` : age;
     const score = (100 * v.score).toFixed(1) + '%', apr = (100 * v.apr).toFixed(1) + '%';
     const watchMark = watch ? '<span class="badge watch">watch</span>' : '';
     const caution = v.caution ? `<b class=watch title="${boardText(v.caution)}" aria-label=Caution>⚠</b> ` : '';
     const boardRow = `<tr data-row>
   <td><b>${rank}</b><small>${rlo}–${rhi}</small>
   <td class=name title="${boardText(p.name)} · ${category} · ${chainList()}"><b>{protocol}</b><small style="display:flex;align-items:baseline;gap:4px">${watchMark}<span>${category} <span style="display:inline-block">· ${chainList(1)}</span></span></small>
-  <td>${boardText(labels[v.family])}<td class=tvl>${boardMoney(p.tvl_usd)}<td>${growthText}<td>{breakEvenOdds}
+  <td>${boardText(labels[v.family])}<td class=tvl>${boardMoney(p.tvl_usd)}<small title="Time tracked: ${age}">${tracked}</small><td>${growthText}<td>{breakEvenOdds}
   <td class=value title="${100 * config.value_coverage}% residual band · ${model.dollars(v.low)}–${model.dollars(v.high)}"><b>${boardMoney(v.implied)}</b>${model.band(v)}<small>${model.usd(v.low)}–${boardMoney(v.high)}</small>
   <td>${score}<td>${apr}
   <td>${caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small>`;
@@ -488,9 +489,10 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
           <tr><th scope=row>Expected net<td>{net}
           <tr><th scope=row>Expected net per hands-on hour<td>{netHour}
         </tbody></table>
-        <small><b>{breakEvenRule}</b></small>
+        <small title="All-in cost ÷ reward if received at this capital"><b>{breakEvenRule}</b></small>
+        <small><b>{farmRule}</b> · ${target_cover}× all-in, no caution</small>
         <small>Expected net · {sensitivity}</small>
-        <small>p* = all-in cost ÷ reward if received at this capital.</small>{breakEvenLine}
+        {breakEvenLine}
         <div class="callout farm-risk"><b>{risk}</b> {mechanism}<br>Modeled stress loss {loss}
           <small>{stressNote}</small><small>No-reward net {sunkCost}</small>{caution}</div>
       </section>

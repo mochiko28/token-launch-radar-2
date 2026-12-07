@@ -5,10 +5,9 @@ Launch Radar ranks eligible protocols with no token record in the sealed DefiLla
 
 ## Dashboard guide
 
-- Implied ranks, coverage ledger and shipped-row parity.
-- Peer caps, capital and break-even waterfall, and eight steps.
-- Break-even odds = all-in cost ÷ reward if received at displayed capital.
-- Below-floor vaults and curators by FARM net, plus all watchlist ranks.
+- Ranks, tracked age, break-even odds, coverage and parity.
+- Peer caps, break-even and FARM odds, and eight steps.
+- Below-floor vaults and curators by FARM net, plus watchlist ranks.
 
 ## Build
 
@@ -30,7 +29,7 @@ The waterfall multiplies reward if received by the 90-day launch probability. Al
 
 Auto chooses the highest cent-rounded expected net across $500, $2,500 multiples, and the cap of $100,000 or 1% of snapshot TVL, whichever is smaller. If the cap is below $500, Auto uses the cap, with a one-cent floor. Ties choose less capital. The main deposit uses 80% of capital and the follow-up or reserve gets the remaining 20%, rounded to cents. Manual capital and the what-if slider let you test other amounts.
 
-Break-even odds and the 25%, 50% and 75% expected-net scenarios hold the displayed plan capital fixed. This is the Auto capital at the selected launch scenario or the manual amount. Break-even odds above 100% or with zero reward display as “never.”
+Break-even odds, FARM odds and the 25%, 50% and 75% expected-net scenarios hold the displayed plan capital fixed. This is the Auto capital at the selected launch scenario or the manual amount. Break-even odds divide all-in cost by the reward if received. FARM odds use the same cent-rounded verdict rule as the plan. Displayed thresholds round up to 0.01 percentage points. Unreachable thresholds display as “never.”
 
 Reward if received is conditional market cap × depositor allocation × the plan's share of TVL over time. That share is eligible dollar-days ÷ (carried TVL dollar-days + eligible dollar-days). Eligible dollar-days sum each eligible tranche times its days in the protocol. Carried TVL dollar-days use the snapshot TVL adjusted for clipped 7-day drift, multiplied by tracked days capped at 365 plus the 90-day plan. For SKIP, the waterfall gives the reward that would make expected net zero at the chosen capital and duration.
 

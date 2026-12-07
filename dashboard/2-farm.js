@@ -91,7 +91,8 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  var loss = { capital, side, stake }[base || 'stake']*stressRate(kind);
  return {...waterfall,mechanism,risk,round_trip: trip,stress,stress_usd: loss,hour: hr,chain,gas: gas(chain),stake: capital,
   eligible: cents(tranches.reduce((a,t) => a + t[0],0)),eligibleDays,tvlDays,tranches,steps: st,execution,minutes,days,
-  conditional_apr: waterfall.net_if_rewarded/capital*(365/days),need_share: need,verdict,research};
+  conditional_apr: waterfall.net_if_rewarded/capital*(365/days),need_share: need,verdict,research,
+  farm_odds: farmThreshold(drop, all, caution)};
  function steps(capital, stake, side) {
   const [enter, follow, unwind] = tables.act[kind];
   const asset = /^(Bitcoin|Lightning)/.test(chain) ? 'BTC' : 'USDC';
@@ -114,6 +115,20 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
     text('claim', { fitted: usd(v.fitted), high: usd(v.cap_high), coverage: 100*M.cap_coverage }))
   ];
  }
+}
+function farmThreshold(drop, cost, caution) {
+ function qualifies(odds) {
+  return farmVerdict(cents(cents(odds * drop) - cost), cost, caution) === 'farm';
+ }
+ if (!qualifies(1)) return null;
+ if (qualifies(0)) return 0;
+ let low = 0, high = 1;
+ // Keep high at a passing verdict.
+ for (let mid; (mid = (low + high) / 2) > low && mid < high;) {
+  if (qualifies(mid)) high = mid;
+  else low = mid;
+ }
+ return high;
 }
 function planText(template, name, chain, stake, side) {
  const asset = /^(Bitcoin|Lightning)/.test(chain) ? 'BTC' : 'USDC';
