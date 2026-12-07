@@ -60,7 +60,9 @@ try {
   writeFileSync(join(stage, 'board.json'), boardJson + '\n');
   // Classic script data works when index.html is opened directly from disk.
   const defaults = { tab: 'board', scope: 'all', verdict: 'any', deposit: '0', budget: '50000', sort: 'rank', dir: 'asc' };
-  const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), csvHeader: csvColumns(), digest: model.digest(rows),
+  const accountColors = accounting.account(snapshot, radar).segments.map((_, i) =>
+    ['#a77322', '#207456', '#486f90', '#aaa792'][i] || `hsl(${25 + (i - 4) * 32} 18% 52%)`);
+  const data = { snapshot, tables, evidence, defaults, accountColors, filters: boardFilters(radar.rows), csvHeader: csvColumns(), digest: model.digest(rows),
     columns: boardColumns(), farmColumns: ['verdict', 'stake', 'net', 'net_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour'],
     questions: ['Watchlist covered?', 'Fit beats flat?', 'Do bands cover? · LOO/WF', 'Score separates records?',
       'Which farms pay?', 'Does the board match?'], version: radar.model.version };
@@ -137,7 +139,7 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
       ${label(axisX + ' · log', (right + left) / 2, bottom + 34)}
       <g transform="translate(12 ${bottom / 2}) rotate(-90)">${label(axisY + ' · log', 0, 0)}</g>`;
   }
-  const svgText = value => value.replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
+  const svgText = value => String(value ?? '—').replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
   const radar = plot(470, 323, [1, ...time.keys(), 2100], [.001, .003, .01, .03, .1, .3, 1],
     'Time tracked', 'Drop APR if launched', days => time.get(days) || `${days} days`, percent);
   radar.axes.xTicks = radar.axes.xTicks.slice(1, -1);
@@ -171,7 +173,7 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
     // A dollar-rounded bound can be zero. The log axis shows it at the lower edge.
     ...rows.flatMap(({ v }) => [Math.max(1, v.low), v.high])
   ]);
-  const size = plot(265, 200, xTicks, yTicks, 'Carried TVL', 'Market cap', dollars.format, dollars.format);
+  const size = plot(450, 246, xTicks, yTicks, 'Carried TVL', 'Market cap', dollars.format, dollars.format);
   const { axes } = size;
   const x = tvl => (left + scale(tvl, xTicks) * (axes.right - left)).toFixed(1);
   const y = cap => (axes.bottom - scale(cap, yTicks) * (axes.bottom - 14)).toFixed(1);
@@ -181,15 +183,17 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
     const right = axes.right;
     const [lowStart, lowEnd, highStart, highEnd] = [start * fit.band_low, end * fit.band_low,
       start * fit.band_high, end * fit.band_high].map(y);
-    return [key, `<figure><h3>Size curve</h3>${frame(axes, false, 420)}
+    return [key, `<figure><h3>Size curve</h3>${frame(axes, false, 650)}
       <path fill="${ink}" fill-opacity=".14" d="M${left} ${lowStart}L${right} ${lowEnd}V${highEnd}L${left} ${highStart}Z"/>
-      <path stroke="${ink}" d="M${left} ${y(start)}L${right} ${y(end)}"/>${grayDots}`];
+      <path stroke="${ink}" stroke-width="2" d="M${left} ${y(start)}L${right} ${y(end)}"/>${grayDots}`];
   }));
   function sizeCurve({ p, v }, peers) {
     const marks = [];
-    const comparisons = peers.map(slug => trading.get(slug)).sort((a, b) => b.mcap - a.mcap);
+    const comparisons = peers.slice(0, 5).map(slug => trading.get(slug)).sort((a, b) => b.mcap - a.mcap);
     const ticks = [];
-    let lastLabel = 6;
+    // The right rail preserves cap order and gives each name its own line.
+    const gap = 22;
+    let lastLabel = 18 - gap;
     for (const [i, q] of comparisons.entries()) {
       const actualX = +x(q.tc), actualY = +y(q.mcap), looY = +y(q.loo);
       // Shift the short mark sideways just enough to distinguish nearby peers' predictions.
@@ -197,16 +201,16 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
         .find(tx => tx >= left && tx <= axes.right + 8 &&
           ticks.every(([px, py]) => Math.abs(tx - px) >= 8 || Math.abs(looY - py) >= 4)) ?? actualX;
       ticks.push([tickX, looY]);
-      const labelY = Math.max(lastLabel + 16, Math.min(actualY, axes.bottom - 16 * (comparisons.length - 1 - i)));
+      const labelY = Math.max(lastLabel + gap, Math.min(actualY, axes.bottom - gap * (comparisons.length - 1 - i)));
       lastLabel = labelY;
       const name = svgText(q.p.name);
-      const fitName = q.p.name.length > 21 ? ' textLength="140" lengthAdjust="spacingAndGlyphs"' : '';
+      const fitName = q.p.name.length > 24 ? ' textLength="163" lengthAdjust="spacingAndGlyphs"' : '';
       marks.push(`<g stroke="${blue}"><title>${name} · ${dollars.format(q.mcap)} cap · ${dollars.format(q.loo)} LOO</title>
-        <path opacity=".45" fill="none" d="M${actualX} ${actualY}H${axes.right + 6}L${axes.right + 14} ${labelY}"/>
+        <path opacity=".45" fill="none" d="M${actualX} ${actualY}H${axes.right + 10}L${axes.right + 26} ${labelY}"/>
         <path opacity=".6" fill="none" stroke-dasharray="2 2" d="M${actualX} ${actualY}H${tickX}V${looY}"/>
         <path stroke-width="2" d="M${tickX - 3.5} ${looY}h7"/>
         <circle fill="${blue}" cx="${actualX}" cy="${actualY}" r="3.2"/></g>
-        <text fill="${blue}" x="${axes.right + 15}" y="${labelY + 4}"${fitName}>${name}</text>`);
+        <text fill="${blue}" font-size="13" x="${axes.right + 31}" y="${labelY + 4}"${fitName}>${name}</text>`);
     }
     const cx = x(carriedTvl({ p, v })), cy = y(v.implied);
     marks.push(`<g stroke="${ink}" stroke-width="2" fill="var(--card)">
@@ -214,12 +218,24 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
       <path d="M${cx} ${y(v.low)}V${y(v.high)}"/><circle cx="${cx}" cy="${cy}" r="5"/></g>`);
     const miss = Math.exp(quantile(comparisons.map(q => q.err), .5));
     return `${marks.join('')}</svg>
-      <figcaption><small>Gray dots · ${fit.points.length} trading tokens<br>Blue dots · peer caps, with leave-one-out ticks<br>Green ring · implied value and its 50% band</small>
+      <figcaption><small><span style="color:#747d83">●</span> Fit set (${fit.points.length}) ·
+      <span style="color:${ink}">▬</span> Curve + 50% band · <span style="color:${blue}">● ━</span> Peers (actual, held-out tick) ·
+      <span style="color:${ink}">◯</span> This protocol + 50% band</small>
       Median miss for these peers is ${miss.toFixed(2)}× when each is held out.</figcaption></figure>`;
   }
   for (const row of rows) {
+    const { p, v, rank, rlo, rhi, watch } = row;
     const detail = details[row.p.slug];
     detail.curve = sizeCurve(row, detail.peerSlugs);
+    const money = model.usd;
+    // Snapshot identity and rank stay fixed when plan settings change.
+    detail.header = `<div class=intro><div><strong>#${rank}</strong><small>of ${rows.length}</small>
+      <b>Range ${rlo}–${rhi} in ${rankRefits} refits</b></div>
+      <div><h1>${svgText(p.name)}</h1><p>${svgText(fit.families[v.family].label)} · ${svgText(p.category)}</p>
+      <span class=badge>Records no token</span> ${watch ? '<span class="badge watch">On the watchlist</span>' : ''}
+      <p>${svgText(p.chains.join(', ') || 'Chain unreported')} · tracked since ${svgText(p.listed_at || 'unreported')}</div>
+      <div class=quote><small>IMPLIED VALUE</small><strong>${money(v.implied)}</strong>
+        ${money(v.low)} – ${money(v.high)} · 50% band<small>×${v.multiple.toFixed(2)} TVL</small></div></div>`;
     delete detail.peerSlugs;
   }
   return {
@@ -318,7 +334,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates }, { familie
   const farmNote = `Auto picks the smallest total capital that covers costs ${config.target_cover}×, checking amounts from $500 to $25K in $500 steps. It uses $25K if no amount reaches the target. All-in cost includes gas, fees and time. FARM also requires no caution flag. MARGINAL covers all-in cost but falls short of FARM. SKIP falls below cost.`;
   const controlsNote = 'Search matches name, slug, category, family and chains. Picking a chain shows protocols on that chain and uses it for plan costs. Automatic chain selection uses the cheapest gas among the first three listed chains. Best farms and the basket skip cautioned rows, including attached version suffixes like CommunityV3. The basket takes shown FARM plans with positive net, highest net first, skipping those above the remaining budget. Sort uses underlying values, puts missing values last and breaks ties by rank. Plan net is rounded to cents.';
   const aprNote = `Drop APR uses the conditional cap, ${config.drop_share * 100}% depositor share, carried TVL and tracked days capped at ${config.season_days}, plus the ${config.farm_days}-day plan.`;
-  return {
+  const report = {
     splits,
     cohorts: `${live.length} trading tokens · ${dates.folds} cohorts · ${dates.first} to ${dates.last}`,
     termsNote: 'Miss = exp(median absolute log cap error). Keep on lower miss in ≥2 of 3 splits. Δ is vs the named reference. Shrunk pooling needs 3 wins to ship.',
@@ -350,8 +366,21 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates }, { familie
       marginal: 'Proceed only with eligible funds already on {chain}.',
       skip: 'Research only. Revisit if depositor rewards rise.'
     },
-    dropBasis: 'Drop = launch cap × share × (eligible dollar-days ÷ pool dollar-days).'
+    dropBasis: 'Drop = launch cap × share × (eligible dollar-days ÷ pool dollar-days).',
+    whatIf: `<form class=what-if><h3>Pro-rata what-if</h3>
+      <label>Your deposit <b></b><input name=deposit type=range min=0 step=100></label>
+      <label>Airdrop share of supply <b></b><input name=share type=range min=0 max=100 step=.1></label>
+      <output></output>
+      <small>Payout = implied value × airdrop share × (deposit ÷ (snapshot TVL + deposit)).</small>
+    </form>`
   };
+  const { termsNote, terms, rules, fitNotes, pooling: familyTable, oddsNote, weights, ...page } = report;
+  return { ...page, panels: [
+    ['Launch value · terms added in order', [termsNote], terms],
+    ['Rules, not fitted', [rules]],
+    ['Value fit', fitNotes, familyTable],
+    ['Token-record coefficients', [oddsNote], weights]
+  ] };
 }
 
 function quantile(values, fraction) {

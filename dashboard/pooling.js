@@ -1,11 +1,11 @@
 (function (root) {
 	'use strict';
 
-	// Curves predict log market cap, so the residual is also a log(cap / TVL) residual.
+	// Log market-cap residuals also measure log(cap / TVL) error.
 	function residuals(points, predict) {
 		const groups = new Map();
 		for (const point of points) {
-			const group = groups.get(point.f) || { family: point.f, n: 0, sum: 0 };
+			const group = groups.get(point.f) || { n: 0, sum: 0 };
 			group.n++;
 			group.sum += Math.log(point.mcap) - predict(point);
 			groups.set(point.f, group);
@@ -31,13 +31,13 @@
 		return {
 			tau,
 			predict: point => predictBase(point) + intercept(groups.get(point.f), tau),
-			families: Array.from(groups.values(), group => ({
-				family: group.family, n: group.n, adjustment: intercept(group, tau)
+			families: Array.from(groups, ([family, group]) => ({
+				family, n: group.n, adjustment: intercept(group, tau)
 			}))
 		};
 	}
 
 	const api = { fit, residuals };
-	if (typeof module === 'object' && module.exports) module.exports = api;
+	if (typeof module === 'object') module.exports = api;
 	else root.RadarPooling = api;
 })(globalThis);

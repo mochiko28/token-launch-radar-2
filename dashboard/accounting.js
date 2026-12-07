@@ -3,17 +3,14 @@
 
 	const hasToken = p => p.gecko_id != null || p.symbol != null || p.mcap_usd != null;
 	const tokenKey = p => p.gecko_id || p.symbol || p.slug;
-	const liquid = /^Liquid (Staking|Restaking)$/;
-	const version = /\s([Vv]\d+(\.\d+)?|\d+\.\d+)$/;
 
 	// The trading screen also drops receipt tokens and versions.
-	function exclusion(p, trading) {
-		if (p.category === 'CEX') return 'CEX';
-		if (p.category === 'Restaked BTC' || /bridge/i.test(p.category || '') ||
-				(trading && liquid.test(p.category))) return p.category;
-		if (trading && version.test(p.name)) return 'Versioned pool';
-		if (/\b(wrapped|staked|staking)\b/i.test(p.name)) return 'Wrapped / staked';
-		if (/^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/.test(p.name)) return 'Exchange product';
+	function exclusion({ category, name }, trading) {
+		if (category === 'CEX' || category === 'Restaked BTC' || /bridge/i.test(category || '') ||
+				(trading && /^Liquid (Staking|Restaking)$/.test(category))) return category;
+		if (trading && /\s([Vv]\d+(\.\d+)?|\d+\.\d+)$/.test(name)) return 'Versioned pool';
+		if (/\b(wrapped|staked|staking)\b/i.test(name)) return 'Wrapped / staked';
+		if (/^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/.test(name)) return 'Exchange product';
 	}
 
 	function account({ protocols }, { rows, fit }) {
@@ -33,7 +30,7 @@
 		return { segments: [...segments], aside };
 	}
 
-	const api = { account, exclusion, hasToken, tokenKey };
-	if (typeof module === 'object' && module.exports) module.exports = api;
+	const api = { account, exclusion, hasToken };
+	if (typeof module === 'object') module.exports = api;
 	else root.RadarAccounting = api;
 })(globalThis);
