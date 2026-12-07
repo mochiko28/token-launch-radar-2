@@ -83,8 +83,8 @@ th{background:#eeeae1}
 .checklist li{background:var(--wash);padding:1px 4px;border-radius:4px}
 .plan{line-height:1.15}
 .closest h3,.what-if h3{margin:0}
-.closest :is(th,td){padding:1px 3px}
-.closest th,.farm-risk .loss{white-space:nowrap}
+:is(.closest,.farm-ev) :is(th,td){padding:1px 3px}
+.closest th,.farm-risk .loss,.farm-ev td{white-space:nowrap}
 .board{background:var(--card);table-layout:fixed;min-width:720px;line-height:1.25}
 .board :is(th,td){padding:4px;border-color:#ede9df}
 .board th{padding-block:8px}
@@ -149,6 +149,7 @@ th{background:#eeeae1}
   .intro>:first-child strong{font-size:22px}
   .intro>:first-child b{font-size:13px}
   .detail>*,#steps,.plan .panel>div{padding:8px}
+  .plan .panel>.scroll{padding:4px 0}
   .build{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width: 640px){.fields{grid-template-columns:repeat(2,minmax(0,1fr))}}

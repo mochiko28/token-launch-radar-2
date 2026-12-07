@@ -7,6 +7,7 @@ import { buildDossier } from './vendor/makefun-board.ts';
 const root = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const model = require('./dashboard/model.js');
+const { dollars, usd } = model;
 const { closestPeers } = require('./dashboard/0-detail.js');
 const pooling = require('./lib/pooling.js');
 const accounting = require('./dashboard/accounting.js');
@@ -58,14 +59,33 @@ evidence.boardRow = `<tr data-row>
   <td title="{cost}">{caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small>`;
 evidence.checkLine = `<small title="Shared tickers stay together. Each test range uses inner holdouts from its training folds."><b>MODEL CHECK</b> · 5-fold · n={n}/{total} priced · median miss {miss}× · ${100 * radar.model.value_coverage}% range: {inside} held-out in range · Spearman {rho}</small>`;
 evidence.checklistLayout = `<section class=checklist><h2>WATCHLIST CHECKLIST · {covered}/{watch} watchlist protocols on the board · TVL ↓</h2><ul>{items}</ul></section>`;
+const watchlistSet = new Set(snapshot.watchlist);
+const watchlistEntries = snapshot.protocols.filter(p => watchlistSet.has(p.slug))
+  .sort((a, b) => b.tvl_usd - a.tvl_usd || (a.slug < b.slug ? -1 : 1));
+evidence.watchlist = watchlistEntries.map(p => p.slug);
+evidence.watchlistItems = watchlistEntries.map(({ slug, name }, i) =>
+  `<li data-watch="${htmlText(slug)}"><b class=gain>{r${i}}</b> ${htmlText(name)}</li>`).join('');
 evidence.exportLink = `<a class=export download=radar.csv href="data:text/csv;charset=utf-8,{csv}">Export shown rows (CSV)</a>`;
 evidence.featuredLayout = `<section class="panel featured"><h2>Top farm · {name}</h2>
   <div class=callout>{verdict}<small>{capital} capital · {chain}<br>{fees} fees · {cost}</small></div>{steps}{more}</section>`;
+evidence.farmTotals = `<small><b>{label}</b> · {fees} fees · {min} min · {cost} all-in</small>`;
+evidence.stepLine = `<b>{when}</b><small>Fee <b>{fee}</b> · Hands-on <b>{min} min</b></small>`;
+evidence.stepList = `<small>{eligible} eligible · FARM cutoff {cutoff} drop (${radar.model.target_cover}× cost)</small>{totals}<ol class=steps>{steps}</ol>`;
+evidence.step = `<li><div class=split>{line}</div><p>{action}</p></li>`;
+evidence.featuredStep = `<li><details><summary>{line}</summary><p>{action}</p></details></li>`;
+evidence.whatIfResult = `<b>{drop}</b> drop if rewarded<small>{band}</small>
+  <small>{cost} all-in · {net} net if rewarded</small><small>Break-even · <b>{threshold}</b></small>`;
+evidence.checkLabels = [
+  'Held-out evidence', 'Accounting counts', 'Board digest', 'Watchlist', 'Consecutive ranks',
+  'Whole positive values', 'Descending values', 'Unique snapshot slugs', 'Rows record no token',
+  'Valid farm steps', 'Exact recomputation'
+];
 evidence.assumptionsLayout = `<div class=assumptions><small><b>Assumptions</b> · Position {position} ·
   FARM cutoff ${radar.model.target_cover}× all-in · Gas {costs} · Time \${hour}/h</small>
   <details data-disclosure=assumptions{open}><summary>Edit</summary><div class=plan-fields>{capital}
     <label>Time ($/hour)<input data-field=hour type=number min=0 step=any value={hour}></label></div></details>
 </div>`;
+evidence.boardSummary = `<div class=scope-summary>{summary} · FARM&nbsp;assumes&nbsp;a&nbsp;reward</div>`;
 const filterShot = { scope: 'below', verdict: 'farm', family: 'dex', sort: 'net', dir: 'desc' };
 const detailShot = rows.filter(row => row.on_watchlist && row.farm_steps.length === 8)
   .sort((a, b) => Number(b.farm.verdict === 'farm') - Number(a.farm.verdict === 'farm') ||
@@ -145,6 +165,9 @@ function boardFilters(rows) {
 
 function svgText(value) {
   return String(value ?? '—').replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
+}
+function htmlText(value: string) {
+  return svgText(value).replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 }
 
 function tableMarkup(headers, rows, cls = '') {
@@ -278,7 +301,7 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
     detail.curve = sizeCurve(row, peers);
     const bounds = fit.valueBand.map(multiplier => multiplier.toPrecision(4) + '×').join('–');
     detail.peerBand = `<p title="Range = round(implied value × multiplier). Exact multipliers ${fit.valueBand.join(' and ')}.">${100 * config.value_coverage}% range · ${bounds} implied · blue peer ticks clip at upper bound${model.band(v, peers.map(t => t.actual))}`;
-    const money = model.usd;
+    const money = (n: number) => '$' + n.toLocaleString('en-US');
     // Snapshot identity and rank stay fixed when plan settings change.
     detail.header = `<div class=intro><div><strong>#${rank}</strong><small>of ${rows.length}</small>
       <b>Range ${rlo}–${rhi} in ${rankRefits} refits</b></div>
@@ -329,7 +352,10 @@ function boardEvidence(radar) {
       (p.chains.length > limit ? ` +${p.chains.length - limit}` : '');
     const boardFacts = {
       name: boardText(p.name), category: boardText(p.category), family: boardText(labels[v.family]),
-      chains: chainList(), chain: chainList(1), growth: growthText, age: v.age == null ? '—' : `${v.age}d`
+      chains: chainList(), chain: chainList(1), growth: growthText, age: v.age == null ? '—' : `${v.age}d`,
+      rank, rankBand: `${rlo}–${rhi}`, tvl: usd(p.tvl_usd), exactBounds: `${dollars(v.low)}–${dollars(v.high)}`,
+      implied: usd(v.implied), band: model.band(v), bounds: usd(v.low) + '–' + usd(v.high).slice(1),
+      score: (100 * v.time_factor).toFixed(0) + '%', apr: (100 * v.apr).toFixed(1) + '%'
     };
     const metrics = `<details><summary>More protocol metrics</summary><p>TVL 7d change ${growthText} · ` +
       `Time tracked ${v.age == null ? '—' : `${v.age}d`} · Launch drop APR ${(100 * v.apr).toFixed(1)}%</p>`;
@@ -388,6 +414,11 @@ function boardEvidence(radar) {
   };
   const auditLine = Object.entries({ token: 'token records', excluded: 'product-rule matches',
     clipped: 'growth clips', outlier: 'ratio outliers' }).map(([key, label]) => `${auditFlags.filter(f => f[key]).length} ${label}`).join(' · ');
+  const tableTitles = { audit: 'Rank audit', aside: 'Set aside', trading: 'Trading tokens' };
+  const evidenceTables = Object.fromEntries(Object.entries(tables).map(([key, [note, headers, items]]) => [key,
+    `<h1>${tableTitles[key]}</h1><small>${svgText(key === 'audit' ? `${note} ${auditLine}` : note)}</small>` +
+    tableMarkup(headers, items.map((row, i) => row.map((value, j) =>
+      key === 'audit' && j === 1 ? `{audit${i}}` : svgText(value))), key)]));
   const peerFactor = fit.k === Infinity ? fit.base.toFixed(3) : 'family multiple';
   const ref = model.usd(config.ref_tvl).replace('.0M', 'M');
   const equation = `Implied $ = max(1, round(C × ${peerFactor} × (C / ${ref})<sup>${fit.slope.toFixed(3)}</sup> × token-record score × haircut))
@@ -398,7 +429,6 @@ function boardEvidence(radar) {
   const below = rows.filter(r => r.below).length;
   const compare = [['', 'Choose protocol'], ...rows.map(({ rank, p }) => [p.slug, `#${rank} ${p.name}`])];
   const trap = rows.find(({ p, plan }) => p.slug === 'sentora-curator' && plan.verdict === 'skip' && plan.drop >= plan.cost);
-  const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format;
   const farmTrap = trap && {
     slug: trap.p.slug,
     note: `At ${model.usd(trap.plan.stake)} capital, ${dollars(trap.plan.drop)} drop if rewarded covers ${dollars(trap.plan.cost)} in fees. ` +
@@ -409,16 +439,25 @@ function boardEvidence(radar) {
   const atTarget = farms.filter(({ plan }) => plan.drop >= config.target_cover * (2 * plan.all_in)).length;
   const stress = `With double costs or half the depositor share, ${coverCosts} of ${farms.length} default FARM plans cover costs and ${atTarget} meet the ${config.target_cover}× target.`;
   const oddsBasis = 'Token-record probability from snapshot TVL, age, 7d growth and family.';
-  return { below, stress, scoreInputs, details, auditLine, tables, equation, worked, csv, compare, rankRefits, farmTrap, accountingBar, oddsBasis };
+  return { below, stress, scoreInputs, details, tables: evidenceTables, equation, worked, csv, compare, rankRefits, farmTrap, accountingBar, oddsBasis };
 }
 
 function detailLayout(oddsBasis, targetCover, whatIf) {
+  const flow = [
+    ['{share} depositor share · {capital} capital<small>{band}</small>', '{drop} drop if rewarded'],
+    ['{costLabel} · {gasFees} fees + {time} time', '{cost}'],
+    ['Net if rewarded · {apr} APR', '{tag} {net}'],
+    ['Break-even deposit', '{threshold}']
+  ].map(([label, value]) => `<li><span>${label}</span><b>${value}</b></li>`).join('');
   return `<div class=toolbar>{back}{comparePicker}</div>{header}<div class=quote>{checkLine}</div>{compare}
     <div class="detail plan">
       <section class=closest><h3>Closest traded peers</h3>{peers}
         <small>{peerBasis}</small><small><b>Launch odds</b> {odds} · ${oddsBasis}</small></section>
       <section class=panel>
         <div class=basket>{verdict}<small>{route}</small></div>
+        {ev}<small title="Carry is excluded from the all-in quote above.">Total cost {evCost} = {evFees} gas/fees + {carry} carry</small>
+        <small title="Drop = row value × depositor share × eligible dollar-days ÷ pool dollar-days.">Drop = value × {evRate}</small>
+        <small title="Linear position between the 80% range bounds."><b>Pays off if value ≥ {breakeven}</b></small>
         <div class="callout farm-risk"><b>Farm risk · {risk}</b> · {loss} modeled stress loss {mechanism}
           <small>{stressNote} · Net with no reward {sunkCost}</small>{caution}</div>
       </section>
@@ -430,7 +469,7 @@ function detailLayout(oddsBasis, targetCover, whatIf) {
       <h3>Plan assumptions</h3><p>Gas {gas}/tx · Time \${hour}/h · Round-trip fees {fees}</p>
       <p>{days} days · {carry} carry outside net · ${targetCover}× cover at {needed} share {pay}.</section>
       <section class=panel><h2>From value to farm decision</h2>
-        <ol class=flow>{flow}</ol>{metrics}<p>{drop}</p><p>Cost cover <b>×{cover}</b></p></details>
+        <ol class=flow>${flow}</ol>{metrics}<p>{dropEquation}</p><p>Cost cover <b>×{cover}</b></p></details>
         <small>Score-weighted drop {weighted}.</small>
       </section>
     </div>`;
@@ -506,6 +545,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
     oddsNote: `Ridge ${config.odds_ridge} · ${fit.odds.with_token}/${fit.odds.n} record a token. A record means any token ID, symbol or market cap is present. The omitted family is ${families.at(-1)[1]}.`,
     boardAssumptions: [controlsNote, farmNote, aprNote, stress, 'Expected net = Σ(score × drop − all-in cost).'].join(' '),
     farmDecision: {
+      wait: 'Wait for breakeven. Verify eligibility and share.',
       caution: 'Verify depositor eligibility before committing.',
       farm: 'Proceed if eligible. Reassess if depositor share falls.',
       marginal: 'Proceed only with eligible funds already on {chain}.',
@@ -519,6 +559,14 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
       <small>${dropBasis} Net = drop − all-in cost (fixed costs plus any deposit-based fees). Break-even rounds up in $5 increments.</small>
     </form>`
   };
+  const results = splits.map((_, i) => i);
+  const oddsLayout = tableMarkup('Split|AUC / flat|Brier / flat', results.map(i =>
+    [`<b>${splits[i]}</b><small>{description${i}}</small>`, `{auc${i}} / 0.500`, `{brier${i}} / {flat${i}}`]));
+  const capLayout = tableMarkup(['Measured', ...splits], [
+    ['Cap miss / flat', ...results.map(i => `{cap${i}}`)],
+    ...bands.map(({ level }, j) => [`${100 * level}% band`, ...results.map(i =>
+      `<b>{coverage${i}_${j}}</b><small>{count${i}_${j}}</small>`)])
+  ]);
   const { termsNote, terms, rules, fitNotes, pooling: familyTable, oddsNote, weights, ...page } = report;
   const [termsPanel, rulesPanel, fitPanel, weightsPanel] = [
     ['Launch value · terms added in order', [termsNote], terms],
@@ -537,8 +585,8 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
     <div class=panel>${equation}<small>${svgText(report.scoreNote)}</small>
       <p class=proof>{liveCheck}<small>${svgText(report.liveNote)}</small></div>
     <div class="evidence model-grid"><div>${termsPanel}
-      ${panelMarkup('Token-record score · {verdict}', '<p>' + svgText(report.oddsTest) + '{odds}')}</div>
-      <div>${calibration}${panelMarkup('Cap miss and band coverage', '{capTests}<p>' + svgText(report.coverageNote))}${rulesPanel}</div>
+      ${panelMarkup('Token-record score · {verdict}', '<p>' + svgText(report.oddsTest) + oddsLayout)}</div>
+      <div>${calibration}${panelMarkup('Cap miss and band coverage', capLayout + '<p>' + svgText(report.coverageNote))}${rulesPanel}</div>
     </div><div class=evidence>${fitPanel}<section class=panel id=checks><h2>In-browser self-checks · {checkCount}</h2>{browser}</section></div>${weightsPanel}`;
   return { ...page, layout };
 }

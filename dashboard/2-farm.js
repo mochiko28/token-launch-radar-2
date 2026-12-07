@@ -50,7 +50,7 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
    { act: fill(act[0], stake, side), usd: 2*tx, min: rwa ? 30 : 10, when: rwa ? 'Days 0-2' : day0 },
    {act: fill(act[1],stake,side),usd: w ? weeks*(side*w[0] + w[1]*tx) : kind === 'restake' ? 0 : 2*tx,min: w ? weeks*10 : 10,when: w ? week : 'Day 1'},
    {act: text('weekly', { weeks }),usd: weeks*tx,min: weeks*5,when: week},
-   {act: text('unwind', { action: act[2], threshold: usd(tvl*0.75), tvl: usd(tvl) }),usd: 2*tx,min: 15,when: 'Day ' + days},
+   {act: text('unwind', { action: act[2], threshold: usd(tvl*0.75) }),usd: 2*tx,min: 15,when: 'Day ' + days},
    {act: text('claim', { fitted: usd(v.fitted), high: usd(v.cap_high) }),usd: 2*tx,min: 15,when: 'At launch'}
   ];
  }
@@ -79,14 +79,11 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  for (var c = 25000, lo = 0; !pay && c <= 1000000; lo = c, c = round(c*1.25)) if (at(c) >= target) {
   for (pay = floor(lo/1000)*1000 + 1000; at(pay) < target;) pay += 1000;
  }
- var extra = pay ? text('pay', { target, capital: amt(pay) }) : text('capped', { target });
- var beforeTime = caution || verdict === 'farm' ? '' : text('beforeTime', { net: (drop >= cost ? '+' : '−') + usd(abs(drop-cost)), extra });
  var next = text(caution ? 'caution' : verdict, { chain });
  st.unshift({when: 'Before you start',usd: 0,min: reviewMinutes,act: text('decide', {
   caution: caution ? `${verdict} — ${caution}. ` : '', score: round(score*100),
-  weighted: usd(drop*score), weightedCover: (drop*score/all).toFixed(2), capital: amt(capital),
-  drop: usd(drop), all: usd(all), ratio: ratio.toFixed(2), beforeTime, target, need: (need*100).toFixed(1),
-  share: share*100, halfShare: share*50, halfCover: (ratio/2).toFixed(2), doubleShare: share*200, doubleCover: (ratio*2).toFixed(2), next
+  weighted: usd(drop*score), capital: amt(capital), drop: usd(drop), all: usd(all), ratio: ratio.toFixed(2),
+  target, need: (need*100).toFixed(1), share: share*100, next
  })});
  if (verdict === 'skip') {
   st = [st[0],

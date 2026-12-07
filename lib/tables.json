@@ -148,33 +148,30 @@
   "infra": ["ROUTE", "Route interruption"]
  },
  "plan_text": {
-  "fund": "Withdraw {capital} of {asset} from an exchange straight to a fresh wallet on {chain}{chainNote}; keep only farm funds in it",
+  "fund": "Withdraw {capital} of {asset} from an exchange to a fresh wallet on {chain}{chainNote}; keep only farm funds there",
   "cheaper": " (cheaper than {main}, where it also runs)",
-  "weekly": "Once a week for {weeks} weeks, open the points or rewards page, re-check the position and re-deposit any claimed rewards in one transaction (no new principal)",
-  "unwind": "Unwind: {action}; do it early if TVL falls below {threshold} (25% under today's {tvl}) or the team reports an incident",
-  "claim": "At launch claim only through the protocol's own app; the model prices it near {fitted} if launched, so sell the claim if its market cap opens above {high} (top of its 50% band; the model fits market cap, not FDV)",
-  "preflight": "Kill test. Confirm {checks}. Quote entry, upkeep and exit {limit}. If any check fails, stop with $0 spent",
+  "weekly": "Check points and the position weekly for {weeks} weeks. Re-deposit rewards once with no new funds",
+  "unwind": "Unwind: {action}. Exit early below {threshold} TVL (down 25%) or on a reported incident",
+  "claim": "Claim in-app only. Launch cap {fitted}. Sell above {high} market cap (50% band high)",
+  "preflight": "Confirm {checks}. Quote entry, upkeep and exit {limit}. Stop on failure with $0 spent",
   "research": "Research only, no deposit: check whether {checks}",
   "allocation": "Read {name}'s docs and announcements for a stated user or depositor allocation; note the share, if any",
-  "pay": "it would pay ×{target} at {capital} of capital",
-  "capped": "no deposit up to $1M pays ×{target} because its fees grow with the deposit",
-  "beforeTime": "; before your time it nets {net}, and {extra}",
   "caution": "verify depositor eligibility before committing",
   "farm": "farm it, and re-check if the team announces a smaller user allocation",
   "skip": "skip it unless a larger user allocation is announced",
   "marginal": "farm it only with funds already on {chain}",
-  "decide": "Decide: {caution}{score}% of peers like it record a token, so the score-weighted drop is {weighted} (×{weightedCover} the costs); if it launches, at {capital} the modeled drop of {drop} covers the plan's {all} of gas, fees and time ×{ratio}; with no reward it loses {all}{beforeTime}; it pays ×{target} if at least {need}% of the token goes to depositors (assumed {share}%; at {halfShare}% it pays ×{halfCover}, at {doubleShare}% ×{doubleCover}), so {next}",
+  "decide": "Decide: {caution}{score}% token-record score, {weighted} score-weighted drop. At {capital}, a {drop} launch drop covers {all} in fees and time ×{ratio}. No reward costs {all}. Cover of ×{target} needs {need}% for depositors (assumed {share}%). Next: {next}",
   "trigger": "Write down the trigger that flips this plan: an announced allocation of at least {need}% to depositors, {payment}or TVL below {threshold} (a deposit's drop grows as TVL^{slope}, other figures fixed)",
   "revisit": "Look again on a new snapshot; if the plan now pays ×{target}{confirmation}, follow the full plan ({capital} capital, about {fees} in fees, {time} hands-on)"
  },
  "act": {
   "vault": [
-   "Deposit {S} of USDC into the largest USDC vault {N} curates on {C}, straight from the vault page",
-   "Put a second, smaller deposit of {s} into another {N} vault (an ETH or BTC one) so the wallet holds two curated positions",
-   "redeem both vault shares from the vault page (some vaults queue withdrawals for a day or two)",
-   "on {C}, {N} lists a USDC vault you can enter without a whitelist, its withdrawal terms (instant or queued) are shown, and its points page names vault deposits as eligible",
+   "Use the vault page to deposit {S} of USDC in the largest {N} USDC vault on {C}",
+   "Put {s} into a second {N} vault (ETH or BTC) so the wallet holds two curated positions",
+   "redeem both shares on the vault page (queues may take 1–2 days)",
+   "{N} has an open USDC vault on {C}, shows its withdrawal terms (instant or queued) and lists vault deposits for points",
    [
-    "a 2% haircut if the curator takes a bad-debt loss or the withdrawal queue forces a discounted exit",
+    "2% haircut on bad debt or a queue that forces a discounted exit",
     0.02,
     "capital"
    ]

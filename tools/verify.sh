@@ -5,7 +5,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 input="${1:-/input/snapshot.json}"
 if [[ $# -eq 0 && ! -f "$input" ]]; then input=/work/kit/input/snapshot.json; fi
 mkdir -p /work/.tmp
-scratch="$(mktemp -d /work/.tmp/rw31-verify.XXXXXX)"
+scratch="$(mktemp -d /work/.tmp/rw32-verify.XXXXXX)"
 trap 'rm -rf -- "$scratch"' EXIT
 
 MAKEFUN_OUTPUT_DIR="$scratch/first" node main.ts --input "$input"
@@ -300,7 +300,47 @@ pageView.querySelector = selector => {
   return whatIf;
 };
 const plain = html => html.replace(/<[^>]+>/g, '').trim();
-for (const { slug } of rows) {
+const usdValue = text => Number(text.replace(/[$,]/g, ''));
+const toCents = amount => Math.round(amount * 100);
+const wholeUsd = amount => '$' + amount.toLocaleString('en-US');
+function verifyFarmEV(row, plan, html) {
+  const { slug, implied_low_usd: low, implied_value_usd: mid, implied_high_usd: high } = row;
+  assert(html.includes(`<strong>${wholeUsd(mid)}</strong>`) &&
+    html.includes(`${wholeUsd(low)} – ${wholeUsd(high)} · 80% range`), slug + ': exact range in detail');
+  const fees = toCents(plan.cost);
+  const carry = toCents(plan.stake * radar.model.carry_rate * plan.days / 365);
+  const cost = html.match(/Total cost (\$[\d,.]+) = (\$[\d,.]+) gas\/fees \+ (\$[\d,.]+) carry/);
+  assert(cost, slug + ': cost breakdown');
+  const [total, shownFees, shownCarry] = cost.slice(1).map(text => toCents(usdValue(text)));
+  assert.deepEqual([total, shownFees, shownCarry], [fees + carry, fees, carry], slug + ': fees plus opportunity cost');
+
+  const rate = Number(html.match(/Drop = value × ([\d.e+-]+)</)?.[1]);
+  const p = protocols.get(slug);
+  const tracked = age(p) ?? medianAge;
+  const tvl = p.tvl_usd * (1 + Math.min(50, Math.max(-30, p.change_7d ?? 0)) / 100);
+  const dollarDays = plan.tranches.reduce((sum, [amount, day]) => sum + amount * (plan.days - day), 0);
+  const expectedRate = dollarDays * page.tables.drop_share / (tvl * (Math.min(tracked, 365) + plan.days));
+  assert(Math.abs(rate / expectedRate - 1) < 1e-11, slug + ': pro-rata conversion');
+  const cells = html.match(/<table class="farm-ev">(.*?)<\/table>/s)?.[1];
+  assert(cells?.includes('<th>80% range<th>Low<th>Mid<th>High'), slug + ': farm EV columns');
+  const amounts = [...cells.matchAll(/<td>(-?\$[\d,.]+|<b[^>]*>-?\$[\d,.]+<\/b>)/g)]
+    .map(([, cell]) => toCents(usdValue(plain(cell))));
+  const airdrops = [low, mid, high].map(value => toCents(value * rate));
+  assert.deepEqual(amounts, [...airdrops, ...airdrops.map(drop => drop - total)], slug + ': low/mid/high drop and net EV');
+
+  const breakeven = Math.ceil(total / 100 / rate);
+  const position = Math.round(100 * (breakeven - low) / (high - low));
+  const payoff = html.match(/Pays off if value ≥ (\$[\d,]+) · ([^<]+) the 80% range/);
+  assert.equal(usdValue(payoff?.[1] ?? ''), breakeven, slug + ': breakeven value');
+  if (breakeven < low || breakeven > high || low === high) {
+    assert.equal(payoff[2], breakeven < low ? 'below' : breakeven > high ? 'above' : 'at', slug + ': outside-range breakeven');
+  } else {
+    assert.equal(Number(payoff[2].match(/^(\d+)(?:st|nd|rd|th) percentile of$/)?.[1]), position,
+      slug + ': breakeven percentile of the 80% range');
+  }
+}
+for (const row of rows) {
+  const { slug } = row;
   context.location.hash = '#' + new URLSearchParams({ selected: slug });
   runInContext('render()', context);
   const [deposit, share, result] = whatIf.elements;
@@ -319,6 +359,7 @@ for (const { slug } of rows) {
     [band, `${cost} all-in · ${net} net if rewarded`, `Break-even · ${threshold}`], slug + ': slider default results');
   assert.equal(plain(result.innerHTML.split('<small>')[0]), drop, slug + ': slider default drop');
   const plan = runInContext('planFor(bySlug.get(state.selected))', context);
+  verifyFarmEV(row, plan, pageView.innerHTML);
   assert.equal((pageView.innerHTML.match(/Hands-on <b>\d+ min<\/b>/g) || []).length, plan.steps.length, slug + ': labeled step times');
   if (plan.verdict === 'skip') {
     assert.match(pageView.innerHTML, /<b>Research only<\/b>.*<b>If executed<\/b>/s, slug + ': separate SKIP totals');
@@ -326,10 +367,14 @@ for (const { slug } of rows) {
   }
 }
 console.log('Slider defaults match the farm decision for', rows.length + '/' + rows.length, 'rows.');
+console.log('Calibrated farm EV and breakeven recompute for', rows.length + '/' + rows.length, 'rows.');
 
 if (page.captures.detail) {
   context.location.hash = '#' + page.captures.detail;
   runInContext('render()', context);
+  const shotSlug = new URLSearchParams(page.captures.detail).get('selected');
+  const shotPlan = runInContext('planFor(bySlug.get(state.selected))', context);
+  assert.equal(shotPlan.steps.length, 8, 'Detail capture full farm plan');
   assert.equal(renderedModelCheck(pageView.innerHTML), expectedModelCheck, 'Detail model check display');
   assert.match(pageView.innerHTML, /80% range<small>[^<]+<\/small><\/div><\/div><div class=quote><small[^>]*><b>MODEL CHECK<\/b>/,
     'Model check follows the detail value range');
@@ -338,7 +383,7 @@ if (page.captures.detail) {
   const peerRows = peerSection.match(/<tr><td>[^<]+(?:<td>[^<]+){4}/g) || [];
   assert.equal(peerRows.length, Math.min(4, radar.live.length), 'Peer count');
   assert.match(peerSection, /<small>Family, then nearest TVL\./);
-  const odds = radar.rows.find(({ p }) => p.slug === new URLSearchParams(page.captures.detail).get('selected')).v.time_factor;
+  const odds = radar.rows.find(({ p }) => p.slug === shotSlug).v.time_factor;
   assert(peerSection.includes(`<b>Launch odds</b> ${(100 * odds).toFixed(1)}%`), 'Launch odds match model score');
 
   runInContext(`{
@@ -350,6 +395,12 @@ if (page.captures.detail) {
   const changedPeers = pageView.innerHTML.match(/<section class=closest>(.*?)<\/section>/s)?.[1];
   assert.match(changedPeers, /<\/thead>\s*<tr><td>Live peer check<td>Test<td>[^<]+<td>[^<]+<td>×1\.0/);
   assert.match(changedPeers, /<b>Launch odds<\/b> 12\.5%/, 'Detail recomputes peer table and odds');
+
+  context.location.hash = '#' + page.captures.detail + `&deposit=${shotPlan.stake === 25000 ? 10000 : 25000}`;
+  runInContext('render()', context);
+  const changedPlan = runInContext('planFor(bySlug.get(state.selected))', context);
+  assert.notEqual(changedPlan.stake, shotPlan.stake, 'Changed deposit applies to captured protocol');
+  verifyFarmEV(rows.find(row => row.slug === shotSlug), changedPlan, pageView.innerHTML);
 }
 const [filteredCapture, filteredContext] = openPage(page, '#' + page.captures.filtered);
 const captureSummary = filteredCapture.innerHTML.match(/<div class=scope-summary>(.*?)<\/div>/)?.[1];
@@ -457,7 +508,7 @@ const dossier = readFileSync(join(output, 'dossier.json'));
 assert(dossier.equals(Buffer.from(buildDossier(output, { text_max_bytes: 65536 }))), 'Canonical dossier mismatch');
 assert(dossier.length <= 1.5 * 1024 * 1024, 'Dossier byte cap');
 const { text } = JSON.parse(dossier);
-assert(Buffer.byteLength(text) < 63_000, 'Dossier text byte budget');
+assert(Buffer.byteLength(text) < 62_000, 'Dossier text byte budget');
 assert(!/^\[Cut at \d+ bytes:/m.test(text), 'Dossier text was cut');
 console.log('Verified byte-identical builds,', rows.length, 'model rows,', snapshot.watchlist.length + '/' + snapshot.watchlist.length,
   'watchlist coverage,', sourceBytes, 'source bytes and', dossier.length, 'dossier bytes.');
