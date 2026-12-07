@@ -70,7 +70,7 @@ const select = (key, label = data.filterLabels[key], options = filters[key]) =>
  page.selectField(evidence.fieldLayout, key, label, options, state[key]);
 
 const oddsInput = value => launch.fitted ? '' : populate(evidence.oddsInput, { value });
-function planFor(row, deposit = settings.deposit, share = config.drop_share, odds = settings.odds) {
+function planFor(row, { deposit = settings.deposit, share = config.drop_share, odds = settings.odds } = {}) {
 	const { p, v } = row, { hour } = settings, { chain } = state;
 	const launch_odds = odds ?? v.launch_odds;
 	if (!deposit && hour === config.hour_usd && !chain && share === config.drop_share && launch_odds === v.launch_odds) return row.plan;
@@ -79,9 +79,16 @@ function planFor(row, deposit = settings.deposit, share = config.drop_share, odd
 	return cache.get(key);
 }
 
+function alertPlan(row, { watchOdds, watchShare } = {}) {
+	return planFor(row, {
+		odds: watchOdds == null ? undefined : watchOdds / 100,
+		share: watchShare == null ? undefined : watchShare / 100
+	});
+}
+
 const net = r => planFor(r).net;
 const setupWhatIf = row => page.bindWhatIf(view, planFor(row).stake, config.drop_share,
- report.whatIfResult, (amount, fraction) => farmFigures(planFor(row, amount, fraction)));
+ report.whatIfResult, (deposit, share) => farmFigures(planFor(row, { deposit, share })));
 
 const farmFigures = page.farmFigures.bind(null, model, fit, report.dropBand);
 
@@ -195,8 +202,7 @@ function render() {
 	cache.clear();
 	if (state.tab === 'board') {
 		radarSettings = page.radarParameters(state, config.drop_share * 100);
-		alerts = RadarValue.radarAlerts(rows, (r, odds, share) =>
-			planFor(r, settings.deposit, share == null ? undefined : share / 100, odds == null ? undefined : odds / 100), radarSettings);
+		alerts = RadarValue.radarAlerts(rows, alertPlan, radarSettings);
 	}
 	page.renderPage({ labels: evidence.tabs, state, views: tabs, view, link,
 		getSelected: slug => bySlug.get(slug), detail, setupWhatIf });

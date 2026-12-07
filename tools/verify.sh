@@ -381,6 +381,7 @@ if (existsSync(projectionFile)) {
     'Projection shows farmPlan passing launch odds into the waterfall');
   assert.match(projection, /function radarAlerts\([^]*?add\('farm'[^]*?add\('watch'[^]*?add\('tvl'[^]*?add\('age'[^]*?\.slice\(0, 2\)/,
     'Projection shows all four alert rules and their per-rule limit');
+  assert(projection.includes('getPlan(row, { watchOdds, watchShare })'), 'Projection shows named watch overrides');
   assert.match(projection, /function farmSensitivity\([^]*?const \{ capital \} = farmPlan\(p, v, 0, hour, chain\);\s+return \[\.5, 1, 2\]\.map\(scale => \[\.25, \.5, \.75\]\.map\(launch_odds =>\s+farmPlan\(p, \{ \.\.\.v, launch_odds \}, capital \* scale, hour, chain\)/,
     'Projection shows sensitivity scaling Auto total capital at each launch odds scenario');
   assert(projection.includes('predict: p => fit ? fit.predict(launchInputs(p, snap.as_of, families)) : .5'),
@@ -895,12 +896,12 @@ assert(runInContext(`rows.every(row => !row.v.caution || planFor(row).verdict !=
   'Cautioned plans never receive a FARM recommendation');
 const cacheInputs = runInContext(`(() => {
   const row = rows.find(r => r.p.chains.length > 1 && !r.v.caution);
-  const base = planFor(row, 10000, .1);
+  const base = planFor(row, { deposit: 10000, share: .1 });
   return [
-    planFor(row, 25000, .1).stake === 25000,
-    Math.abs(planFor(row, 10000, .05).drop - base.drop / 2) <= .01,
-    (settings.hour += 10, planFor(row, 10000, .1).hour === base.hour + 10),
-    (state.chain = row.p.chains.find(chain => chain !== base.chain), planFor(row, 10000, .1).chain === state.chain)
+    planFor(row, { deposit: 25000, share: .1 }).stake === 25000,
+    Math.abs(planFor(row, { deposit: 10000, share: .05 }).drop - base.drop / 2) <= .01,
+    (settings.hour += 10, planFor(row, { deposit: 10000, share: .1 }).hour === base.hour + 10),
+    (state.chain = row.p.chains.find(chain => chain !== base.chain), planFor(row, { deposit: 10000, share: .1 }).chain === state.chain)
   ];
 })()`, context);
 assert(cacheInputs.every(Boolean), 'Plan cache distinguishes deposit, time, chain and share');

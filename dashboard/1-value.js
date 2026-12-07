@@ -21,19 +21,19 @@ function watchlistChecklist({ watchlist, protocols }, board) {
  return protocols.filter(p => required.has(p.slug)).sort((a, b) => b.tvl_usd - a.tvl_usd || bySlug(a, b))
   .map(({ slug, name }) => ({ slug, name, rank: ranks.get(slug) }));
 }
-function radarAlerts(rows, planFor, { farmWindow, tvlMove, watchOdds, watchShare }) {
+function radarAlerts(rows, getPlan, { farmWindow, tvlMove, watchOdds, watchShare }) {
  const groups = { farm: [], watch: [], tvl: [], age: [] };
  for (const row of rows) {
-  const { p: { change_7d }, v: { age }, watch } = row;
-  const { farm_odds: cutoff, launch_odds: odds } = planFor(row);
+  const { p: { change_7d: move }, v: { age }, watch } = row;
+  const { farm_odds: cutoff, launch_odds: odds } = getPlan(row);
   const add = (rule, value, priority) => groups[rule].push({ row, rule, value, priority });
   const gap = odds - cutoff;
   if (cutoff != null && abs(gap) <= farmWindow / 100 + Number.EPSILON) add('farm', gap, abs(gap));
   if (watch) {
-   const { break_even_odds: cost, launch_odds: chance } = planFor(row, watchOdds, watchShare);
+   const { break_even_odds: cost, launch_odds: chance } = getPlan(row, { watchOdds, watchShare });
    if (cost != null && cost < chance) add('watch', cost, cost - chance);
   }
-  if (Number.isFinite(change_7d) && change_7d && abs(change_7d) >= tvlMove) add('tvl', change_7d, -abs(change_7d));
+  if (Number.isFinite(move) && move && abs(move) >= tvlMove) add('tvl', move, -abs(move));
   if (age != null) add('age', age, age);
  }
  return Object.values(groups).flatMap(group => group
