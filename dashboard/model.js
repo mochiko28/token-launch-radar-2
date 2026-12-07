@@ -2,7 +2,7 @@
 'use strict';
 
 var { modelCheck, fitTokenScore, M, useFamilies, family, clamp, sevenDayGrowth, trackedDays, impliedValue,
- hasToken, snapshotTokenStatus, tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID } =
+ tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID } =
  typeof module === 'object' ? require('./1-value.js') : root.RadarValue;
 var { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars } =
  typeof module === 'object' ? require('./2-farm.js') : root.RadarFarm;
@@ -18,36 +18,34 @@ function byDate({ p: a }, { p: b }) {
  return a.listed_at < b.listed_at ? -1 : a.listed_at > b.listed_at ? 1 : bySlug(a, b);
 }
 
-function calibrate(snap) {
- var tok = {}, order = [];
- snap.protocols.forEach(p => {
-  if (snapshotTokenStatus(p) !== 'trading' || p.tvl_usd <= 0 || productOf(p)) return;
-  var k = tokenKey(p);
-  if (!tok[k]) { tok[k] = { p, tvl: 0, mcap: 0, members: 0 }; order.push(k); }
-  var t = tok[k];
-  t.tvl += p.tvl_usd; t.members++;
-  t.mcap = max(t.mcap, p.mcap_usd);
-  if (p.tvl_usd > t.p.tvl_usd) t.p = p;
- });
- var pts = order.map(k => {
-  var t = tok[k];
-  var tc = t.tvl*(1 + sevenDayGrowth(t.p)/100);
-  return {p: t.p,tvl: t.tvl,tc,mcap: t.mcap,members: t.members,f: family(t.p),x: log(tc/M.ref_tvl),y: log(clamp(t.mcap/tc,M.ratio_floor,M.ratio_cap)),
-   sx: log(t.tvl/M.ref_tvl), sy: log(clamp(t.mcap/t.tvl, M.ratio_floor, M.ratio_cap)) };
+function calibrate(snap, medianAge = 365) {
+ var eligible = snap.protocols.filter(p => p.mcap_usd > 0 && p.tvl_usd > 0 && !productOf(p));
+ var pts = Array.from(Map.groupBy(eligible, tokenKey).values(), peers => {
+  var p = peers.reduce((a, b) => b.tvl_usd > a.tvl_usd ? b : a);
+  var tvl = peers.reduce((s, q) => s + q.tvl_usd, 0), mcap = max(...peers.map(q => q.mcap_usd));
+  var tc = tvl*(1 + sevenDayGrowth(p)/100);
+  return {p,tvl,tc,mcap,members: peers.length,f: family(p),x: log(tc/M.ref_tvl),y: log(clamp(mcap/tc,M.ratio_floor,M.ratio_cap)),
+   sx: log(tvl/M.ref_tvl), sy: log(clamp(mcap/tvl, M.ratio_floor, M.ratio_cap)) };
  });
  var k = useFamilyMultiples(pts) ? M.family_prior : Infinity;
- var miss = pts.map((q, i) => log(q.mcap/predict(fitCurve(pts.filter((o, j) => j !== i), k), q)));
  var full = fitCurve(pts, k);
- pts.forEach((q, i) => { q.fit = round(predict(full, q)); q.loo = q.mcap/exp(miss[i]); q.err = abs(miss[i]); });
- var sorted = miss.slice().sort(asc);
+ var sorted = pts.map((q, i) => {
+  q.fit = round(predict(full, q));
+  q.loo = predict(fitCurve(pts.filter((_, j) => j !== i), k), q);
+  var miss = log(q.mcap/q.loo);
+  q.err = abs(miss);
+  return miss;
+ }).sort(asc);
  var tail = (1 - M.cap_coverage)/2;
  var cuts = [0, 1e7, 3e7, 1e8, 1e15], bands = cuts.slice(0, -1).map((lo, b) => {
   var hi = cuts[b + 1], peers = pts.filter(q => q.tvl >= lo && q.tvl < hi);
   var ratios = peers.map(q => q.mcap/q.tvl).sort(asc);
   return { lo, hi, p95: ratios.length ? quantile(ratios, 0.95) : null };
  });
- return {bands,k,slope: full.b,elasticity: 1 + full.b,base: exp(full.all),families: full.fams,n: pts.length,points: pts,
-  band_low: exp(quantile(sorted, tail)), band_high: exp(quantile(sorted, 1 - tail)), score: fitTokenScore(snap) };
+ var score = fitTokenScore(snap);
+ return {bands,k,slope: full.b,elasticity: 1 + full.b,base: exp(full.all),families: full.fams,n: pts.length,points: pts,score,
+  rankScales: rankScales(pts, full, score.F, snap.as_of, medianAge),
+  band_low: exp(quantile(sorted, tail)), band_high: exp(quantile(sorted, 1 - tail)) };
 }
 
 function useFamilyMultiples(pts) {
@@ -79,38 +77,50 @@ function quantile(a,t) {var i = (a.length - 1)*t,lo = floor(i); return a[lo] + (
 function median(values) { return quantile(values.sort(asc), .5); }
 function predict(f, q) { return q.tc*exp(f.fams[q.f].ln + f.b*q.x); }
 
-function fitCurve(pts, k) {
- var g = {}, one = k === Infinity;
- pts.forEach(q => { var f = one ? 'all' : q.f; (g[f] = g[f] || []).push(q); });
- var sxy = 0, sxx = 0;
- Object.keys(g).forEach(f => {
-  var a = g[f], mx = 0, my = 0;
-  a.forEach(q => { mx += q.x; my += q.y; });
-  mx /= a.length; my /= a.length;
-  a.forEach(q => { sxy += (q.x - mx)*(q.y - my); sxx += (q.x - mx)*(q.x - mx); });
+// Ridge on log(cap / initial rank value), with an unpenalized intercept.
+function rankScales(pts, curve, score, asOf, medianAge) {
+ let weightedSum = 0, weight = 0;
+ const groups = FAMILIES.map(([key]) => {
+  const peers = pts.filter(q => q.f === key), n = peers.length;
+  const sum = peers.reduce((s, q) => s + log(q.mcap/(predict(curve, q)*score(q.p, trackedDays(asOf, q.p.listed_at) ?? medianAge))), 0);
+  const denom = n + M.rank_ridge;
+  weightedSum += sum/denom;
+  weight += n/denom;
+  return [key, n, sum, denom];
  });
+ const base = weightedSum/weight;
+ return Object.fromEntries(groups.map(([key, n, sum, denom]) => [key, exp(base + (sum - n*base)/denom)]));
+}
+
+function fitCurve(pts, k) {
+ var groups = Map.groupBy(pts, q => q.f);
+ var sxy = 0, sxx = 0;
+ for (var a of k === Infinity ? [pts] : groups.values()) {
+  var mx = a.reduce((s, q) => s + q.x, 0)/a.length;
+  var my = a.reduce((s, q) => s + q.y, 0)/a.length;
+  a.forEach(q => { sxy += (q.x - mx)*(q.y - my); sxx += (q.x - mx)**2; });
+ }
  var b = clamp(sxx > 0 ? sxy/sxx : 0, -0.9, 0.2);
  var all = 0;
  pts.forEach(q => { all += q.y - b*q.x; });
  all /= pts.length;
  var fams = {};
- FAMILIES.forEach(fd => {
-  var a = pts.filter(q => q.f === fd[0]), s = 0;
-  a.forEach(q => { s += q.y - b*q.x; });
-  var raw = a.length ? s/a.length : all;
-  var shrunk = one ? all : (a.length*raw + k*all)/(a.length + k);
-  fams[fd[0]] = { key: fd[0], label: fd[1], peers: a.length, raw: exp(raw), multiple: exp(shrunk), ln: shrunk };
+ FAMILIES.forEach(([key, label]) => {
+  var a = groups.get(key) || [];
+  var s = a.reduce((sum, q) => sum + (q.y - b*q.x), 0);
+  var ln = k === Infinity ? all : (s + k*all)/(a.length + k);
+  fams[key] = { key, label, multiple: exp(ln), ln };
  });
  return { b, all, fams };
 }
 
 function build(snap) {
- var fit = calibrate(snap);
  var watch = new Set(snap.watchlist);
  var words = tokenWords(snap);
  var pre = rankedProtocols(snap.protocols, watch);
  var ages = pre.filter(p => watch.has(p.slug) || !productOf(p)).map(p => trackedDays(snap.as_of,p.listed_at)).filter(a => a != null).sort(asc);
  var medianAge = ages.length ? ages[ages.length >> 1] : 365;
+ var fit = calibrate(snap, medianAge);
  var valueCheck = modelCheck(snap, api, medianAge);
  fit.valueBand = valueCheck.band;
  var rows = pre.map(p => {
@@ -124,9 +134,10 @@ function build(snap) {
  rows.forEach(r => { r.draws = []; });
  for (var d = 0; d < M.rank_refits; d++) {
   var bs = fit.points.map(() => fit.points[floor(rnd()*fit.points.length)]),bf = fitCurve(bs,fit.k),Fb = fit.score.boot(rnd);
+  var scales = rankScales(bs, bf, Fb, snap.as_of, medianAge);
   rows.map(r => {
-   var qb = Fb(r.p, r.v.age_used);
-   return {r,s: r.v.tvl_next*exp(bf.fams[r.v.family].ln + bf.b*log(r.v.tvl_next/M.ref_tvl))*qb*r.v.haircut};
+   var { family: f, drift, age_used, haircut } = r.v, tc = r.p.tvl_usd*drift;
+   return {r,s: predict(bf, { f, tc, x: log(tc/M.ref_tvl) })*Fb(r.p, age_used)*scales[f]*haircut};
   })
    .sort((a,b) => b.s - a.s || bySlug(a.r.p,b.r.p)).forEach((o,i) => {o.r.draws.push(i + 1);});
  }
@@ -135,10 +146,7 @@ function build(snap) {
   .sort((a, b) => b.actual - a.actual || bySlug(a.p, b.p));
  var audit = rows.slice(0, 20).map(r => {
   var { p, v } = r, band = fit.bands.find(b => p.tvl_usd >= b.lo && p.tvl_usd < b.hi);
-  var exclusion = hasToken(p) ? 'Token recorded' : productOf(p, true);
-  var flag = LIQUID.test(p.category) ? 'Liquid-staking issuer: verify token status and rewards' : r.flag;
-  var review = r.wordMatch ? 'Possible link to ' + r.wordMatch : flag || (!r.watch && !r.below ? 'At or above TVL floor' : '');
-  return { r, exclusion, review, ratio: v.fitted/p.tvl_usd, p95: band?.p95 ?? null };
+  return { r, ratio: v.fitted/p.tvl_usd, p95: band?.p95 ?? null };
  });
  return { model: M, fit, rows, priced, families: FAMILIES, audit, medianAge, valueCheck };
 }

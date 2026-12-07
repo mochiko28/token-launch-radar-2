@@ -20,12 +20,6 @@ function detail(r) {
 	]) : '';
 	const farm = farmFigures(r, plan);
 	const eligible = plan.tranches.reduce((sum, [amount, day]) => sum + amount * (plan.days - day), 0);
-	const flow = [
-		[`${pct(config.drop_share)} depositor share · ${capital(plan.stake)} capital${small(farm.band)}`, `${farm.drop} drop if rewarded`],
-		[`${plan.research ? 'If run' : 'All-in'} · ${dollars(plan.cost)} fees + ${mins(plan.minutes)} time`, farm.cost],
-		[`Net if rewarded · ${pct(plan.net_apr, 1)} net APR`, `${badge(plan.verdict)} ${farm.net}`],
-		['Est. break-even capital if rewarded', farm.threshold]
-	];
 	const scenarios = [plan, ...[10000, 25000, 100000].filter(d => d !== plan.stake).slice(0, 2)
 		.map(d => planFor(r, d))];
 	const stress = [1, .5].flatMap(share => [1, 2].map(cost => [share, cost]));
@@ -43,8 +37,9 @@ function detail(r) {
 		planHeader: planHeader(plan), steps: planSteps(plan), chart: plots.curveFrames[v.family] + facts.curve, stressTable,
 		gas: dollars(plan.gas), hour: plan.hour, fees: dollars(plan.round_trip), days: plan.days,
 		carry: dollars(plan.carry), needed: pct(plan.need_share, 1), pay: plan.pay_cap ? `or ${capital(plan.pay_cap)} capital` : '',
-		flow: markup(flow, ([label, value]) => `<li><span>${label}</span><b>${value}</b></li>`),
-		drop: `${facts.dropFormula.replace('{days}', eligible)} = ${farm.drop}`, cover: fixed(plan.drop / plan.all_in),
+		...farm, planCapital: capital(plan.stake), planFees: dollars(plan.cost), planTime: mins(plan.minutes),
+		costBasis: plan.research ? 'If run' : 'All-in', netApr: pct(plan.net_apr, 1), planBadge: badge(plan.verdict),
+		dropFormula: `${facts.dropFormula.replace('{days}', eligible)} = ${farm.drop}`, cover: fixed(plan.drop / plan.all_in),
 		weighted: dollars(plan.drop * v.score)
 	});
 }

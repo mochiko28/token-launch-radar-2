@@ -21,7 +21,7 @@ MAKEFUN_OUTPUT_DIR=./out node main.ts --input /input/snapshot.json
 
 Open `./out/dashboard/index.html` from disk with `data.js` beside the dashboard directory. The URL hash preserves the view, comparison, filters and sort.
 
-The fitted token-record score uses snapshot token fields as labels. Implied rank value is conditional market cap times the score and any product haircut, rounded to at least $1. The diagnostic cap band uses leave-one-token-out cap residuals. The nominal 80% rank-value band uses grouped five-fold cap-to-implied residuals.
+The fitted token-record score uses snapshot token fields as labels. Implied rank value multiplies conditional market cap by the score, a ridge-shrunk family calibration factor and any product haircut, then rounds to at least $1. The family factor fits log cap-to-value residuals inside each training split. The diagnostic cap band uses leave-one-token-out cap residuals. The nominal 80% rank-value band uses grouped five-fold cap-to-implied residuals.
 
 **Export shown rows (CSV)** downloads the current table order and plan settings offline. The score and APR fields are fractions, and 7-day TVL change is in percent. Plan dollar amounts round to cents after calculation. In `board.json`, `cost_usd` is fees including claim, `round_trip_usd` excludes the claim fee, and `all_in_cost_usd` includes time. The legacy `net_apr_if_launched` field annualizes modeled net if rewarded over total plan capital.
 

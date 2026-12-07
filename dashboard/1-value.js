@@ -4,7 +4,7 @@
 var DAY = 86400000;
 var { exp, floor, log, max, min, pow, round } = Math;
 var M = {
- version: 'radar-fit-4',
+ version: 'radar-fit-5',
  ref_tvl: 1e8,
  ratio_floor: 0.02,
  ratio_cap: 20,
@@ -12,6 +12,7 @@ var M = {
  growth_cap: 50,
  score_ridge: 1,
  family_prior: 4,
+ rank_ridge: 16,
  value_coverage: .8,
  cap_coverage: .5,
  rank_refits: 40,
@@ -139,11 +140,12 @@ function impliedValue(p, fit, asOf, medianAge, haircut) {
  var fitted = tvl*fam.multiple*size;
  var age = trackedDays(asOf, p.listed_at), ageUsed = age ?? medianAge;
  var score = fit.score.F(p, ageUsed);
- var implied = max(1, round(fitted*score*haircut));
+ var rankScale = fit.rankScales[fam.key];
+ var implied = max(1, round(fitted*score*rankScale*haircut));
 
  var apr = fitted*M.drop_share/(tvl*(min(ageUsed, M.season_days) + M.farm_days))*365;
- return {slope: fit.slope,family: fam.key,growth,drift,growth_imputed: p.change_7d == null,tvl_next: round(tvl),fam_multiple: fam.multiple,size_mult: size,
-  fitted: round(fitted), age, age_used: ageUsed, score: score, implied, haircut,
+ return {slope: fit.slope,family: fam.key,growth,drift,growth_imputed: p.change_7d == null,fam_multiple: fam.multiple,size_mult: size,
+  fitted: round(fitted), age, age_used: ageUsed, score, rankScale, implied, haircut,
   ...valueRange(implied, fit.valueBand),cap_high: round(fitted*fit.band_high),multiple: implied/p.tvl_usd,apr};
 }
 
@@ -159,7 +161,7 @@ function modelCheck(snap, { calibrate, quantile, median }, medianAge) {
  const folds = Array.from({ length: 5 }, (_, i) => tokens.filter(p => foldOf(p) === i && p.mcap_usd > 0));
  const score = (outer, test = outer) => {
   const protocols = snap.protocols.filter(p => ![outer, test].includes(foldOf(p)));
-  const fit = calibrate({ ...snap, protocols });
+  const fit = calibrate({ ...snap, protocols }, medianAge);
   return folds[test].map(p => {
    const { implied } = impliedValue(p, fit, snap.as_of, medianAge, productFlag(p) ? M.product_haircut : 1);
    return { implied, actual: p.mcap_usd };

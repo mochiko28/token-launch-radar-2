@@ -8,6 +8,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const model = require('./dashboard/model.js');
 const { closestPeers } = require('./dashboard/0-detail.js');
+const { LIQUID, productOf } = require('./dashboard/1-value.js');
 const pooling = require('./lib/pooling.js');
 const accounting = require('./dashboard/accounting.js');
 const tables = JSON.parse(readFileSync(join(root, 'lib', 'tables.json'), 'utf8'));
@@ -45,7 +46,7 @@ const columns = boardColumns();
 const evidence = { ...evaluate(radar, snapshot), ...boardEvidence(radar) };
 evidence.plots = chartEvidence(radar, evidence);
 evidence.report = modelReport(evidence, radar);
-evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model.target_cover, evidence.report.whatIf);
+evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model, evidence.report.whatIf);
 evidence.boardLayout = boardLayout(evidence, rows.length);
 evidence.boardRow = `<tr data-row>
   <td><b>{rank}</b><small>{rankBand}</small>
@@ -358,7 +359,7 @@ function boardEvidence(radar) {
     const peerBasis = `Same family first, then nearest TVL. ${fitType[0].toUpperCase() + fitType.slice(1)} fit (${fit.n} tokens) sets ${v.fam_multiple.toFixed(3)}× before size, score and haircut.`;
     const factors = [
       ['Snapshot TVL', p.tvl_usd], ['7d drift', v.drift], ['Fit multiple', v.fam_multiple],
-      ['Size curve', v.size_mult], ['Token-record score', v.score], ['Haircut', v.haircut]
+      ['Size curve', v.size_mult], ['Token-record score', v.score], ['Rank calibration', v.rankScale], ['Haircut', v.haircut]
     ];
     let running = 1;
     const waterfall = factors.map(([label, factor], i) => {
@@ -371,14 +372,17 @@ function boardEvidence(radar) {
     const valueTable = tableMarkup('Factor|Input|Running value', waterfall, 'waterfall');
     return [p.slug, { search, scoreDrivers, dropFormula, metrics, equation, valueTable, peerBasis, boardFacts }];
   }));
-  const auditFlags = audit.map(({ r: { p, v }, exclusion, p95, ratio }) => ({
-    token: accounting.hasToken(p), excluded: Boolean(exclusion),
+  const auditFlags = audit.map(({ r: { p, v }, p95, ratio }) => ({
+    token: accounting.hasToken(p), excluded: accounting.hasToken(p) || Boolean(productOf(p, true)),
     clipped: p.change_7d != null && p.change_7d !== v.growth, outlier: p95 != null && ratio > p95
   }));
   const growth = value => value == null ? '—' : value.toFixed(1) + '%';
   const multiple = value => value == null ? '—' : '×' + value.toFixed(2);
-  const auditRows = audit.map(({ r: { p, v, rank, rlo, rhi }, exclusion, review, ratio, p95 }, i) => {
+  const auditRows = audit.map(({ r: { p, v, rank, rlo, rhi, flag, wordMatch, watch, below }, ratio, p95 }, i) => {
     const { clipped, outlier } = auditFlags[i];
+    const exclusion = accounting.hasToken(p) ? 'Token recorded' : productOf(p, true);
+    const productNote = LIQUID.test(p.category) ? 'Liquid-staking issuer: verify token status and rewards' : flag;
+    const review = wordMatch ? 'Possible link to ' + wordMatch : productNote || (!watch && !below ? 'At or above TVL floor' : '');
     const flags = [v.growth_imputed && 'Growth imputed', clipped && 'Growth clipped', outlier && 'Above peer p95', review];
     return [rank, p.slug, auditFlags[i].token ? 'Token recorded' : 'No token record', `${growth(p.change_7d)} → ${growth(v.growth)}`,
       `${multiple(ratio)} / ${multiple(p95)}`, `${rlo}–${rhi}`, [...flags, exclusion && `Board rule: ${exclusion}`].filter(Boolean).join(' · ') || '—'];
@@ -410,8 +414,8 @@ function boardEvidence(radar) {
     clipped: 'growth clips', outlier: 'ratio outliers' }).map(([key, label]) => `${auditFlags.filter(f => f[key]).length} ${label}`).join(' · ');
   const peerFactor = fit.k === Infinity ? fit.base.toFixed(3) : 'family multiple';
   const ref = model.usd(config.ref_tvl);
-  const equation = `Implied value = max($1, round(C × ${peerFactor} × (C / ${ref})<sup>${fit.slope.toFixed(3)}</sup> × token-record score × haircut))
-    <span class=wide><br>C = snapshot TVL × 7d factor (clipped change). Days tracked feed the score.</span>`;
+  const equation = `Implied value = max($1, round(C × ${peerFactor} × (C / ${ref})<sup>${fit.slope.toFixed(3)}</sup> × token-record score × rank calibration × haircut))
+    <span class=wide><br>C = snapshot TVL × clipped 7d drift. Rank calibration varies by family.</span>`;
   const { p: first, v: value } = rows[0];
   const worked = `${model.usd(first.tvl_usd)} snapshot TVL · ${value.growth.toFixed(1)}% 7d change used · ` +
     `${value.age_used}d tracked${value.age == null ? ' (imputed)' : ''} → <b>${model.usd(value.implied)}</b> implied`;
@@ -432,7 +436,7 @@ function boardEvidence(radar) {
   return { below, stress, scoreInputs, details, auditLine, tables, equation, worked, csv, compare, farmTrap, accountingBar, oddsBasis };
 }
 
-function detailLayout(oddsBasis, targetCover, whatIf) {
+function detailLayout(oddsBasis, { target_cover, drop_share }, whatIf) {
   return `<div class=toolbar>{back}{comparePicker}</div>{header}<div class=quote>{checkLine}</div>{compare}
     <div class="detail plan" style="align-items:stretch">
       <section class=closest><h3>Closest priced peers</h3>{peers}
@@ -448,9 +452,13 @@ function detailLayout(oddsBasis, targetCover, whatIf) {
       <div class=build>{valueTable}${whatIf}</div>{peerBand}{scoreDrivers}
       <h3>Net if rewarded under stress</h3>{stressTable}
       <h3>Plan assumptions</h3><p>Gas {gas}/tx · Time \${hour}/h · Fees before claim {fees}</p>
-      <p>{days}d · {carry} carry outside net · ${targetCover}× cost at {needed} depositor share if rewarded {pay}.</section>
+      <p>{days}d · {carry} carry outside net · ${target_cover}× cost at {needed} depositor share if rewarded {pay}.</section>
       <section class=panel><h2>From value to farm decision</h2>
-        <ol class=flow>{flow}</ol>{metrics}<p>{drop}</p><p>Drop / all-in cost <b>×{cover}</b></p></details>
+        <ol class=flow><li><span>${(100 * drop_share).toFixed(0)}% depositor share · {planCapital} capital<small>{band}</small></span><b>{drop} drop if rewarded</b></li>
+        <li><span>{costBasis} · {planFees} fees + {planTime} time</span><b>{cost}</b></li>
+        <li><span>Net if rewarded · {netApr} net APR</span><b>{planBadge} {net}</b></li>
+        <li><span>Est. break-even capital if rewarded</span><b>{threshold}</b></li></ol>
+        {metrics}<p>{dropFormula}</p><p>Drop / all-in cost <b>×{cover}</b></p></details>
         <small>Score-weighted drop {weighted}.</small>
       </section>
     </div>`;
@@ -515,7 +523,8 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
       `Fit clips cap/TVL to ${config.ratio_floor}×…${config.ratio_cap}×. Family intercepts shrink toward the pooled intercept with weight ${config.family_prior}/(peers + ${config.family_prior}). They must improve all three internal tests.`,
       `Conditional-cap LOO multipliers · ${bandMultipliers.join(' · ')}.`,
       `Shrinkage τ ${pooling.tau ?? '∞'} · unseen families get zero adjustment.`,
-      `Refit ranks: central 80% of ${config.rank_refits} seeded bootstrap refits of the size curve and token-record score.`
+      `Rank calibration fits log(actual cap ÷ (conditional cap × token-record score)) on the priced fit set. Ridge ${config.rank_ridge} shrinks family adjustments toward the fitted intercept.`,
+      `Refit ranks: central 80% of ${config.rank_refits} seeded bootstrap refits of the cap curve, token-record score and rank calibration.`
     ],
     rules: `Haircut ${multiple(config.product_haircut)} for Liquid Staking, Liquid Restaking or version-suffixed names, ${multiple(1)} otherwise. Receipt tokens can obscure governance token status, and versions can share a token. The dollar output is rounded and floored at $1.`,
     scoreNote: `7d drift = 1 + TVL change ÷ 100. Change is clipped to ${config.growth_floor}%…${config.growth_cap}% with 0% for missing values. Score coefficients are rounded.`,
@@ -524,8 +533,8 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
       ...term.values.map((v, i) => [three(v) + '×', term.change && 'Δ ' + signed(term.change[i])]),
       [termStatus(term), term.wins == null ? '' : `${term.wins}/3 improve`]
     ])],
-    pooling: ['Family|Peers|Shrunk log residual|Verdict', pooling.families.map(f =>
-      [labels[f.family], f.n, signed(f.adjustment), verdict(pooling)])],
+    pooling: ['Family|Peers|Cap log adjustment|Cap verdict|Rank calibration', pooling.families.map(f =>
+      [labels[f.family], f.n, signed(f.adjustment), verdict(pooling), multiple(fit.rankScales[f.family])])],
     weights: ['Input|Weight', fit.score.w.map((weight, i) => [scoreInputs[i], weight.toFixed(4)])],
     oddsNote: `Ridge ${config.score_ridge} · ${fit.score.with_token}/${fit.score.n} record a token. A record means any token ID, symbol or market cap is present. The omitted family is ${families.at(-1)[1]}.`,
     boardAssumptions: [controlsNote, farmNote, aprNote, stress, 'Score-weighted net = Σ(score × drop − all-in cost).'].join(' '),
