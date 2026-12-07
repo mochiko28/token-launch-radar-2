@@ -1,4 +1,5 @@
 # Launch Radar
+[![token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01) [![rank](https://make.fun/badge/token-radar-01/mochiko28/token-launch-radar-2/rank.svg)](https://make.fun/bounty/token-radar-01) [![reward](https://make.fun/badge/token-radar-01/mochiko28/token-launch-radar-2/reward.svg)](https://make.fun/bounty/token-radar-01)
 
 Launch Radar ranks protocols that record no token in the sealed DefiLlama snapshot. The board accounts for every snapshot protocol and links each ranked protocol to its valuation inputs, trading peers and costed farm plan. The browser recomputes the ranks and compares them with the exact board payload shipped beside the dashboard.
 
@@ -7,10 +8,10 @@ Launch Radar ranks protocols that record no token in the sealed DefiLlama snapsh
 Use Node 22.18 or later in the Node 22 series. The entrypoint defaults to `/input/snapshot.json` and `/output`.
 
 ```sh
-MAKEFUN_OUTPUT_DIR=/work/.tmp/radar node main.ts --input /work/kit/input/snapshot.json
+MAKEFUN_OUTPUT_DIR=./out node main.ts --input /input/snapshot.json
 ```
 
-Open `/work/.tmp/radar/dashboard/index.html` directly from disk. The page loads the generated `../data.js` as a classic script. Keeping this payload beside the dashboard directory leaves the dossier's source budget for the page and model. The URL hash stores the selected view, protocol, comparison, filters and sort.
+Open `./out/dashboard/index.html` directly from disk. The page loads the generated `../data.js` as a classic script. Keeping this payload beside the dashboard directory leaves the dossier's source budget for the page and model. The URL hash stores the selected view, protocol, comparison, filters and sort.
 
 Use **Export CSV** beside the filters to download the rows in the current table order, with farm values recalculated for the selected deposit, chain and hour value. The download is generated in the browser and works offline.
 
@@ -21,8 +22,8 @@ The build evaluates miss factors against a flat median cap/TVL baseline with lea
 ## Capture and verify
 
 ```sh
-tools/render.sh /work/kit/input/snapshot.json
-tools/verify.sh /work/kit/input/snapshot.json
+tools/render.sh /input/snapshot.json
+tools/verify.sh /input/snapshot.json
 ```
 
 Set `CHROME` to the Chromium executable if it is outside the Playwright cache. Render captures the four dashboard views and rebuilds the dossier. Verify compares two independent builds and checks the board, dashboard, images and dossier against the output contract.
