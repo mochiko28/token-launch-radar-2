@@ -627,13 +627,18 @@ assert.equal(shown, filteredRows.length);
 assert(captureSummary.startsWith(`${shown} matched`) && captureSummary.includes(` · ${shown} FARM · `), 'Capture counts match table');
 const checklist = filteredCapture.innerHTML.match(/<section class=checklist>(.*?)<\/section>/s)?.[1];
 assert(checklist?.includes(`${watch}/${watch} on board`), 'Watchlist checklist heading');
-const entries = [...checklist.matchAll(/<li data-watch="([^"]+)"><b class=gain><span>✓<\/span>#(\d+)<\/b> ([^<]+)<\/li>/g)];
+const entries = [...checklist.matchAll(/<li data-watch="([^"]+)"><b class=gain><span role=img aria-label="On board">✓<\/span>#(\d+)<\/b> ([^<]+)<\/li>/g)];
 const ranks = new Map(rows.map(({ slug, rank }) => [slug, rank]));
 const expectedWatchlist = [...snapshot.watchlist].sort((a, b) => protocols.get(b).tvl_usd - protocols.get(a).tvl_usd || (a < b ? -1 : 1));
 assert.equal((checklist.match(/<li\b/g) || []).length, watch, 'One checklist cell per required protocol');
 assert.deepEqual(entries.map(([, slug, rank, name]) => [slug, +rank, name]),
   expectedWatchlist.map(slug => [escapeHtml(slug), ranks.get(slug), escapeHtml(protocols.get(slug).name)]),
   'Checklist slugs, board ranks and names in descending TVL order');
+const missingSlug = expectedWatchlist[0];
+const [incomplete] = openPage({ ...page, board: { rows: rows.filter(row => row.slug !== missingSlug) } }, '#' + page.captures.filtered);
+assert(incomplete.innerHTML.includes(`${watch - 1}/${watch} on board`), 'Checklist records the missing protocol');
+assert(incomplete.innerHTML.includes(`<li data-watch="${escapeHtml(missingSlug)}"><b class=loss><span role=img aria-label="Missing from board">×</span>—</b>`),
+  'Checklist gives the missing protocol a labeled failure mark');
 assert(!cover.innerHTML.includes('class=checklist'), 'Checklist is outside the unfiltered board');
 console.log(`Watchlist checklist verified: ${entries.length}/${watch} entries, board ranks and TVL order.`);
 const [empty] = openPage(page, '#q=___no_matching_protocol___');

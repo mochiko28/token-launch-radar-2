@@ -74,6 +74,10 @@ evidence.checkLabels = ['Holdout metric parity', 'Accounting counts', 'Board dig
   'Positive whole dollars', 'Nonincreasing values', 'Unique ranked snapshot slugs', 'No populated token fields in ranks', 'Farm step count and length', 'Row and model version parity'];
 evidence.tabLabels = { board: 'Ranked board', model: 'Model & checks', audit: 'Rank audit', aside: 'Screens', trading: 'Priced tokens' };
 evidence.checklistLayout = `<section class=checklist><h2>WATCHLIST CHECKLIST · {covered}/{watch} on board · TVL ↓</h2><ul>{items}</ul></section>`;
+evidence.watchItems = {
+  ranked: '<li data-watch="{slug}"><b class=gain><span role=img aria-label="On board">✓</span>#{rank}</b> {name}</li>',
+  missing: '<li data-watch="{slug}"><b class=loss><span role=img aria-label="Missing from board">×</span>—</b> {name}</li>'
+};
 evidence.exportLink = `<a class=export download=radar.csv href="data:text/csv;charset=utf-8,{csv}">Export shown rows (CSV)</a>`;
 evidence.featuredLayout = `<section class="panel featured"><h2>Top FARM by net · {name}</h2>
   <div class=callout><small>{capital} capital · {chain} · {fees} fees</small>{header}</div>{steps}{more}</section>`;

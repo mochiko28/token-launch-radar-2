@@ -287,7 +287,8 @@ function boardView() {
 		basketTotals: basket.length ? `<b>${capital(sum(r => planFor(r).stake))}</b> capital · ${mins(sum(r => planFor(r).minutes))} hands-on<br><b>${dollars(sum(net))} net if rewarded</b>` : '',
 		chart: chart({ frame: plot.frame, dots }, radarLabels(dots)), summary, headers,
 		checklist: unfiltered ? '' : populate(evidence.checklistLayout, {
-			covered, watch, items: markup(checklist, ({ slug, name, rank }) => `<li data-watch="${esc(slug)}"><b class=gain>${rank ? '<span>✓</span>#' + rank : '—'}</b> ${esc(name)}</li>`)
+			covered, watch, items: markup(checklist, ({ slug, name, rank }) =>
+				populate(evidence.watchItems[rank == null ? 'missing' : 'ranked'], { slug: esc(slug), name: esc(name), rank }))
 		}),
 		body: body || `<tr><td colspan=${data.columns.length}>No matches.`
 	});
