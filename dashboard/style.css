@@ -73,19 +73,17 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{padding:8px;text-align:left;border-bottom:1px solid var(--line)}
 th{background:#eeeae1}
 .board-grid>.scroll{border-radius:8px}
-.board{background:var(--card);table-layout:fixed}
-.board :is(th,td){padding:12px;border-color:#ede9df}
-.board tr[data-row]{height:142px}
+.board{background:var(--card);table-layout:fixed;min-width:720px;font-size:13px;line-height:1.25}
+.board :is(th,td){padding:4px;border-color:#ede9df}
 .board th{padding-block:8px}
-.board tr>:first-child{width:80px;white-space:nowrap}
-.board th:nth-child(2){width:23%}
-.board th:nth-child(3){width:19%}
-.board th:last-child{width:16%}
+.board tr[data-row]{height:64px}
+.board td:first-child small{white-space:nowrap}
 .board th[aria-sort]{color:var(--ink)}
 .board tr:hover td{background:var(--wash)}
-.name{overflow-wrap:anywhere}
-.board :is(.name,.value)>b,.board td:last-child>b{font-size:17px}
-.board tr>:not(:nth-child(2),:nth-child(6),[colspan]),
+.name>b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.name small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.board :is(.name,.value)>b{font-size:15px}
+.board tr>:not(:nth-child(2),:nth-child(3),[colspan]),
 .trading tr>:nth-child(n+3),.aside tr>:nth-child(3),
 .audit tr>:not(:nth-child(2),:nth-child(3),:last-child),
 :is(.detail,.evidence) tr>:not(:first-child),.stress tr>*{text-align:right}
@@ -130,13 +128,6 @@ th{background:#eeeae1}
   nav a{padding:4px}
   .kpis,.wide{display:none}
   .fields{grid-template-columns:1.1fr 1.55fr 1fr 1fr auto}
-  .board{min-width:460px}
-  .board tr[data-row]{height:96px}
-  .board :is(th,td){padding-inline:8px}
-  .board tr>:is(:nth-child(4),:nth-child(5)){display:none}
-  .board th:nth-child(2){width:31%}
-  .board th:last-child{width:19%}
-  .board .value small{display:none}
   .narrow{display:block}
   .toolbar{margin-top:0}
   .toolbar label{display:flex;align-items:center;gap:8px}

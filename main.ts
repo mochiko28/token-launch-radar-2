@@ -87,8 +87,12 @@ function csvColumns() {
 }
 
 function boardColumns() {
-  return [['rank', 'Rank', 53], ['name', 'Protocol', 160], ['family', 'Family', 89], ['tvl', 'TVL', 73], ['growth', 'TVL 7d change', 56],
-    ['age', 'Time tracked', 55], ['value', 'Implied value', 125], ['score', 'Token score', 53], ['apr', 'Launch drop APR', 55], ['net', 'Plan · net if rewarded']];
+  return [
+    ['rank', 'Rank', 9], ['name', 'Protocol'], ['family', 'Family', 10], ['tvl', 'TVL', 8],
+    ['growth', 'TVL 7d change', 8, '7d growth'], ['age', 'Time tracked', 6.5, 'Tracked'],
+    ['value', 'Implied value', 14, 'Implied'], ['score', 'Token score', 6, 'Score'],
+    ['apr', 'Launch drop APR', 7, 'Drop APR'], ['net', 'Plan · net if rewarded', 17.5, 'Plan · net']
+  ];
 }
 
 function boardFilters(rows) {

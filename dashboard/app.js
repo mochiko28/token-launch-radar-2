@@ -141,9 +141,8 @@ function farmFigures(row, plan, share) {
 }
 
 const badge = (text, tone = text.toLowerCase()) => `<span class="badge ${esc(tone)}">${esc(text)}</span>`;
-const growth = n => pct(n == null ? n : n / 100, 1);
-const tracked = days => days == null ? '—' : days >= 365 ? `${+(days / 365).toFixed(1)}y` :
-	days >= 30 ? `${Math.round(days / 30)}m` : `${days}d`;
+const growth = n => n == null ? '—' : (n >= .05 ? '+' : '') + n.toFixed(1) + '%';
+const tracked = days => days == null ? '—' : `${days}d`;
 const chainList = ({ chains }, limit = chains.length) => esc(chains.slice(0, limit).join(', ') || 'Chain unreported') +
 	(chains.length > limit ? ` +${chains.length - limit}` : '');
 const range = (lo, hi) => `${usd(lo)} – ${usd(hi)}`;
@@ -196,10 +195,6 @@ function planSteps(plan, caution, limit) {
 
 const planResult = plan => `${badge(plan.verdict)} ${signedUsd(cents(plan.net), dollars)} net if rewarded`;
 const planCost = plan => `${dollars(plan.all_in)} ${plan.research ? 'if executed' : 'all-in'} · ${model.mins(plan.minutes)}`;
-const boardColumns = [
-	['rank', 'Rank'], ['name', 'Protocol'], ['value', 'Implied value'], ['tvl', 'TVL'],
-	['score', 'Token score'], ['', 'Plan'], ['net', 'Net', 'if rewarded']
-];
 
 function csvLink(rows) {
 	const cell = value => typeof value !== 'string' ? value ?? '' :
@@ -254,22 +249,25 @@ function boardView() {
 	));
 	const dots = [...filtered].sort((a, b) => a.rank - b.rank).map(({ p }) => plot.dots[p.slug]);
 	const shown = `${filtered.length} of ${rows.length} shown`;
-	const headers = markup(boardColumns, ([key, label, note]) => {
-		if (!key) return `<th>${label}`;
+	const headers = markup(data.columns, ([key, label, width, short = label]) => {
 		const active = sort === key, down = dir === 'desc';
-		const desc = active ? !down : !['rank', 'name'].includes(key);
+		const desc = active ? !down : !['rank', 'name', 'family'].includes(key);
 		const arrow = active ? down ? ' ↓' : ' ↑' : '';
-		return `<th${active ? ` aria-sort=${dir}ending` : ''}>${link(label + arrow + small(note),
+		return `<th title="${label}"${width ? ` style="width:${width}%"` : ''}${active ? ` aria-sort=${dir}ending` : ''}>${link(short + arrow + small(key === 'net' && 'if rewarded'),
 			{ sort: key, dir: desc ? 'desc' : 'asc' })}`;
 	});
 	const body = markup(filtered, r => {
 		const { p, v } = r, plan = planFor(r);
 		return `<tr data-row>
 			<td><b>${r.rank}</b>${small(`${r.rlo}–${r.rhi}`)}
-			<td class=name><b>${protocol(r)}</b> ${r.watch ? badge('watch') : ''}<small>${esc(p.category)} · ${chainList(p, p.category?.length > 14 ? 1 : 2)}</small>
-			<td class=value><b>${usd(v.implied)}</b>${band(r)}${small(range(v.low, v.high))}
-			<td>${usd(p.tvl_usd)}<td>${pct(v.time_factor)}
-			<td>${badge(plan.verdict)}${small(model.mins(plan.minutes))}<td>${signedUsd(net(r), dollars)}`;
+			<td class=name title="${esc(p.name)} · ${esc(p.category)} · ${chainList(p)}"><b>${protocol(r)}</b>
+				<small>${r.watch ? badge('watch') + ' ' : ''}${esc(p.category)} · ${chainList(p, 1)}</small>
+			<td>${esc(familyLabels[v.family])}<td>${usd(p.tvl_usd)}
+			<td>${growth(p.change_7d)}<td>${tracked(v.age)}
+			<td class=value><b>${usd(v.implied)}</b>${band(r)}${small(usd(v.low) + '–' + usd(v.high).slice(1))}
+			<td>${pct(v.time_factor)}<td>${pct(v.apr, 1)}
+			<td title="${planCost(plan)}">${badge(plan.verdict)} ${signedUsd(net(r))}
+				<small>Cost ${usd(plan.all_in)}${plan.research ? ' if run' : ''}</small>${small(model.mins(plan.minutes))}`;
 	});
 	const best = markup(farms.slice(0, 5), r => {
 		const { net_apr, stake, minutes } = planFor(r);
@@ -320,7 +318,7 @@ function boardView() {
 			<figure class="panel radar"><h2>Launch radar</h2>${chart({ frame: plot.frame, dots }, radarLabels(dots))}${plot.legend}</figure>
 		</details>
 		<div class=scroll><table class=board><thead><tr>${headers}</thead>
-			<tbody>${body || `<tr><td colspan=${boardColumns.length}>No matches.`}</tbody></table></div></div>`;
+			<tbody>${body || `<tr><td colspan=${data.columns.length}>No matches.`}</tbody></table></div></div>`;
 }
 
 function detail(r) {
