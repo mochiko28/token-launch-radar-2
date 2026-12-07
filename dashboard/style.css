@@ -1,11 +1,11 @@
 :root{--ink:#192b3a;--muted:#55616a;--card:#fffdf7;--line:#ded9cd;--wash:#f3f0e8;--green:#176247;--gain:#e8efe7}
 *{box-sizing:border-box}
 body{margin:0;background:#f7f4ed;color:var(--ink);font:15px/1.4 "Adwaita Sans",sans-serif;font-variant-numeric:tabular-nums}
-h1,h2,h3,p,figure,dl,dd,ol,ul{margin:0}
+h1,h2,h3,p,figure,ol,ul{margin:0}
 h1,h2,.brand{font:bold 22px/1.1 Georgia,FreeSerif,serif}
 h1,.intro strong{font-size:36px}
 h3{font-size:inherit;margin-top:16px}
-small,label,th,.badge,.kpis,.scatter,figcaption,.board-links,.highlights summary{font-size:13px}
+small,label,th,.badge,.kpis,.scatter,figcaption,summary,.board-links{font-size:13px}
 small,.kpis strong,.intro strong,input,select,.scatter,.what-if output{display:block}
 small,th,.legend{color:var(--muted)}
 sup{font-size:inherit;line-height:0}
@@ -16,11 +16,11 @@ summary{cursor:pointer}
 main{padding-block:24px}
 .mast{background:#17283b;color:var(--card)}
 .mast small{color:inherit}
-.topbar,nav,.split,.toolbar,.intro,.eq,.inputs,.flow li,.board-links{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.topbar,nav,.split,.toolbar,.intro,.eq,.flow li,.board-links,.assumptions{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .topbar{min-height:64px}
 nav a{padding:8px;font-size:13px}
 nav [aria-current]{background:#31485f;color:white;border-radius:4px}
-.stamp,.quote,.eq,.flow b,.inputs dd{text-align:right}
+.stamp,.quote,.eq,.flow b{text-align:right}
 .cover,.kpis,.farms,.fields,.detail,.evidence,.build{display:grid;gap:16px}
 .cover{grid-template-columns:3fr 2fr;align-items:center}
 .cover p{margin-top:8px;font-size:13px}
@@ -35,11 +35,14 @@ nav [aria-current]{background:#31485f;color:white;border-radius:4px}
 .chips,.legend,.audits{display:flex;gap:8px 16px;flex-wrap:wrap}
 .stack{display:flex;height:8px;gap:1px;margin-block:8px}
 .legend i,.chips i,figcaption p i{display:inline-block;padding:3px;margin-right:4px;background:currentColor;border-radius:50%}
-.fields{position:relative;align-items:end;grid-template-columns:1.4fr repeat(3,minmax(0,1fr)) auto;gap:12px}
+.fields,.assumptions{position:relative}
+.fields{align-items:end;grid-template-columns:1.4fr repeat(3,minmax(0,1fr)) auto;gap:12px}
 input,select{width:100%;min-width:0;height:40px;padding:0 8px;border:1px solid var(--line);border-radius:4px;color:inherit;background:var(--card);font:inherit}
 label :is(input,select){margin-top:4px}
-.more-filters summary{padding:10px 12px;border:1px solid var(--line);border-radius:4px;background:var(--card);font-size:13px;white-space:nowrap}
-.plan-fields{position:absolute;right:0;z-index:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:12px;width:min(100%,640px);padding:16px;background:var(--card);border:1px solid var(--line);border-radius:4px}
+.fields summary{padding:10px 12px;border:1px solid var(--line);border-radius:4px;background:var(--card);white-space:nowrap}
+.plan-fields{position:absolute;right:0;z-index:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:12px;width:min(100%,420px);padding:16px;background:var(--card);border:1px solid var(--line);border-radius:4px}
+.assumptions{margin:-4px 0 12px;padding:4px 0;border-block:1px solid var(--line)}
+.assumptions summary{color:var(--green);white-space:nowrap}
 .board-links{justify-content:flex-start;flex-wrap:wrap;margin-bottom:12px}
 .board-links details[open]{order:1;width:100%}
 .context>*+*{margin-top:16px}
@@ -59,7 +62,7 @@ label :is(input,select){margin-top:4px}
 .chips [aria-current]{background:#e5ebf0}
 .farm,.gain,.value,.quote strong{color:var(--green)}
 .skip,.loss{color:#96352f}
-.watch{color:#754d08}
+.watch,.risk{color:#754d08}
 .badge{text-transform:uppercase;background:var(--wash)}
 .badge:is(.farm,.skip,.watch,.marginal){background:color-mix(in srgb,currentColor 13%,var(--card))}
 figcaption{text-align:center}
@@ -77,11 +80,10 @@ th{background:#eeeae1}
 .board :is(th,td){padding:4px;border-color:#ede9df}
 .board th{padding-block:8px}
 .board tr[data-row]{height:64px}
-.board td:first-child small{white-space:nowrap}
+.board td:is(:first-child,:last-child) small,.name small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .board th[aria-sort]{color:var(--ink)}
 .board tr:hover td{background:var(--wash)}
 .name>b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
-.name small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .board :is(.name,.value)>b{font-size:15px}
 .board tr>:not(:nth-child(2),:nth-child(3),[colspan]),
 .trading tr>:nth-child(n+3),.aside tr>:nth-child(3),
@@ -94,18 +96,17 @@ th{background:#eeeae1}
 .band em{background:#486f90}
 .intro>:nth-child(2){flex:1}
 .detail,.evidence,.build{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
-.wide-title{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .build{margin-top:8px}
 .what-if h3{margin:0}
 .what-if input{accent-color:var(--green);margin:0}
 .what-if output,.detail p,.steps p{margin-top:4px}
 .model-grid{grid-template-columns:3fr 2fr}
-.steps,.risks{padding-left:24px}
+.steps{padding-left:24px}
 .flow,.checks{padding:0}
 .flow li{padding:8px;background:var(--wash)}
 .flow li:nth-child(5),.waterfall tr:last-child{background:var(--gain);font-weight:bold}
 .steps li,.checks li{padding-block:8px;border-bottom:1px solid var(--line)}
-.risks b{float:right}
+.farm-risk{margin-bottom:8px}
 .checks li{display:flex;gap:8px}
 .checks code{margin-left:auto}
 @media (min-width:1360px){
@@ -140,9 +141,9 @@ th{background:#eeeae1}
   .intro>:first-child b{font-size:13px}
   .eq{justify-content:flex-start}
   .detail>.decision{grid-row:1;display:flex;flex-direction:column}
-  .decision>.narrow{order:-2;padding:8px}
+  .decision>.narrow,.farm-risk{order:-2;padding:8px}
   .farm-steps{order:-1}
   .detail .panel{padding:8px}
   .build{grid-template-columns:minmax(0,1fr)}
 }
-@media (max-width: 640px){.fields,.plan-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width: 640px){.fields{grid-template-columns:repeat(2,minmax(0,1fr))}}

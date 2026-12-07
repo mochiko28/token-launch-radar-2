@@ -42,6 +42,7 @@ const snapshot = JSON.parse(readFileSync(input, 'utf8'));
 model.use(tables);
 const radar = model.build(snapshot);
 const rows = model.boardRows(radar);
+const columns = boardColumns();
 const evidence = { ...evaluate(radar, snapshot), ...boardEvidence(radar) };
 evidence.report = modelReport(evidence, radar);
 evidence.plots = chartEvidence(radar, evidence);
@@ -61,7 +62,7 @@ try {
   // Classic script data works when index.html is opened directly from disk.
   const defaults = { tab: 'board', scope: 'all', verdict: 'any', deposit: '0', budget: '50000', sort: 'rank', dir: 'asc' };
   const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), csvHeader: csvColumns(), digest: model.digest(rows),
-    columns: boardColumns(), farmColumns: ['verdict', 'stake', 'net', 'net_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour'],
+    columns, farmColumns: ['verdict', 'stake', 'net', 'net_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour'],
     version: radar.model.version };
   writeFileSync(join(stage, 'data.js'), 'globalThis.radarData = ' + JSON.stringify(data) + ';\n' +
     'globalThis.radarData.board = ' + boardJson + ';\n');
@@ -88,10 +89,10 @@ function csvColumns() {
 
 function boardColumns() {
   return [
-    ['rank', 'Rank', 9], ['name', 'Protocol'], ['family', 'Family', 10], ['tvl', 'TVL', 8],
+    ['rank', 'Rank', 8], ['name', 'Protocol'], ['family', 'Family', 10], ['tvl', 'TVL', 7],
     ['growth', 'TVL 7d change', 8, '7d growth'], ['age', 'Time tracked', 6.5, 'Tracked'],
     ['value', 'Implied value', 14, 'Implied'], ['score', 'Token score', 6, 'Score'],
-    ['apr', 'Launch drop APR', 7, 'Drop APR'], ['net', 'Plan · net if rewarded', 17.5, 'Plan · net']
+    ['apr', 'Launch drop APR', 7, 'Drop APR'], ['net', 'Plan · net if rewarded', 19.5, 'Plan · net']
   ];
 }
 
@@ -105,6 +106,8 @@ function boardFilters(rows) {
     deposit: [['0', `Auto · ${radar.model.target_cover}× cover or $25K`], ['1000', '$1K'], ['10000', '$10K'],
       ['25000', '$25K'], ['100000', '$100K']],
     chain: [['', 'Any · auto plan chain'], ...chains],
+    family: [['', 'All families'], ...radar.families],
+    sort: columns, dir: [['asc', 'Ascending'], ['desc', 'Descending']],
     budget: [['10000', '$10K'], ['25000', '$25K'], ['50000', '$50K'], ['100000', '$100K']]
   };
 }
@@ -341,7 +344,7 @@ function boardEvidence(radar) {
   return { below, stress, scoreInputs, details, auditLine, tables, equation, worked, csv, compare, rankRefits, farmTrap, accountingBar };
 }
 
-function modelReport({ ablation, bands, pooling, scoreInputs, dates }, { families, fit, live, model: config }) {
+function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress }, { families, fit, live, model: config }) {
   const splits = ['LOO', 'Walk-forward', 'Family hold-out'];
   const three = value => value.toFixed(3);
   const signed = value => (value > 0 ? '+' : '') + three(value);
@@ -383,7 +386,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates }, { familie
       [labels[f.family], f.n, signed(f.adjustment), verdict(pooling)])],
     weights: ['Input|Weight', fit.odds.w.map((weight, i) => [scoreInputs[i], weight.toFixed(4)])],
     oddsNote: `Ridge ${config.odds_ridge} · ${fit.odds.with_token}/${fit.odds.n} record a token. A record means any token ID, symbol or market cap is present. The omitted family is ${families.at(-1)[1]}.`,
-    farmNote, boardAssumptions: [controlsNote, farmNote, aprNote].join(' '),
+    boardAssumptions: [controlsNote, farmNote, aprNote, stress].join(' '),
     farmDecision: {
       caution: 'Verify depositor eligibility before committing.',
       farm: 'Proceed if eligible. Reassess if depositor share falls.',

@@ -272,7 +272,9 @@ for (const picture of pictures) {
 const dossier = readFileSync(join(output, 'dossier.json'));
 assert(dossier.equals(Buffer.from(buildDossier(output, { text_max_bytes: 65536 }))), 'Canonical dossier mismatch');
 assert(dossier.length <= 1.5 * 1024 * 1024, 'Dossier byte cap');
-assert(!/^\[Cut at \d+ bytes:/m.test(JSON.parse(dossier).text), 'Dossier text was cut');
+const { text } = JSON.parse(dossier);
+assert(Buffer.byteLength(text) < 63_000, 'Dossier text byte budget');
+assert(!/^\[Cut at \d+ bytes:/m.test(text), 'Dossier text was cut');
 console.log('Verified byte-identical builds,', rows.length, 'model rows,', snapshot.watchlist.length + '/' + snapshot.watchlist.length,
   'watchlist coverage,', sourceBytes, 'source bytes and', dossier.length, 'dossier bytes.');
 JS
