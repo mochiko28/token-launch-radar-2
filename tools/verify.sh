@@ -2,6 +2,9 @@
 set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+if [[ "${1:-}" == --layout-only ]]; then
+  exec node tools/shoot.mjs "${2:?Specify a rendered build directory}" --check-layout
+fi
 input="${1:-/input/snapshot.json}"
 if [[ $# -eq 0 && ! -f "$input" ]]; then input=/work/kit/input/snapshot.json; fi
 mkdir -p /work/.tmp
@@ -11,6 +14,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 MAKEFUN_OUTPUT_DIR="$scratch/first" node main.ts --input "$input"
 MAKEFUN_OUTPUT_DIR="$scratch/second" node main.ts --input "$input"
 diff -r -- "$scratch/first" "$scratch/second"
+node tools/shoot.mjs "$scratch/first" --check-layout
 projector="${VERIFY_PROJECTOR:-/work/.tmp/judge/project.mjs}"
 if [[ -n "${VERIFY_PROJECTOR:-}" || -f "$projector" ]]; then
   node "$projector" "$scratch/first/dossier.json" "$scratch/view"

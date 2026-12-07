@@ -509,7 +509,11 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         {metrics}<p>{dropFormula}</p>
       </section>
     </div>
-    <style>#steps tbody tr:is(:nth-child(-n+2),:nth-child(4)) td:last-child{font-size:13px}</style>`;
+    <style>
+      #steps tbody tr:is(:nth-child(-n+2),:nth-child(4)) td:last-child{font-size:13px}
+      .detail .band>em[style="left:100%"]{margin-left:-2px}
+      .detail svg g[transform]{translate:1px}
+    </style>`;
 }
 
 function boardLayout({ equation, accountingBar, below, report, plots }, count) {
@@ -539,6 +543,13 @@ function boardLayout({ equation, accountingBar, below, report, plots }, count) {
     <style>
       .board .tvl,.board .value small,.board td:nth-child(8),
       .board td:last-child small:first-of-type,.steps td:last-child{font-size:13px}
+      .board th:nth-child(4){padding-left:3px}
+      .board td:nth-child(5){padding-left:0;overflow-wrap:anywhere}
+      .board .value small .unit{min-width:max-content}
+      @media (min-width:1360px){
+        .featured .steps :is(th,td){padding-inline:2px}
+        .featured .steps tr>:nth-child(3){white-space:normal}
+      }
     </style>`;
 }
 

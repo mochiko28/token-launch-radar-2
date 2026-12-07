@@ -1,15 +1,17 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { measureLayout } from './layout.mjs';
 
 const [output, destination] = process.argv.slice(2);
-if (!output || !destination) throw new Error('Usage: node tools/shoot.mjs BUILD SCREENSHOTS');
+if (!output || !destination) throw new Error('Usage: node tools/shoot.mjs BUILD SCREENSHOTS|--check-layout');
+const checkLayout = destination === '--check-layout';
 const chrome = process.env.CHROME || findChrome();
-const firefox = process.env.FIREFOX;
-if (!chrome && !firefox) throw new Error('Set CHROME or install the Playwright Chromium headless shell');
+const firefox = process.env.FIREFOX || (existsSync('/usr/bin/firefox') ? '/usr/bin/firefox' : undefined);
+if (!chrome && !firefox) throw new Error('Install Chromium or Firefox, or set CHROME or FIREFOX');
 await import(pathToFileURL(resolve(output, 'data.js')));
 const { detail, filtered } = globalThis.radarData.captures;
 if (!detail) throw new Error('No watchlist protocol with a full farm plan');
@@ -19,7 +21,7 @@ const shots = [
   ['3-filtered', filtered, 1024, 1280, 1.125, 'watchlist checklist']
 ];
 const scratch = mkdtempSync(join(tmpdir(), 'radar-browser-'));
-mkdirSync(destination, { recursive: true });
+if (!checkLayout) mkdirSync(destination, { recursive: true });
 
 function findChrome() {
   const cache = join(homedir(), '.cache', 'ms-playwright');
@@ -68,10 +70,22 @@ function devtools(browser) {
   });
 }
 
-function pageUrl(hash) {
-  const url = pathToFileURL(resolve(output, 'dashboard', 'index.html'));
+function pageUrl(hash, root = output) {
+  const url = pathToFileURL(resolve(root, 'dashboard', 'index.html'));
   url.hash = hash;
   return url.href;
+}
+
+function reportLayout(name, width, height, layout) {
+  console.log(JSON.stringify({ shot: name, ...layout }));
+  if (layout.viewport[0] !== width || layout.viewport[1] !== height) {
+    throw new Error('Unexpected CSS viewport for ' + name);
+  }
+  const fontSizes = Object.keys(layout.fonts).map(parseFloat);
+  if (layout.overflows.length || !fontSizes.length || Math.min(...fontSizes) < 13 ||
+      (name === '1-board' && layout.boardRows < 15) ||
+      (name === '2-detail' && layout.farmSteps !== 8) ||
+      (name === '3-filtered' && layout.checklist < 40)) process.exitCode = 1;
 }
 
 async function budgeted(capture) {
@@ -122,6 +136,14 @@ async function captureChrome() {
         expression: 'document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))',
         awaitPromise: true
       });
+      if (checkLayout) {
+        const { result, exceptionDetails } = await page('Runtime.evaluate', {
+          expression: '(' + measureLayout + ')()', returnByValue: true
+        });
+        if (exceptionDetails) throw new Error(result.description || exceptionDetails.text);
+        reportLayout(name, width, height, result.value);
+        continue;
+      }
       save(name, await budgeted(async quality => {
         const { data } = await page('Page.captureScreenshot', { format: 'jpeg', quality, fromSurface: true });
         return Buffer.from(data, 'base64');
@@ -134,6 +156,88 @@ async function captureChrome() {
 
 function save(name, bytes) {
   writeFileSync(join(destination, name + '.jpg'), bytes);
+}
+
+function frameUrl(name, url, width, height, scale) {
+  // Lay out at the target CSS size, then scale the frame for the screenshot.
+  const frame = join(scratch, name + '.html');
+  const src = url.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+  writeFileSync(frame, `<!doctype html><meta charset=utf-8>
+<style>body{margin:0;overflow:hidden}iframe{border:0;display:block;width:${width}px;height:${height}px;transform:scale(${scale});transform-origin:top left}</style>
+<iframe title="Launch Radar" src="${src}"></iframe>`);
+  return pathToFileURL(frame).href;
+}
+
+function firefoxEnv(profile) {
+  return {
+    MOZ_CRASHREPORTER_DISABLE: '1', ...process.env, XDG_CACHE_HOME: scratch, XDG_CONFIG_HOME: scratch,
+    XRE_PROFILE_PATH: profile, XRE_PROFILE_LOCAL_PATH: profile
+  };
+}
+
+async function checkFirefox() {
+  const build = join(scratch, 'build');
+  mkdirSync(build);
+  cpSync(resolve(output, 'dashboard'), join(build, 'dashboard'), { recursive: true });
+  cpSync(resolve(output, 'data.js'), join(build, 'data.js'));
+  const index = join(build, 'dashboard', 'index.html');
+  const html = readFileSync(index, 'utf8');
+  for (const [name, hash, width, height, scale, marker] of shots) {
+    // Use a file-only probe so headless Firefox needs no debugging server.
+    writeFileSync(index, html + `<script>
+      addEventListener('load', async () => {
+        try {
+          await document.fonts.ready;
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          if (document.documentElement.dataset.ready !== 'true' ||
+              !document.querySelector('#view').innerText.toLowerCase().includes(${JSON.stringify(marker.toLowerCase())})) {
+            throw new Error('View did not render');
+          }
+          dump('RADAR_LAYOUT ' + JSON.stringify((${measureLayout})()) + '\\n');
+        } catch (error) {
+          dump('RADAR_LAYOUT ' + JSON.stringify({ error: String(error) }) + '\\n');
+        }
+      });
+    </script>`);
+    const profile = join(scratch, name);
+    mkdirSync(profile);
+    writeFileSync(join(profile, 'user.js'), `user_pref("browser.dom.window.dump.enabled", true);
+user_pref("layout.css.devPixelsPerPx", "1");\n`);
+    const url = frameUrl(name, pageUrl(hash, build), width, height, scale);
+    const browser = spawn(firefox, ['--headless', '--no-remote', '--profile', profile,
+      '--window-size', width * scale + ',' + height * scale, url], {
+      env: firefoxEnv(profile), detached: true, stdio: ['ignore', 'pipe', 'pipe']
+    });
+    const layout = await new Promise((resolveLayout, rejectLayout) => {
+      let stdout = '', stderr = '';
+      let payload;
+      const stop = () => {
+        if (!browser.pid) return;
+        try { process.kill(-browser.pid, 'SIGKILL'); }
+        catch (error) { if (error.code !== 'ESRCH') rejectLayout(error); }
+      };
+      const timer = setTimeout(stop, 30000);
+      browser.stdout.setEncoding('utf8').on('data', chunk => {
+        if (payload) return;
+        stdout += chunk;
+        payload = stdout.match(/^RADAR_LAYOUT (.+)\n/m)?.[1];
+        if (payload) stop();
+      });
+      browser.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+      browser.on('error', rejectLayout);
+      browser.on('close', () => {
+        clearTimeout(timer);
+        if (!payload) {
+          rejectLayout(new Error('Firefox layout probe failed for ' + name + ': ' + stderr.trim()));
+          return;
+        }
+        try { resolveLayout(JSON.parse(payload)); }
+        catch (error) { rejectLayout(error); }
+      });
+    });
+    if (layout.error) throw new Error(name + ': ' + layout.error);
+    reportLayout(name, width, height, layout);
+  }
 }
 
 async function run(binary, args, options = {}) {
@@ -151,9 +255,8 @@ async function run(binary, args, options = {}) {
   });
 }
 
-// An explicit fallback supports local rendering when Chromium is unavailable.
+// Firefox supports local rendering when Chromium is unavailable.
 async function captureFirefox() {
-  const env = { ...process.env, XDG_CACHE_HOME: scratch, XDG_CONFIG_HOME: scratch };
   for (const [name, hash, width, height, scale] of shots) {
     const profile = join(scratch, name);
     const png = join(scratch, name + '.png');
@@ -165,18 +268,11 @@ async function captureFirefox() {
 user_pref("layout.css.devPixelsPerPx", "1");\n`);
     let url = pageUrl(hash);
     if (scale !== 1) {
-      // Use one pixel per outer CSS pixel for exact output dimensions at fractional scales.
-      // The frame scales the dashboard after it lays out at the requested viewport size.
-      const frame = join(scratch, name + '.html');
-      const src = url.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
-      writeFileSync(frame, `<!doctype html><meta charset=utf-8>
-<style>body{margin:0;overflow:hidden}iframe{border:0;display:block;width:${width}px;height:${height}px;transform:scale(${scale});transform-origin:top left}</style>
-<iframe title="Launch Radar" src="${src}"></iframe>`);
-      url = pathToFileURL(frame).href;
+      url = frameUrl(name, url, width, height, scale);
     }
     const browser = spawn(firefox, ['--headless', '--no-remote', '--profile', profile,
       '--window-size', pixelsWide + ',' + pixelsHigh, '--screenshot', png, url],
-      { env: { ...env, XRE_PROFILE_PATH: profile, XRE_PROFILE_LOCAL_PATH: profile }, detached: true, stdio: 'ignore' });
+      { env: firefoxEnv(profile), detached: true, stdio: 'ignore' });
     let failure;
     browser.on('error', error => { failure = error; });
     try {
@@ -207,7 +303,7 @@ user_pref("layout.css.devPixelsPerPx", "1");\n`);
 }
 
 try {
-  await (chrome ? captureChrome() : captureFirefox());
+  await (chrome ? captureChrome() : checkLayout ? checkFirefox() : captureFirefox());
 } finally {
   rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
 }

@@ -1,0 +1,110 @@
+// Runs inside the dashboard at the capture viewport after its fonts have loaded.
+export function measureLayout() {
+  const panels = '.panel,.closest,.checklist,.scroll,.proof,.basket,.callout,.what-if';
+  const boxes = new Map();
+  const overflows = [];
+  const fonts = {};
+  const tolerance = 0.5;
+  const px = value => Number.parseFloat(value) || 0;
+  const round = value => Math.round(value * 100) / 100;
+  const identify = element => {
+    const parts = [];
+    for (let node = element; node && node !== document.body; node = node.parentElement) {
+      const name = node.localName;
+      const group = node.getAttribute('class')?.trim().split(/\s+/).filter(Boolean).join('.');
+      const key = node.getAttribute('data-row') || node.getAttribute('data-watch');
+      const index = node.parentElement ? [...node.parentElement.children].indexOf(node) + 1 : 1;
+      parts.unshift(node.id ? '#' + node.id : name + (group ? '.' + group : '') + (key ? '[' + key + ']' : ':nth-child(' + index + ')'));
+      if (node.id) break;
+    }
+    return parts.join(' > ');
+  };
+  const visible = rect => rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= innerWidth &&
+    rect.top >= 0 && rect.bottom <= innerHeight;
+
+  for (const element of document.querySelectorAll('html, body, body *')) {
+    if (element.closest('svg') && !element.matches('svg,text,tspan')) continue;
+    let hidden = false;
+    for (let closed = element.parentElement?.closest('details:not([open])'); closed;
+      closed = closed.parentElement?.closest('details:not([open])')) {
+      if (closed.querySelector(':scope > summary')?.contains(element)) continue;
+      hidden = true;
+      break;
+    }
+    if (hidden) continue;
+    const rect = element.getBoundingClientRect();
+    if (!rect.width || !rect.height) continue;
+    const style = getComputedStyle(element);
+    if (style.visibility !== 'visible') continue;
+    const innerLeft = rect.left + px(style.borderLeftWidth);
+    const innerRight = rect.right - px(style.borderRightWidth);
+    boxes.set(element, {
+      rect, innerLeft, innerRight, font: style.fontSize,
+      contentLeft: innerLeft + px(style.paddingLeft), contentRight: innerRight - px(style.paddingRight)
+    });
+    if (element.clientWidth && element.scrollWidth > element.clientWidth) {
+      overflows.push({
+        element: identify(element), check: 'scrollWidth > clientWidth',
+        scrollWidth: element.scrollWidth, clientWidth: element.clientWidth,
+        ...(element.matches('th,td,small') && { text: element.textContent.trim() })
+      });
+    }
+  }
+
+  function checkEdges(element, rect, container, left, right, text) {
+    const excessLeft = left - rect.left;
+    const excessRight = rect.right - right;
+    if (excessLeft <= tolerance && excessRight <= tolerance) return;
+    overflows.push({
+      element: identify(element), container: identify(container), check: text ? 'text bounds' : 'element bounds',
+      left: round(Math.max(0, excessLeft)), right: round(Math.max(0, excessRight)), ...(text && { text })
+    });
+  }
+
+  for (const [element, box] of boxes) {
+    const panel = element.parentElement?.closest(panels);
+    if (boxes.has(panel)) {
+      const { contentLeft, contentRight } = boxes.get(panel);
+      checkEdges(element, box.rect, panel, contentLeft, contentRight);
+    }
+    if (element.matches('input:not([type=range]), select') && visible(box.rect)) {
+      fonts[box.font] = (fonts[box.font] || 0) + 1;
+    }
+  }
+
+  const runs = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  while (runs.nextNode()) {
+    const node = runs.currentNode;
+    const element = node.parentElement;
+    const value = node.textContent.trim();
+    const box = boxes.get(element);
+    if (!value || !box || element.matches('details:not([open])') || element.closest('script,style,option,title')) continue;
+    range.selectNodeContents(node);
+    const rects = [...range.getClientRects()].filter(rect => rect.width && rect.height);
+    if (rects.some(visible)) fonts[box.font] = (fonts[box.font] || 0) + 1;
+    const container = element.closest('th,td,' + panels);
+    if (!boxes.has(container)) continue;
+    const { innerLeft, innerRight } = boxes.get(container);
+    for (const rect of rects) checkEdges(element, rect, container, innerLeft, innerRight, value);
+  }
+
+  const count = selector => [...document.querySelectorAll(selector)].filter(element => {
+    const box = boxes.get(element);
+    return box && visible(box.rect);
+  }).length;
+  const featured = boxes.get(document.querySelector('.featured'));
+  const table = boxes.get(document.querySelector('.featured .steps'));
+  return {
+    viewport: [innerWidth, innerHeight], fonts, overflows,
+    boardRows: count('.board tr[data-row]'), farmSteps: count('#steps tbody tr'),
+    checklist: count('.checklist li'),
+    ...(featured && table && {
+      featuredTable: {
+        width: round(table.rect.width), available: round(featured.contentRight - featured.contentLeft),
+        leftInset: round(table.rect.left - featured.rect.left), rightInset: round(featured.rect.right - table.rect.right),
+        cardBottom: round(featured.rect.bottom), radarBottom: round(boxes.get(document.querySelector('.radar'))?.rect.bottom ?? 0)
+      }
+    })
+  };
+}
