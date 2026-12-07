@@ -934,7 +934,7 @@ function verifySteps(html, farm, steps, prefix, exportedSteps, limit) {
     assert.equal(action, escapeHtml(step.action));
     assert.equal(amount, escapeHtml(step.amount));
     const fullTiming = `${escapeHtml(step.when)} · ${model.mins(step.min)}`;
-    assert.equal(when, limit ? `${escapeHtml(step.when)}<br>${step.min} minutes` : fullTiming);
+    assert.equal(when, limit ? `${escapeHtml(step.when)} · ${step.min} minutes` : fullTiming);
     assert.equal(fee, model.dollars(step.usd));
     const folded = limit && step.preview;
     assert.equal(condition, folded ? `<details><summary>${escapeHtml(folded)}</summary>${escapeHtml(step.condition)}</details>` : escapeHtml(step.condition));

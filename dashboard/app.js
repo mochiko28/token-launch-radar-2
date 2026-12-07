@@ -47,7 +47,7 @@ const passed = count(checks, ([ok]) => ok), checkCount = `${passed}/${checks.len
 const checkLine = populate(evidence.checkLine, { ...valueCheck, miss: fixed(valueCheck.miss, 1),
 	inside: pct(valueCheck.inside, 1), rho: fixed(valueCheck.rho) });
 const walk = valueCheck.walkForward;
-const metrics = ({ miss, inside, rho }) => `${fixed(miss)}×/${pct(inside, 1)}/${fixed(rho)}`;
+const metrics = ({ miss, inside, rho }, gap = '/') => [fixed(miss) + '×', pct(inside, 1), fixed(rho)].join(gap);
 const walkLine = populate(evidence.walkLine, { n: walk.n, model: metrics(walk),
 	flat: metrics(walk.baseline), holdout: metrics(valueCheck.baseline) });
 const { launch } = radar;
@@ -120,6 +120,7 @@ function boardView() {
 	const basket = page.farmBasket(farms, +state.budget, planFor, protocol, model);
 	const plot = plots.radar;
 	const dots = [...filtered].sort((a, b) => a.rank - b.rank).map(({ p }) => plot.dots[p.slug]);
+	const insights = populate(evidence.insightsLayout, { ...basket, chart: chart({ frame: plot.frame, dots }, radarLabels(dots)) });
 
 	const body = markup(filtered, r => {
 		const plan = planFor(r);
@@ -136,7 +137,9 @@ function boardView() {
 	const controls = keys => markup(keys, key => select(key));
 	return populate(evidence.boardLayout, {
 		worked: unfiltered ? `<p><b>${protocol(first, '#1 ' + esc(first.p.name))}</b> · ${evidence.worked}</p>` : '',
-		covered, watch, parity, checkCount, typicalFarm: small(typicalFarm), farmCount: kpiFarms.length,
+		covered, watch, parity, typicalFarm: small(typicalFarm), farmCount: kpiFarms.length,
+		holdout: metrics(valueCheck, ' / '), forward: metrics(walk, ' / '), launchLabel,
+		oddsBasis: launch.fitted ? 'fitted' : `${settings.odds === undefined ? 50 : +state.odds}% scenario`,
 		status: status(passed === checks.length), checksLink: link(checkCount + ' checks', { tab: 'model', section: 'checks' }),
 		digest, holdoutCheck: `${status(holdoutOK)} ${holdoutParity}`, parityDetail, checkLine, walkLine, launchLine, ...ledger, search: esc(q),
 		equality: mismatches.length ? '≠' : '=',
@@ -148,11 +151,10 @@ function boardView() {
 		csv: page.csvLink(data, model, planFor, filtered), open: wideBoard?.matches || highlightsOpen ? ' open' : '',
 		featured: plan ? populate(evidence.featuredLayout, {
 			name: protocol(featured), header: planHeader(plan), capital: capital(plan.stake), chain: esc(plan.chain),
-			fees: dollars(plan.cost), steps: planSteps(plan, plan.steps, 4),
+			fees: dollars(plan.cost), steps: planSteps(plan, plan.steps, 4), insights,
 			more: plan.steps.length > 4 ? protocol(featured, `+${plan.steps.length - 4} more steps`, 'steps') : ''
-		}) : '',
-		...basket,
-		chart: chart({ frame: plot.frame, dots }, radarLabels(dots)), summary, headers: boardHeaders(data.columns, sort, dir, link),
+		}) : insights,
+		summary, headers: boardHeaders(data.columns, sort, dir, link),
 		checklist: unfiltered ? '' : populate(evidence.checklistLayout, {
 			covered, watch, items: markup(checklist, ({ slug, name, rank }) => populate(evidence.checklistItem, {
 				slug: esc(slug), name: esc(name), rank: rank ? '<span>✓</span>#' + rank : '—',

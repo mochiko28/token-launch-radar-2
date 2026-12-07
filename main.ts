@@ -80,13 +80,14 @@ evidence.auditLink = `Top ${auditCount} rank audit`;
 evidence.checklistLayout = `<section class=checklist><h2>WATCHLIST CHECKLIST · {covered}/{watch} on board · TVL ↓</h2><ul>{items}</ul></section>`;
 evidence.checklistItem = `<li data-watch="{slug}" title="{verdict}"><b class=gain>{rank}</b> {name}</li>`;
 evidence.exportLink = `<a class=export download=radar.csv href="data:text/csv;charset=utf-8,{csv}">Export shown rows (CSV)</a>`;
-evidence.featuredLayout = `<section class="panel featured"><h2>Top FARM by net · {name}</h2>
-  <div class=callout><small>{capital} capital · {chain} · {fees} fees</small>{header}</div>{steps}{more}</section>`;
-evidence.assumptionsLayout = `<div class=assumptions><small><b>Assumptions</b> · Position {position} ·
-  FARM cutoff ${radar.model.target_cover}× all-in · Gas {costs} · Time \${hour}/h</small>
-  <details data-disclosure=assumptions{open}><summary>Edit</summary><div class=plan-fields>{capital}
-    <label>Time ($/hour)<input data-field=hour type=number min=0 step=any value={hour}></label></div></details>
-</div>`;
+evidence.featuredLayout = `<section class="panel featured"><div><h2>Top FARM by net · {name}</h2>
+  <small>{capital} capital · {chain} · {fees} fees</small>{header}{more}{insights}</div><div class=preview>{steps}</div></section>`;
+evidence.insightsLayout = `<details class=insights><summary>FARM basket &amp; launch radar</summary><div class=detail>
+  <div class=basket><h2>FARM basket by net</h2><p>{basket}</p>{basketTotals}<small>Excludes cautioned rows.</small></div>
+  <figure class=radar><h2>Launch radar</h2>{chart}${evidence.plots.radar.legend}</figure></div></details>`;
+evidence.assumptionsLayout = `<details data-disclosure=assumptions{open}><summary>Plan assumptions</summary>
+  <div class=plan-fields><small>Position {position} · FARM cutoff ${radar.model.target_cover}× all-in · Gas {costs} · Time \${hour}/h</small>
+    {capital}<label>Time ($/hour)<input data-field=hour type=number min=0 step=any value={hour}></label></div></details>`;
 const filterShot = { scope: 'below', verdict: 'farm', family: 'vault', sort: 'net', dir: 'desc', budget: '100000' };
 if (!radar.rows.some(({ below, v, plan }) => below && v.family === 'vault' && plan.verdict === 'farm')) {
   filterShot.verdict = 'any';
@@ -151,10 +152,10 @@ function csvColumns() {
 
 function boardColumns() {
   return [
-    ['rank', 'Board rank · central 80% of refit ranks', 7.82, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 13.05], ['tvl', 'Snapshot TVL and time tracked', 6.1, 'TVL'],
-    ['growth', 'TVL 7d change', 6.65, '7d<br>change'], ['breakEven', 'Break-even launch odds for $0 expected net', 8.05, 'Odds to<br>break even'],
-    ['value', 'Implied rank value', 11.43, 'Rank value'], ['score', 'Fitted token-record score', 4.75, 'Token<br>score'],
-    ['apr', 'Gross drop APR if rewarded', 5.05, 'Drop<br>APR'], ['net', 'Plan · expected net', 15.95, 'Plan · net']
+    ['rank', 'Board rank · central 80% of refit ranks', 6.2, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 12.85], ['tvl', 'Snapshot TVL and time tracked', 7, 'TVL'],
+    ['growth', 'TVL 7d change', 7.6, '7d<br>change'], ['breakEven', 'Break-even launch odds for $0 expected net', 8.05, 'Odds to<br>break even'],
+    ['value', 'Implied rank value', 11.28, 'Rank value'], ['score', 'Fitted token-record score', 5.2, 'Token<br>score'],
+    ['apr', 'Gross drop APR if rewarded', 5.05, 'Drop<br>APR'], ['net', 'Plan · expected net', 16.8, 'Plan · net']
   ];
 }
 
@@ -527,59 +528,31 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
     </style>`;
 }
 
-function boardLayout({ equation, accountingBar, below, report, plots }, count) {
-  return `<div class=cover><section>
-      <h1>${count} without token records, by implied value</h1><small class=formula>${equation}</small>{worked}
-    </section><section class=kpis>
-      <div>Watchlist on board<strong>{covered}/{watch}</strong><small>{outside} outside watchlist<br>${below} with TVL below ${model.usd(snapshot.floor_usd)}</small></div>
-      <div title="All ranked rows on the selected chain, or all ranked rows without a chain filter.">FARM verdicts<strong>{farmCount} FARM</strong>{typicalFarm}</div>
-      <div>Rebuilt rows match<strong>{parity}</strong><small>{checkCount} checks passed</small></div>
-    </section></div>
-    <div class=proof style="margin-block:8px 6px;padding-block:4px">{status} · rebuilt rows {equality} embedded board.json rows · {parity} rows matched · {checksLink}
-      <span class=wide> · digest <code>{digest}</code> <span style="display:inline-block">{holdoutCheck}</span></span>{parityDetail}
-      <small id=coverage-ledger><b>COVERAGE LEDGER</b> · {total} protocols = {ranked} ranked ({watchRanked} watchlist + {outside} others)
-      + {tokens} token records + {products} product screens <span style="display:inline-block">(CEX\u00a0{cex} · bridge\u00a0{bridge} · staked/wrapped\u00a0{wrapped} · Restaked\u00a0BTC\u00a0{restaked} · exchange\u00a0product\u00a0{exchange})</span>{noTvl}</small>{checkLine}{walkLine}{launchLine}</div>
-    <div class=fields style="margin-top:6px"><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}</div>
-    {assumptions}
-    <div class=board-links>{shown} <details class=context><summary>Coverage &amp; audits</summary>
-      ${accountingBar}<div class=audits>{auditLinks}</div>
-    </details>
-    {csv}<details><summary>Model &amp; sensitivity</summary><p>${svgText(report.boardAssumptions)}</details></div>
-    <div class=board-grid><details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>
-      {featured}<div class=basket style="padding:16px"><h2>FARM basket by net</h2>
-        <p>{basket}</p>{basketTotals}<small>Excludes cautioned rows.</small></div>
-      <figure class="panel radar" style="max-width:560px"><h2>Launch radar</h2>{chart}${plots.radar.legend}</figure>
-    </details>
-    <div class=scroll>{summary}{checklist}<table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div></div>
-    <style>
-      .board .tvl,.board .value small,.board td:nth-child(8),
-      .board td:last-child small:first-of-type,.steps td:last-child{font-size:13px}
-      .board tr>:is(:nth-child(4),:nth-child(8),:nth-child(9)){padding-inline:1px}
-      .board tr>:first-child{padding-inline:1px 11px}
-      .board th:nth-child(6){padding-inline:0}
-      .board td:nth-child(5){padding-inline:0;white-space:nowrap;font-family:FreeSans,Arial,sans-serif;letter-spacing:-.3px}
-      .board td:last-child{padding-right:0}
-      .board .value small .unit{min-width:max-content}
-      .board td:first-child,.board th:nth-child(6) a{white-space:nowrap}
-      .board .name{padding-inline:1px}
-      .board .value{padding-inline:2px}
-      .board td:nth-child(3){padding-inline:1px;text-wrap:balance}
-      .featured .callout small{text-wrap:balance}
-      .board .name .badge{padding-inline:2px}
-      .featured .steps tr>*{padding-inline:6px}
-      .featured .steps td:last-child{font-size:14px;text-wrap:balance}
-      @media (min-width:1360px){
-        .shell{padding-inline:16px}
-        .cover{grid-template-columns:3fr 2.1fr}
-        .kpis{grid-template-columns:1.35fr 1.35fr 1.08fr;column-gap:8px}
-        .board-grid{display:grid;grid-template-columns:minmax(0,1fr) 446px;gap:12px;align-items:start}
-        .featured{padding-inline:5px}
-        .featured .steps tr>:first-child{padding-left:4px}
-        .featured .steps tr>:last-child{padding-right:4px}
-        .radar svg g[transform]{translate:1px}
-        .featured .steps tr>:is(:first-child,:last-child){white-space:normal}
-      }
-    </style>`;
+function boardLayout({ equation, accountingBar, below, report }, count) {
+  return `<header class=cover>
+    <h1>${count} without token records, by implied value</h1><small class=formula>${equation}</small>{worked}
+    <div class=board-proof>
+      <span>Watchlist <b>{covered}/{watch}</b></span><span>Board parity <b>{parity}</b></span>
+      <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b> · Walk-forward <b>{forward}</b></span>
+      <span title="{launchLabel}">${radar.model.farm_days}-day launch odds · <b>{oddsBasis}</b></span>
+    </div>
+    </header>
+    <div class="toolbar fields"><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}{assumptions}
+      <details class=context><summary>Coverage &amp; audits</summary><section class=plan-fields>
+        <p>{status} · rebuilt rows {equality} embedded board.json rows · {parity} rows matched · {checksLink} · digest <code>{digest}</code></p>
+        {parityDetail}<p>{holdoutCheck}</p>
+        <small id=coverage-ledger><b>COVERAGE LEDGER</b> · {total} protocols = {ranked} ranked ({watchRanked} watchlist + {outside} others)
+        + {tokens} token records + {products} product screens (CEX {cex} · bridge {bridge} · staked/wrapped {wrapped} · Restaked BTC {restaked} · exchange product {exchange}){noTvl}</small>
+        {checkLine}{walkLine}{launchLine}${accountingBar}
+        <p>{shown} · {outside} outside watchlist · ${below} with TVL below ${model.usd(snapshot.floor_usd)}</p>
+        <p><strong>{farmCount} FARM</strong>{typicalFarm}</p><div class=audits>{auditLinks}</div>
+        <details><summary>Model &amp; sensitivity</summary><p>${svgText(report.boardAssumptions)}</p></details>
+      </section></details>{csv}
+    </div>
+    <div class=board-grid>
+      <details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>{featured}</details>
+      {summary}{checklist}<div class=scroll><table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div>
+    </div>`;
 }
 
 function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plots, equation }, { families, fit, priced, model: config }) {
