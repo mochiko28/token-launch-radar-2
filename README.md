@@ -13,7 +13,7 @@ MAKEFUN_OUTPUT_DIR=./out node main.ts --input /input/snapshot.json
 
 Open `./out/dashboard/index.html` directly from disk. The page loads the generated `../data.js` as a classic script. Keeping this payload beside the dashboard directory leaves the dossier's source budget for the page and model. The URL hash stores the selected view, protocol, comparison, filters and sort.
 
-Use **Export CSV** beside the filters to download the rows in the current table order, with farm values recalculated for the selected deposit, chain and hour value. The download is generated in the browser and works offline.
+Use **Export shown rows (CSV)** beside the filters to download the rows in table order, with plan values calculated for the selected capital, chain and hourly time cost. The CSV includes each plan's chain, hourly time cost and net if rewarded to the cent. The download works offline.
 
 The token-record score comes from cross-sectional snapshot labels. The drop estimate and net APR are conditional on a launch and depositor eligibility. The rank range comes from seeded refits.
 

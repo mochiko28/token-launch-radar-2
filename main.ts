@@ -57,8 +57,9 @@ try {
   const boardJson = JSON.stringify({ rows });
   writeFileSync(join(stage, 'board.json'), boardJson + '\n');
   // Classic script data works when index.html is opened directly from disk.
-  const data = { snapshot, tables, evidence, filters: boardFilters(), csvHeader: csvColumns(), digest: model.digest(rows),
-    columns: boardColumns(), farmColumns: ['verdict', 'stake', 'net', 'net_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip'],
+  const defaults = { tab: 'board', scope: 'all', verdict: 'any', deposit: '0', budget: '50000', sort: 'rank', dir: 'asc' };
+  const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), csvHeader: csvColumns(), digest: model.digest(rows),
+    columns: boardColumns(), farmColumns: ['verdict', 'stake', 'net', 'net_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour'],
     version: radar.model.version };
   writeFileSync(join(stage, 'data.js'), 'globalThis.radarData = ' + JSON.stringify(data) + ';\n' +
     'globalThis.radarData.board = ' + boardJson + ';\n');
@@ -79,28 +80,25 @@ function csvColumns() {
     'rank', 'rank_band_low', 'rank_band_high', 'protocol', 'slug', 'on_watchlist', 'category', 'chains', 'family',
     'tvl_usd', 'tvl_change_7d_pct', 'tracked_days', 'implied_value_usd', 'value_band_low_usd', 'value_band_high_usd',
     'token_record_score', 'drop_apr_fraction', 'verdict', 'capital_usd', 'net_if_rewarded_usd', 'net_apr_fraction',
-    'drop_if_launched_usd', 'all_in_cost_usd', 'mechanism', 'risk', 'round_trip_usd'
+    'drop_if_launched_usd', 'all_in_cost_usd', 'mechanism', 'risk', 'round_trip_usd', 'plan_chain', 'hour_value_usd_per_hour'
   ].join(',');
 }
 
-function csvCells(values) {
-  return values.map(value => typeof value !== 'string' ? value ?? '' :
-    '"' + (/^[\s]*[=+@-]|^[\t\r\n]/.test(value) ? "'" : '') + value.replaceAll('"', '""') + '"').join(',');
-}
-
 function boardColumns() {
-  return [['rank', 'Rank'], ['name', 'Protocol'], ['family', 'Family'], ['tvl', 'TVL'], ['growth', 'TVL 7d'],
-    ['age', 'Tracked'], ['value', 'Implied value'], ['score', 'Token score'], ['apr', 'Drop APR'], ['net', 'Plan · net if rewarded']];
+  return [['rank', 'Rank'], ['name', 'Protocol'], ['family', 'Family'], ['tvl', 'TVL'], ['growth', 'TVL 7d change'],
+    ['age', 'Time tracked'], ['value', 'Implied value'], ['score', 'Token score'], ['apr', 'Launch drop APR'], ['net', 'Plan · net if rewarded']];
 }
 
-function boardFilters() {
+function boardFilters(rows) {
+  const chains = [...new Set(rows.flatMap(r => r.p.chains))].sort().map(chain => [chain, chain]);
   return {
-    scope: [['all', 'All'], ['watch', 'Watchlist'], ['outside', 'Outside watchlist'],
-      ['below', `Below ${model.usd(snapshot.floor_usd).replace('.0M', 'M')}`], ['top', 'Top 20']],
-    verdict: [['any', 'Any'], ['farm', 'Farm'], ['marginal', 'Marginal'], ['skip', 'Skip'],
-      ['profitable', 'Farm + net > 0']],
-    deposit: [['0', 'Auto · target cover'], ['1000', '$1K'], ['10000', '$10K'],
+    scope: [['all', 'All ranked'], ['watch', 'Watchlist'], ['outside', 'Outside watchlist'],
+      ['below', `TVL below $${snapshot.floor_usd.toLocaleString('en-US')}`], ['top', 'Ranks 1–20']],
+    verdict: [['any', 'Any verdict'], ['farm', 'Farm'], ['marginal', 'Marginal'], ['skip', 'Skip'],
+      ['profitable', 'Farm + net if rewarded > $0']],
+    deposit: [['0', `Auto · ${radar.model.target_cover}× cover or $25K`], ['1000', '$1K'], ['10000', '$10K'],
       ['25000', '$25K'], ['100000', '$100K']],
+    chain: [['', 'Any · auto plan chain'], ...chains],
     budget: [['10000', '$10K'], ['25000', '$25K'], ['50000', '$50K'], ['100000', '$100K']]
   };
 }
@@ -153,7 +151,9 @@ function chartEvidence({ rows, live, families }, capTicks) {
     radar: { frame: frame(radar.axes), dots: Object.fromEntries(rows.map(({ p, v }) => {
       const dot = radar.dot(p.name, v.age_used || 1, v.apr, 2 + 6 * Math.sqrt(v.implied / rows[0].v.implied),
         colors[v.family], v.age == null ? ' (imputed)' : '');
-      return [p.slug, { ...dot, labels: labelOptions(dot) }];
+      const { cx, cy, r, mark } = dot;
+      const box = { x: cx - r - 2, y: cy - r - 2, w: 2 * r + 4, h: 2 * r + 4 };
+      return [p.slug, { mark, box, labels: labelOptions(dot) }];
     })) },
     calibration: { frame: frame(calibration.axes, true), dots: live.map(t => calibration.dot(t.p.name, t.actual, t.loo, 3)) }
   };
@@ -175,8 +175,8 @@ function boardEvidence(radar) {
       .map(([label, n]) => `${label} ${n > 0 ? '+' : ''}${n.toFixed(3)}`);
     const peers = [...live].sort((a, b) => (a.family !== v.family) - (b.family !== v.family) ||
       Math.abs(Math.log(a.tvl / p.tvl_usd)) - Math.abs(Math.log(b.tvl / p.tvl_usd))).slice(0, 4);
-    csv[p.slug] = csvCells([rank, rlo, rhi, p.name, p.slug, watch, p.category, p.chains.join(', '), labels[v.family],
-      p.tvl_usd, p.change_7d, v.age, v.implied, v.low, v.high, v.time_factor, v.apr]);
+    csv[p.slug] = [rank, rlo, rhi, p.name, p.slug, watch, p.category, p.chains.join(', '), labels[v.family],
+      p.tvl_usd, p.change_7d, v.age, v.implied, v.low, v.high, v.time_factor, v.apr];
     const search = [p.name, p.slug, p.category, labels[v.family], ...p.chains].join(' ').toLowerCase();
     return [p.slug, { search, drivers, peerCaps: peers.map(t => t.actual), peerRows: peers.map(t =>
       [t.p.name, model.usd(t.tvl), model.usd(t.actual), '×' + (t.actual / t.tvl).toPrecision(2)]) }];
@@ -213,19 +213,12 @@ function boardEvidence(radar) {
   const equation = [`Implied $ = max(1, round(C × ${peerFactor} × (C / ${ref})`,
     fit.slope.toFixed(3), ` × score × haircut)) · C = TVL × 7d drift`];
   const below = rows.filter(r => r.below).length;
-  const chains = [...new Set(rows.flatMap(r => r.p.chains))].sort().map(c => [c, c]);
-  const choices = {
-    chain: [['', 'All chains'], ...chains],
-    compare: [['', 'Choose protocol'], ...rows.map(({ rank, p }) => [p.slug, `#${rank} ${p.name}`])]
-  };
+  const compare = [['', 'Choose protocol'], ...rows.map(({ rank, p }) => [p.slug, `#${rank} ${p.name}`])];
   const farmMedian = farms.length ? `Default · medians ${model.usd(median('stake'))} / ${(median('minutes') / 60).toFixed(1)} h` : 'Default settings';
-  const { base, changes } = model.farmFlips(rows);
-  const pays = farms.filter(({ plan }) => plan.drop >= 2 * plan.all_in).length;
-  const stress = `Default stress: at 2× costs ${pays} of ${base} FARM still pay; at half depositor share ${pays} still pay.`;
-  const retained = [base + changes.costs[2], base + changes.share[0]];
-  const stillFarm = retained[0] === retained[1] ? `${retained[0]} in either case` : retained.join(' and ');
-  const stressNote = `Both shocks halve cost coverage, leaving ${stillFarm} at the ${config.target_cover}× FARM target.`;
-  return { below, farmCount: farms.length, farmMedian, stress, stressNote, scoreInputs, details, auditLine, tables, equation, csv, choices };
+  const coverCosts = farms.filter(({ plan }) => plan.drop >= 2 * plan.all_in).length;
+  const atTarget = farms.filter(({ plan }) => plan.shocks.costs[2] === 'farm').length;
+  const stress = `Stress test for default plans. With costs doubled, ${coverCosts} of ${farms.length} FARM plans still cover costs. With half the depositor share, ${coverCosts} still do. ${atTarget || 'None'} meet${atTarget === 1 ? 's' : ''} the ${config.target_cover}× FARM target in either case.`;
+  return { below, farmCount: farms.length, farmMedian, stress, scoreInputs, details, auditLine, tables, equation, csv, compare };
 }
 
 function modelReport({ ablation, bands, pooling, scoreInputs }, { families, fit, model: config }) {
@@ -264,7 +257,8 @@ function modelReport({ ablation, bands, pooling, scoreInputs }, { families, fit,
       [labels[f.family], f.n, signed(f.adjustment), verdict(pooling)])],
     weights: ['Input|Weight', fit.odds.w.map((weight, i) => [scoreInputs[i], weight.toFixed(4)])],
     oddsNote: `Ridge ${config.odds_ridge} · ${fit.odds.with_token}/${fit.odds.n} record a token. A record means any token ID, symbol or market cap is present. The omitted family is ${families.at(-1)[1]}.`,
-    farmNote: `Auto tests total capital from $500 to $25K in $500 increments for ${config.target_cover}× cover and falls back to $25K. All-in cost includes gas, fees and time. FARM also requires no caution flag. MARGINAL covers all-in cost but falls short of FARM. SKIP falls below cost.`,
+    farmNote: `Auto picks the smallest total capital that covers costs ${config.target_cover}×, checking amounts from $500 to $25K in $500 steps. It uses $25K if no amount reaches the target. All-in cost includes gas, fees and time. FARM also requires no caution flag. MARGINAL covers all-in cost but falls short of FARM. SKIP falls below cost.`,
+    controlsNote: 'Search matches name, slug, category, family and chains. Picking a chain shows protocols on that chain and uses it for plan costs. Automatic chain selection uses the cheapest gas among the first three listed chains. The basket takes shown FARM plans with positive net, highest net first, and skips any that exceed the remaining capital budget. Sort uses underlying values, puts missing values last and breaks ties by rank. Plan net is rounded to cents.',
     farmDecision: {
       caution: 'Verify depositor eligibility before committing.',
       farm: 'Proceed if eligible. Reassess if depositor share falls.',
