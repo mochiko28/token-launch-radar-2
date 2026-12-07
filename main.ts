@@ -49,8 +49,8 @@ evidence.report = modelReport(evidence, radar);
 evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model, evidence.report.whatIf);
 evidence.boardLayout = boardLayout(evidence, rows.length);
 evidence.checkLine = `<small title="Ticker groups. Median-centered bands use inner holdouts. Miss = median of max(implied/cap, cap/implied)."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho} · ${calibrationLabel}</small>`;
-evidence.walkLine = `<small class=walk-check style="font-size:13px" tabindex=0 title="{n} priced records ordered by DefiLlama first-tracked date"><b>WALK-FORWARD</b> ({n}) · Median miss / ${100 * radar.model.value_coverage}% hit / Spearman · Model {model} · 0.25× TVL {flat} · Holdout TVL {holdout}</small>`;
-evidence.launchLine = `<small class=walk-check style="font-size:13px" tabindex=0 title="Fifths in order (predicted/observed, count), grouped holdout then walk-forward · {title}"><b>${radar.model.farm_days}D LAUNCH ODDS</b> · Grouped {results}</small>`;
+evidence.walkLine = `<small class=walk-check tabindex=0 title="{n} priced records ordered by DefiLlama first-tracked date"><b>WALK-FORWARD</b> ({n}) · Median miss / ${100 * radar.model.value_coverage}% hit / Spearman · Model {model} · 0.25× TVL {flat} · Holdout TVL {holdout}</small>`;
+evidence.launchLine = `<small class=walk-check tabindex=0 title="Fifths in order (predicted/observed, count), grouped holdout then walk-forward · {title}"><b>${radar.model.farm_days}D LAUNCH ODDS</b> · Grouped {results}</small>`;
 evidence.launchUnavailable = `<small class=walk-check><b>${radar.model.farm_days}D LAUNCH ODDS CHECK</b> · unavailable: 0 dated observations</small>`;
 evidence.oddsInput = '<label>Launch odds scenario (%)<input data-field=odds type=number min=0 max=100 step=any value={value}></label>';
 evidence.mismatchLayout = '<details><summary>{count} mismatched rows</summary><ul>{items}</ul></details>';
@@ -94,7 +94,7 @@ evidence.insightsLayout = `<details class=insights><summary>FARM basket &amp; la
   <div class="basket panel wash"><h2>FARM basket by net</h2><p>{basket}</p>{basketTotals}<small>Excludes cautioned rows.</small></div>
   <figure class=radar><h2>Launch radar</h2>{chart}${evidence.plots.radar.legend}</figure></div></details>
   <style>
-    .insights{margin-top:8px;font-size:13px}
+    .insights{margin-top:8px}
     .insights summary{color:var(--green)}
     .insights .detail{position:absolute;inset:100% 16px auto;z-index:1;padding:16px;background:var(--card);border:1px solid var(--line)}
     .radar{overflow-x:auto}
@@ -541,11 +541,15 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
     </div>
     <style>
       #detail-alerts{margin-right:auto}
+      .toolbar label{display:flex;align-items:center;gap:8px;white-space:nowrap}
+      .toolbar select{margin:0}
+      @media (max-width:640px){.toolbar{flex-wrap:wrap}.toolbar label{width:100%}}
       .intro,.eq{display:flex;align-items:center;gap:8px}
       .intro{justify-content:space-between}
       .intro>:nth-child(2){flex:1}
       .intro strong{display:block;font-size:32px;line-height:1.15}
       .quote{text-align:right}
+      #view>.quote{text-align:left;line-height:16px;text-wrap:balance}
       .quote strong{color:var(--green)}
       .quote small>b,.closest>small>b{color:var(--ink)}
       .eq{flex-wrap:wrap}
@@ -562,7 +566,8 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .what-if output{display:block}
       .stress tr>*{text-align:right}
       .waterfall tr:last-child,.net-waterfall tr:nth-child(8){background:var(--gain);font-weight:700}
-      #steps{margin:8px 0 4px;padding:8px 16px}
+      #steps{margin-top:8px;padding:8px 16px}
+      #steps .steps{line-height:16px}
       #steps :is(th,td){padding:3px 4px}
       #steps tr>:nth-child(-n+4){width:1%}
       @media (max-width:800px){
@@ -578,9 +583,11 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .detail.plan>section{padding-block:8px}
       .net-waterfall th{background:none;text-wrap:balance}
       #steps tbody tr:nth-child(2) td:last-child{text-wrap:balance}
-      #steps tbody tr:is(:nth-child(-n+2),:nth-child(4)) td:last-child{font-size:13px}
-      #sensitivity{margin-top:4px;padding-block:2px}
-      .sensitivity tr>:not(:first-child){text-align:right}
+      @media (max-width:1000px){#steps tbody tr:is(:nth-child(2),:nth-child(4)) td:last-child{font-size:13px}}
+      #sensitivity{margin-top:16px;padding-block:4px}
+      .sensitivity tr>*{text-align:right}
+      .sensitivity td:not(:first-child) span{position:relative;display:inline-block;padding-right:1.25em}
+      .sensitivity span i{position:absolute;right:0;font-style:normal}
       .detail .band>em[style="left:100%"]{margin-left:-2px}
       .detail svg g[transform]{translate:1px}
     </style>`;
@@ -591,8 +598,9 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
     <h1>${count} without token records, by implied value</h1><small class=formula>${equation}</small>{worked}
     <div class="board-proof caption">
       <span>Watchlist <b>{covered}/{watch}</b></span><span>Board parity <b>{parity}</b></span>
-      <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b> · Walk-forward <b>{forward}</b></span>
-      <span title="{launchLabel}">${radar.model.farm_days}-day launch odds · <b>{oddsBasis}</b></span>
+      <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b></span>
+      <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Walk-forward <b>{forward}</b></span>
+      <span title="{launchLabel}">${radar.model.farm_days}-day launch odds <b>{oddsBasis}</b></span>
     </div>{alertStrip}
     </header>
     <div class="toolbar fields"><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}{assumptions}
@@ -612,22 +620,43 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       {summary}{checklist}{alerts}<div class=scroll style="border-radius:8px"><table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div>
     </div>
     <style>
-      #alert-strip,.board-proof{display:flex;flex-wrap:wrap}
-      #alert-strip{gap:0 12px;overflow-wrap:anywhere;font-size:13px}
+      #alert-strip,.board-proof,.scope-summary{display:flex;flex-wrap:wrap;gap:0 16px}
+      #alert-strip{overflow-wrap:anywhere;color:var(--muted);line-height:16px}
       #alert-strip a,.alerts a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
-      .board-proof{gap:8px 24px;margin-top:16px}
-      .cover:has(#alert-strip) .board-proof{margin-top:8px}
-      .cover:has(#alert-strip)+.fields{margin-top:6px}
-      .radar-fields,.radar-fields label{display:flex;align-items:center;gap:6px}
-      .radar-fields{flex-wrap:wrap;gap:6px 16px;margin-block:6px}
-      .radar-fields input{width:64px;height:26px;margin:0}
+      .board-proof{line-height:16px;margin-block:8px}
+      .board-proof b,.scope-summary b,#act-now b{color:var(--ink);font-weight:650}
+      .scope-summary{color:var(--muted);line-height:24px;column-gap:24px}
+      .scope-summary b,#act-now b:last-child{font-size:16px}
+      main:has(.cover){padding-top:16px}
+      .fields{display:grid;align-items:end;position:relative;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:8px}
+      .fields>details>summary,.export{line-height:30px;padding-inline:8px;border:1px solid var(--line);border-radius:4px;white-space:nowrap}
+      .fields>.export{text-align:center}
+      @media (min-width:1400px){
+        .fields{grid-template-columns:minmax(135px,1fr) minmax(190px,1.25fr) minmax(152px,1fr) minmax(190px,1.3fr) repeat(4,auto)}
+        .fields>label{display:flex;align-items:center;gap:8px}
+        .fields>label>*{margin:0}
+        .fields>details:first-of-type{margin-left:8px}
+      }
+      @media (max-width:1100px){
+        .board td:first-child small,[data-rule=watch]>.next-action{font-size:13px}
+      }
+      @media (max-width:640px){
+        .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+        .fields>details>summary,.export{line-height:18px;padding-block:6px;white-space:normal}
+      }
+      .radar-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,174px),1fr));gap:8px 16px;margin-block:8px}
+      .radar-fields input{margin-top:4px}
+      #act-now{margin-top:4px;line-height:24px}
       .alerts ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:4px 16px;padding:8px 0 0;list-style:none}
-      .alerts li{border-top:1px solid var(--line);padding-top:4px;overflow-wrap:anywhere}
+      .alerts li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:0 8px;border-top:1px solid var(--line);padding-top:4px;overflow-wrap:anywhere}
       .alerts a{font-weight:700}
-      #act-now,.next-action{color:var(--ink)}
+      .alert-trigger{display:flex;flex-direction:row-reverse;gap:8px;text-align:right}
+      .alert-trigger b{min-width:7ch;color:var(--ink);white-space:nowrap}
+      .next-action{grid-column:1/-1;color:var(--ink)}
       @media (min-width:980px){.alerts ol{grid-template-columns:1.18fr 1fr}}
       .featured{
-        display:grid;grid-template-columns:minmax(0,3fr) minmax(0,7fr);gap:24px;align-items:start;
+        display:grid;grid-template-columns:minmax(0,32fr) minmax(0,68fr);gap:24px;align-items:start;
+        small{line-height:16px}
         a[href*="section"]{display:inline-block;margin-top:8px}
       }
       .preview .steps{

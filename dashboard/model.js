@@ -335,7 +335,9 @@ function filterSummary(rows, planFor) {
   expected += plan.net;
  }
  const value = rows.length ? usd(median(rows.map(r => r.v.implied))) : '—';
- return `${rows.length} matched · Median rank value ${value} · ${farms} FARM<br>${dollars(cost)} all-in cost · ${dollars(expected)} expected net`;
+ return [[rows.length, 'matched'], [value, 'median rank value'], [farms, 'FARM'],
+  [dollars(cost), 'all-in cost'], [dollars(expected), 'expected net']]
+  .map(([n, label]) => `<span><b>${n}</b> ${label}</span>`).join(' ');
 }
 
 function closestPeers(priced, { p, v }) {

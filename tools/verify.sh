@@ -1084,7 +1084,7 @@ function checkSensitivity({ p, v }, { odds = v.launch_odds, hour = config.hour_u
   assert(panel.includes(basis + (capital[2] > cap ? ' † Above Auto cap.' : '') + '</small>'), p.slug + ': Auto objective and cap note');
   const lines = [...panel.matchAll(/<tr><td>(\d+)%((?:<td>[^]*?<\/span>){3})/g)];
   assert.deepEqual(lines.map(([, percent]) => +percent / 100), rates, p.slug + ': launch odds scenarios');
-  assert.deepEqual(lines.map(([, , cells]) => [...cells.matchAll(/<span title="(\w+)"><b class="[^"]*">([^<]+)<\/b>( ✓)?<\/span>/g)]
+  assert.deepEqual(lines.map(([, , cells]) => [...cells.matchAll(/<span title="(\w+)"><b class="[^"]*">([^<]+)<\/b>( <i>✓<\/i>)?<\/span>/g)]
     .map(([, verdict, money, mark]) => [verdict, money, !!mark])),
   grid.map(line => line.map(({ net, verdict }) => [verdict, usdExact(net), net >= 0])),
   p.slug + ': independently recomputed net, verdict and break-even marker');
@@ -1162,17 +1162,26 @@ const editedPlans = radar.rows.filter(({ p }) => p.chains.includes(chain))
   .sort((a, b) => exact(b[1].net) - exact(a[1].net) || modelRows.get(a[0]).rank - modelRows.get(b[0]).rank);
 verifyCSV(edited.innerHTML, editedPlans);
 console.log(`Coverage wording verified across dashboard views, tooltips, farm steps and documentation (${valuePercent}% value range).`);
-const captureSummary = filteredCapture.innerHTML.match(/<div class="[^"]*\bscope-summary\b[^"]*"[^>]*>(.*?)<\/div>/s)?.[1];
+function scopeSummary(html) {
+  const content = html.match(/<div class="[^"]*\bscope-summary\b[^"]*"[^>]*>(.*?)<\/div>/s)?.[1];
+  assert(content, 'Filtered scope summary');
+  return Object.fromEntries([...content.matchAll(/<span><b>([^<]+)<\/b> ([^<]+)<\/span>/g)]
+    .map(([, value, label]) => [label, value]));
+}
 const expected = runInContext(`rows.filter(row => row.below && row.v.family === state.family && (state.verdict === 'any' || planFor(row).verdict === state.verdict))
   .reduce((sum, row) => {
     return sum + planFor(row).net;
   }, 0)`, filteredContext);
 const filteredCost = filteredRows.reduce((sum, { plan }) => sum + plan.all_in, 0);
-assert(captureSummary?.endsWith(`<br>${model.dollars(filteredCost)} all-in cost · ${model.dollars(expected)} expected net`),
-  'Filtered all-in cost and expected net');
 const shown = (filteredCapture.innerHTML.match(/<tr data-row>/g) || []).length;
 assert.equal(shown, filteredRows.length);
-assert(captureSummary.startsWith(`${shown} matched`) && captureSummary.includes(` · ${filteredRows.filter(row => row.plan.verdict === 'farm').length} FARM<br>`), 'Capture counts match table');
+const summaryByLabel = scopeSummary(filteredCapture.innerHTML);
+assert.equal(summaryByLabel['all-in cost'], model.dollars(filteredCost), 'Filtered all-in cost');
+assert.equal(summaryByLabel['expected net'], model.dollars(expected), 'Filtered expected net');
+assert.equal(+summaryByLabel.matched, shown, 'Capture count matches table');
+assert.equal(+summaryByLabel.FARM, filteredRows.filter(row => row.plan.verdict === 'farm').length, 'FARM count matches table');
+assert.equal(summaryByLabel['median rank value'], filteredRows.length
+  ? model.usd(model.median(filteredRows.map(({ v }) => v.implied))) : '—', 'Filtered median rank value');
 const checklist = filteredCapture.innerHTML.match(/<section class=checklist>(.*?)<\/section>/s)?.[1];
 assert(checklist?.includes(`${watch}/${watch} on board`), 'Watchlist checklist heading');
 const entries = [...checklist.matchAll(/<li data-watch="([^"]+)" title="([^"]+)"><b class=gain><span>✓<\/span>#(\d+)<\/b> ([^<]+)<\/li>/g)];
@@ -1274,15 +1283,18 @@ function checkRadarAlerts(html, plans, watchSlugs, expectedInputs, parameters = 
   assert.deepEqual(fields, Object.entries(parameters).map(([key, val]) => [key, String(val ?? '')]), 'Radar control values');
   const note = `FARM ≤${farmWindow} pp · |7d TVL| ≥${tvlMove}% · Watch ${watchOdds == null ? 'plan odds' : watchOdds + '% launch odds'} / ${watchShare}% depositor share`;
   assert(panel.includes(`<small id=radar-parameters>${note}</small>`), 'Active radar parameters beside the alerts');
-  const matches = [...panel.matchAll(/<li data-rule=(\w+)><a href="(#[^"]+)">([^<]+)<\/a><small>([^<]+)<\/small><small class=next-action>([^<]+)<\/small><\/li>/g)];
-  const alerts = matches.map(([, rule, href, name, text, action]) => ({ slug: alertSlug(href, expectedInputs), name, rule, text, action }));
+  const matches = [...panel.matchAll(/<li data-rule=(\w+)><a href="(#[^"]+)">([^<]+)<\/a><small class=alert-trigger><b>([^<]+)<\/b> <span>([^<]+)<\/span><\/small><small class=next-action>([^<]+)<\/small><\/li>/g)];
+  const alerts = matches.map(([, rule, href, name, metric, reason, action]) => ({
+    slug: alertSlug(href, expectedInputs), name, rule, text: [metric, reason].join(rule === 'age' ? ' · ' : ' '), action
+  }));
   assert.equal((panel.match(/<li\b/g) || []).length, alerts.length, 'All alerts have detail links, triggers and actions');
   assert.deepEqual(alerts, expected.map(({ rule, slug, name, text, action }) => ({ rule, slug, name: escapeHtml(name), text, action })),
     'Alert rules, order, links and actions agree with independent snapshot and plan calculations');
   const counts = ['farm', 'watch', 're-check'].map(kind => `${expected.filter(a => a.kind === kind).length} ${kind}`);
   const farmCents = expected.reduce((sum, a) => sum + Math.round(a.capital * 100), 0);
   const summary = `${counts.join(' / ')} alerts · ${money.format(farmCents / 100)} total farm capital`;
-  assert(panel.includes(`<small id=act-now><b>Act now</b> · ${summary}</small>`), 'Act now counts and funding agree with independent plans');
+  const actNow = panel.match(/<small id=act-now>(.*?)<\/small>/s)?.[1];
+  assert.equal(plain(actNow), `Act now · ${summary}`, 'Act now counts and funding agree with independent plans');
   const farmRows = alerts.filter(({ action }) => action.startsWith('Farm · '));
   assert.equal(farmRows.length, expected.filter(a => a.kind === 'farm').length, 'Act now farm count matches rendered rows');
   assert.equal(farmRows.reduce((sum, { action }) => {
@@ -1418,7 +1430,9 @@ for (const { name, text, action } of shownAlerts.alerts) console.log(`${name} ·
 console.log('Default board alert titles:');
 for (const { name, text, action } of defaultAlerts.alerts) console.log(`${name} · ${text} · ${action}`);
 const [empty] = openPage(page, '#q=___no_matching_protocol___');
-assert.match(empty.innerHTML, /0 matched · Median rank value — · 0 FARM<br>\$0\.00 all-in cost · \$0\.00 expected net/);
+assert.deepEqual(scopeSummary(empty.innerHTML), {
+  matched: '0', 'median rank value': '—', FARM: '0', 'all-in cost': '$0.00', 'expected net': '$0.00'
+});
 console.log('Snapshot detail peers, token-record score, filtered CSV and expected net verified.');
 
 const assets = [];
