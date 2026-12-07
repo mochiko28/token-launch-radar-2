@@ -1,7 +1,7 @@
 (function (root) {
 	'use strict';
 
-	const { hasToken, tokenKey, productOf, tradedOrToCome } = root.RadarValue || require('./1-value.js');
+	const { hasToken, tokenKey, productOf, tradedOrToCome } = root.RadarValue || require('./algorithms/1-value.js');
 
 	const exclusion = (p, recorded) => productOf(p, !recorded);
 

@@ -24,6 +24,11 @@ nav [aria-current],button[aria-pressed=true]{background:#31485f;color:white}
 .farms a,.panel,.filters{background:var(--card);border-radius:8px;padding:12px}
 .panel,.filters,.farms a,button,input,select,.chips a,.badge{border:1px solid var(--line)}
 .kpis>div,.farms a{padding:4px 8px}
+.case-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+.case-cards article{padding:8px 12px;background:#e8efe7;border-left:3px solid var(--green);border-radius:4px}
+.case-cards article+article{background:#f2e7dd;border-color:#96352f}
+.case-cards b{display:block;font: bold 20px Georgia,serif}
+.case-cards div{font-size:14px}
 .cover{grid-template-columns:minmax(0,63fr) minmax(0,37fr);align-items:start}
 .tools{display:grid;grid-template-columns:minmax(0,60fr) minmax(0,40fr);gap:8px;margin-top:8px}
 .tools .filters{margin:0}

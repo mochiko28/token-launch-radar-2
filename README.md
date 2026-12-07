@@ -19,6 +19,8 @@ The token-record score comes from cross-sectional snapshot labels. The drop esti
 
 The build evaluates miss factors against a flat median cap/TVL baseline with leave-one-out, expanding listing-date and whole-family folds. The listing-date test compares cohorts within one snapshot. Inner training-fold residuals set both the 50% and 80% intervals used in the coverage audit. A nested leave-one-out search tunes the family intercepts. A held-out family receives zero adjustment.
 
+The case studies are generated from the same records for the page and dossier. The prior-week replay selects the highest observed market cap among TVL gainers in the first-year tracking cohort, then tests where its reconstructed score ranked. It infers earlier TVL from the reported weekly change, zeros momentum and trains on older protocols’ snapshot labels. The snapshot does not give historical scores or launch dates. The farm case uses the default costed plan for the largest rejected protocol by TVL. The snapshot does not report trading volume.
+
 ## Capture and verify
 
 ```sh

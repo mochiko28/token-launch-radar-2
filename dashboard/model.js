@@ -3,9 +3,9 @@
 
 var { launchOdds, solve, dot, M, useFamilies, family, clamp, sevenDayGrowth, timeWithoutToken, impliedValue,
  hasToken, tradedOrToCome, tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID } =
- typeof module === 'object' ? require('./1-value.js') : root.RadarValue;
+ typeof module === 'object' ? require('./algorithms/1-value.js') : root.RadarValue;
 var { useFarm, farmPlan, stressRate, stepText, usd, mins } =
- typeof module === 'object' ? require('./2-farm.js') : root.RadarFarm;
+ typeof module === 'object' ? require('./algorithms/2-farm.js') : root.RadarFarm;
 var { abs, exp, floor, imul, log, max, min, round } = Math;
 var FAMILIES = [], asc = (a, b) => a - b;
 function use(t) {

@@ -77,10 +77,8 @@ const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'U
 const three = n => fixed(n, 3), missFactor = n => three(n) + '×',
 	coverage = (inside, n) => pct(inside / n, 1);
 
-const accountingBar = `<div class=account><b>${accounted} of ${total} protocols accounted for</b>
-	<div>${ranked} ranked pre-token · ${fitted} trading fit · ${segments[3][1]} other token records · ${aside.length} set aside</div>
-	<div class=stack>${markup(segments, ([, n], i) => `<i style="background:${data.accountColors[i]};flex:${n}"></i>`)}</div>
-	<div class=legend>${markup(segments, ([label, n], i) => `<span>${swatch(data.accountColors[i])}${esc(label)} <b>${n}</b></span>`)}</div></div>`;
+const caseCards = `<section class=case-cards aria-label="Snapshot case studies">${markup(evidence.cases, ({ label, name, lines }) =>
+	`<article><small>${esc(label)}</small><b>${esc(name)}</b>${markup(lines, line => `<div>${esc(line)}</div>`)}</article>`)}</section>`;
 
 let state, settings;
 const cache = new Map();
@@ -136,21 +134,10 @@ function farmFigures(row, plan, share) {
 }
 
 const badge = (text, tone = text.toLowerCase()) => `<span class="badge ${esc(tone)}">${esc(text)}</span>`;
-const growth = n => pct(n == null ? n : n / 100, 1);
-const tracked = days => days == null ? '—' : days >= 365 ? `${+(days / 365).toFixed(1)}y` :
-	days >= 30 ? `${Math.round(days / 30)}m` : `${days}d`;
-const chainList = ({ chains }, limit = chains.length) => esc(chains.slice(0, limit).join(', ') || 'Chain unreported') +
-	(chains.length > limit ? ` +${chains.length - limit}` : '');
 const range = (lo, hi, format = usd) => `${format(lo)} – ${format(hi)}`;
 const title = (heading, text) => `<div class=heading><h1>${heading}</h1>${small(text)}</div>`;
 const panel = (heading, body, attrs = '') => `<section class=panel ${attrs}><h2>${heading}</h2>${body}</section>`;
 const drawer = text => `<details><summary>Assumptions &amp; sensitivity</summary><p>${esc(text)}</details>`;
-
-function band({ v }, peerCaps = []) {
-	const tick = (tag, n) => `<${tag} style="left:${Math.min(100, 100 * n / (v.high || 1))}%"></${tag}>`;
-	return `<span class=band aria-hidden=true>${tick('i', v.low)}${tick('b', v.implied)}${
-		markup(peerCaps, cap => tick('em', cap))}</span>`;
-}
 
 const chart = ({ frame, dots }, labels = '') => frame + markup(dots, p => p.mark) + labels + '</svg>';
 
@@ -176,11 +163,6 @@ const sorters = {
 const link = (text, changes, active = false) =>
 	`<a href="${esc(url(changes))}"${active ? ' aria-current=true' : ''}>${text}</a>`;
 const protocol = (r, text = esc(r.p.name)) => link(text, { tab: 'board', selected: r.p.slug, compare: '' });
-function valuation([equation, slope, factors]) {
-	return `${esc(equation)}<sup>${esc(slope)}</sup>${esc(factors)}
-		<span class=wide><br>C = TVL × 7-day growth factor. Days tracked without a token feed the token-record score.</span>`;
-}
-
 function planSteps(plan, caution) {
 	const decision = report.farmDecision[caution ? 'caution' : plan.verdict].replace('{chain}', plan.chain);
 	return `<ol class=steps>${markup(plan.steps, ({ when, usd: cost, min, act }, i) =>
@@ -252,16 +234,12 @@ function boardView() {
 			{ sort: key, dir: desc ? 'desc' : 'asc' })}${key === 'name' ? ' · ' + shown : ''}`;
 	});
 	const body = markup(filtered, r => {
-		const { p, v } = r, plan = planFor(r), threshold = breakEven(r, plan);
+		const { identity, boardCells, dropFormula } = details[r.p.slug], plan = planFor(r), threshold = breakEven(r, plan);
 		const eligible = plan.tranches.reduce((sum, [amount, day]) => sum + amount * (plan.days - day), 0);
-		const drop = usd(plan.drop), formula = details[p.slug].dropFormula.replace('{days}', eligible);
+		const drop = usd(plan.drop), formula = dropFormula.replace('{days}', eligible);
 		return `<tr data-row>
 			<td><b>${r.rank}</b>${small(`${r.rlo}–${r.rhi}`)}
-			<td class=name><b>${protocol(r)}</b> ${r.watch ? badge('watch') : ''}<small>${esc(p.category)} · ${chainList(p, p.category?.length > 14 ? 1 : 2)}</small>
-			<td>${esc(familyLabels[v.family])}<td>${usd(p.tvl_usd)}
-			<td>${growth(p.change_7d)}<td>${tracked(v.age)}
-			<td class=value><b>${usd(v.implied)}</b>${band(r)}${small(range(v.low, v.high))}
-			<td>${pct(v.time_factor)}<td>${pct(v.apr, 1)}
+			<td class=name><b>${protocol(r)}</b> ${r.watch ? badge('watch') : ''}<small>${identity}</small>${boardCells}
 			<td class=plan title="${formula} = ${drop}">${badge(plan.verdict)} ${signedUsd(net(r), dollars)}
 				<small class=narrow>${planCost(plan)}</small>
 				<div class=wide>
@@ -277,13 +255,13 @@ function boardView() {
 		${link(passed + '/' + checks.length + ' checks', { tab: 'model', section: 'checks' })}`;
 	const basketNames = basket.map(r => protocol(r, `${esc(r.p.name)} · ${capital(planFor(r).stake)}`));
 	const featured = farms[0], plan = featured && planFor(featured);
-	return `<section class=kpis>
-		<div>Watchlist covered<strong>${covered}/${watch}</strong><small>${outside} ranked beyond the watchlist · ${evidence.below} below ${usd(snapshot.floor_usd)}</small></div>
+	return `${caseCards}<section class=kpis>
+		<div>Watchlist covered<strong>${covered}/${watch}</strong>${evidence.watchKpi}</div>
 		<div>Plan verdict<strong>${kpiFarms.length} FARM</strong>${small(typicalFarm)}</div>
 		<div>Exact match to board.json<strong>${parity}</strong><small>${passed}/${checks.length} checks passed</small></div>
 		</section><div class=cover><section class=lead>
-		${title(rows.length + ' pre-token protocols, by implied value', valuation(evidence.equation))}
-		<div class=proof>${proof}<span class=wide> · ${status(liveOK)} ${liveProof}</span></div>${accountingBar}
+		${title(rows.length + ' pre-token protocols, by implied value', evidence.equation)}
+		<div class=proof>${proof}<span class=wide> · ${status(liveOK)} ${liveProof}</span></div>${evidence.accountingBar}
 		<div class="wide split audits">${link('Model fit &amp; holdout checks', { tab: 'model' })}
 		${link('Top ' + audit.length + ' rank audit', { tab: 'audit' })}</div>
 		<div class=tools>
@@ -310,17 +288,7 @@ function boardView() {
 
 function detail(r) {
 	const { p, v, rank } = r, plan = planFor(r), name = esc(p.name);
-	const { drivers, peerCaps, peerRows, curve, caution, header } = details[p.slug];
-	const factors = [
-		['Snapshot TVL', p.tvl_usd], ['7d drift', v.drift], ['Peer multiple', v.fam_multiple],
-		['Size curve', v.size_mult], ['Token-record score', v.time_factor], ['Haircut', v.haircut]
-	];
-	let running = 1;
-	const waterfall = factors.map(([label, factor], i) => [label, i ? '×' + three(factor) : usd(factor), usd(running *= factor)]);
-	const equation = waterfall.map(([label, value]) => `<div>${small(label)}<b>${value.replace(/^×/, '')}</b></div>`).join('×');
-	const launchValue = waterfall[3][2], weighted = waterfall[4][2];
-	waterfall[3][2] += small('Value if launched');
-	waterfall.push(['Implied value', 'Round ≥ $1', capital(v.implied)]);
+	const { scoreDrivers, peerBand, peerTable, curve, caution, header, waterfall, equation, launchValue, weighted } = details[p.slug];
 	const other = bySlug.get(state.compare);
 	const compare = other && other !== r ? table(['', name, esc(other.p.name)], [
 		['Rank', rank, other.rank], ['Value', usd(v.implied), usd(other.v.implied)],
@@ -339,16 +307,15 @@ function detail(r) {
 	const scenarios = [plan, ...[10000, 25000, 100000].filter(d => d !== plan.stake).slice(0, 2)
 		.map(d => planFor(r, d))];
 	const stress = [1, .5].flatMap(share => [1, 2].map(cost => [share, cost]));
-	return `<div class=toolbar>${link('← Back to board', { selected: '', compare: '' })}
+	return `${caseCards}<div class=toolbar>${link('← Back to board', { selected: '', compare: '' })}
 		${select('compare', 'Compare with', evidence.compare.filter(([slug]) => slug !== p.slug))}</div>
 		${header}
 		<div class=eq>${equation}<div class=wide><small>Implied value</small><b>${capital(v.implied)}</b></div></div>${compare}
 		<div class=detail><section class=panel><h2>How the value is built</h2>
 			${plots.curveFrames[v.family]}${curve}
 			<div class=build>${table('Factor|Input|Running value', waterfall, 'waterfall')}${report.whatIf}</div>
-			<p>50% band · blue peer ticks clip at upper bound${band(r, peerCaps)}
-			<h3>Token-record score drivers</h3><small>Log-odds · intercept ${three(fit.odds.w[0])} · ${drivers.map(esc).join(' · ')}</small>
-				${small(v.age == null && `Imputed age ${v.age_used} days`)}
+			<p>50% band · blue peer ticks clip at upper bound${peerBand}
+			${scoreDrivers}
 			<div class=callout><h3>What could go wrong</h3><ul class=risks>${markup([
 				[esc(plan.risk), -plan.stress_usd, esc(plan.stress)],
 				['No reward', -plan.drop, `Net falls to ${usd(-plan.all_in)}`],
@@ -371,8 +338,7 @@ function detail(r) {
 			<ol class=flow>${markup(flow, ([label, value], i) => `<li style="--step:${i}"><span>${label}</span><b>${value}</b></li>`)}</ol>
 			${small(`Score-weighted drop ${usd(plan.drop * v.time_factor)}.`)}
 			${small(esc(caution))}
-			<h3>Nearest trading peers</h3>${small('Family, then nearest TVL')}
-			${reportTable(['Peer|TVL|Market cap|Cap/TVL', peerRows])}
+			${peerTable}
 			<div class=farm-steps><h3>Farm steps · cost and time</h3>${planSteps(plan, caution)}</div>
 		</section></div>`;
 }
@@ -401,15 +367,16 @@ function modelView() {
 	const browser = panel('In-browser self-checks · ' + passed + '/' + checks.length,
 		'<ol class=checks>' + markup(checks, ([label, ok, info]) =>
 			`<li>${status(ok)} ${label}<code>${esc(info || '')}</code>`) + '</ol>', 'id=checks');
-	return title('Model &amp; checks', esc(`${report.cohorts} · ${evidence.valueEvidence}`)) +
-		`<div class=panel>${valuation(evidence.equation)}${small(esc(report.scoreNote))}
+	return title('Model &amp; checks', esc(`${report.cohorts} · ${evidence.valueEvidence}`)) + caseCards +
+		`<div class=panel>${evidence.equation}${small(esc(report.scoreNote))}
 			<p class=proof>${status(liveOK)} · ${liveProof}${small(esc(report.liveNote))}</div>` +
 		`<div class="evidence model-grid"><div>${terms}
 			${panel('Token-record score · ' + (scoreWins >= 2 ? 'KEPT' : 'SHIPPED · MISSED AUDIT'),
 			'<p>' + esc(report.oddsTest) + reportTable(['Split|AUC / flat|Brier / flat', odds]))}</div>
 			<div>${panel('Predicted vs actual market cap', '<p>LOO · parity line' + chart(plots.calibration))}
 			${panel('Cap miss and band coverage', capTests + '<p>' + esc(report.coverageNote))}
-			${rules}</div></div><div class=evidence>${fit}${browser}</div>${weights}`;
+			${rules}</div></div><div class=evidence>${fit}${browser}</div>${weights}` +
+		panel('Falsification tests', reportTable(['Claim|Falsification test|Observed', evidence.falsification]));
 }
 
 function evidenceView() {

@@ -89,16 +89,40 @@ for (const band of bands) {
 }
 
 const dashboard = join(output, 'dashboard');
+const { cases, falsification } = page.evidence;
+assert.equal(cases.length, 2, 'Case count');
+assert(cases.every(({ name, lines }) => name && lines.length >= 2), 'Both cases have observations');
+for (const file of ['1-value.md', '2-farm.md', '3-checks.md', '4-board.md']) {
+  const section = readFileSync(join(dashboard, file), 'utf8');
+  for (const { label, name, lines } of cases) {
+    assert(section.includes([`${label} — ${name}`, ...lines].join('\n')), `Case evidence differs in ${file}`);
+  }
+  if (file === '3-checks.md') {
+    for (const row of falsification) assert(section.includes(row.join(' | ')), 'Falsification text parity');
+  }
+}
 const pageView = { addEventListener() {} };
 const context = createContext({
   radarData: page, URLSearchParams, location: { hash: '#tab=model' },
   document: { querySelector: () => pageView, documentElement: { dataset: {} } },
   window: { addEventListener() {} }
 });
-for (const name of ['1-value.js', '2-farm.js', 'model.js', 'accounting.js', 'app.js']) {
+for (const name of ['algorithms/1-value.js', 'algorithms/2-farm.js', 'model.js', 'accounting.js', 'app.js']) {
   runInContext(readFileSync(join(dashboard, name), 'utf8'), context, { filename: name });
 }
 const evidenceChecks = page.evidence.heldOut.reduce((n, fold) => n + fold.expected.length, 0);
+function visibleCases() {
+  const cards = pageView.innerHTML.match(/<section class=case-cards.*?<\/section>/s)?.[0];
+  assert(cards, 'Missing case cards');
+  const escape = value => runInContext(`esc(${JSON.stringify(value)})`, context);
+  for (const { name, lines } of cases) {
+    assert(cards.includes(`<b>${escape(name)}</b>${lines.map(line => `<div>${escape(line)}</div>`).join('')}`),
+      `Dashboard case evidence differs for ${name}`);
+  }
+}
+visibleCases();
+assert.match(pageView.innerHTML, /Falsification tests/);
+for (const [, , observed] of falsification) assert(pageView.innerHTML.includes(observed), 'Dashboard falsification result');
 assert(evidenceChecks >= 15 && pageView.innerHTML.includes(
   `recomputed in this page = build: match (${evidenceChecks}/${evidenceChecks})`), 'Live model evidence');
 assert.match(pageView.innerHTML, /In-browser self-checks · 11\/11/, 'Page self-checks');
@@ -106,6 +130,7 @@ console.log('Live model evidence matches', evidenceChecks + '/' + evidenceChecks
 
 context.location.hash = '#verdict=farm';
 runInContext('render()', context);
+visibleCases();
 const farmCount = runInContext(`rows.filter(row => planFor(row).verdict === 'farm').length`, context);
 assert(pageView.innerHTML.includes(`<strong>${farmCount} FARM</strong>`), 'FARM KPI counts page verdicts');
 assert.equal((pageView.innerHTML.match(/<tr data-row>/g) || []).length, farmCount, 'FARM filter counts page verdicts');
@@ -153,6 +178,7 @@ const plain = html => html.replace(/<[^>]+>/g, '').trim();
 for (const { slug } of rows) {
   context.location.hash = '#' + new URLSearchParams({ selected: slug });
   runInContext('render()', context);
+  visibleCases();
   const [deposit, share, result] = whatIf.elements;
   const flow = pageView.innerHTML.match(/<ol class=flow>(.*?)<\/ol>/s)?.[1];
   assert(flow, 'Missing farm decision for ' + slug);
