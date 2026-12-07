@@ -9,8 +9,6 @@ Launch Radar ranks eligible protocols with no token record in the sealed DefiLla
 - Peer caps, residual band and costed steps.
 - Below-floor DEX/markets FARM plans by net if rewarded and all watchlist ranks.
 
-FARM needs modeled drop ≥ 2× all-in cost and no caution. MARGINAL meets cost and misses FARM. SKIP falls below cost.
-
 ## Build
 
 Use Node 22.18 or later in the Node 22 series. The entrypoint defaults to `/input/snapshot.json` and `/output`.
@@ -25,7 +23,9 @@ The fitted token-record score uses snapshot token fields as labels. Implied valu
 
 **Export shown rows (CSV)** downloads the current table order and plan settings offline. The score and APR fields are fractions, and 7-day TVL change is in percent. Plan dollar amounts round to cents after calculation. In `board.json`, `cost_usd` is fees including claim, `round_trip_usd` excludes the claim fee, and `all_in_cost_usd` includes time. The legacy `net_apr_if_launched` field annualizes modeled net if rewarded over total plan capital.
 
-See **Model & checks** for the cross-sectional score, conditional market cap and holdout metrics.
+See **Model & checks** for the cross-sectional score, conditional market cap and holdout metrics. Walk-forward uses `listed_at`, the first day DefiLlama tracked the protocol, and scores the later half in three expanding windows. The fixed baseline uses 0.25× snapshot TVL. Both methods get their own 80% residual bands.
+
+FARM needs modeled drop ≥ 2× all-in cost and no caution. MARGINAL meets cost and misses FARM. SKIP falls below cost.
 
 ## Capture and verify
 

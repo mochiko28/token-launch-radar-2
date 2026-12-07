@@ -20,12 +20,6 @@ function detail(r) {
 	]) : '';
 	const farm = farmFigures(r, plan);
 	const eligible = plan.tranches.reduce((sum, [amount, day]) => sum + amount * (plan.days - day), 0);
-	const scenarios = [plan, ...[10000, 25000, 100000].filter(d => d !== plan.stake).slice(0, 2)
-		.map(d => planFor(r, d))];
-	const stress = [1, .5].flatMap(share => [1, 2].map(cost => [share, cost]));
-	const stressTable = table(['Capital', ...stress.map(([share, cost]) => `${pct(share * config.drop_share)} · ${cost}× cost`)],
-		scenarios.map(({ stake, drop, all_in }, i) => [capital(stake) + (i ? '' : ' (plan)'),
-			...stress.map(([share, cost], j) => i === 0 && j === 0 ? farm.net : signedUsd(drop * share - all_in * cost))]), 'stress');
 	return populate(evidence.detailLayout, {
 		...facts,
 		back: link('← Back to board', { selected: '', compare: '', section: '' }),
@@ -34,7 +28,8 @@ function detail(r) {
 		score: pct(v.score, 1), verdict: planResult(plan), route: `${esc(plan.chain)} · ${planCost(plan)}`,
 		risk: esc(plan.risk), loss: signedUsd(-plan.stress_usd), mechanism: badge(plan.mechanism),
 		stressNote: esc(plan.stress), sunkCost: signedUsd(-plan.all_in), caution: small(caution && esc(caution)),
-		planHeader: planHeader(plan), steps: planSteps(plan), chart: plots.curveFrames[v.family] + facts.curve, stressTable,
+		planHeader: planHeader(plan), steps: planSteps(plan), chart: plots.curveFrames[v.family] + facts.curve,
+		stressTable: farmStressTable(r, plan, farm.net),
 		gas: dollars(plan.gas), hour: plan.hour, fees: dollars(plan.round_trip), days: plan.days,
 		carry: dollars(plan.carry), needed: pct(plan.need_share, 1), pay: plan.pay_cap ? `or ${capital(plan.pay_cap)} capital` : '',
 		...farm, planCapital: capital(plan.stake), planFees: dollars(plan.cost), planTime: mins(plan.minutes),

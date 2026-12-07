@@ -186,11 +186,12 @@ function modelCheck(snap, { calibrate, quantile, median }, medianAge) {
  const x = ranks(tests.map(p => p.implied)), y = ranks(tests.map(p => p.actual));
  const n = tests.length, scale = Math.sqrt(dot(x, x) * dot(y, y));
  return { n, total: tokens.length, band: band(tests),
+  folds,
   miss: n ? median(tests.map(({ actual, implied }) => max(implied/actual, actual/implied))) : null,
   inside: n ? hits / n : null, rho: scale ? dot(x, y) / scale : null };
 }
 
 var api = { coverageLedger, watchlistChecklist, modelCheck, fitTokenScore, solve, dot, M, useFamilies, family, clamp, sevenDayGrowth, trackedDays, scoreInputs,
- impliedValue, hasToken, snapshotTokenStatus, tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID };
+ impliedValue, valueRange, hasToken, snapshotTokenStatus, tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID };
 if (typeof module === 'object') module.exports = api; else root.RadarValue = api;
 })(globalThis);

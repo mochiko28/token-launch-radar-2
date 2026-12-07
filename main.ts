@@ -10,7 +10,7 @@ const model = require('./dashboard/model.js');
 const { closestPeers } = require('./dashboard/0-detail.js');
 const { LIQUID, productOf } = require('./dashboard/1-value.js');
 const pooling = require('./lib/pooling.js');
-const accounting = require('./dashboard/accounting.js');
+const accounting = require('./lib/accounting.js');
 const tables = JSON.parse(readFileSync(join(root, 'lib', 'tables.json'), 'utf8'));
 
 let input = '/input/snapshot.json';
@@ -56,6 +56,7 @@ evidence.boardRow = `<tr data-row>
   <td>{score}<td>{apr}
   <td>{caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small>`;
 evidence.checkLine = `<small title="Ticker groups. Inner holdouts set test bands. Miss = median of max(implied/cap, cap/implied)."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho} · Multichain + clipped 7d calibration</small>`;
+evidence.walkLine = `<small class=walk-check tabindex=0 title="{n} priced records ordered by DefiLlama first-tracked date"><b>WALK-FORWARD</b> ({n}) · Median miss / ${100 * radar.model.value_coverage}% hit / Spearman · Model {model} · 0.25× TVL {flat} · Holdout TVL {holdout}</small>`;
 evidence.mismatchLayout = '<details><summary>{count} mismatched rows</summary><ul>{items}</ul></details>';
 evidence.stepLayout = {
   header: '<small><b>{cost} over {days}d · {net} net EV if rewarded</b></small>',
@@ -331,7 +332,7 @@ function chartEvidence({ rows, priced, families, fit, model: config }, { capTick
 }
 
 function boardEvidence(radar) {
-  const { rows, audit, priced, model: config, families, fit } = radar;
+  const { rows, priced, model: config, families, fit } = radar;
   const scoreInputs = ['Intercept', 'ln(spot TVL / reference TVL)', 'ln(1 + days tracked / 365)', 'ln(7d drift)',
     ...families.slice(0, -1).map(([, label]) => label)];
   const labels = Object.fromEntries(families);
@@ -379,6 +380,16 @@ function boardEvidence(radar) {
     const valueTable = tableMarkup('Factor|Input|Running value', waterfall, 'waterfall');
     return [p.slug, { search, scoreDrivers, dropFormula, metrics, equation, valueTable, peerBasis, boardFacts }];
   }));
+  const cuts = [0, 1e7, 3e7, 1e8, 1e15];
+  const peerBands = cuts.slice(0, -1).map((lo, i) => {
+    const hi = cuts[i + 1], peers = fit.points.filter(q => q.tvl >= lo && q.tvl < hi);
+    const ratios = peers.map(q => q.mcap / q.tvl).sort((a, b) => a - b);
+    return { lo, hi, p95: ratios.length ? model.quantile(ratios, .95) : null };
+  });
+  const audit = rows.slice(0, 20).map(r => {
+    const { p, v } = r, band = peerBands.find(b => p.tvl_usd >= b.lo && p.tvl_usd < b.hi);
+    return { r, ratio: v.fitted / p.tvl_usd, p95: band?.p95 ?? null };
+  });
   const auditFlags = audit.map(({ r: { p, v }, p95, ratio }) => ({
     token: accounting.hasToken(p), excluded: accounting.hasToken(p) || Boolean(productOf(p, true)),
     clipped: p.change_7d != null && p.change_7d !== v.growth, outlier: p95 != null && ratio > p95
@@ -440,7 +451,7 @@ function boardEvidence(radar) {
   const atTarget = farms.filter(({ plan }) => plan.drop >= config.target_cover * (2 * plan.all_in)).length;
   const stress = `If rewarded, with double costs or half the depositor share, ${coverCosts} of ${farms.length} default FARM plans cover costs and ${atTarget} meet the ${config.target_cover}× target.`;
   const oddsBasis = 'Fits token records from snapshot TVL, age, 7d change and family.';
-  return { below, stress, scoreInputs, details, auditLine, tables, equation, worked, csv, compare, farmTrap, accountingBar, oddsBasis };
+  return { below, stress, scoreInputs, details, auditLine, tables, equation, worked, csv, compare, farmTrap, accountingBar, fitted, oddsBasis };
 }
 
 function detailLayout(oddsBasis, { target_cover, drop_share }, whatIf) {
@@ -479,15 +490,14 @@ function boardLayout({ equation, accountingBar, below, report, plots }, count) {
       <div title="All ranked rows on the selected chain, or all ranked rows without a chain filter.">FARM verdicts<strong>{farmCount} FARM</strong>{typicalFarm}</div>
       <div>Rebuilt rows match<strong>{parity}</strong><small>{checkCount} checks passed</small></div>
     </section></div>
-    <div class=proof style="margin-top:8px;padding-block:4px">{status} · rebuilt rows {equality} embedded board.json rows · {parity} rows matched · {checksLink}
+    <div class=proof style="margin-block:8px 6px;padding-block:4px">{status} · rebuilt rows {equality} embedded board.json rows · {parity} rows matched · {checksLink}
       <span class=wide> · digest <code>{digest}</code> <span style="display:inline-block">{holdoutCheck}</span></span>{parityDetail}
       <small id=coverage-ledger><b>COVERAGE LEDGER</b> · {total} protocols = {ranked} ranked ({watchRanked} watchlist + {outside} others)
-      + {tokens} token records + {products} product screens <span style="display:inline-block">(CEX\u00a0{cex} · bridge\u00a0{bridge} · staked/wrapped\u00a0{wrapped} · Restaked\u00a0BTC\u00a0{restaked} · exchange\u00a0product\u00a0{exchange})</span>{noTvl}</small>{checkLine}</div>
-    <div class=fields><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}</div>
+      + {tokens} token records + {products} product screens <span style="display:inline-block">(CEX\u00a0{cex} · bridge\u00a0{bridge} · staked/wrapped\u00a0{wrapped} · Restaked\u00a0BTC\u00a0{restaked} · exchange\u00a0product\u00a0{exchange})</span>{noTvl}</small>{checkLine}{walkLine}</div>
+    <div class=fields style="margin-top:6px"><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}</div>
     {assumptions}
-    <div class=board-links>{shown} <details class=context><summary>Coverage &amp; best farms</summary>
-      ${accountingBar}<div class=audits>{auditLinks}</div><div class=chips>{chips}</div>
-      <section class=farms><h2>Top FARM plans by net</h2>{best}</section>
+    <div class=board-links>{shown} <details class=context><summary>Coverage &amp; audits</summary>
+      ${accountingBar}<div class=audits>{auditLinks}</div>
     </details>
     {csv}<details><summary>Model &amp; sensitivity</summary><p>${svgText(report.boardAssumptions)}</details></div>
     <div class=board-grid><details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>
@@ -570,7 +580,8 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
   const calibration = panelMarkup('Held-out fits vs snapshot market cap', '<p>Leave one token out · parity line' + frame + dots.map(dot => dot.mark).join('') + '</svg>');
   const layout = `<h1>Model &amp; checks</h1><small>${svgText(report.cohorts + ' · ' + valueEvidence)}</small>
     <div class=panel>${equation}<small>${svgText(report.scoreNote)}</small>
-      <p class=proof>{holdoutCheck}<small>${svgText(report.holdoutNote)}</small></div>
+      <p class=proof>{holdoutCheck}<small>${svgText(report.holdoutNote)}</small>{checkLine}{walkLine}
+      <small>Walk-forward orders priced rows by DefiLlama’s first-tracked date (listed_at) and excludes undated rows. Same-day rows stay together. The first quarter fits the model for the next quarter, whose out-of-sample errors seed the bands. Three expanding windows score the later half. Each fit uses only earlier dated rows and excludes test IDs and tickers. Each method sets its band from its own earlier out-of-sample errors, with test IDs and tickers excluded. The fixed baseline is 0.25× snapshot TVL, rounded to at least $1. Its five-fold bands use the other four folds. All inputs are from one snapshot.</small></div>
     <div class="evidence model-grid"><div>${termsPanel}
       ${panelMarkup('Token-record score · {verdict}', '<p>' + svgText(report.oddsTest) + '{odds}')}</div>
       <div>${calibration}${panelMarkup('Cap miss and band coverage', '{capTests}<p>' + svgText(report.coverageNote))}${rulesPanel}</div>

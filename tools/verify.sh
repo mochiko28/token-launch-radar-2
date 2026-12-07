@@ -22,7 +22,7 @@ import { pathToFileURL } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
 import model from './dashboard/model.js';
 import value from './dashboard/1-value.js';
-import accounting from './dashboard/accounting.js';
+import accounting from './lib/accounting.js';
 import { buildDossier, PLAIN_NAME, TEXT_FILE } from './vendor/makefun-board.ts';
 
 const [, , output, input] = process.argv;
@@ -160,6 +160,7 @@ if (existsSync(projectionFile)) {
   assert(projection.includes(guide), 'Projection contains the README captions');
   assert(projection.includes(' if (on && chains.includes(on)) chain = on;\n'),
     'Projection contains the supported-chain override');
+  assert(projection.includes('function walkForwardCheck(snap) {'), 'Projection contains the walk-forward check');
   checkCoverage(projection, 'Projection');
   console.log('Projected text:', Buffer.byteLength(projection), 'B; README captions match.');
 }
@@ -370,6 +371,59 @@ const renderedModelCheck = html => html.match(/<small[^>]*>(<b>HOLDOUT CHECK<\/b
 assert.equal(renderedModelCheck(cover.innerHTML), expectedModelCheck, 'Board model check display');
 console.log('Model check verified:', expectedModelCheck.replace(/<\/?b>/g, ''));
 console.log('Range verified:', hits + '/' + n, 'held out;', bounds.map(x => x.toPrecision(4) + '×').join('–'), 'each board point.');
+
+function scoreWindows(windows, column) {
+  const held = windows.flatMap(({ test }) => test);
+  const factors = held.map(row => Math.max(row.cap / row[column], row[column] / row.cap)).sort((a, b) => a - b);
+  const found = windows.reduce((total, { test, prior }) => {
+    const [lo, hi] = multipliers(prior.map(row => Math.log(row.cap) - Math.log(row[column])));
+    return total + test.filter(row => row.cap >= Math.round(lo * row[column]) && row.cap <= Math.round(hi * row[column])).length;
+  }, 0);
+  const ranks = key => midranks(held.map(row => row[key])).map(rank => rank - (held.length - 1) / 2);
+  const a = ranks('cap'), b = ranks(column);
+  const product = (x, y) => x.reduce((sum, v, i) => sum + v * y[i], 0);
+  return { n: held.length, miss: (factors[Math.floor((held.length - 1) / 2)] + factors[Math.floor(held.length / 2)]) / 2,
+    inside: found / held.length, rho: product(a, b) / Math.sqrt(product(a, a) * product(b, b)) };
+}
+const flatPoint = p => ({ cap: p.mcap_usd, flat: Math.max(1, Math.round(p.tvl_usd / 4)) });
+const flatFolds = priced.map(fold => fold.map(flatPoint));
+const foldBaseline = scoreWindows(flatFolds.map((test, i) => ({ test, prior: flatFolds.flatMap((fold, j) => i === j ? [] : fold) })), 'flat');
+const datedPrices = snapshot.protocols.filter(p => p.listed_at && p.mcap_usd > 0 && p.tvl_usd > 0)
+  .sort((a, b) => Date.parse(a.listed_at) - Date.parse(b.listed_at));
+const cutAt = fraction => Date.parse(datedPrices[Math.floor(datedPrices.length * fraction)].listed_at);
+const cutoffs = [cutAt(1/4), cutAt(1/2), cutAt(2/3), cutAt(5/6), Infinity];
+const forward = [], past = [];
+for (let i = 0; i < cutoffs.length - 1; i++) {
+  const start = cutoffs[i];
+  const group = datedPrices.filter(p => Date.parse(p.listed_at) >= start && Date.parse(p.listed_at) < cutoffs[i + 1]);
+  const sharesToken = p => group.some(q => (q.gecko_id || q.symbol || q.slug) === (p.gecko_id || p.symbol || p.slug) ||
+    (p.symbol && q.symbol?.toLowerCase() === p.symbol.toLowerCase()));
+  const excluded = new Set(snapshot.protocols.filter(p => !(Date.parse(p.listed_at) < start) || sharesToken(p)));
+  const fit = refit(excluded);
+  const test = group.map(p => ({ ...flatPoint(p), model: predict(p, fit) }));
+  if (i) forward.push({ test, prior: past.filter(({ p }) => !sharesToken(p)).map(({ point }) => point) });
+  past.push(...group.map((p, j) => ({ p, point: test[j] })));
+}
+const forwardModel = scoreWindows(forward, 'model'), forwardBaseline = scoreWindows(forward, 'flat');
+for (const [label, actual, expected] of [
+  ['Grouped baseline', computed.baseline, foldBaseline],
+  ['Walk-forward model', computed.walkForward, forwardModel],
+  ['Walk-forward baseline', computed.walkForward.baseline, forwardBaseline]
+]) {
+  for (const [metric, number] of Object.entries(expected)) {
+    assert(Math.abs(actual[metric] - number) < 1e-12, `${label} ${metric}`);
+  }
+}
+const checkFigures = ({ miss, inside, rho }) => `${miss.toFixed(2)}×/${(100 * inside).toFixed(1)}%/${rho.toFixed(2)}`;
+const walkDisplay = `<b>WALK-FORWARD</b> (${forwardModel.n}) · Median miss / ${valuePercent}% hit / Spearman · ` +
+  `Model ${checkFigures(forwardModel)} · 0.25× TVL ${checkFigures(forwardBaseline)} · Holdout TVL ${checkFigures(foldBaseline)}`;
+const shownWalk = html => html.match(/<small class=walk-check\b[^>]*>(.*?)<\/small>/)?.[1];
+assert.equal(shownWalk(cover.innerHTML), walkDisplay, 'Board walk-forward and baseline display');
+context.location.hash = '#tab=model';
+runInContext('render()', context);
+assert.equal(renderedModelCheck(pageView.innerHTML), expectedModelCheck, 'Model section grouped check display');
+assert.equal(shownWalk(pageView.innerHTML), walkDisplay, 'Model section walk-forward and baseline display');
+console.log('Walk-forward and baselines verified:', walkDisplay.replace(/<\/?b>/g, ''));
 
 assert.match(cover.innerHTML, /rebuilt rows = embedded board.json rows/);
 assert.deepEqual([model.usd(9_700_000), model.usd(50_000_000), model.usd(1_300_000_000), model.usd(999_990)],
@@ -601,6 +655,7 @@ if (page.captures.detail) {
 const [filteredCapture, filteredContext] = openPage(page, '#' + page.captures.filtered);
 checkMarkupCoverage(filteredCapture.innerHTML, 'Filtered board');
 assert.equal(renderedModelCheck(filteredCapture.innerHTML), expectedModelCheck, 'Filtered model check display');
+assert.equal(shownWalk(filteredCapture.innerHTML), walkDisplay, 'Filtered walk-forward and baseline display');
 assert(filteredCapture.innerHTML.includes(`<strong>${farmCount} FARM</strong>`), 'Filtered board-wide FARM total');
 const filteredRows = radar.rows.filter(row => row.p.tvl_usd < snapshot.floor_usd && row.v.family === 'dex' && row.plan.verdict === 'farm')
   .sort((a, b) => exact(b.plan.net) - exact(a.plan.net) || a.rank - b.rank);
