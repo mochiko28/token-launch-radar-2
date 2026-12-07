@@ -61,6 +61,11 @@ evidence.stepLayout = {
   folded: '<details><summary>{preview}</summary>{condition}</details>',
   research: '<small><b>Research only</b> · {cost} fees · {time} · {all} all-in</small>'
 };
+evidence.previewSteps = {
+  ...evidence.stepLayout,
+  table: '<table class=steps><thead><tr><th>Action<th>Amount<th>Condition</thead><tbody>{rows}</tbody></table>',
+  row: '<tr><th scope=row>{action}<span>{when} · {time}</span><td>{amount}<td>{condition}'
+};
 evidence.fieldLayout = '<label>{label}<select data-field={key}>{options}</select></label>';
 evidence.optionsLayout = '<details data-disclosure={key}{open}><summary>{label}</summary><div class=plan-fields>{controls}</div></details>';
 evidence.checksLayout = '<ol class=checks>{checks}</ol>{example}';
@@ -542,14 +547,14 @@ function boardLayout({ equation, accountingBar, below, report, plots }, count) {
     <div class=scroll>{summary}{checklist}<table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div></div>
     <style>
       .board .tvl,.board .value small,.board td:nth-child(8),
-      .board td:last-child small:first-of-type,.steps td:last-child{font-size:13px}
+      .board td:last-child small:first-of-type{font-size:13px}
       .board th:nth-child(4){padding-left:3px}
       .board td:nth-child(5){padding-left:0;overflow-wrap:anywhere}
       .board .value small .unit{min-width:max-content}
-      @media (min-width:1360px){
-        .featured .steps :is(th,td){padding-inline:2px}
-        .featured .steps tr>:nth-child(3){white-space:normal}
-      }
+      .featured .steps tr>*{padding-inline:12px;white-space:normal}
+      .featured .steps th>span{display:block;font-weight:400}
+      .featured .steps thead th:first-child{width:31%}
+      .featured .steps thead th:nth-child(2){width:39%}
     </style>`;
 }
 

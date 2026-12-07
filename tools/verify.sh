@@ -805,23 +805,26 @@ pageView.querySelector = selector => {
 };
 const plain = html => html.replace(/<[^>]+>/g, '').trim();
 const stepHead = '<th>Action<th>Amount<th>When<th>Fee<th>Condition';
-const stepRows = html => [...html.matchAll(/<tr><th scope=row>([^<]+)<td>([^<]+)<td>([^<]+)<td>([^<]+)<td>(.*?)(?=<tr|<\/tbody>)/g)];
+const previewHead = '<th>Action<th>Amount<th>Condition';
+const stepRows = html => [...html.matchAll(/<tr><th scope=row>([^<]+).*?(?=<tr|<\/tbody>)/g)];
 function verifySteps(html, farm, steps, prefix, exportedSteps, limit) {
   const header = plain(html.match(/<small><b>([^<]+ over \d+d · <b[^>]+>[^<]+<\/b> expected net)<\/b><\/small>/)?.[1] ?? '');
   assert.equal(header, `${prefix} ${usdExact(farm.all_in_cost_usd)} · ${model.mins(farm.minutes)} over ${farm.days}d · ${usdExact(farm.net_usd)} expected net`);
-  assert(html.includes(stepHead), 'Shared ordered farm step headings');
+  assert(html.includes((limit ? previewHead : stepHead) + '</thead>'), 'Ordered farm step headings');
   const rendered = stepRows(html);
   assert.equal(rendered.length, limit ?? steps.length, 'Rendered farm step count');
-  for (const [i, [, action, amount, when, fee, condition]] of rendered.entries()) {
+  for (const [i, [row]] of rendered.entries()) {
     const step = steps[i];
+    const action = escapeHtml(step.action), amount = escapeHtml(step.amount);
+    const when = `${escapeHtml(step.when)} · ${model.mins(step.min)}`, fee = model.dollars(step.usd);
     assert.match(amount, /\d/, 'Concrete amount');
-    assert.equal(action, escapeHtml(step.action));
-    assert.equal(amount, escapeHtml(step.amount));
-    assert.equal(when, `${escapeHtml(step.when)} · ${model.mins(step.min)}`);
-    assert.equal(fee, model.dollars(step.usd));
     const folded = limit && step.preview;
-    assert.equal(condition, folded ? `<details><summary>${escapeHtml(folded)}</summary>${escapeHtml(step.condition)}</details>` : escapeHtml(step.condition));
-    if (exportedSteps) assert.equal(escapeHtml(exportedSteps[i]), [action, amount, when, `${fee} fee`, escapeHtml(step.condition)].join(' | '));
+    const condition = escapeHtml(step.condition);
+    const conditionCell = folded ? `<details><summary>${escapeHtml(folded)}</summary>${condition}</details>` : condition;
+    const timing = limit ? `<span>${when}</span>` : '';
+    const costCells = limit ? '' : `<td>${when}<td>${fee}`;
+    assert.equal(row, `<tr><th scope=row>${action}${timing}<td>${amount}${costCells}<td>${conditionCell}`);
+    if (exportedSteps) assert.equal(escapeHtml(exportedSteps[i]), [action, amount, when, `${fee} fee`, condition].join(' | '));
   }
 }
 const exported = new Map(rows.map(row => [row.slug, row]));

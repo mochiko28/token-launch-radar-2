@@ -124,16 +124,17 @@ const link = (text, changes, active = false) =>
 	`<a href="${esc(url(changes))}"${active ? ' aria-current=true' : ''}>${text}</a>`;
 const protocol = (r, text = esc(r.p.name), section = '') => link(text, { tab: 'board', selected: r.p.slug, compare: '', section });
 function planSteps(plan, steps = plan.execution, limit) {
-	const { stepLayout } = evidence, { research } = plan;
-	const totals = steps !== plan.execution ? populate(stepLayout.research, {
+	const layout = limit ? evidence.previewSteps : evidence.stepLayout;
+	const { research } = plan;
+	const totals = steps !== plan.execution ? populate(layout.research, {
 		cost: dollars(research.cost), time: mins(research.min), all: dollars(research.all)
-	}) : populate(stepLayout.totals, { deposit: capital(plan.eligible), cutoff: dollars(config.target_cover * plan.all_in) });
+	}) : populate(layout.totals, { deposit: capital(plan.eligible), cutoff: dollars(config.target_cover * plan.all_in) });
 	const rows = markup(steps.slice(0, limit), step => {
 		const { preview, usd, min } = step, condition = esc(step.condition);
-		return populate(stepLayout.row, { ...step, fee: dollars(usd), time: mins(min),
-			condition: limit && preview ? populate(stepLayout.folded, { preview, condition }) : condition });
+		return populate(layout.row, { ...step, fee: dollars(usd), time: mins(min),
+			condition: limit && preview ? populate(layout.folded, { preview, condition }) : condition });
 	});
-	return totals + populate(stepLayout.table, { rows });
+	return totals + populate(layout.table, { rows });
 }
 
 const planCost = plan => `${plan.research ? 'If run' : 'All-in'} ${dollars(plan.all_in)} · ${mins(plan.minutes)}`;
