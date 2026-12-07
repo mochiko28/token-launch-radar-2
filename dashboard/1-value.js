@@ -10,7 +10,7 @@ var M = {
  ratio_cap: 20,
  growth_floor: -30,
  growth_cap: 50,
- odds_ridge: 1,
+ score_ridge: 1,
  family_prior: 4,
  value_coverage: .8,
  cap_coverage: .5,
@@ -33,14 +33,14 @@ function family(p) { return FAM_OF[p.category] || 'infra'; }
 function clamp(x, lo, hi) { return max(lo, min(hi, x)); }
 var sevenDayGrowth = p => clamp(p.change_7d ?? 0, M.growth_floor, M.growth_cap);
 function hasToken(p) { return p.gecko_id != null || p.symbol != null || p.mcap_usd != null; }
-function tradedOrToCome(p) {
+function snapshotTokenStatus(p) {
  if (p.mcap_usd > 0) return 'trading';
  return hasToken(p) ? 'recorded' : 'pre-token';
 }
 function tokenKey(p) { return p.gecko_id || p.symbol || p.slug; }
 function bySlug(a, b) { return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0; }
 function rankedProtocols(protocols, watch) {
- return protocols.filter(p => tradedOrToCome(p) === 'pre-token' && p.tvl_usd > 0 &&
+ return protocols.filter(p => snapshotTokenStatus(p) === 'pre-token' && p.tvl_usd > 0 &&
   (watch.has(p.slug) || !productOf(p, true)));
 }
 function coverageLedger({ protocols }, { rows }) {
@@ -64,7 +64,7 @@ function rankByValue(rows) {
  rows.sort((a, b) => b.v.implied - a.v.implied || bySlug(a.p, b.p));
  rows.forEach((r, i) => { r.rank = i + 1; });
 }
-function timeWithoutToken(asOf, listed) {
+function trackedDays(asOf, listed) {
  if (!listed) return null;
  var d = floor((Date.parse(asOf + 'T00:00:00Z') - Date.parse(listed + 'T00:00:00Z'))/DAY);
  return isFinite(d) ? max(0, d) : null;
@@ -88,9 +88,9 @@ function productOf(p, forBoard) {
  return null;
 }
 function productFlag(p) {
- if (LIQUID.test(p.category)) return 'liquid-staking issuer: its receipt token is not a governance token; a drop is less certain';
+ if (LIQUID.test(p.category)) return 'liquid staking: check receipt and governance token status';
  var base = p.name.replace(VERSIONED, '');
- return base !== p.name ? 'a version of ' + base + ': may share its token' : '';
+ return base !== p.name ? 'version suffix: check for a shared token with ' + base : '';
 }
 function scoreInputs(p, age, families) {
  return [1, log(p.tvl_usd/M.ref_tvl), log(1 + age/365), log(1 + sevenDayGrowth(p)/100)]
@@ -106,18 +106,18 @@ function solve(A, v) {
  }
  return v.map((x, i) => x/A[i][i]);
 }
-function launchOdds(snap) {
+function fitTokenScore(snap) {
  var peers = snap.protocols.filter(p => p.tvl_usd > 0 && !productOf(p));
- var known = peers.map(p => timeWithoutToken(snap.as_of, p.listed_at)).filter(a => a != null).sort((a, b) => a - b);
+ var known = peers.map(p => trackedDays(snap.as_of, p.listed_at)).filter(a => a != null).sort((a, b) => a - b);
  var mid = known[known.length >> 1], fams = FAMILIES.slice(0, -1);
  var X = (p, a) => scoreInputs(p, a, fams);
- var pts = peers.map(p => {var a = timeWithoutToken(snap.as_of,p.listed_at); return {x: X(p,a ?? mid),y: hasToken(p) ? 1 : 0};});
+ var pts = peers.map(p => {var a = trackedDays(snap.as_of,p.listed_at); return {x: X(p,a ?? mid),y: hasToken(p) ? 1 : 0};});
  function logit(T, w0, steps) {
   var n = T[0].x.length, w = [], it, i, j, g, H;
   for (i = 0; i < n; i++) w.push(w0 ? w0[i] : 0);
   for (it = 0; it < (steps || 25); it++) {
-   g = w.map((v, i) => i ? -M.odds_ridge*v : 0);
-   H = w.map((v, i) => w.map((u, j) => i === j ? (i ? M.odds_ridge : 1e-6) : 0));
+   g = w.map((v, i) => i ? -M.score_ridge*v : 0);
+   H = w.map((v, i) => w.map((u, j) => i === j ? (i ? M.score_ridge : 1e-6) : 0));
    T.forEach(q => {var pr = sig(dot(w,q.x)); for (i = 0; i < n; i++) {g[i] += (q.y - pr)*q.x[i]; for (j = 0; j < n; j++) H[i][j] += pr*(1 - pr)*q.x[i]*q.x[j];}});
    solve(H, g).forEach((x, i) => { w[i] += x; });
   }
@@ -137,13 +137,13 @@ function impliedValue(p, fit, asOf, medianAge, haircut) {
  var drift = 1 + growth/100, tvl = p.tvl_usd*drift;
  var size = pow(tvl/M.ref_tvl, fit.slope);
  var fitted = tvl*fam.multiple*size;
- var age = timeWithoutToken(asOf, p.listed_at), ageUsed = age ?? medianAge;
- var score = fit.odds.F(p, ageUsed);
+ var age = trackedDays(asOf, p.listed_at), ageUsed = age ?? medianAge;
+ var score = fit.score.F(p, ageUsed);
  var implied = max(1, round(fitted*score*haircut));
 
  var apr = fitted*M.drop_share/(tvl*(min(ageUsed, M.season_days) + M.farm_days))*365;
  return {slope: fit.slope,family: fam.key,growth,drift,growth_imputed: p.change_7d == null,tvl_next: round(tvl),fam_multiple: fam.multiple,size_mult: size,
-  fitted: round(fitted), age, age_used: ageUsed, time_factor: score, implied, haircut,
+  fitted: round(fitted), age, age_used: ageUsed, score: score, implied, haircut,
   ...valueRange(implied, fit.valueBand),cap_high: round(fitted*fit.band_high),multiple: implied/p.tvl_usd,apr};
 }
 
@@ -189,7 +189,7 @@ function modelCheck(snap, { calibrate, quantile, median }, medianAge) {
   inside: n ? hits / n : null, rho: scale ? dot(x, y) / scale : null };
 }
 
-var api = { coverageLedger, watchlistChecklist, modelCheck, launchOdds, solve, dot, M, useFamilies, family, clamp, sevenDayGrowth, timeWithoutToken, scoreInputs,
- impliedValue, hasToken, tradedOrToCome, tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID };
+var api = { coverageLedger, watchlistChecklist, modelCheck, fitTokenScore, solve, dot, M, useFamilies, family, clamp, sevenDayGrowth, trackedDays, scoreInputs,
+ impliedValue, hasToken, snapshotTokenStatus, tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID };
 if (typeof module === 'object') module.exports = api; else root.RadarValue = api;
 })(globalThis);

@@ -34,7 +34,7 @@ function farmVerdict(drop, cost, caution) {
 }
 function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  var hr = hour ?? M.hour_usd, {target_cover: target,farm_days: days} = M, reviewMinutes = 5;
- var { name, category, chains, tvl_usd: tvl } = p, { caution, time_factor: score } = v;
+ var { name, category, chains, tvl_usd: tvl } = p, { caution, score } = v;
  var apr = v.apr*(share/M.drop_share);
  var main = chains[0], chain = main || 'its main chain';
  chains.slice(0, 3).forEach(c => { if (gas(c) < gas(chain)) chain = c; });
@@ -57,7 +57,7 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
    {act: fill(act[1],stake,side),usd: w ? weeks*(side*w[0] + w[1]*tx) : kind === 'restake' ? 0 : 2*tx,min: w ? weeks*10 : 10,when: w ? week : 'Day 1'},
    {act: text('weekly', { weeks }),usd: weeks*tx,min: weeks*5,when: week},
    {act: text('unwind', { action: act[2], threshold: usd(tvl*0.75), tvl: usd(tvl) }),usd: 2*tx,min: 15,when: 'Day ' + days},
-   {act: text('claim', { fitted: usd(v.fitted), high: usd(v.cap_high), coverage: 100*M.cap_coverage }),usd: 2*tx,min: 15,when: 'At launch'}
+   {act: text('claim', { fitted: usd(v.fitted), high: usd(v.cap_high), coverage: 100*M.cap_coverage }),usd: 2*tx,min: 15,when: 'If rewarded'}
   ];
  }
  function total(st, min = reviewMinutes) {
@@ -74,8 +74,8 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  var st = steps(stake),{cost,min: minutes,all} = total(st),side = round(stake/4),capital = stake + side,drop = earn(stake);
  var trip = cost - st.at(-1).usd;
  var quote = cents(0.1*drop), tripCents = cents(trip);
- var limit = quote <= tripCents ? 'at most ' + dollars(trip) + ' (the estimated round trip)' :
-  'below ' + dollars(quote) + ' (10% of the modeled drop)';
+ var limit = quote <= tripCents ? 'at most ' + dollars(trip) + ' (modeled fees before claim)' :
+  'below ' + dollars(quote) + ' (10% of modeled drop if rewarded)';
  st[0].act = text('preflight', { checks: fill(preflight,stake,side), limit });
  var verdict = farmVerdict(drop, all, caution), ratio = drop/all;
  var need = share*target*all/max(drop, 1e-9);

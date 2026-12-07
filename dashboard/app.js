@@ -12,7 +12,7 @@ model.use(data.tables);
 const { snapshot, board: { rows: shipped }, evidence, defaults, filters } = data,
 	radar = model.build(snapshot);
 const ledger = RadarValue.coverageLedger(snapshot, radar);
-const { fit, rows, live, families, audit, model: config, valueCheck } = radar,
+const { fit, rows, priced, families, audit, model: config, valueCheck } = radar,
 	{ report, heldOut, plots, details, bands } = evidence;
 const bySlug = new Map(rows.map(r => [r.p.slug, r])),
 	familyLabels = Object.fromEntries(families), watch = snapshot.watchlist.length;
@@ -34,7 +34,7 @@ const { segments, aside } = RadarAccounting.account(snapshot, radar);
 const { total, ranked, watchRanked, tokens, products, noTvl } = ledger;
 const accountingOK = total === ranked + tokens + products + noTvl &&
 	ranked === shipped.length && watchRanked === covered &&
-	segments[2][1] === live.reduce((n, t) => n + t.members, 0);
+	segments[2][1] === priced.reduce((n, t) => n + t.members, 0);
 const values = shipped.map(r => r.implied_value_usd);
 function count(items, match) { return items.filter(match).length; }
 function changedFields(a, b) {
@@ -57,11 +57,11 @@ const diagnostics = heldOut.map(({ score, cap, expected }) => {
 	return { stats, matches, n: caps.length };
 });
 const matches = diagnostics.reduce((n, r) => n + r.matches, 0),
-	metricCount = diagnostics.reduce((n, r) => n + r.stats.length, 0), liveOK = matches === metricCount;
-const liveProof = `recomputed in this page = build: ${liveOK ? 'match' : 'mismatch'} (${matches}/${metricCount})`;
+	metricCount = diagnostics.reduce((n, r) => n + r.stats.length, 0), holdoutOK = matches === metricCount;
+const holdoutParity = `Holdout metric matches: ${matches}/${metricCount}`;
 const scoreWins = count(diagnostics, ({ stats: [auc, brier, flat] }) => auc > .5 && brier < flat);
 const checks = [
-	[liveOK],
+	[holdoutOK],
 	[accountingOK && inside(board.length, 100, 4000), ranked + '/' + shipped.length],
 	[digest === data.digest && digest === model.digest(shipped), digest],
 	[covered === watch, covered + '/' + watch],
@@ -151,7 +151,7 @@ const sorters = {
 	rank: r => r.rank, name: r => r.p.name, family: r => familyLabels[r.v.family],
 	tvl: r => r.p.tvl_usd, growth: r => r.p.change_7d, age: r => r.v.age,
 	value: r => r.v.implied,
-	score: r => r.v.time_factor, apr: r => r.v.apr, net
+	score: r => r.v.score, apr: r => r.v.apr, net
 };
 
 const link = (text, changes, active = false) =>
@@ -161,7 +161,7 @@ function planSteps(plan, caution, limit) {
 	const decision = report.farmDecision[plan.verdict].replace('{chain}', plan.chain) + (caution ? ' ' + report.farmDecision.caution : '');
 	const { stepLayout } = evidence, { research } = plan;
 	const totals = (cost, min, all) => `${dollars(cost)} fees · ${min} min · ${dollars(all)} all-in`;
-	return `${small(`${capital(plan.eligible)} eligible · FARM cutoff ${dollars(config.target_cover * plan.all_in)} drop (${config.target_cover}× cost)`)}
+	return `${small(`Deposits ${capital(plan.eligible)} · FARM cutoff ${dollars(config.target_cover * plan.all_in)} drop (${config.target_cover}× cost)`)}
 	${research ? populate(stepLayout.research, { research: totals(research.cost, research.min, research.all),
 		execution: totals(plan.cost, plan.minutes, plan.all_in) }) : ''}
 	<ol class=steps>${markup(plan.steps.slice(0, limit), ({ when, usd: cost, min, act }, i) => {
@@ -184,7 +184,7 @@ function assumptions(plans) {
 	const gas = plans.map(p => p.gas);
 	const low = Math.min(...gas), high = Math.max(...gas);
 	const rate = low === high ? dollars(low) : `${dollars(low)}–${dollars(high)}`;
-	const costs = gas.length ? `${rate}/tx · Round-trip fees ${dollars(median(plans.map(p => p.round_trip)))} median` : 'by chain';
+	const costs = gas.length ? `${rate}/tx · Fees before claim ${dollars(median(plans.map(p => p.round_trip)))} median` : 'by chain';
 	return populate(evidence.assumptionsLayout, {
 		position: deposit ? capital(deposit) : 'Auto' + auto, costs, hour,
 		open: disclosures.has('assumptions') ? ' open' : '', capital: select('deposit')
@@ -250,10 +250,10 @@ function boardView() {
 			...boardFacts, rank: r.rank, rankBand: `${r.rlo}–${r.rhi}`, protocol: protocol(r),
 			watch: r.watch ? badge('watch') + ' ' : '', tvl: usd(p.tvl_usd), exactBounds: `${dollars(v.low)}–${dollars(v.high)}`,
 			implied: usd(v.implied), band: model.band(v), bounds: usd(v.low) + '–' + usd(v.high),
-			score: pct(v.time_factor, 1), apr: pct(v.apr, 1), cost: planCost(plan),
+			score: pct(v.score, 1), apr: pct(v.apr, 1), cost: planCost(plan),
 			caution: caution ? `<b class=watch title="${esc(caution)}" aria-label=Caution>⚠</b> ` : '',
 			verdict: badge(plan.verdict), net: signedUsd(net(r)), risk: esc(plan.risk),
-			trip: `${plan.research ? 'If run' : 'Cost'} ${dollars(plan.all_in)} · ${model.mins(plan.minutes)}`
+			trip: `${plan.research ? 'If run' : 'All-in'} ${dollars(plan.all_in)} · ${model.mins(plan.minutes)}`
 		});
 	});
 	const best = markup(farms.slice(0, 5), r => {
@@ -262,7 +262,7 @@ function boardView() {
 	});
 	const parityDetail = mismatches.length ? populate(evidence.mismatchLayout, {
 		count: mismatches.length, items: markup(mismatches, row => `<li>${esc(row)}</li>`)
-	}) : ' · Mismatched rows: none';
+	}) : '';
 	const first = rows[0];
 	const basketNames = basket.map(r => protocol(r, `${esc(r.p.name)} · ${capital(planFor(r).stake)}`));
 	const featured = farms[0], plan = featured && planFor(featured);
@@ -271,7 +271,7 @@ function boardView() {
 		worked: unfiltered ? `<p><b>${protocol(first, '#1 ' + esc(first.p.name))}</b> · ${evidence.worked}</p>` : '',
 		covered, watch, parity, checkCount, typicalFarm: small(typicalFarm), farmCount: kpiFarms.length,
 		status: status(passed === checks.length), checksLink: link(checkCount + ' checks', { tab: 'model', section: 'checks' }),
-		digest, liveCheck: `${status(liveOK)} ${liveProof}`, parityDetail, checkLine, ...ledger, search: esc(q),
+		digest, holdoutCheck: `${status(holdoutOK)} ${holdoutParity}`, parityDetail, checkLine, ...ledger, search: esc(q),
 		equality: mismatches.length ? '≠' : '=',
 		noTvl: noTvl ? ` + ${noTvl} without positive TVL` : '',
 		filters: controls(['scope', 'verdict', 'family']), moreFilters: disclosure('filters', 'More filters', controls(['chain', 'budget', 'sort', 'dir'])),
@@ -318,7 +318,7 @@ function modelView() {
 		example: farmTrap ? `<p>${protocol(bySlug.get(farmTrap.slug))} ${badge('skip')} · ${esc(farmTrap.note)}</p>` : ''
 	});
 	return populate(report.layout, {
-		liveCheck: `${status(liveOK)} · ${liveProof}`, browser, checkCount, capTests,
+		holdoutCheck: `${status(holdoutOK)} · ${holdoutParity}`, browser, checkCount, capTests,
 		verdict: scoreWins >= 2 ? 'KEPT' : 'SHIPPED · MISSED AUDIT',
 		odds: reportTable(['Split|AUC / flat|Brier / flat', odds])
 	});
@@ -333,9 +333,9 @@ function evidenceView() {
 
 const tabs = {
 	board: [rows.length, boardView], model: [checks.length, modelView], audit: ['top ' + audit.length, evidenceView],
-	aside: [aside.length, evidenceView], trading: [live.length, evidenceView]
+	aside: [aside.length, evidenceView], trading: [priced.length, evidenceView]
 };
-document.querySelector('#stamp').innerHTML = `<time datetime="${esc(snapshot.as_of)}" title="${esc(snapshot.source)}">${esc(snapshot.as_of)}</time>` + small(esc(config.version));
+document.querySelector('#stamp').innerHTML = `<time datetime="${esc(snapshot.as_of)}" title="${esc(snapshot.source)}">Snapshot ${esc(snapshot.as_of)}</time>` + small(esc(config.version));
 
 function render() {
 	state = { ...defaults, ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) };

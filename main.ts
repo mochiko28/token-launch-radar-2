@@ -51,10 +51,10 @@ evidence.boardRow = `<tr data-row>
   <td><b>{rank}</b><small>{rankBand}</small>
   <td class=name title="{name} · {category} · {chains}"><b>{protocol}</b><small>{watch}{category} · {chain}</small>
   <td>{family}<td>{tvl}<td>{growth}<td>{age}
-  <td class=value title="{exactBounds}"><b>{implied}</b>{band}<small>{bounds}</small>
+  <td class=value title="${100 * radar.model.value_coverage}% residual band · {exactBounds}"><b>{implied}</b>{band}<small>{bounds}</small>
   <td>{score}<td>{apr}
   <td title="{cost}">{caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small>`;
-evidence.checkLine = `<small title="Shared tickers stay together. Each test range uses inner holdouts from its training folds."><b>MODEL CHECK</b> · 5-fold · n={n} priced / {total} token records · median miss {miss}× · ${100 * radar.model.value_coverage}% range hit {inside} · Spearman {rho}</small>`;
+evidence.checkLine = `<small title="Group by symbol or token key. Inner training holdouts set test bands. Miss = median of max(implied/cap, cap/implied). Spearman compares their ranks."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho}</small>`;
 evidence.mismatchLayout = '<details><summary>{count} mismatched rows</summary><ul>{items}</ul></details>';
 evidence.stepLayout = {
   title: '<b>{when}</b><small>Fee <b>{fee}</b> · Hands-on <b>{min} min</b></small>',
@@ -66,13 +66,13 @@ evidence.fieldLayout = '<label>{label}<select data-field={key}>{options}</select
 evidence.optionsLayout = '<details data-disclosure={key}{open}><summary>{label}</summary><div class=plan-fields>{controls}</div></details>';
 evidence.checksLayout = '<ol class=checks>{checks}</ol>{example}';
 evidence.tableLayout = '<div class=scroll><table class="{className}"><thead><tr><th>{headers}</thead>{rows}</table></div>';
-evidence.summaryLayout = '<div class=scope-summary>{summary} · FARM&nbsp;assumes&nbsp;a&nbsp;reward</div>';
-evidence.checkLabels = ['Held-out evidence', 'Accounting counts', 'Board digest', 'Watchlist', 'Consecutive ranks',
-  'Whole positive values', 'Descending values', 'Unique snapshot slugs', 'Rows record no token', 'Valid farm steps', 'Exact recomputation'];
-evidence.tabLabels = { board: 'Pre-token board', model: 'Model & checks', audit: 'Rank audit', aside: 'Screens', trading: 'Trading tokens' };
+evidence.summaryLayout = '<div class=scope-summary title="Score-weighted net sums score × drop if rewarded − all-in cost across shown plans.">{summary} · FARM&nbsp;assumes&nbsp;a&nbsp;reward</div>';
+evidence.checkLabels = ['Holdout metric parity', 'Accounting counts', 'Board digest', 'Watchlist slugs present', 'Consecutive ranks',
+  'Positive whole dollars', 'Nonincreasing values', 'Unique ranked snapshot slugs', 'No populated token fields in ranks', 'Farm step count and length', 'Row and model version parity'];
+evidence.tabLabels = { board: 'Ranked board', model: 'Model & checks', audit: 'Rank audit', aside: 'Screens', trading: 'Priced tokens' };
 evidence.checklistLayout = `<section class=checklist><h2>WATCHLIST CHECKLIST · {covered}/{watch} watchlist protocols on the board · TVL ↓</h2><ul>{items}</ul></section>`;
 evidence.exportLink = `<a class=export download=radar.csv href="data:text/csv;charset=utf-8,{csv}">Export shown rows (CSV)</a>`;
-evidence.featuredLayout = `<section class="panel featured"><h2>Top farm · {name}</h2>
+evidence.featuredLayout = `<section class="panel featured"><h2>Top FARM by net · {name}</h2>
   <div class=callout>{verdict}<small>{capital} capital · {chain}<br>{fees} fees · {cost}</small></div>{steps}{more}</section>`;
 evidence.assumptionsLayout = `<div class=assumptions><small><b>Assumptions</b> · Position {position} ·
   FARM cutoff ${radar.model.target_cover}× all-in · Gas {costs} · Time \${hour}/h</small>
@@ -135,10 +135,10 @@ function csvColumns() {
 
 function boardColumns() {
   return [
-    ['rank', 'Rank · refit range', 7, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 10], ['tvl', 'TVL', 7],
-    ['growth', 'TVL 7d change', 7, '7d growth'], ['age', 'Time tracked', 6, 'Tracked'],
-    ['value', 'Implied value', 12.5, 'Implied'], ['score', 'Token-record score', 6, 'Score'],
-    ['apr', 'Drop APR if rewarded', 6, 'Drop APR'], ['net', 'Plan · net if rewarded', 17, 'Plan · net']
+    ['rank', 'Board rank · central 80% of refit ranks', 7, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 10], ['tvl', 'Snapshot TVL', 7, 'TVL'],
+    ['growth', 'TVL 7d change', 7, '7d change'], ['age', 'Days since snapshot listing', 6, 'Tracked'],
+    ['value', 'Implied rank value', 12.5, 'Rank value'], ['score', 'Fitted token-record score', 6, 'Token score'],
+    ['apr', 'Gross drop APR if rewarded', 6, 'Drop APR'], ['net', 'Plan · net if rewarded', 17, 'Plan · net']
   ];
 }
 
@@ -149,7 +149,7 @@ function boardFilters(rows) {
       ['below', `TVL below $${snapshot.floor_usd.toLocaleString('en-US')}`], ['top', 'Ranks 1–20']],
     verdict: [['any', 'Any verdict'], ['farm', 'Farm'], ['marginal', 'Marginal'], ['skip', 'Skip'],
       ['profitable', 'Farm + net if rewarded > $0']],
-    deposit: [['0', `Auto · ${radar.model.target_cover}× cover or $25K`], ['1000', '$1K'], ['10000', '$10K'],
+    deposit: [['0', `Auto · ${radar.model.target_cover}× cost or $25K`], ['1000', '$1K'], ['10000', '$10K'],
       ['25000', '$25K'], ['100000', '$100K']],
     chain: [['', 'Any · auto plan chain'], ...chains],
     family: [['', 'All families'], ...radar.families],
@@ -173,7 +173,7 @@ function panelMarkup(heading, body) {
   return `<section class=panel><h2>${heading}</h2>${body}</section>`;
 }
 
-function chartEvidence({ rows, live, families, fit, model: config }, { capTicks, details }) {
+function chartEvidence({ rows, priced, families, fit, model: config }, { capTicks, details }) {
   const { usd } = model;
   const time = new Map([[30, '1m'], [180, '6m'], [365, '1y'], [730, '2y'], [1095, '3y'], [1825, '5y']]);
   const palette = ['#1b7561', '#3b65a7', '#ad5b26', '#8e4179', '#7c6719', '#5b5995', '#9e3f41', '#417580'];
@@ -205,7 +205,7 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
       <g transform="translate(12 ${bottom / 2}) rotate(-90)">${label(axisY + ' · log', 0, 0)}</g>`;
   }
   const radar = plot(340, 223, [1, ...time.keys(), 2100], [.001, .003, .01, .03, .1, .3, 1],
-    'Time tracked', 'Drop APR if rewarded', days => time.get(days) || `${days} days`, percent);
+    'Days tracked', 'Drop APR if rewarded', days => time.get(days) || `${days} days`, percent);
   radar.axes.xTicks = radar.axes.xTicks.slice(1, -1);
   function labelOptions({ cx, cy, name }) {
     const w = name.length * 8 + 4, h = 16;
@@ -216,10 +216,10 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
       return { x, y, w, h, mark: `<path class=leader d="M${cx} ${cy}L${end} ${y + 8}"/><text ${text} y="${y + 12}">${svgText(name)}</text>` };
     }).filter(({ x, y }) => x >= left && x + w <= radar.axes.right && y >= 12 && y + h <= radar.axes.bottom);
   }
-  const calibration = plot(590, 137, capTicks, capTicks, 'Actual market cap', 'LOO prediction', usd, usd);
+  const calibration = plot(590, 137, capTicks, capTicks, 'Snapshot market cap', 'Held-out market cap fit', usd, usd);
   const familyLegend = families.map(([key, label]) =>
     `<span><i style="color:${colors[key]}"></i>${svgText(label)}</span>`).join('');
-  const legend = `<figcaption><p><i></i><i></i>Implied value by bubble size</p>
+  const legend = `<figcaption><p><i></i><i></i>Bubble size · implied rank value</p>
     <div class=legend>${familyLegend}</div></figcaption>`;
   const trading = new Map(fit.points.map(point => [point.p.slug, point]));
   function decades(values) {
@@ -269,7 +269,7 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
       lastLabel = labelY;
       const name = svgText(q.p.name);
       const fitName = q.p.name.length > 24 ? ' textLength="163" lengthAdjust="spacingAndGlyphs"' : '';
-      marks.push(`<g stroke="${blue}"><title>${name} · ${usd(q.mcap)} cap · ${usd(Math.round(q.loo))} LOO</title>
+      marks.push(`<g stroke="${blue}"><title>${name} · ${usd(q.mcap)} snapshot cap · ${usd(Math.round(q.loo))} held-out cap fit</title>
         <path opacity=".45" fill="none" d="M${actualX} ${actualY}H${axes.right + 10}L${axes.right + 26} ${labelY}"/>
         <path opacity=".6" fill="none" stroke-dasharray="2 2" d="M${actualX} ${actualY}H${tickX}V${looY}"/>
         <path stroke-width="2" d="M${tickX - 3.5} ${looY}h7"/>
@@ -278,31 +278,31 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
     }
     const cx = x(carriedTvl({ p, v })), cy = y(v.implied);
     marks.push(`<g stroke="${ink}" stroke-width="2" fill="var(--card)">
-      <title>${svgText(p.name)} · ${usd(v.implied)} implied · ${usd(v.low)}–${usd(v.high)}</title>
+      <title>${svgText(p.name)} · ${usd(v.implied)} rank value · ${usd(v.low)}–${usd(v.high)} residual band</title>
       <path d="M${cx} ${y(v.low)}V${y(v.high)}"/><circle cx="${cx}" cy="${cy}" r="5"/></g>`);
     const miss = Math.exp(quantile(comparisons.map(q => q.err), .5));
     return `${marks.join('')}</svg>
       <figcaption><small><span style="color:#747d83">●</span> Fit set (${fit.points.length}) ·
-      <span style="color:${ink}">▬</span> Conditional cap + ${100 * config.cap_coverage}% diagnostic cap band · <span style="color:${blue}">● ━</span> Peers (actual, held-out tick) ·
-      <span style="color:${ink}">◯</span> Implied value + ${100 * config.value_coverage}% range</small>
-      Median miss for these peers is ${miss.toFixed(2)}× when each is held out.</figcaption></figure>`;
+      <span style="color:${ink}">▬</span> Conditional market cap + ${100 * config.cap_coverage}% diagnostic cap band · <span style="color:${blue}">● ━</span> Peers (snapshot cap, held-out tick) ·
+      <span style="color:${ink}">◯</span> Implied rank value + ${100 * config.value_coverage}% residual band</small>
+      Median cap miss for these peers is ${miss.toFixed(2)}× when each token is held out.</figcaption></figure>`;
   }
   for (const row of rows) {
     const { p, v, rank, rlo, rhi, watch } = row;
     const detail = details[row.p.slug];
-    const peers = closestPeers(live, row);
+    const peers = closestPeers(priced, row);
     detail.curve = sizeCurve(row, peers);
     const bounds = fit.valueBand.map(multiplier => multiplier.toPrecision(4) + '×').join('–');
-    detail.peerBand = `<p title="Range = round(implied value × multiplier). Exact multipliers ${fit.valueBand.join(' and ')}.">${100 * config.value_coverage}% range · ${bounds} implied · blue peer ticks clip at upper bound${model.band(v, peers.map(t => t.actual))}`;
+    detail.peerBand = `<p title="Rank-value band = round(implied value × residual multiplier). Exact multipliers ${fit.valueBand.join(' and ')}.">${100 * config.value_coverage}% residual band · ${bounds} rank value · blue peer caps clip at upper bound${model.band(v, peers.map(t => t.actual))}`;
     const money = model.usd;
     // Snapshot identity and rank stay fixed when plan settings change.
     detail.header = `<div class=intro><div><strong>#${rank}</strong><small>of ${rows.length}</small>
-      <b>Refit ranks ${rlo}–${rhi} · ${config.rank_refits} draws</b></div>
+      <b title="Central 80% of seeded bootstrap refit ranks">Refit ranks ${rlo}–${rhi} · ${config.rank_refits} draws</b></div>
       <div><h1>${svgText(p.name)}</h1><p>${svgText(fit.families[v.family].label)} · ${svgText(p.category)}</p>
-      <span class=badge>Records no token</span> ${watch ? '<span class="badge watch">On the watchlist</span>' : ''}
+      <span class=badge>No token record</span> ${watch ? '<span class="badge watch">On the watchlist</span>' : ''}
       <p><span class=wide>${svgText(p.chains.join(', ') || 'Chain unreported')} · </span>Tracked since ${svgText(p.listed_at || 'unreported')}</div>
-      <div class=quote><small>IMPLIED VALUE</small><strong>${money(v.implied)}</strong>
-        ${money(v.low)} – ${money(v.high)} · ${100 * config.value_coverage}% range<small>×${v.multiple.toFixed(2)} TVL</small></div></div>`;
+      <div class=quote><small>IMPLIED RANK VALUE</small><strong>${money(v.implied)}</strong>
+        ${money(v.low)} – ${money(v.high)} · ${100 * config.value_coverage}% residual band<small>×${v.multiple.toFixed(2)} snapshot TVL</small></div></div>`;
   }
   return {
     colors, curveFrames,
@@ -316,12 +316,12 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
         return [p.slug, { mark, box, labels: labelOptions(dot) }];
       }))
     },
-    calibration: { frame: frame(calibration.axes, true), dots: live.map(t => calibration.dot(t.p.name, t.actual, t.loo, 3)) }
+    calibration: { frame: frame(calibration.axes, true), dots: priced.map(t => calibration.dot(t.p.name, t.actual, t.loo, 3)) }
   };
 }
 
 function boardEvidence(radar) {
-  const { rows, audit, live, model: config, families, fit } = radar;
+  const { rows, audit, priced, model: config, families, fit } = radar;
   const scoreInputs = ['Intercept', 'ln(spot TVL / reference TVL)', 'ln(1 + days tracked / 365)', 'ln(7d drift)',
     ...families.slice(0, -1).map(([, label]) => label)];
   const labels = Object.fromEntries(families);
@@ -330,16 +330,16 @@ function boardEvidence(radar) {
   const details = Object.fromEntries(rows.map(({ p, v, rank, rlo, rhi, watch }) => {
     const features = [1, Math.log(p.tvl_usd / config.ref_tvl), Math.log(1 + v.age_used / 365), Math.log(v.drift),
       ...families.slice(0, -1).map(([key]) => Number(v.family === key))];
-    const contributions = fit.odds.w.map((weight, i) => [scoreInputs[i], weight * features[i]]).slice(1);
+    const contributions = fit.score.w.map((weight, i) => [scoreInputs[i], weight * features[i]]).slice(1);
     const drivers = contributions.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3)
       .map(([label, n]) => `${svgText(label)} ${n > 0 ? '+' : ''}${n.toFixed(3)}`).join(' · ');
-    const scoreDrivers = `<h3>Token-record score drivers</h3><small>Log-odds · intercept ${fit.odds.w[0].toFixed(4)} · ${drivers}</small>` +
+    const scoreDrivers = `<h3>Largest fitted score terms</h3><small>Log-odds of a token record · intercept ${fit.score.w[0].toFixed(4)} · ${drivers}</small>` +
       (v.age == null ? `<small>Imputed age ${v.age_used} days</small>` : '');
     csv[p.slug] = [rank, rlo, rhi, p.name, p.slug, watch, p.category, p.chains.join(', '), labels[v.family],
-      p.tvl_usd, p.change_7d, v.age, v.implied, v.low, v.high, v.time_factor, v.apr];
+      p.tvl_usd, p.change_7d, v.age, v.implied, v.low, v.high, v.score, v.apr];
     const search = [p.name, p.slug, p.category, labels[v.family], ...p.chains].join(' ').toLowerCase();
     const poolDays = p.tvl_usd * v.drift * (Math.min(v.age_used, config.season_days) + config.farm_days);
-    const dropFormula = `Drop ≈ $${v.fitted.toLocaleString('en-US')} × ${100 * config.drop_share}% × ({days} ÷ ${Math.round(poolDays)})`;
+    const dropFormula = `Drop if rewarded ≈ $${v.fitted.toLocaleString('en-US')} × ${100 * config.drop_share}% × ({days} ÷ ${Math.round(poolDays)})`;
     const growthText = p.change_7d == null ? '—' : `${p.change_7d >= .05 ? '+' : ''}${p.change_7d.toFixed(1)}%`;
     const chainList = (limit = p.chains.length) => boardText(p.chains.slice(0, limit).join(', ') || 'Chain unreported') +
       (p.chains.length > limit ? ` +${p.chains.length - limit}` : '');
@@ -350,10 +350,10 @@ function boardEvidence(radar) {
     const metrics = `<details><summary>More protocol metrics</summary><p>TVL 7d change ${growthText} · ` +
       `Time tracked ${v.age == null ? '—' : `${v.age}d`} · Drop APR if rewarded ${(100 * v.apr).toFixed(1)}%</p>`;
     const fitType = fit.k === Infinity ? 'pooled' : 'family-adjusted';
-    const peerBasis = `Family, then nearest TVL. ${fit.n}-token ${fitType} fit sets ${v.fam_multiple.toFixed(3)}× before size, score and haircut.`;
+    const peerBasis = `Same family first, then nearest TVL. ${fit.n}-token ${fitType} fit sets ${v.fam_multiple.toFixed(3)}× before size, score and haircut.`;
     const factors = [
-      ['Snapshot TVL', p.tvl_usd], ['7d drift', v.drift], ['Peer multiple', v.fam_multiple],
-      ['Size curve', v.size_mult], ['Token-record score', v.time_factor], ['Haircut', v.haircut]
+      ['Snapshot TVL', p.tvl_usd], ['7d drift', v.drift], ['Fit multiple', v.fam_multiple],
+      ['Size curve', v.size_mult], ['Token-record score', v.score], ['Haircut', v.haircut]
     ];
     let running = 1;
     const waterfall = factors.map(([label, factor], i) => {
@@ -361,8 +361,8 @@ function boardEvidence(radar) {
       return [label, input, model.usd(running *= factor)];
     });
     const equation = waterfall.map(([label, input]) => `<div><small>${label}</small><b>${input.replace(/^×/, '')}</b></div>`).join('×');
-    waterfall[3][2] += '<small>Conditional cap</small>';
-    waterfall.push(['Implied value', 'Round ≥ $1', '$' + v.implied.toLocaleString('en-US')]);
+    waterfall[3][2] += '<small>Conditional market cap</small>';
+    waterfall.push(['Implied rank value', 'Round, then floor at $1', '$' + v.implied.toLocaleString('en-US')]);
     const valueTable = tableMarkup('Factor|Input|Running value', waterfall, 'waterfall');
     return [p.slug, { search, scoreDrivers, dropFormula, metrics, equation, valueTable, peerBasis, boardFacts }];
   }));
@@ -375,10 +375,10 @@ function boardEvidence(radar) {
   const auditRows = audit.map(({ r: { p, v, rank, rlo, rhi }, exclusion, review, ratio, p95 }, i) => {
     const { clipped, outlier } = auditFlags[i];
     const flags = [v.growth_imputed && 'Growth imputed', clipped && 'Growth clipped', outlier && 'Above peer p95', review];
-    return [rank, p.slug, auditFlags[i].token ? 'Token recorded' : 'Records no token', `${growth(p.change_7d)} → ${growth(v.growth)}`,
+    return [rank, p.slug, auditFlags[i].token ? 'Token recorded' : 'No token record', `${growth(p.change_7d)} → ${growth(v.growth)}`,
       `${multiple(ratio)} / ${multiple(p95)}`, `${rlo}–${rhi}`, [...flags, exclusion && `Board rule: ${exclusion}`].filter(Boolean).join(' · ') || '—'];
   });
-  const tradingRows = live.map(({ p, family, tvl, members, actual, fit, loo }) =>
+  const tradingRows = priced.map(({ p, family, tvl, members, actual, fit, loo }) =>
     [p.name, labels[family], model.usd(tvl), members, model.usd(actual), model.usd(fit), model.usd(loo), multiple(fit / actual)]);
   const { aside, segments } = accounting.account(snapshot, radar);
   const [[, watch], [, outside], [, fitted], [, other]] = segments;
@@ -398,17 +398,17 @@ function boardEvidence(radar) {
       'Protocol|Category|TVL|Chains|Screen|First rule matched', aside.map(({ p, kind }) =>
         [p.name, p.category, model.usd(p.tvl_usd), p.chains.join(', ') || 'Chain unreported',
           accounting.hasToken(p) ? 'Trading screen' : 'Board', kind])],
-    trading: [`${live.length} tokens with positive market caps and TVL after product screening. Per shared token, TVL is summed and the largest market cap is used.`,
-      'Protocol|Family|Combined TVL|Protocols|Market cap|Fitted cap|LOO fit|Fit / market', tradingRows]
+    trading: [`${priced.length} token groups with positive snapshot market caps and TVL after product screening. Per shared token, TVL is summed and the largest market cap is used.`,
+      'Protocol|Family|Combined TVL|Protocols|Snapshot cap|Full-fit cap|Held-out cap fit|Fit / cap', tradingRows]
   };
   const auditLine = Object.entries({ token: 'token records', excluded: 'product-rule matches',
     clipped: 'growth clips', outlier: 'ratio outliers' }).map(([key, label]) => `${auditFlags.filter(f => f[key]).length} ${label}`).join(' · ');
   const peerFactor = fit.k === Infinity ? fit.base.toFixed(3) : 'family multiple';
   const ref = model.usd(config.ref_tvl).replace('.0M', 'M');
   const equation = `Implied $ = max(1, round(C × ${peerFactor} × (C / ${ref})<sup>${fit.slope.toFixed(3)}</sup> × token-record score × haircut))
-    <span class=wide><br>C = TVL × 7-day growth factor. Days tracked feed the token-record score.</span>`;
+    <span class=wide><br>C = snapshot TVL × 7d factor (clipped change). Days tracked feed the score.</span>`;
   const { p: first, v: value } = rows[0];
-  const worked = `$${first.tvl_usd.toLocaleString('en-US')} snapshot TVL · ${value.growth.toFixed(1)}% 7d growth · ` +
+  const worked = `$${first.tvl_usd.toLocaleString('en-US')} snapshot TVL · ${value.growth.toFixed(1)}% 7d change used · ` +
     `${value.age_used} days tracked${value.age == null ? ' (imputed)' : ''} → <b>$${value.implied.toLocaleString('en-US')}</b> implied`;
   const below = rows.filter(r => r.below).length;
   const compare = [['', 'Choose protocol'], ...rows.map(({ rank, p }) => [p.slug, `#${rank} ${p.name}`])];
@@ -422,30 +422,30 @@ function boardEvidence(radar) {
   const farms = rows.filter(({ plan }) => plan.verdict === 'farm');
   const coverCosts = farms.filter(({ plan }) => plan.drop >= 2 * plan.all_in).length;
   const atTarget = farms.filter(({ plan }) => plan.drop >= config.target_cover * (2 * plan.all_in)).length;
-  const stress = `With double costs or half the depositor share, ${coverCosts} of ${farms.length} default FARM plans cover costs and ${atTarget} meet the ${config.target_cover}× target.`;
-  const oddsBasis = 'Fit from snapshot TVL, age, 7d growth and family.';
+  const stress = `If rewarded, with double costs or half the depositor share, ${coverCosts} of ${farms.length} default FARM plans cover costs and ${atTarget} meet the ${config.target_cover}× target.`;
+  const oddsBasis = 'Fits token records from snapshot TVL, age, 7d change and family.';
   return { below, stress, scoreInputs, details, auditLine, tables, equation, worked, csv, compare, farmTrap, accountingBar, oddsBasis };
 }
 
 function detailLayout(oddsBasis, targetCover, whatIf) {
   return `<div class=toolbar>{back}{comparePicker}</div>{header}<div class=quote>{checkLine}</div>{compare}
     <div class="detail plan">
-      <section class=closest><h3>Closest traded peers</h3>{peers}
-        <small>{peerBasis}</small><small><b>Token-record score</b> {odds} · ${oddsBasis}</small></section>
+      <section class=closest><h3>Closest priced peers</h3>{peers}
+        <small>{peerBasis}</small><small><b>Token-record score</b> {score} · ${oddsBasis}</small></section>
       <section class=panel>
         <div class=basket>{verdict}<small>{route}</small></div>
         <div class="callout farm-risk"><b>Farm risk · {risk}</b> · {loss} modeled stress loss {mechanism}
-          <small>{stressNote} · Net with no reward {sunkCost}</small>{caution}</div>
+          <small>{stressNote} · Plan net with no reward {sunkCost}</small>{caution}</div>
       </section>
     </div>
     <section class=panel id=steps><h2>Farm steps · cost and time</h2>{steps}</section>
-    <div class=detail><section class=panel><h2>How the value is built</h2><div class=eq>{equation}</div>{chart}
+    <div class=detail><section class=panel><h2>How rank value is built</h2><div class=eq>{equation}</div>{chart}
       <div class=build>{valueTable}${whatIf}</div>{peerBand}{scoreDrivers}
       <h3>Net if rewarded under stress</h3>{stressTable}
-      <h3>Plan assumptions</h3><p>Gas {gas}/tx · Time \${hour}/h · Round-trip fees {fees}</p>
-      <p>{days} days · {carry} carry outside net · ${targetCover}× cover at {needed} share {pay}.</section>
+      <h3>Plan assumptions</h3><p>Gas {gas}/tx · Time \${hour}/h · Fees before claim {fees}</p>
+      <p>{days} days · {carry} carry outside net · ${targetCover}× cost at {needed} depositor share if rewarded {pay}.</section>
       <section class=panel><h2>From value to farm decision</h2>
-        <ol class=flow>{flow}</ol>{metrics}<p>{drop}</p><p>Cost cover <b>×{cover}</b></p></details>
+        <ol class=flow>{flow}</ol>{metrics}<p>{drop}</p><p>Drop / all-in cost <b>×{cover}</b></p></details>
         <small>Score-weighted drop {weighted}.</small>
       </section>
     </div>`;
@@ -453,32 +453,32 @@ function detailLayout(oddsBasis, targetCover, whatIf) {
 
 function boardLayout({ equation, accountingBar, below, report, plots }, count) {
   return `<div class=cover><section>
-      <h1>${count} pre-token protocols, by implied value</h1><small>${equation}</small>{worked}
+      <h1>${count} without token records, by implied value</h1><small>${equation}</small>{worked}
     </section><section class=kpis>
-      <div>Watchlist covered<strong>{covered}/{watch}</strong><small>{outside} ranked beyond the watchlist · ${below} with TVL below $${snapshot.floor_usd.toLocaleString('en-US')}</small></div>
-      <div title="All ranked rows on the selected chain, or all ranked rows without a chain filter.">Board-wide verdict<strong>{farmCount} FARM</strong>{typicalFarm}</div>
-      <div>Exact match to board.json<strong>{parity}</strong><small>{checkCount} checks passed</small></div>
+      <div>Watchlist on board<strong>{covered}/{watch}</strong><small>{outside} outside watchlist · ${below} with TVL below $${snapshot.floor_usd.toLocaleString('en-US')}</small></div>
+      <div title="All ranked rows on the selected chain, or all ranked rows without a chain filter.">FARM verdicts<strong>{farmCount} FARM</strong>{typicalFarm}</div>
+      <div>Rebuilt rows match<strong>{parity}</strong><small>{checkCount} checks passed</small></div>
     </section></div>
-    <div class=proof style="margin-top:8px;padding-block:3px">{status} · full board {equality} board.json · {parity} rows matched · {checksLink}
-      <span class=wide> · digest <code>{digest}</code> · {liveCheck}</span>{parityDetail}
+    <div class=proof style="margin-top:8px;padding-block:3px">{status} · rebuilt rows {equality} embedded board.json rows · {parity} rows matched · {checksLink}
+      <span class=wide> · digest <code>{digest}</code> · {holdoutCheck}</span>{parityDetail}
       <small id=coverage-ledger><b>COVERAGE LEDGER</b> · {total} snapshot protocols = {ranked} ranked ({watchRanked} watchlist + {outside} more)
       + {tokens} with token records + {products} product screens (CEX {cex}, bridge {bridge}, staked/wrapped {wrapped}, Restaked BTC {restaked}, exchange product {exchange}){noTvl}</small>{checkLine}</div>
     <div class=fields><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}</div>
     {assumptions}
     <div class=board-links>{shown} <details class=context><summary>Coverage &amp; best farms</summary>
       ${accountingBar}<div class=audits>{auditLinks}</div><div class=chips>{chips}</div>
-      <section class=farms><h2>Best farms now<small>Net if rewarded · APR · capital · time</small></h2>{best}</section>
+      <section class=farms><h2>Top FARM plans by net<small>Net if rewarded · net APR · capital · time</small></h2>{best}</section>
     </details>
     {csv}<details><summary>Model &amp; sensitivity</summary><p>${svgText(report.boardAssumptions)}</details></div>
     <div class=board-grid><details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>
-      {featured}<div class=basket><h2>FARM basket</h2>{basket}{basketTotals}<small>Excludes cautioned rows.</small></div>
+      {featured}<div class=basket><h2>FARM basket by net</h2>{basket}{basketTotals}<small>Excludes cautioned rows.</small></div>
       <figure class="panel radar"><h2>Launch radar</h2>{chart}${plots.radar.legend}</figure>
     </details>
     <div class=scroll>{summary}{checklist}<table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div></div>`;
 }
 
-function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plots, equation, valueEvidence }, { families, fit, live, model: config }) {
-  const splits = ['LOO', 'Walk-forward', 'Family hold-out'];
+function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plots, equation, valueEvidence }, { families, fit, priced, model: config }) {
+  const splits = ['LOO', 'Tracking-date holdout', 'Family hold-out'];
   const three = value => value.toFixed(3);
   const signed = value => (value > 0 ? '+' : '') + three(value);
   const verdict = term => term.kept == null ? 'BASELINE' : term.kept ? 'KEPT' : 'NOT KEPT';
@@ -492,18 +492,18 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
   const bandMultipliers = bands.map(b => `${b.label} ${b.multipliers.map(multiple).join('–')}`);
   const tail = (1 - config.value_coverage) * 50;
   const percentiles = [tail, 100 - tail].map(p => Number(p.toFixed(8)));
-  const farmNote = `Auto checks $500–$25K in $500 steps for ${config.target_cover}× cost cover and defaults to $25K. All-in cost includes gas, fees and time. FARM requires drop ≥ ${config.target_cover}× all-in cost and no caution. MARGINAL covers all-in cost without qualifying for FARM. SKIP falls below all-in cost. USD totals and net are calculated before rounding.`;
-  const controlsNote = 'Search covers name, slug, category, family and chains. The chain filter also sets plan costs. Auto uses the cheapest gas among the first three listed chains. The basket takes shown FARM plans with positive net, highest first, within budget. Best farms and the basket exclude cautions such as CommunityV3. Sorting uses underlying values, missing last and ties by rank. Plan net rounds to cents.';
-  const aprNote = `Drop APR uses the conditional cap, ${config.drop_share * 100}% depositor share, carried TVL and tracked days capped at ${config.season_days}, plus the ${config.farm_days}-day plan.`;
-  const dropBasis = 'Drop = conditional cap × depositor share × (eligible dollar-days ÷ pool dollar-days).';
+  const farmNote = `Auto checks $500–$25K in $500 steps for ${config.target_cover}× all-in cost if rewarded and falls back to $25K. All-in cost includes gas, fees and time. FARM requires modeled drop ≥ ${config.target_cover}× all-in cost and no caution. MARGINAL meets all-in cost without qualifying for FARM. SKIP falls below all-in cost. USD totals and net are calculated before rounding.`;
+  const controlsNote = 'Search covers name, slug, category, family and chains. The chain filter also sets plan costs. Auto uses the cheapest gas among the first three listed chains. The basket takes shown FARM plans with positive net if rewarded, highest first, within budget. Best farms and the basket exclude cautions such as CommunityV3. Sorting uses underlying values, missing last and ties by rank. Plan net rounds to cents.';
+  const aprNote = `Gross drop APR if rewarded uses conditional market cap, ${config.drop_share * 100}% depositor share, carried TVL and tracked days capped at ${config.season_days}, plus the ${config.farm_days}-day plan.`;
+  const dropBasis = 'Drop if rewarded = conditional market cap × depositor share × (eligible dollar-days ÷ pool dollar-days).';
   const report = {
     splits,
-    cohorts: `${live.length} trading tokens · Walk-forward cap tests on ${dates.folds} dates · ${dates.first} to ${dates.last}`,
+    cohorts: `${priced.length} trading tokens · Cap holdouts on ${dates.folds} tracking dates · ${dates.first} to ${dates.last}`,
     termsNote: 'Miss = exp(median absolute log cap error). Keep on lower miss in ≥2 of 3 splits. Δ is vs the named reference. Shrunk pooling needs 3 wins to ship.',
     dropBand: ` (${100 * config.cap_coverage}% diagnostic drop band)`,
-    coverageNote: `Cap coverage tests set diagnostic bands by inner LOO. The live cap band uses LOO errors across the full calibration set. The ${100 * config.value_coverage}% implied-value range uses percentiles ${percentiles.join(' and ')} of five-fold log(actual cap ÷ implied value) errors. Each test fold uses quantiles from inner holdouts of its training folds.`,
-    oddsTest: 'Keep on higher AUC and lower Brier in ≥2 splits. Flat AUC is 0.5 and flat Brier uses each fold’s training rate.',
-    liveNote: 'Browser checks recompute AUC, Brier, cap miss and coverage from build-time holdouts. The score audit refits each listing-date cohort within the snapshot.',
+    coverageNote: `Cap coverage tests set diagnostic bands by inner LOO. The displayed cap band uses leave-one-token-out errors from the cap fit set. The ${100 * config.value_coverage}% rank-value residual band uses percentiles ${percentiles.join(' and ')} of five-fold log(actual cap ÷ implied value) errors. Each test fold uses quantiles from inner holdouts of its training folds.`,
+    oddsTest: 'Keep on higher AUC and lower Brier in ≥2 splits. Chance-level AUC is 0.5. Baseline Brier uses each fold’s training rate.',
+    holdoutNote: 'Browser checks recompute metrics from saved holdout predictions and bounds. Date splits order rows by tracking date within the snapshot.',
     fitNotes: [
       `${fit.k === Infinity ? 'Pooled ×' + three(fit.base) : 'Family multiples'} at ${model.usd(config.ref_tvl)} · exponent ${three(fit.slope)} · elasticity ${three(fit.elasticity)}.`,
       `Fit clips cap/TVL to ${config.ratio_floor}×…${config.ratio_cap}×. Family intercepts shrink toward the pooled intercept with weight ${config.family_prior}/(peers + ${config.family_prior}). They must improve all three internal tests.`,
@@ -520,28 +520,28 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
     ])],
     pooling: ['Family|Peers|Shrunk log residual|Verdict', pooling.families.map(f =>
       [labels[f.family], f.n, signed(f.adjustment), verdict(pooling)])],
-    weights: ['Input|Weight', fit.odds.w.map((weight, i) => [scoreInputs[i], weight.toFixed(4)])],
-    oddsNote: `Ridge ${config.odds_ridge} · ${fit.odds.with_token}/${fit.odds.n} record a token. A record means any token ID, symbol or market cap is present. The omitted family is ${families.at(-1)[1]}.`,
+    weights: ['Input|Weight', fit.score.w.map((weight, i) => [scoreInputs[i], weight.toFixed(4)])],
+    oddsNote: `Ridge ${config.score_ridge} · ${fit.score.with_token}/${fit.score.n} record a token. A record means any token ID, symbol or market cap is present. The omitted family is ${families.at(-1)[1]}.`,
     boardAssumptions: [controlsNote, farmNote, aprNote, stress, 'Score-weighted net = Σ(score × drop − all-in cost).'].join(' '),
     farmDecision: {
       caution: 'Verify depositor eligibility before committing.',
-      farm: 'Proceed if eligible. Reassess if depositor share falls.',
-      marginal: 'Proceed only with eligible funds already on {chain}.',
+      farm: 'Check reward eligibility. Reassess if depositor share falls.',
+      marginal: 'Consider only if eligible funds are already on {chain}.',
       skip: 'Research only. Revisit if depositor rewards rise.'
     },
     // Five-dollar increments preserve the farm model's 4:1 stake-to-reserve ratio.
     whatIf: `<form class=what-if><h3>Pro-rata what-if</h3>
-      <label>Your deposit <b></b><input name=deposit type=range min=0 step=5></label>
+      <label>Plan capital <b></b><input name=deposit type=range min=0 step=5></label>
       <label>Depositor share of supply <b></b><input name=share type=range min=0 max=100 step=.1></label>
       <output></output>
-      <small>${dropBasis} Net = drop − all-in cost (fixed costs plus any deposit-based fees), before rounding. Estimated break-even rounds up in $5 increments.</small>
+      <small>${dropBasis} Net = drop − all-in cost (fixed costs plus any deposit-based fees), before rounding. Break-even capital if rewarded extrapolates from a $1K increase and rounds up to $5 steps.</small>
     </form>`,
-    whatIfResult: '<b>{drop}</b> drop if rewarded<small>{band}</small><small>{cost} all-in · {net} net if rewarded</small><small>Est. break-even · <b>{threshold}</b></small>'
+    whatIfResult: '<b>{drop}</b> drop if rewarded<small>{band}</small><small>{cost} all-in · {net} net if rewarded</small><small>Est. break-even capital if rewarded · <b>{threshold}</b></small>'
   };
   const { termsNote, terms, rules, fitNotes, pooling: familyTable, oddsNote, weights, ...page } = report;
   const [termsPanel, rulesPanel, fitPanel, weightsPanel] = [
-    ['Launch value · terms added in order', [termsNote], terms],
-    ['Rules, not fitted', [rules]],
+    ['Conditional cap · term audit', [termsNote], terms],
+    ['Rule-based haircut', [rules]],
     ['Value fit', fitNotes, familyTable],
     ['Token-record coefficients', [oddsNote], weights]
   ].map(([heading, notes, rows]) => {
@@ -551,10 +551,10 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
     return panelMarkup(heading, body + (contents || ''));
   });
   const { frame, dots } = plots.calibration;
-  const calibration = panelMarkup('Predicted vs actual market cap', '<p>LOO · parity line' + frame + dots.map(dot => dot.mark).join('') + '</svg>');
+  const calibration = panelMarkup('Held-out fits vs snapshot market cap', '<p>Leave one token out · parity line' + frame + dots.map(dot => dot.mark).join('') + '</svg>');
   const layout = `<h1>Model &amp; checks</h1><small>${svgText(report.cohorts + ' · ' + valueEvidence)}</small>
     <div class=panel>${equation}<small>${svgText(report.scoreNote)}</small>
-      <p class=proof>{liveCheck}<small>${svgText(report.liveNote)}</small></div>
+      <p class=proof>{holdoutCheck}<small>${svgText(report.holdoutNote)}</small></div>
     <div class="evidence model-grid"><div>${termsPanel}
       ${panelMarkup('Token-record score · {verdict}', '<p>' + svgText(report.oddsTest) + '{odds}')}</div>
       <div>${calibration}${panelMarkup('Cap miss and band coverage', '{capTests}<p>' + svgText(report.coverageNote))}${rulesPanel}</div>
@@ -631,9 +631,9 @@ function scoreFit(train, config, families, ageOf) {
   const dot = (a, b) => a.reduce((sum, x, i) => sum + x * b[i], 0);
   let weights = Array(width).fill(0);
   for (let step = 0; step < 25; step++) {
-    const gradient = weights.map((weight, i) => i ? -config.odds_ridge * weight : 0);
+    const gradient = weights.map((weight, i) => i ? -config.score_ridge * weight : 0);
     const hessian = weights.map((_, i) => weights.map((_, j) =>
-      i === j ? (i ? config.odds_ridge : 1e-6) : 0));
+      i === j ? (i ? config.score_ridge : 1e-6) : 0));
     for (const { x, y } of points) {
       const s = sigmoid(dot(weights, x)), curvature = s * (1 - s);
       for (let i = 0; i < width; i++) {
@@ -786,7 +786,7 @@ function evaluate({ fit, model: config, families }, snap) {
   const retained = momentum.kept ? momentum : size;
   const family = add('Family-specific peer multiple', assess(curve(momentum.kept, true)), retained);
   size.shipped = momentum.shipped = true;
-  const current = Number.isFinite(fit.k) ? { name: 'Shipped conditional curve', values: assess(conditional) } : momentum;
+  const current = Number.isFinite(fit.k) ? { name: 'Shipped conditional cap curve', values: assess(conditional) } : momentum;
   const placebo = add('PLACEBO · slug hash', assess(curve(momentum.kept, family.kept, q => [slugHash(q.p.slug)])),
     family.kept ? family : retained);
   const shrinkage = add('Family pooling (shrunk)', pooled, current);
@@ -798,7 +798,7 @@ function evaluate({ fit, model: config, families }, snap) {
   // A held-out family always receives a zero intercept and ties the base curve.
   const descriptions = [
     `Hold out one observation at a time (${scores[0].n} score records, ${points.length} trading tokens).`,
-    `From the oldest ≈60% of dated observations, expand in tracking-date order and predict each later date from strictly earlier dates (${scores[1].n} score records, ${bands[0].counts[1].n} trading tokens).`,
+    `From the oldest ≈60% of dated observations, expand in tracking-date order and test each later tracking-date cohort using earlier cohorts (${scores[1].n} score records, ${bands[0].counts[1].n} trading tokens).`,
     `Hold out an entire family at a time (${scores[2].n} score records, ${points.length} trading tokens).`
   ];
   // The page independently derives metrics in this same display order.

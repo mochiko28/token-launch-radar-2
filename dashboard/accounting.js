@@ -1,7 +1,7 @@
 (function (root) {
 	'use strict';
 
-	const { hasToken, tokenKey, productOf, tradedOrToCome } = root.RadarValue || require('./1-value.js');
+	const { hasToken, tokenKey, productOf, snapshotTokenStatus } = root.RadarValue || require('./1-value.js');
 
 	const exclusion = (p, recorded) => productOf(p, !recorded);
 
@@ -12,7 +12,7 @@
 		const segments = new Map(labels.map(label => [label, 0]));
 		const aside = [];
 		for (const p of protocols) {
-			const row = rank.get(p.slug), status = tradedOrToCome(p), recorded = status !== 'pre-token';
+			const row = rank.get(p.slug), status = snapshotTokenStatus(p), recorded = status !== 'pre-token';
 			const rule = !row && (exclusion(p, recorded) || (!recorded && 'no positive TVL'));
 			const reason = rule && (rule === 'exchange' || rule === p.category?.toLowerCase()
 				? p.category : rule[0].toUpperCase() + rule.slice(1));

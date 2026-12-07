@@ -149,28 +149,28 @@
  },
  "plan_text": {
   "fund": "Withdraw {capital} of {asset} from an exchange straight to a fresh wallet on {chain}{chainNote}; keep only farm funds in it",
-  "cheaper": " (cheaper than {main}, where it also runs)",
+  "cheaper": " (lower modeled gas than {main})",
   "weekly": "Once a week for {weeks} weeks, open the points or rewards page, re-check the position and re-deposit any claimed rewards in one transaction (no new principal)",
-  "unwind": "Unwind: {action}; do it early if TVL falls below {threshold} (25% under today's {tvl}) or the team reports an incident",
-    "claim": "At launch claim only through the protocol's own app; the conditional market cap is near {fitted} if launched, so sell the claim if its market cap opens above {high} (top of the {coverage}% diagnostic cap band; the model fits market cap, not FDV)",
-  "preflight": "Kill test. Confirm {checks}. Quote entry, upkeep and exit {limit}. If any check fails, stop with $0 spent",
+  "unwind": "Unwind: {action}; do it early if TVL falls below {threshold} (25% below snapshot TVL of {tvl}) or the team reports an incident",
+    "claim": "Claim via the protocol's own app. Fitted conditional market cap is {fitted}. Use {high}, the upper bound of the {coverage}% diagnostic cap band, as a sell trigger if opening circulating market cap exceeds it",
+  "preflight": "Kill test. Confirm {checks}. Quote entry, upkeep and exit {limit}. If any check fails, stop before funding ($0 modeled fees)",
   "research": "Research only, no deposit: check whether {checks}",
   "allocation": "Read {name}'s docs and announcements for a stated user or depositor allocation; note the share, if any",
-  "pay": "it would pay ×{target} at {capital} of capital",
+  "pay": "modeled drop reaches ×{target} cost at {capital} capital",
     "capped": "the tested capital sizes up to $1M stay below the ×{target} target after fees and time",
-  "beforeTime": "; before your time it nets {net}, and {extra}",
+  "beforeTime": "; if rewarded, net before time is {net}, and {extra}",
   "caution": "verify depositor eligibility before committing",
   "farm": "farm it, and re-check if the team announces a smaller user allocation",
   "skip": "skip it unless a larger user allocation is announced",
   "marginal": "farm it only with funds already on {chain}",
-    "decide": "Decide: {caution}The token-record score is {score}%, so the score-weighted drop is {weighted} (×{weightedCover} the costs); if rewarded, at {capital} the modeled drop of {drop} is ×{ratio} the plan's {all} of gas, fees and time; with no reward it loses {all}{beforeTime}; it pays ×{target} if at least {need}% of the token goes to depositors (assumed {share}%; at {halfShare}% it pays ×{halfCover}, at {doubleShare}% ×{doubleCover}), so {next}",
-  "trigger": "Write down the trigger that flips this plan: an announced allocation of at least {need}% to depositors, {payment}or TVL below {threshold} (a deposit's drop grows as TVL^{slope}, other figures fixed)",
-  "revisit": "Look again on a new snapshot; if the plan now pays ×{target}{confirmation}, follow the full plan ({capital} capital, about {fees} in fees, {time} hands-on)"
+    "decide": "Decide: {caution}The token-record score is {score}%. Score-weighted drop {weighted} is ×{weightedCover} cost; at {capital} capital, modeled drop of {drop} if rewarded is ×{ratio} the {all} all-in cost (gas, fees, time); no-reward plan cost is {all}{beforeTime}; ×{target} cover if rewarded needs {need}% depositor share (assumed {share}%; {halfShare}% gives ×{halfCover}, {doubleShare}% ×{doubleCover}); {next}",
+  "trigger": "Record modeled cost-cover triggers: depositor share ≥ {need}%, {payment}or TVL threshold {threshold} (drop if rewarded scales as TVL^{slope}, other inputs fixed)",
+  "revisit": "Look again on a new snapshot; if modeled drop reaches ×{target} cost{confirmation}, follow the full plan ({capital} capital, about {fees} in fees, {time} hands-on)"
  },
  "act": {
   "vault": [
    "Deposit {S} of USDC into the largest USDC vault {N} curates on {C}, straight from the vault page",
-   "Put a second, smaller deposit of {s} into another {N} vault (an ETH or BTC one) so the wallet holds two curated positions",
+   "Put a second, smaller deposit of {s} into a second {N} vault (ETH or BTC if available) so the wallet holds two curated positions",
    "redeem both vault shares from the vault page (some vaults queue withdrawals for a day or two)",
    "on {C}, {N} lists a USDC vault you can enter without a whitelist, its withdrawal terms (instant or queued) are shown, and its points page names vault deposits as eligible",
    [
@@ -181,7 +181,7 @@
   ],
   "lend": [
    "Supply {S} of USDC to {N} on {C} and turn it on as collateral",
-   "Borrow {s} of a stablecoin against it and keep the health factor above 2.0: borrowing is the activity lenders usually reward most",
+   "Borrow {s} of a stablecoin against it and keep the health factor above 2.0: check whether borrowing counts for rewards",
    "repay the borrow first, then withdraw the USDC",
    "{N} on {C} accepts USDC as supply and as collateral, the market is not paused or at its supply cap, and its points page names supplying or borrowing as eligible",
    [
@@ -217,14 +217,14 @@
    "sell or let resolve any open shares, then withdraw the balance",
    "{N} is open to your region, accepts USDC on {C}, and states that trading volume or holding positions counts for its rewards",
    [
-    "markets resolving against open positions, up to 10% of the weekly share amount",
+    "loss of 10% of one week's share amount if markets resolve against open positions",
     0.10,
     "side"
    ]
   ],
   "stable": [
    "Mint or deposit {S} into {N}'s yield-bearing dollar on {C}",
-   "If {N}'s app lists a pool or money market for the receipt, move {s} there (many points programs count it twice); if none, keep it all in step 2",
+   "If {N}'s app lists a pool or money market for the receipt, move {s} there (check whether the receipt counts toward points); if none, keep the minted position",
    "pull the receipt back from any pool, then redeem it for USDC (some issuers redeem in 1-7 days)",
    "{N}'s yield-bearing dollar can be minted and redeemed on {C} by retail (not only whitelisted firms), its redemption delay is stated, and holding it earns points",
    [
@@ -233,18 +233,18 @@
    ]
   ],
   "rwa": [
-   "Complete {N}'s onboarding (KYC where it asks; review often takes 1-2 days) and subscribe {S} to its tokenized yield product on {C}",
+   "Complete {N}'s onboarding (KYC where it asks; allow 1-2 days for review) and subscribe {S} to its tokenized yield product on {C}",
    "Hold the token in the wallet the issuer whitelisted; only if {N} names a market that takes it as collateral, post {s} there",
-   "request redemption from the issuer (settlement often T+1 to T+3) or sell on its secondary market",
+   "request redemption from the issuer (check for T+1 to T+3 settlement) or sell on its secondary market",
    "{N} onboards retail investors from your country, its minimum subscription is at or under your deposit, redemption terms are published, and holders are named as eligible for rewards",
    [
-    "a 1% redemption fee plus a week of settlement delay at exit",
+    "a 1% redemption fee. Allow for a week of settlement delay at exit",
     0.01
    ]
   ],
   "stake": [
    "Stake {S} worth of the native asset through {N} on {C} and keep the liquid receipt",
-   "If {N} lists a DeFi pool that accepts the receipt, deposit {s} there so the stake counts twice; if none, hold the receipt",
+   "If {N} lists a DeFi pool that accepts the receipt, deposit {s} there if the program counts that position for points; if none, hold the receipt",
    "withdraw the receipt from any pool, then unstake (expect the protocol's unbonding wait) or sell the receipt on a DEX",
    "{N} stakes the native asset on {C} with a liquid receipt, states its unbonding period, and names staked balances as eligible for points",
    [
@@ -261,7 +261,7 @@
   ],
   "infra": [
    "Move {S} onto {C} through {N} (bridge, deposit or channel, whichever it offers) and keep it there",
-   "Use {s} of it in two other apps on {C} each week, so the wallet looks like a user, not a one-off deposit",
+   "Use {s} of it in two other apps on {C} each week, to record activity beyond the initial deposit",
    "move the funds back the same way and send them to an exchange",
    "{N} has a working deposit, bridge or payment route on {C} for USDC, publishes fees and withdrawal time, and rewards use of that route",
    [
