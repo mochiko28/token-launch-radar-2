@@ -2,6 +2,7 @@
 
 const data = globalThis.radarData;
 const model = globalThis.RadarModel;
+const { account, exclusion, hasToken, houseProduct } = globalThis.RadarAccounting;
 const view = document.querySelector('#view');
 const esc = value => String(value ?? '—').replace(/[&<>"']/g, char =>
 	({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -21,7 +22,8 @@ const familyLabels = Object.fromEntries(families);
 const watch = snapshot.watchlist.length;
 const board = model.boardRows(radar);
 const digest = model.digest(board);
-const { segments, aside } = RadarAccounting.account(snapshot, radar);
+const { segments, aside } = account(snapshot, radar);
+const houseCount = aside.filter(({ p }) => houseProduct(p)).length;
 const [[, covered], [, outside], [, fitted]] = segments, total = snapshot.protocols.length;
 const accounted = segments.reduce((sum, [, n]) => sum + n, 0), ranked = covered + outside;
 const accountingOK = accounted === total && ranked === shipped.length && fitted === live.reduce((n, t) => n + t.members, 0);
@@ -63,7 +65,7 @@ const checks = [
 	['Whole positive values', values.every(v => Number.isInteger(v) && v > 0)],
 	['Descending values', values.every((v, i) => !i || v <= values[i - 1])],
 	['Unique snapshot slugs', new Set(shipped.map(row => row.slug)).size === shipped.length && shipped.every(row => bySlug.has(row.slug))],
-	['Rows record no token', rows.every(({ p }) => !RadarAccounting.hasToken(p))],
+	['Token and product screen', rows.every(({ p, watch }) => !hasToken(p) && (watch || !exclusion(p)))],
 	['Valid farm steps', shipped.every(validSteps)],
 	['Exact recomputation', exactRows === shipped.length && board.length === shipped.length && data.version === config.version]
 ];
@@ -224,6 +226,7 @@ function boardView() {
 		return `<tr data-row>
 			<td><b>${r.rank}</b><small>${rankBand(r)}</small>
 			<td class=protocol><b>${protocol(r)}</b> ${r.watch ? badge('watch') : ''}<small>${esc(p.category)} · ${chainList(p, p.category?.length > 14 ? 1 : 2)}</small>
+			${v.caution ? `<small class=sibling>${esc(v.caution)}</small>` : ''}
 			<td>${esc(familyLabels[v.family])}<td>${usd(p.tvl_usd)}
 			<td>${growth(p.change_7d)}<td>${tracked(v.age)}
 			<td class=value><b>${usd(v.implied)}</b>${band(r)}<small>${bandText(r)}</small>
@@ -242,6 +245,7 @@ function boardView() {
 	const basketNames = basket.map(r => protocol(r, `${esc(r.p.name)} · ${capital(planFor(r).stake)}`));
 	return `<section class=metrics>${cards}</section><div class=cover><section class=lead>
 		${title(rows.length + ' pre-token protocols, by implied value', valuation(evidence.equation))}
+		<p><b>${ranked} ranked · ${covered}/${watch} watchlist · ${houseCount} set aside as products of traded tokens (house rule)</b>
 		<div class=proof>${proof} · ${status(liveOK)} ${liveProof}</div>${accountingBar()}
 		<p>${link(esc(evidence.valueEvidence), { tab: 'model' })} · score beats flat ${scoreWins}/${diagnostics.length}
 		<p>${esc(evidence.stress)}
@@ -271,8 +275,7 @@ function detail(r) {
 		['7d drift', fixed(v.drift, 3), carried],
 		['Peer multiple', fixed(v.fam_multiple, 3), peerValue],
 		['Size curve', fixed(v.size_mult, 3), launchValue],
-		['Token-record score', fixed(v.time_factor, 3), weighted],
-		['Haircut', fixed(v.haircut, 3), weighted * v.haircut]
+		['Token-record score', fixed(v.time_factor, 3), weighted]
 	];
 	const equation = markup(factors, ([label, value], i) => `${i ? '×' : ''}<div>${small(label)}<b>${value}</b></div>`);
 	const waterfall = factors.map(([label, value, total], i) => [label, i ? '×' + value : value,
@@ -302,7 +305,8 @@ function detail(r) {
 		<div class=detail-head><div><strong>#${rank}</strong><small>of ${rows.length}</small></div>
 			<div><h1>${name}</h1><p>${esc(familyLabels[v.family])} · ${esc(p.category)}</p>
 			${badge('Records no token')} ${r.watch ? badge('On the watchlist', 'watch') : ''}
-				<p>${chainList(p)} · tracked since ${esc(p.listed_at || 'unreported')}</div>
+				<p>${chainList(p)} · tracked since ${esc(p.listed_at || 'unreported')}
+				${small(v.caution && esc(v.caution))}</div>
 			<div class=detail-value><small>IMPLIED VALUE</small><strong>${usd(v.implied)}</strong>
 				${bandText(r)} · 50% band<small>${ratio(v.multiple)} TVL · ranks ${rankBand(r)}</small></div></div>
 		<div class=equation>${equation} → <div><small>Implied value</small><b>${capital(v.implied)}</b></div></div>${compare}
@@ -333,7 +337,6 @@ function detail(r) {
 		<section class=panel><div class=split><h2>From value to farm decision</h2>${badge(plan.chain)}</div>
 			<ol class=flow>${markup(flow, ([label, value], i) => `<li style="--step:${i}"><span>${label}</span><b>${value}</b></li>`)}</ol>
 			<small>${esc(report.dropBasis)} Score-weighted drop ${usd(plan.drop * v.time_factor)}.</small>
-			${small(v.caution && esc(v.caution))}
 			<h3>Nearest trading peers</h3><small>Family first, then TVL proximity</small>
 			${reportTable(['Peer|TVL|Market cap|Cap/TVL', peerRows])}
 			<h3>Farm steps · cost and time</h3>

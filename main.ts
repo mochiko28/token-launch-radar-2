@@ -206,28 +206,29 @@ function boardEvidence(radar) {
   const tradingRows = live.map(({ p, family, tvl, members, actual, fit, loo }) =>
     [p.name, labels[family], model.usd(tvl), members, model.usd(actual), model.usd(fit), model.usd(loo), multiple(fit / actual)]);
   const { aside } = accounting.account(snapshot, radar);
+  const siblings = `${rows.filter(({ v }) => v.caution).length} sibling cautions across the board`;
   const tables = {
-    audit: ['Launch cap ÷ spot TVL compared with the 95th-percentile trading ratio in its spot-TVL bucket.',
+    audit: [`${siblings}. Sibling flags use the first word of the protocol name. “Trades” means the match has a positive market cap. The launch cap ÷ spot TVL ratio is compared with the 95th-percentile trading ratio in its spot-TVL bucket.`,
       'Rank|Protocol|Token status|7d reported → used|Launch ratio / peer p95|Refit ranks|Review', auditRows],
-    aside: [`${aside.length} exclusions. The board screens for CEX, bridge and Restaked BTC categories, whole words wrapped, staked or staking, and names starting with a listed exchange. Watchlist rows bypass the product screen. The trading screen for token records also applies to Liquid Staking, Liquid Restaking and version suffixes such as V2 or 2.0.`,
+    aside: [`${aside.length} exclusions. The house product screen covers Bridge, Canonical Bridge, Liquid Staking, Liquid Restaking, Restaked BTC and CEX. It also checks for whole words wrapped, staked or staking, names beginning with Binance, Coinbase, Bybit, Kraken, Bitget, OKX, Bitfinex or Gemini, and version suffixes like V2, 2.0 and attached V3 in CommunityV3. Both the board and trading fit also screen other bridge categories. Watchlist rows are kept on the board.`,
       'Protocol|Category|TVL|Chains|Screen|First rule matched', aside.map(({ p, kind }) =>
         [p.name, p.category, model.usd(p.tvl_usd), p.chains.join(', ') || 'Chain unreported',
           accounting.hasToken(p) ? 'Trading screen' : 'Board', kind])],
     trading: [`${live.length} tokens with positive market caps and TVL after product screening. Per shared token, TVL is summed and the largest market cap is used.`,
       'Protocol|Family|Combined TVL|Protocols|Market cap|Fitted cap|LOO fit|Fit / market', tradingRows]
   };
-  const auditLine = Object.entries({ token: 'token records', excluded: 'product-rule matches',
-    clipped: 'growth clips', outlier: 'ratio outliers' }).map(([key, label]) => `${auditFlags.filter(f => f[key]).length} ${label}`).join(' · ');
+  const auditLine = [...Object.entries({ token: 'token records', excluded: 'product-rule matches',
+    clipped: 'growth clips', outlier: 'ratio outliers' }).map(([key, label]) => `${auditFlags.filter(f => f[key]).length} ${label}`), siblings].join(' · ');
   const peerFactor = fit.k === Infinity ? fit.base.toFixed(3) : 'family multiple';
   const ref = model.usd(config.ref_tvl).replace('.0M', 'M');
   const equation = [`Implied $ = max(1, round(C × ${peerFactor} × (C / ${ref})`,
-    fit.slope.toFixed(3), ` × score × haircut)) · C = TVL × 7d drift`];
+    fit.slope.toFixed(3), ` × score)) · C = TVL × 7d drift`];
   const below = rows.filter(r => r.below).length;
   const compare = [['', 'Choose protocol'], ...rows.map(({ rank, p }) => [p.slug, `#${rank} ${p.name}`])];
   const farmMedian = farms.length ? `Default · medians ${model.usd(median('stake'))} / ${(median('minutes') / 60).toFixed(1)} h` : 'Default settings';
   const coverCosts = farms.filter(({ plan }) => plan.drop >= 2 * plan.all_in).length;
   const atTarget = farms.filter(({ plan }) => plan.shocks.costs[2] === 'farm').length;
-  const stress = `Stress test for default plans. With costs doubled, ${coverCosts} of ${farms.length} FARM plans still cover costs. With half the depositor share, ${coverCosts} still do. ${atTarget || 'None'} meet${atTarget === 1 ? 's' : ''} the ${config.target_cover}× FARM target in either case.`;
+  const stress = `Stress · At 2× costs or half the depositor share, ${coverCosts} of ${farms.length} default FARM plans cover costs. ${atTarget || 'None'} meet${atTarget === 1 ? 's' : ''} the ${config.target_cover}× target.`;
   return { below, farmCount: farms.length, farmMedian, stress, scoreInputs, details, auditLine, tables, equation, csv, compare };
 }
 
@@ -257,7 +258,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates }, { familie
       `Full-fit LOO band multipliers · ${bandMultipliers.join(' · ')} (80% audit only).`,
       `Shrinkage τ ${pooling.tau ?? '∞'} · unseen families get zero adjustment.`
     ],
-    rules: `Haircut ${multiple(config.product_haircut)} for Liquid Staking, Liquid Restaking or version-suffixed names, ${multiple(1)} otherwise. Receipt tokens can obscure governance token status, and versions can share a token. The dollar output is rounded and floored at $1.`,
+    rules: 'The product screen sets aside receipts, versions and other matches. See Set aside for each rule. The dollar output is rounded and floored at $1.',
     scoreNote: `7d drift = 1 + TVL change ÷ 100. The model clips change to ${config.growth_floor}%…${config.growth_cap}% and uses 0% if missing. Fitted coefficients shown rounded. The score estimates token-record status in this snapshot.`,
     terms: [[...header('Term / reference'), 'Verdict'], ablation.map(term => [
       [term.name, term.reference && 'vs ' + term.reference],
@@ -267,7 +268,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates }, { familie
     pooling: ['Family|Peers|Shrunk log residual|Verdict', pooling.families.map(f =>
       [labels[f.family], f.n, signed(f.adjustment), verdict(pooling)])],
     weights: ['Input|Weight', fit.odds.w.map((weight, i) => [scoreInputs[i], weight.toFixed(4)])],
-    oddsNote: `Ridge ${config.odds_ridge} · ${fit.odds.with_token}/${fit.odds.n} record a token. A record means any token ID, symbol or market cap is present. The omitted family is ${families.at(-1)[1]}.`,
+    oddsNote: `Ridge ${config.odds_ridge} · ${fit.odds.with_token}/${fit.odds.n} record a token among protocols with positive TVL that pass the product screen. A record means any token ID, symbol or market cap is present. The omitted family is ${families.at(-1)[1]}.`,
     farmNote: `Auto picks the smallest total capital that covers costs ${config.target_cover}×, checking amounts from $500 to $25K in $500 steps. It uses $25K if no amount reaches the target. All-in cost includes gas, fees and time. FARM also requires no caution flag. MARGINAL covers all-in cost but falls short of FARM. SKIP falls below cost.`,
     controlsNote: 'Search matches name, slug, category, family and chains. Picking a chain shows protocols on that chain and uses it for plan costs. Automatic chain selection uses the cheapest gas among the first three listed chains. The basket takes shown FARM plans with positive net, highest net first, and skips any that exceed the remaining capital budget. Sort uses underlying values, puts missing values last and breaks ties by rank. Plan net is rounded to cents.',
     farmDecision: {
@@ -402,7 +403,7 @@ function evaluate({ fit, model: config, families }, snap) {
   const points = fit.points;
   const ageOf = p => p.listed_at ? Math.max(0, (Date.parse(snap.as_of) - Date.parse(p.listed_at)) / 86400000) : null;
   const familyByCategory = new Map(families.flatMap(([family, , categories]) => categories.map(c => [c, family])));
-  const scorePoints = snap.protocols.filter(p => p.tvl_usd > 0 && !accounting.exclusion(p, true))
+  const scorePoints = snap.protocols.filter(p => p.tvl_usd > 0 && !accounting.exclusion(p))
     .map(p => ({ p, f: familyByCategory.get(p.category) || 'infra', y: Number(accounting.hasToken(p)) }));
   const fitScore = train => scoreFit(train, config, families, ageOf);
   const scoreSplits = [leaveOneOut(scorePoints), datedFolds(scorePoints), familyFolds(scorePoints)];

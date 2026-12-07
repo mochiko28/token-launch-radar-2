@@ -54,6 +54,23 @@ model.use(page.tables);
 const radar = model.build(snapshot);
 assert.deepEqual(rows, model.boardRows(radar), 'Board model parity');
 const { segments, aside } = accounting.account(page.snapshot, radar);
+const asideReasons = new Map(aside.map(({ p, kind }) => [p.slug, kind]));
+const watchlist = new Set(snapshot.watchlist);
+for (const p of snapshot.protocols) {
+  const reason = accounting.exclusion(p);
+  assert.equal(seen.has(p.slug), !accounting.hasToken(p) && p.tvl_usd > 0 && (watchlist.has(p.slug) || !reason), p.slug);
+  if (reason && !seen.has(p.slug)) assert.equal(asideReasons.get(p.slug), reason);
+}
+for (const [name, category, reason] of [
+  ['Example', 'Liquid Staking', 'Liquid Staking'],
+  ['Example', 'Liquid Restaking', 'Liquid Restaking'],
+  ['Example v12', 'Dexs', 'Version suffix'],
+  ['Example 2.0.1', 'Dexs', 'Version suffix'],
+  ['CommunityV3', 'Dexs', 'Version suffix'],
+  ['Example STAKED ETH', 'Dexs', 'Wrapped / staked'],
+  ['coinbase Example', 'Dexs', 'Exchange product'],
+  ['Restaking Example V', 'Staking Pool', undefined]
+]) assert.equal(accounting.houseProduct({ name, category }), reason, name);
 const [[, watch], [, outside], [, fit], [, unused]] = segments;
 assert.equal(segments.reduce((sum, [, n]) => sum + n, 0), snapshot.protocols.length, 'Snapshot accounting');
 assert.equal(watch, snapshot.watchlist.length, 'Accounting watchlist count');
@@ -89,7 +106,7 @@ const context = createContext({
   document: { querySelector: () => pageView, documentElement: { dataset: {} } },
   window: { addEventListener() {} }
 });
-for (const name of ['model.js', 'accounting.js', 'app.js']) {
+for (const name of ['accounting.js', 'model.js', 'app.js']) {
   runInContext(readFileSync(join(dashboard, name), 'utf8'), context, { filename: name });
 }
 const evidenceChecks = page.evidence.heldOut.reduce((n, fold) => n + fold.expected.length, 0);
@@ -97,6 +114,22 @@ assert(evidenceChecks >= 15 && pageView.innerHTML.includes(
   `recomputed in this page = build: match (${evidenceChecks}/${evidenceChecks})`), 'Live model evidence');
 assert.match(pageView.innerHTML, /In-browser self-checks · 11\/11/, 'Page self-checks');
 console.log('Live model evidence matches', evidenceChecks + '/' + evidenceChecks, 'build values.');
+const show = hash => {
+  context.location.hash = hash;
+  runInContext('render()', context);
+  return pageView.innerHTML;
+};
+const boardHtml = show('#tab=board');
+const houseCount = aside.filter(({ p }) => accounting.houseProduct(p)).length;
+assert(boardHtml.includes(`${rows.length} ranked · ${watch}/${watch} watchlist · ${houseCount} set aside`), 'Board universe summary');
+const cautions = radar.rows.filter(({ v }) => v.caution);
+assert(boardHtml.includes(`${cautions.length} sibling cautions`), 'Sibling count');
+for (const { p, v } of cautions) {
+  context.caution = v.caution;
+  const label = runInContext('esc(caution)', context);
+  assert(boardHtml.includes(label), 'Board caution for ' + p.slug);
+  assert(show('#' + new URLSearchParams({ selected: p.slug })).includes(label), 'Detail caution for ' + p.slug);
+}
 
 const assets = [];
 function walk(directory) {

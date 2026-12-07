@@ -1,10 +1,12 @@
 (function (root) {
 'use strict';
 
+var { exclusion: productOf, hasToken, tokenKey } = typeof module === 'object' && module.exports
+ ? require('./accounting.js') : root.RadarAccounting;
 var DAY = 86400000;
 var { abs, exp, floor, imul, log, max, min, pow, round, sqrt } = Math;
 var M = {
- version: 'radar-fit-3',
+ version: 'radar-fit-4',
  ref_tvl: 1e8,
  ratio_floor: 0.02,
  ratio_cap: 20,
@@ -14,8 +16,7 @@ var M = {
  farm_days: 90,
  carry_rate: 0.04,
  target_cover: 2,
- season_days: 365,
- product_haircut: 0.65
+ season_days: 365
 };
 
 var FAMILIES = [], FAM_OF = {}, GAS = {}, GAS0 = 0.3, ACT = {};
@@ -30,35 +31,20 @@ function gas(chain) { return GAS[chain] ?? GAS0; }
 var asc = (a, b) => a - b;
 function clamp(x, lo, hi) { return max(lo, min(hi, x)); }
 var growthOf = p => clamp(p.change_7d ?? 0, M.growth_floor, M.growth_cap);
-function hasToken(p) { return p.gecko_id != null || p.symbol != null || p.mcap_usd != null; }
 function trades(p) { return p.mcap_usd != null && p.mcap_usd > 0; }
 function ageDays(asOf, listed) {
  if (!listed) return null;
  var d = floor((Date.parse(asOf + 'T00:00:00Z') - Date.parse(listed + 'T00:00:00Z'))/DAY);
  return isFinite(d) ? max(0, d) : null;
 }
-var LIQUID = /^Liquid (Staking|Restaking)$/;
-var VERSIONED = /\s([Vv]\d+(\.\d+)?|\d+\.\d+)$/;
-var WRAPPED = /\b(wrapped|staked|staking)\b/i;
-var EXCHANGE = /^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/;
-function firstWord(n) { return n.toLowerCase().split(/[\s.-]+/)[0]; }
+function firstWord(n) { return n.trim().toLowerCase().split(/[\s.-]+/)[0]; }
 function tokenWords(snap) {
  var w = Object.create(null);
- snap.protocols.forEach(p => {if (hasToken(p) && firstWord(p.name).length >= 3) w[firstWord(p.name)] = p.name;});
+ snap.protocols.forEach(p => {
+  var word = firstWord(p.name);
+  if (hasToken(p) && word.length >= 3 && (!w[word] || (p.mcap_usd ?? 0) > (w[word].mcap_usd ?? 0))) w[word] = p;
+ });
  return w;
-}
-function productOf(p, forBoard) {
- if (p.category === 'CEX') return 'exchange';
- if (p.category === 'Restaked BTC' || /bridge/i.test(p.category || '') || (!forBoard && LIQUID.test(p.category))) return p.category.toLowerCase();
- if (!forBoard && VERSIONED.test(p.name)) return 'versioned pool';
- if (WRAPPED.test(p.name)) return 'wrapped or staked';
- if (EXCHANGE.test(p.name)) return 'exchange product';
- return null;
-}
-function productFlag(p) {
- if (LIQUID.test(p.category)) return 'liquid-staking issuer: its receipt token is not a governance token; a drop is less certain';
- var base = p.name.replace(VERSIONED, '');
- return base !== p.name ? 'a version of ' + base + ': may share its token' : '';
 }
 function bySlug(a, b) { return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0; }
 
@@ -70,7 +56,7 @@ function calibrate(snap) {
  var tok = {}, order = [];
  snap.protocols.forEach(p => {
   if (!trades(p) || p.tvl_usd <= 0 || productOf(p)) return;
-  var k = p.gecko_id || p.symbol || p.slug;
+  var k = tokenKey(p);
   if (!tok[k]) { tok[k] = { p, tvl: 0, mcap: 0, members: 0 }; order.push(k); }
   var t = tok[k];
   t.tvl += p.tvl_usd; t.members++;
@@ -242,7 +228,7 @@ function fitCurve(pts, k) {
  return { b, all, fams };
 }
 
-function value(p, fit, asOf, medianAge, haircut) {
+function value(p, fit, asOf, medianAge) {
  var fam = fit.families[family(p)];
  var growth = growthOf(p);
  var drift = 1 + growth/100, tvl = p.tvl_usd*drift;
@@ -250,11 +236,11 @@ function value(p, fit, asOf, medianAge, haircut) {
  var fitted = tvl*fam.multiple*size;
  var age = ageDays(asOf, p.listed_at), ageUsed = age ?? medianAge;
  var score = fit.odds.F(p, ageUsed);
- var implied = max(1, round(fitted*score*haircut));
+ var implied = max(1, round(fitted*score));
 
  var apr = fitted*M.drop_share/(tvl*(min(ageUsed, M.season_days) + M.farm_days))*365;
  return {slope: fit.slope,family: fam.key,growth,drift,growth_imputed: p.change_7d == null,tvl_next: round(tvl),fam_multiple: fam.multiple,size_mult: size,
-  fitted: round(fitted), age, age_used: ageUsed, time_factor: score, f0: score, implied, haircut,
+  fitted: round(fitted), age, age_used: ageUsed, time_factor: score, f0: score, implied,
   low: round(implied*fit.band_low),high: round(implied*fit.band_high),cap_high: round(fitted*fit.band_high),multiple: implied/p.tvl_usd,apr};
 }
 
@@ -375,20 +361,20 @@ function build(snap) {
  var watch = new Set(snap.watchlist);
  var noToken = snap.protocols.filter(p => !hasToken(p) && p.tvl_usd > 0);
  var words = tokenWords(snap);
- var pre = noToken.filter(p => watch.has(p.slug) || !productOf(p, true));
- var products = noToken.map(p => ({ p, kind: productOf(p, true) })).filter(x => x.kind && !watch.has(x.p.slug))
+ var pre = noToken.filter(p => watch.has(p.slug) || !productOf(p));
+ var products = noToken.map(p => ({ p, kind: productOf(p) })).filter(x => x.kind && !watch.has(x.p.slug))
   .sort((a, b) => b.p.tvl_usd - a.p.tvl_usd || bySlug(a.p, b.p));
- var ages = pre.filter(p => watch.has(p.slug) || !productOf(p)).map(p => ageDays(snap.as_of,p.listed_at)).filter(a => a != null).sort(asc);
+ var ages = pre.map(p => ageDays(snap.as_of,p.listed_at)).filter(a => a != null).sort(asc);
  var medianAge = ages.length ? ages[ages.length >> 1] : 365;
  var rows = pre.map(p => {
-  var flag = productFlag(p),wordMatch = words[firstWord(p.name)],v = value(p,fit,snap.as_of,medianAge,flag ? M.product_haircut : 1);
-  if (wordMatch || flag) v.caution = wordMatch ? wordMatch + "'s token may already cover it" : LIQUID.test(p.category) ? 'liquid-staking drop is uncertain' : flag;
-  return {p,v,plan: farmPlan(p,v),watch: watch.has(p.slug),below: p.tvl_usd < snap.floor_usd,wordMatch,flag};
+  var match = words[firstWord(p.name)], v = value(p,fit,snap.as_of,medianAge);
+  if (match) v.caution = `Possible sibling of ${match.name} (${trades(match) ? 'trades' : 'token recorded'})`;
+  return {p,v,plan: farmPlan(p,v),watch: watch.has(p.slug),below: p.tvl_usd < snap.floor_usd};
  });
  rows.sort((a, b) => b.v.implied - a.v.implied || bySlug(a.p, b.p));
  rows.forEach((r, i) => { r.rank = i + 1; });
  rows.forEach((r, i) => {
-  var up = i && rows[i - 1].v.implied,at = f => value({...r.p,tvl_usd: r.p.tvl_usd*f},fit,snap.as_of,medianAge,r.v.haircut).implied,lo = 1,hi = 2,k;
+  var up = i && rows[i - 1].v.implied,at = f => value({...r.p,tvl_usd: r.p.tvl_usd*f},fit,snap.as_of,medianAge).implied,lo = 1,hi = 2,k;
   if (!up) return;
   for (k = 0; k < 12 && at(hi) <= up; k++) { lo = hi; hi *= 2; }
   if (at(hi) <= up) return;
@@ -396,8 +382,8 @@ function build(snap) {
   r.flip = hi;
  });
  var { F, mid, boot } = fit.odds;
- var ALT = {'without momentum': r => r.v.fitted*pow(r.p.tvl_usd/r.v.tvl_next,1 + fit.slope)*F({...r.p,change_7d: 0},r.v.age_used)*r.v.haircut,
-  'score without age': r => r.v.fitted*F(r.p, mid)*r.v.haircut,
+ var ALT = {'without momentum': r => r.v.fitted*pow(r.p.tvl_usd/r.v.tvl_next,1 + fit.slope)*F({...r.p,change_7d: 0},r.v.age_used),
+  'score without age': r => r.v.fitted*F(r.p, mid),
   'if launched': r => r.v.fitted };
  for (var [k, score] of Object.entries(ALT)) {
   rows.slice().sort((a, b) => score(b) - score(a) || bySlug(a.p, b.p))
@@ -409,7 +395,7 @@ function build(snap) {
   var bs = fit.points.map(() => fit.points[floor(rnd()*fit.points.length)]),bf = fitCurve(bs,fit.k),Fb = boot(rnd);
   rows.map(r => {
    var qb = Fb(r.p, r.v.age_used);
-   return {r,s: r.v.tvl_next*exp(bf.fams[r.v.family].ln + bf.b*log(r.v.tvl_next/M.ref_tvl))*qb*r.v.haircut};
+   return {r,s: r.v.tvl_next*exp(bf.fams[r.v.family].ln + bf.b*log(r.v.tvl_next/M.ref_tvl))*qb};
   })
    .sort((a,b) => b.s - a.s || bySlug(a.r.p,b.r.p)).forEach((o,i) => {o.r.draws.push(i + 1); if (i < 20) o.r.boot += 1/40;});
  }
@@ -417,7 +403,7 @@ function build(snap) {
  var q = t => ages[floor((ages.length - 1)*t)];
  rows.filter(r => r.v.age == null).forEach(r => {
   r.ageRange = [q(0.25), q(0.75)].map(a => {
-   var val = r.v.fitted*F(r.p, a)*r.v.haircut;
+   var val = r.v.fitted*F(r.p, a);
    return { age: a, rank: 1 + rows.filter(o => o !== r && o.v.implied > val).length };
   });
  });
@@ -427,9 +413,8 @@ function build(snap) {
  var listed = snap.protocols.filter(p => hasToken(p) && !trades(p)).length;
  var audit = rows.slice(0, 20).map(r => {
   var { p, v } = r, band = fit.bands.find(b => p.tvl_usd >= b.lo && p.tvl_usd < b.hi);
-  var exclusion = hasToken(p) ? 'Token recorded' : productOf(p, true);
-  var flag = LIQUID.test(p.category) ? 'Liquid-staking issuer: verify token status and rewards' : r.flag;
-  var review = r.wordMatch ? 'Possible link to ' + r.wordMatch : flag || (!r.watch && !r.below ? 'Above watchlist floor' : '');
+  var exclusion = hasToken(p) ? 'Token recorded' : productOf(p);
+  var review = v.caution || (!r.watch && !r.below ? 'Above watchlist floor' : '');
   return { r, exclusion, review, ratio: v.fitted/p.tvl_usd, p95: band?.p95 ?? null };
  });
  return { model: M, fit, rows, live, products, listed_only: listed, families: FAMILIES, audit };

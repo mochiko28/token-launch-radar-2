@@ -70,6 +70,7 @@ th{ color:var(--muted); background:#eeeae1}
 .board th,.plan,.value,.evidence td+td{ white-space:nowrap}
 .protocol{ width:18%; max-width:0}
 .protocol small{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.protocol .sibling{ white-space:normal}
 .board tr > :not(:nth-child(2),:nth-child(3),[colspan]),
 .trading tr > :nth-child(n+3),.aside tr > :nth-child(3),
 .audit tr > :not(:nth-child(2),:nth-child(3),:last-child),
