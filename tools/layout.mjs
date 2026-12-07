@@ -83,10 +83,25 @@ export function measureLayout() {
     range.selectNodeContents(node);
     const rects = [...range.getClientRects()].filter(rect => rect.width && rect.height);
     if (rects.some(visible)) fonts[box.font] = (fonts[box.font] || 0) + 1;
+    const decision = element.closest('.decision');
     const container = element.closest('th,td,' + panels);
     if (!boxes.has(container)) continue;
     const { innerLeft, innerRight } = boxes.get(container);
-    for (const rect of rects) checkEdges(element, rect, container, innerLeft, innerRight, value);
+    // The decision shares the bottom of the preceding numeric cells when it needs the width.
+    const metrics = decision ? [...container.parentElement.cells].slice(innerWidth <= 1280 ? -4 : -3, -1) : [];
+    const left = boxes.get(metrics[0])?.innerLeft ?? innerLeft;
+    for (const rect of rects) {
+      checkEdges(element, rect, container, left, innerRight, value);
+      if (rect.left >= innerLeft) continue;
+      for (const cell of metrics) {
+        range.selectNodeContents(cell);
+        for (const textRect of range.getClientRects()) {
+          if (rect.top < textRect.bottom && rect.bottom > textRect.top && rect.left < textRect.right && rect.right > textRect.left) {
+            overflows.push({ element: identify(decision), container: identify(cell), check: 'decision overlaps metric', text: value });
+          }
+        }
+      }
+    }
   }
 
   const count = selector => [...document.querySelectorAll(selector)].filter(element => {

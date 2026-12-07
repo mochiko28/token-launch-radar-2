@@ -136,7 +136,7 @@ try {
     budget: 'Basket cap', sort: 'Sort by', dir: 'Order', deposit: 'Capital' };
   const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), filterLabels, csvHeader: csvColumns(), digest: model.digest(rows),
     columns, captures, farmColumns: ['verdict', 'stake', 'net_if_rewarded', 'conditional_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour',
-      'cost', 'labor', 'carry', 'net_per_hour', 'launch_odds', 'expected_reward', 'net'],
+      'cost', 'labor', 'carry', 'net_per_hour', 'launch_odds', 'break_even_odds', 'expected_reward', 'net'],
     csvMoney: ['net', 'net_if_rewarded', 'expected_reward', 'drop', 'all_in', 'round_trip', 'cost', 'labor', 'carry', 'net_per_hour'],
     version: radar.model.version };
   writeFileSync(join(stage, 'data.js'), 'globalThis.radarData ??= {};\n' +
@@ -162,7 +162,7 @@ function csvColumns() {
     'token_record_score', 'drop_apr_fraction', 'verdict', 'capital_usd', 'net_if_rewarded_usd', 'net_apr_fraction',
     'drop_if_rewarded_usd', 'all_in_cost_usd', 'mechanism', 'risk', 'round_trip_usd', 'plan_chain', 'hour_value_usd_per_hour',
     'gas_and_fees_usd', 'hands_on_cost_usd', 'opportunity_cost_usd', 'net_usd_per_hands_on_hour',
-    'launch_odds', 'expected_reward_usd', 'expected_net_usd',
+    'launch_odds', 'break_even_odds', 'expected_reward_usd', 'expected_net_usd',
     'radar_farm_window_pp', 'radar_min_7d_tvl_move_pct', 'radar_watch_launch_odds_pct', 'radar_watch_depositor_share_pct', 'decision'
   ].join(',');
 }
@@ -396,7 +396,7 @@ function boardEvidence(radar) {
   <td>${boardText(boardFamily[v.family])}<td class=tvl>${boardMoney(p.tvl_usd)}<small title="Time tracked: ${age}">${tracked}</small><td>${growthText}<td>{breakEvenOdds}
   <td class=value title="${100 * config.value_coverage}% residual band · ${model.dollars(v.low)}–${model.dollars(v.high)}"><b>${boardMoney(v.implied)}</b>${model.band(v)}<small>${model.usd(v.low)}–${boardMoney(v.high)}</small>
   <td>${score}<td>${apr}
-  <td>${caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small><small class=decision>{decision}</small>`;
+  <td>${caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small><small class=decision title="{planCapital} plan capital"><span>{decision}</span></small>`;
     const metrics = `<details><summary>More protocol metrics</summary><p>TVL 7d change ${growthText} · ` +
       `Time tracked ${age} · Drop APR if rewarded ${apr}</p>`;
     const fitType = fit.k === Infinity ? 'pooled' : 'family-adjusted';
@@ -639,10 +639,11 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       }
       @media (max-width:1100px){
         .board td:first-child small,[data-rule=watch]>.next-action{font-size:13px}
-        .board .decision{font-size:13px}
         .alerts~.scroll .decision{display:none}
       }
-      .board .decision{color:var(--ink);font-weight:600;line-height:15px}
+      .board .decision{display:flex;justify-content:flex-end;font-size:13px;line-height:15px}
+      .board .decision b{color:var(--ink)}
+      @media (max-width:1280px){.scroll:not(.alerts~.scroll) .board td.value{padding-bottom:16px}}
       @media (max-width:640px){
         .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
         .fields>details>summary,.export{line-height:18px;padding-block:6px;white-space:normal}

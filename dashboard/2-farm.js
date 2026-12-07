@@ -7,6 +7,20 @@ var tables;
 function useFarm(t) { tables = t; }
 function gas(chain) { return tables.gas[chain] ?? tables.gas_default; }
 function text(key, fields) { return tables.plan_text[key].replace(/\{(\w+)\}/g, (_, field) => fields[field]); }
+function rowDecision(row, plan) {
+ const { kind, caution, gap } = alertAction({ row, plan });
+ if (kind === 'farm') return `Farm · ${dollars(plan.capital)} at ${+(100 * plan.launch_odds).toFixed(2)}%`;
+ const verb = !caution && gap == null && plan.net < 0 ? 'Skip' : 'Watch';
+ const odds = thresholdOdds(plan.break_even_odds);
+ const threshold = odds === 'never' ? 'never at 100%' : `${odds} to break even`;
+ const cue = caution ? 'verify token status' : `${dollars(plan.drop)} if rewarded`;
+ return `${verb} · ${threshold} · ${cue}`;
+}
+function thresholdOdds(odds) {
+ if (odds == null || odds > 1) return 'never';
+ const percent = (100 * odds).toFixed(2);
+ return (+percent / 100 < odds ? (+percent + .01).toFixed(2) : percent) + '%';
+}
 function planWaterfall(drop, cost, minutes, hour, capital, days, launch_odds) {
  drop = cents(drop); cost = cents(cost);
  const labor = cents(minutes / 60 * hour), carry = cents(capital * M.carry_rate * days / 365);
@@ -144,14 +158,6 @@ function alertAction({ row, rule, plan }) {
  if (cutoff != null && cutoff <= 1) return { kind: 'watch', gap: cutoff - launch_odds };
  return { kind: 'watch', cover: M.target_cover };
 }
-function rowDecision(row, plan) {
- const { kind, caution, gap } = alertAction({ row, plan });
- if (kind === 'farm') return `Farm · ${dollars(plan.capital)} at ${+(100 * plan.launch_odds).toFixed(2)}%`;
- if (caution) return 'Watch · verify token status';
- const hurdle = plan.net < 0 ? '$0 net' : 'FARM';
- if (gap != null) return `Watch · +${(Math.ceil(gap * 1e4) / 100).toFixed(2)} pp to ${hurdle}`;
- return `${plan.net < 0 ? 'Skip' : 'Watch'} · ${dollars(plan.drop)} if rewarded`;
-}
 function planText(template, name, chain, stake, side) {
  const asset = /^(Bitcoin|Lightning)/.test(chain) ? 'BTC' : 'USDC';
  const fields = { S: dollars(stake), s: dollars(side), N: name, C: chain };
@@ -188,7 +194,7 @@ function usd(n) {
 const cents = n => +n.toFixed(2) || 0;
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format;
 const dollars = n => currency(cents(n));
-var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction, rowDecision };
+var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction, rowDecision, thresholdOdds };
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarFarm;

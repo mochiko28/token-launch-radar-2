@@ -89,6 +89,7 @@ function verifyWaterfall(plan) {
     assert(Math.abs(exact(plan.break_even_odds * drop) - cost) <= .01, 'Expected net at break-even odds agrees within one cent');
   }
   assert(plan.verdict !== 'farm' || net >= 0, 'FARM headline requires nonnegative net');
+  return { cost, net, odds: drop > 0 ? cost / drop : null };
 }
 function verifyCapital({ p, v, plan }) {
   const cap = Math.max(.01, Math.min(100_000, Math.floor(p.tvl_usd) / 100));
@@ -363,6 +364,8 @@ if (existsSync(projectionFile)) {
   assert(projection.includes(guide), 'Projection contains the README captions');
   assert(projection.includes(' if (on && chains.includes(on)) chain = on;\n'),
     'Projection contains the supported-chain override');
+  assert.match(projection, /function rowDecision\(row, plan\) \{\n[^]*?thresholdOdds\(plan\.break_even_odds\)[^]*?return `\$\{verb\} · \$\{threshold\} · \$\{cue\}`;\n\}/,
+    'Projection contains the complete row decision and its fixed-capital break-even input');
   for (const name of ['impliedValue', 'farmPlan', 'farmSensitivity', 'proRataReward', 'optimalCapital', 'planWaterfall', 'farmThreshold', 'modelCheck', 'walkForwardCheck', 'termCheck',
     'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds', 'radarAlerts', 'alertAction', 'rowDecision']) {
     assert(projection.includes('function ' + name + '('), 'Projection contains ' + name);
@@ -813,24 +816,20 @@ function oddsText(odds) {
 }
 const escapeHtml = value => value.replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-function expectedDecision({ drop, all_in: cost, launch_odds: odds, capital }, { caution }) {
-  const reward = exact(odds * drop);
-  if (!caution && exact(reward - cost) >= (config.target_cover - 1) * cost) {
-    return `Farm · ${usdExact(capital)} at ${Number((odds * 100).toFixed(2))}%`;
+function expectedDecision(plan, { caution }, { cost, net, odds } = verifyWaterfall(plan)) {
+  if (!caution && net >= (config.target_cover - 1) * cost) {
+    return `Farm · ${usdExact(plan.capital)} at ${Number((plan.launch_odds * 100).toFixed(2))}%`;
   }
-  if (caution) return 'Watch · verify token status';
-  const loss = reward < cost;
-  const cutoff = loss ? cost / drop : farmCutoff({ drop, all_in: cost });
-  if (cutoff != null && cutoff <= 1) {
-    const pp = (Math.ceil((cutoff - odds) * 10_000) / 100).toFixed(2);
-    return `Watch · +${pp} pp to ${loss ? '$0 net' : 'FARM'}`;
-  }
-  return `${loss ? 'Skip' : 'Watch'} · ${usdExact(drop)} if rewarded`;
+  const reachable = odds != null && odds <= 1;
+  const verb = caution || net >= 0 || reachable ? 'Watch' : 'Skip';
+  const threshold = reachable ? `${oddsText(odds)} to break even` : 'never at 100%';
+  const cue = caution ? 'verify token status' : `${usdExact(plan.drop)} if rewarded`;
+  return `${verb} · ${threshold} · ${cue}`;
 }
 const csvFields = ('rank,rank_range_low,rank_range_high,protocol,slug,on_watchlist,category,chains,family,' +
   'tvl_usd,tvl_change_7d_pct,tracked_days,implied_value_usd,implied_low_usd,implied_high_usd,token_record_score,drop_apr_fraction,' +
   'verdict,capital_usd,net_if_rewarded_usd,net_apr_fraction,drop_if_rewarded_usd,all_in_cost_usd,mechanism,risk,' +
-  'round_trip_usd,plan_chain,hour_value_usd_per_hour,gas_and_fees_usd,hands_on_cost_usd,opportunity_cost_usd,net_usd_per_hands_on_hour,launch_odds,expected_reward_usd,expected_net_usd,' +
+  'round_trip_usd,plan_chain,hour_value_usd_per_hour,gas_and_fees_usd,hands_on_cost_usd,opportunity_cost_usd,net_usd_per_hands_on_hour,launch_odds,break_even_odds,expected_reward_usd,expected_net_usd,' +
   'radar_farm_window_pp,radar_min_7d_tvl_move_pct,radar_watch_launch_odds_pct,radar_watch_depositor_share_pct,decision').split(',');
 const defaultRadar = { farmWindow: 5, tvlMove: 0, watchOdds: undefined, watchShare: 100 * config.drop_share };
 const captureRadar = { farmWindow: 3, tvlMove: 200, watchOdds: 70, watchShare: 20 };
@@ -844,7 +843,7 @@ function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare }
   const family = new Map(radar.families);
   const format = n => exact(n).toFixed(2);
   for (const [i, [slug, plan]] of entries.entries()) {
-    verifyWaterfall(plan);
+    const waterfall = verifyWaterfall(plan);
     const { p, v, rlo, rhi, rank, watch } = modelRows.get(slug);
     assert.equal(plan.verdict, verdictOf(plan, v.caution), `${slug}: current plan verdict`);
     const fields = [rank, rlo, rhi, p.name, slug, watch, p.category, p.chains.join(', '), family.get(v.family),
@@ -852,8 +851,8 @@ function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare }
       plan.stake, format(plan.net_if_rewarded), plan.conditional_apr, format(plan.drop), format(plan.all_in), plan.mechanism, plan.risk,
       format(plan.round_trip), plan.chain, plan.hour,
       ...[plan.cost, plan.labor, plan.carry, plan.net_per_hour].map(format),
-      plan.launch_odds, format(plan.expected_reward), format(plan.net), farmWindow, tvlMove,
-      watchOdds ?? 100 * plan.launch_odds, watchShare, expectedDecision(plan, v)].map(value => value == null ? '' : String(value));
+      plan.launch_odds, waterfall.odds, format(plan.expected_reward), format(plan.net), farmWindow, tvlMove,
+      watchOdds ?? 100 * plan.launch_odds, watchShare, expectedDecision(plan, v, waterfall)].map(value => value == null ? '' : String(value));
     assert.deepEqual(records[i], fields, slug + ': CSV order and values at exported precision');
   }
 }
@@ -879,18 +878,29 @@ for (const [i, [, html]] of bodyRows.entries()) {
   const age = v.age >= 365 ? `${(v.age / 365).toFixed(1)}y` : days;
   assert(compact.includes(`<td class=tvl>${model.usd(p.tvl_usd)}<small title="Time tracked: ${days}">${age}</small><td>`),
     slug + ': compact board TVL and tracked age');
-  assert(html.includes(`<td>${oddsText(farm.break_even_odds)}\n  <td class=value`), slug + ': board break-even odds');
+  const waterfall = verifyWaterfall(plan);
+  assert(html.includes(`<td>${oddsText(waterfall.odds)}\n  <td class=value`), slug + ': board break-even odds');
   assert(compact.includes(`>${model.usd(v.implied)}</b>`) && compact.includes(`>${model.usd(low)}–${model.usd(high)}</small>`));
   assert(html.includes(`<td>${(100 * v.score).toFixed(1)}%<td>${(100 * v.apr).toFixed(1)}%`), slug + ': board score and APR');
   assert(html.includes(`<small>${plan.research ? 'If run' : 'All-in'} ${usdExact(farm.all_in_cost_usd)} · ${model.mins(farm.minutes)}</small>`),
     slug + ': board all-in cost and time');
-  const decision = html.match(/<small class=decision>([^<]+)<\/small>/)?.[1];
-  assert.equal(decision, escapeHtml(expectedDecision(plan, v)), slug + ': board decision');
+  const decision = expectedDecision(plan, v, waterfall);
+  const [verb, ...cue] = decision.split(' · ');
+  assert(html.includes(`<small class=decision title="${usdExact(plan.capital)} plan capital"><span><b>${verb}</b> · ${escapeHtml(cue.join(' · '))}</span></small>`),
+    slug + ': board decision, threshold, fixed capital and verb emphasis');
+  if (waterfall.odds != null && waterfall.odds <= 1) {
+    const displayed = Number.parseFloat(oddsText(waterfall.odds)) / 100;
+    assert(displayed >= waterfall.odds && displayed - waterfall.odds <= .0001 + Number.EPSILON, slug + ': first sufficient displayed odds');
+    assert(model.farmPlan(p, { ...v, launch_odds: displayed }, plan.capital).net >= 0, slug + ': displayed odds cover costs at the same capital');
+  } else {
+    assert(model.farmPlan(p, { ...v, launch_odds: 1 }, plan.capital).net < 0, slug + ': 100% odds leave a loss at the same capital');
+  }
   decisions.push(decision);
 }
 console.log('All CSV columns, board values, verdicts, costs and nets verified for', rows.length, 'rows.');
 const decisionCounts = Map.groupBy(decisions, text => text.split(' · ')[0]);
-console.log('Verified row decisions:', JSON.stringify(Object.fromEntries([...decisionCounts].map(([action, group]) => [action, group.length]))));
+console.log('Independently verified decisions and break-even odds for', decisions.length, 'rows:',
+  JSON.stringify(Object.fromEntries([...decisionCounts].map(([action, group]) => [action, group.length]))));
 for (const [i, decision] of decisions.slice(0, 15).entries()) console.log(`${i + 1}. ${rows[i].name} · ${decision}`);
 const [sortedByBreakEven] = openPage(page, '#sort=breakEven');
 const reachable = rows.filter(({ farm }) => oddsText(farm.break_even_odds) !== 'never')

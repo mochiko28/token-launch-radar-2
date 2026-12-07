@@ -132,7 +132,8 @@ function boardView() {
 		return populate(details[r.p.slug].boardRow, {
 			protocol: protocol(r), verdict: badge(plan.verdict), net: signedUsd(plan.net),
 			risk: esc(plan.risk), trip: planCost(plan), breakEvenOdds: page.thresholdOdds(plan.break_even_odds),
-			decision: esc(RadarFarm.rowDecision(r, plan))
+			planCapital: dollars(plan.capital),
+			decision: esc(RadarFarm.rowDecision(r, plan)).replace(/^\w+/, '<b>$&</b>')
 		});
 	});
 	const parityDetail = mismatches.length ? populate(evidence.mismatchLayout, {
