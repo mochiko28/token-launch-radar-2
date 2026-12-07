@@ -129,8 +129,9 @@ function planSteps(plan, steps = plan.execution, limit) {
 		cost: dollars(research.cost), time: mins(research.min), all: dollars(research.all)
 	}) : populate(stepLayout.totals, { deposit: capital(plan.eligible), cutoff: dollars(config.target_cover * plan.all_in) });
 	const rows = markup(steps.slice(0, limit), step => {
-		const { preview, usd, min } = step, condition = esc(step.condition);
-		return populate(stepLayout.row, { ...step, shortWhen: limit && stepLayout.shortWhen[step.when] || step.when, fee: dollars(usd), time: mins(min),
+		const { preview, usd, min, when } = step, condition = esc(step.condition);
+		const timing = esc(when) + (limit ? `<br>${min} minutes` : ` · ${mins(min)}`);
+		return populate(stepLayout.row, { ...step, timing, fee: dollars(usd),
 			condition: limit && preview ? populate(stepLayout.folded, { preview, condition }) : condition });
 	});
 	return totals + populate(stepLayout.table, { rows });

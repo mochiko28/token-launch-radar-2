@@ -81,7 +81,7 @@ th{background:#eeeae1}
 .plan :is(th,td){padding:1px 5px}
 .net-waterfall th{background:none}
 .fields summary,.assumptions summary,.closest th,.farm-risk .loss,.tvl,.steps tr>:nth-child(4){white-space:nowrap}
-.board{table-layout:fixed;min-width:720px;line-height:1.12}
+.board{table-layout:fixed;min-width:938px;line-height:1.12}
 .board :is(th,td){padding:4px;border-color:#ede9df}
 .board tr>:last-child{padding-inline:0 3px}
 .board th{padding-block:8px}

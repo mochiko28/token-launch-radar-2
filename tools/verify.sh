@@ -668,14 +668,14 @@ assert.deepEqual([model.mins(5), model.mins(60), model.mins(65), model.mins(135)
   ['5m', '1h', '1h 5m', '2h 15m'], 'Hands-on durations retain minutes');
 assert(cover.innerHTML.includes(`<b>${model.usd(rows[0].implied_value_usd)}</b> implied`), 'Cover valuation matches rank 1');
 assert(cover.innerHTML.includes(`${model.usd(radar.rows[0].p.tvl_usd)} snapshot TVL`), 'Cover TVL matches rank 1');
-const tvlFloor = model.usd(snapshot.floor_usd);
-assert(cover.innerHTML.includes(`${radar.rows.filter(({ p }) => p.tvl_usd < snapshot.floor_usd).length} below ${tvlFloor} TVL`),
+const floorLabel = `TVL below ${model.usd(snapshot.floor_usd)}`;
+assert(cover.innerHTML.includes(`${radar.rows.filter(({ p }) => p.tvl_usd < snapshot.floor_usd).length} with ${floorLabel}`),
   'Board TVL floor and below-floor count');
-assert.equal(cover.innerHTML.match(/<option value="below">([^<]+)/)?.[1], `TVL below ${tvlFloor}`, 'Filter and KPI use the same TVL floor');
+assert.equal(cover.innerHTML.match(/<option value="below">([^<]+)/)?.[1], floorLabel, 'Filter and KPI use the same TVL floor');
 assert(!page.evidence.farmTrap || !cover.innerHTML.includes(page.evidence.farmTrap.note), 'Traced case stays in checks');
 assert.deepEqual(page.columns.map(([key]) => key), ['rank', 'name', 'family', 'tvl', 'growth', 'breakEven', 'value', 'score', 'apr', 'net'], 'Board columns');
-assert.match(cover.innerHTML, /<th title="Break-even launch odds for \$0 expected net"[^>]*><a[^>]*>B\/E odds<\/a>/,
-  'Board labels the zero-net odds column and expands the abbreviation in the title');
+assert.match(cover.innerHTML, /<th title="Break-even launch odds for \$0 expected net"[^>]*><a[^>]*>Odds to<br>break even<\/a>/,
+  'Board spells out the zero-net launch odds column');
 assert(cover.innerHTML.includes('>TVL<small>Tracked</small></a>'), 'Board labels tracked age');
 const bodyRows = [...cover.innerHTML.matchAll(/<tr data-row>([\s\S]*?)(?=<tr|<\/tbody>)/g)];
 assert(bodyRows.length === rows.length && bodyRows.every(([, row]) => [...row.matchAll(/<td[ >]/g)].length === page.columns.length),
@@ -806,25 +806,24 @@ pageView.querySelector = selector => {
 };
 const plain = html => html.replace(/<[^>]+>/g, '').trim();
 const stepHead = '<th>Action<th>Amount<th>When<th>Fee<th>Condition';
-const stepRows = html => [...html.matchAll(/<tr><th scope=row>([^<]+)<td>([^<]+)<td title="([^"]+)">([^<]+)<td>([^<]+)<td>(.*?)(?=<tr|<\/tbody>)/g)];
+const stepRows = html => [...html.matchAll(/<tr><th scope=row>([^<]+)<td>([^<]+)<td>([^<]+(?:<br>[^<]+)?)<td>([^<]+)<td>(.*?)(?=<tr|<\/tbody>)/g)];
 function verifySteps(html, farm, steps, prefix, exportedSteps, limit) {
   const header = plain(html.match(/<small><b>([^<]+ over \d+d · <b[^>]+>[^<]+<\/b> expected net)<\/b><\/small>/)?.[1] ?? '');
   assert.equal(header, `${prefix} ${usdExact(farm.all_in_cost_usd)} · ${model.mins(farm.minutes)} over ${farm.days}d · ${usdExact(farm.net_usd)} expected net`);
   assert(html.includes(stepHead), 'Shared ordered farm step headings');
   const rendered = stepRows(html);
   assert.equal(rendered.length, limit ?? steps.length, 'Rendered farm step count');
-  const shortWhen = { 'Pre-fund': 'Pre', 'Day 0': 'D0', 'Days 0-2': 'D0–2' };
-  for (const [i, [, action, amount, fullWhen, when, fee, condition]] of rendered.entries()) {
+  for (const [i, [, action, amount, when, fee, condition]] of rendered.entries()) {
     const step = steps[i];
     assert.match(amount, /\d/, 'Concrete amount');
     assert.equal(action, escapeHtml(step.action));
     assert.equal(amount, escapeHtml(step.amount));
-    assert.equal(fullWhen, escapeHtml(step.when));
-    assert.equal(when, `${escapeHtml((limit && shortWhen[step.when]) || step.when)} · ${model.mins(step.min)}`);
+    const fullTiming = `${escapeHtml(step.when)} · ${model.mins(step.min)}`;
+    assert.equal(when, limit ? `${escapeHtml(step.when)}<br>${step.min} minutes` : fullTiming);
     assert.equal(fee, model.dollars(step.usd));
     const folded = limit && step.preview;
     assert.equal(condition, folded ? `<details><summary>${escapeHtml(folded)}</summary>${escapeHtml(step.condition)}</details>` : escapeHtml(step.condition));
-    if (exportedSteps) assert.equal(escapeHtml(exportedSteps[i]), [action, amount, `${fullWhen} · ${model.mins(step.min)}`, `${fee} fee`, escapeHtml(step.condition)].join(' | '));
+    if (exportedSteps) assert.equal(escapeHtml(exportedSteps[i]), [action, amount, fullTiming, `${fee} fee`, escapeHtml(step.condition)].join(' | '));
   }
 }
 const exported = new Map(rows.map(row => [row.slug, row]));
