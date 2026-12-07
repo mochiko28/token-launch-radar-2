@@ -22,7 +22,7 @@ function detail(r) {
 	const eligible = plan.tranches.reduce((sum, [amount, day]) => sum + amount * (plan.days - day), 0);
 	const flow = [
 		[`${pct(config.drop_share)} depositor share · ${capital(plan.stake)} capital${small(farm.band)}`, `${farm.drop} drop if rewarded`],
-		[`${plan.research ? 'If run' : 'All-in'} · ${dollars(plan.cost)} fees + ${model.mins(plan.minutes)} time`, farm.cost],
+		[`${plan.research ? 'If run' : 'All-in'} · ${dollars(plan.cost)} fees + ${mins(plan.minutes)} time`, farm.cost],
 		[`Net if rewarded · ${pct(plan.net_apr, 1)} net APR`, `${badge(plan.verdict)} ${farm.net}`],
 		['Est. break-even capital if rewarded', farm.threshold]
 	];

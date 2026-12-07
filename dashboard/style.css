@@ -53,7 +53,6 @@ label :is(input,select){margin-top:4px}
 .highlights>*+*{margin-top:20px}
 .highlights h2,.featured .callout{margin-bottom:10px}
 .featured .steps{list-style:none;padding:0}
-.featured summary small{float:right;margin-left:4px}
 .featured>a{display:inline-block;margin-top:10px;color:var(--green);font-weight:bold}
 .chips a,.badge{display:inline-block;padding:0 6px;border-radius:16px}
 .chips a{background:var(--card)}

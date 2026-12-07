@@ -1,12 +1,12 @@
 'use strict';
 
 const { radarData: data, RadarModel: model } = globalThis, view = document.querySelector('#view');
-const { cents, dollars, median, usd } = model;
+const { cents, dollars, median, mins, usd } = model;
 const esc = value => String(value ?? '—').replace(/[&<>"']/g, char =>
 	({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const fixed = (n, digits = 2) => n?.toFixed(digits) ?? '—',
 	pct = (n, digits = 0) => n == null ? '—' : (100 * n).toFixed(digits) + '%',
-	capital = n => '$' + n.toLocaleString('en-US');
+	capital = n => '$' + (n >= 1000 && n % 250 === 0 ? n / 1000 + 'K' : n.toLocaleString('en-US'));
 if (!data) throw new Error('Open the completed build.');
 model.use(data.tables);
 const { snapshot, board: { rows: shipped }, evidence, defaults, filters } = data,
@@ -160,14 +160,14 @@ const protocol = (r, text = esc(r.p.name), section = '') => link(text, { tab: 'b
 function planSteps(plan, caution, limit) {
 	const decision = report.farmDecision[plan.verdict].replace('{chain}', plan.chain) + (caution ? ' ' + report.farmDecision.caution : '');
 	const { stepLayout } = evidence, { research } = plan;
-	const totals = (cost, min, all) => `${dollars(cost)} fees · ${min} min · ${dollars(all)} all-in`;
+	const totals = (cost, min, all) => `${dollars(cost)} fees · ${mins(min)} · ${dollars(all)} all-in`;
 	return `${populate(stepLayout.totals, {
 		deposit: capital(plan.eligible), cutoff: dollars(config.target_cover * plan.all_in)
 	})}
 	${research ? populate(stepLayout.research, { research: totals(research.cost, research.min, research.all),
 		execution: totals(plan.cost, plan.minutes, plan.all_in) }) : ''}
 	<ol class=steps>${markup(plan.steps.slice(0, limit), ({ when, usd: cost, min, act }, i) => {
-		const title = populate(stepLayout.title, { when: esc(when), fee: dollars(cost), min });
+		const title = populate(stepLayout.title, { when: esc(when + (limit ? stepLayout.labels[i] : '')), fee: dollars(cost), time: mins(min) });
 		const text = i ? act.replace(/; ([a-z])/g, (_, c) => '. ' + c.toUpperCase())
 			.replace('$0 modeled fees', '$0\u00a0modeled\u00a0fees') + '.' : decision;
 		const action = `<p${i ? '' : ` title="${esc(act)}"`}>${esc(text)}</p>`;
@@ -176,7 +176,7 @@ function planSteps(plan, caution, limit) {
 }
 
 const planResult = plan => `${badge(plan.verdict)} ${signedUsd(cents(plan.net))} net if rewarded`;
-const planCost = plan => `${dollars(plan.all_in)} ${plan.research ? 'if executed' : 'all-in'} · ${model.mins(plan.minutes)}`;
+const planCost = plan => `${plan.research ? 'If run' : 'All-in'} ${dollars(plan.all_in)} · ${mins(plan.minutes)}`;
 
 const disclosure = (key, label, controls) => populate(evidence.optionsLayout, {
 	key, label, controls, open: disclosures.has(key) ? ' open' : ''
@@ -224,7 +224,7 @@ function boardView() {
 	const farms = filtered.filter(isFarm)
 		.sort((a, b) => net(b) - net(a) || a.rank - b.rank);
 	const kpiFarms = rows.filter(r => (!chain || r.p.chains.includes(chain)) && isFarm(r)).map(r => planFor(r));
-	const typicalFarm = kpiFarms.length && `Median ${capital(median(kpiFarms.map(p => p.stake)))} capital<br>${model.mins(median(kpiFarms.map(p => p.minutes)))} hands-on`;
+	const typicalFarm = kpiFarms.length && `Median ${capital(median(kpiFarms.map(p => p.stake)))} capital<br>${mins(median(kpiFarms.map(p => p.minutes)))} hands-on`;
 	let remaining = +state.budget;
 	const basket = farms.filter(r => {
 		const { stake } = planFor(r);
@@ -254,21 +254,21 @@ function boardView() {
 			...boardFacts, rank: r.rank, rankBand: `${r.rlo}–${r.rhi}`, protocol: protocol(r),
 			watch: r.watch ? badge('watch') : '', tvl: usd(p.tvl_usd), exactBounds: `${dollars(v.low)}–${dollars(v.high)}`,
 			implied: usd(v.implied), band: model.band(v), bounds: usd(v.low) + '–' + usd(v.high),
-			score: pct(v.score, 1), apr: pct(v.apr, 1), cost: planCost(plan),
+			score: pct(v.score, 1), apr: pct(v.apr, 1),
 			caution: caution ? `<b class=watch title="${esc(caution)}" aria-label=Caution>⚠</b> ` : '',
 			verdict: badge(plan.verdict), net: signedUsd(net(r)), risk: esc(plan.risk),
-			trip: `${plan.research ? 'If run' : 'All-in'} ${dollars(plan.all_in)} · ${model.mins(plan.minutes)}`
+			trip: planCost(plan)
 		});
 	});
 	const best = markup(farms.slice(0, 5), r => {
 		const { net_apr, stake, minutes } = planFor(r);
-		return protocol(r, `<b>${esc(r.p.name)}</b><small>${dollars(net(r))} · ${pct(net_apr, 1)} · ${capital(stake)} · ${model.mins(minutes)}</small>`);
+		return protocol(r, `<b>${esc(r.p.name)}</b><small>${dollars(net(r))} · ${pct(net_apr, 1)} · ${capital(stake)} · ${mins(minutes)}</small>`);
 	});
 	const parityDetail = mismatches.length ? populate(evidence.mismatchLayout, {
 		count: mismatches.length, items: markup(mismatches, row => `<li>${esc(row)}</li>`)
 	}) : '';
 	const first = rows[0];
-	const basketNames = markup(basket, (r, i) => `<span>${i ? '+ ' : ''}${protocol(r, `${esc(r.p.name)} · ${capital(planFor(r).stake)}`)}</span>`);
+	const basketNames = basket.map(r => protocol(r, `${esc(r.p.name)} ${capital(planFor(r).stake)}`)).join(' · ');
 	const featured = farms[0], plan = featured && planFor(featured);
 	const controls = keys => markup(keys, key => select(key));
 	return populate(evidence.boardLayout, {
@@ -288,7 +288,7 @@ function boardView() {
 			more: plan.steps.length > 4 ? protocol(featured, `+${plan.steps.length - 4} more steps`, 'steps') : ''
 		}) : '',
 		basket: basketNames || 'No FARM fits.',
-		basketTotals: basket.length ? `<b>${capital(sum(r => planFor(r).stake))}</b> capital · ${model.mins(sum(r => planFor(r).minutes))} hands-on<br><b>${dollars(sum(net))} net if rewarded</b>` : '',
+		basketTotals: basket.length ? `<b>${capital(sum(r => planFor(r).stake))}</b> capital · ${mins(sum(r => planFor(r).minutes))} hands-on<br><b>${dollars(sum(net))} net if rewarded</b>` : '',
 		chart: chart({ frame: plot.frame, dots }, radarLabels(dots)), summary, headers,
 		checklist: unfiltered ? '' : populate(evidence.checklistLayout, {
 			covered, watch, items: markup(checklist, ({ slug, name, rank }) => `<li data-watch="${esc(slug)}"><b class=gain>${rank ? '<span>✓</span>#' + rank : '—'}</b> ${esc(name)}</li>`)

@@ -12,14 +12,16 @@ function gas(chain) { return GAS[chain] ?? GAS0; }
 function text(key, fields) { return TEXT[key].replace(/\{(\w+)\}/g, (_, field) => fields[field]); }
 
 function usd(n) {
- var a = abs(n);
- if (a >= 1e9) return '$' + (n/1e9).toFixed(2) + 'B';
- if (a >= 1e6) return '$' + (n/1e6).toFixed(1) + 'M';
- if (a >= 1e4) return '$' + round(n/1e3) + 'K';
- if (a >= 100) return '$' + round(n).toLocaleString('en-US');
- return '$' + n.toFixed(2);
+ const a = abs(n), sign = n < 0 ? '-$' : '$';
+ if (a >= 999_950_000) return sign + round(a / 1e7) / 100 + 'B';
+ if (a >= 999_500) return sign + round(a / 1e5) / 10 + 'M';
+ if (a >= 1e4) return sign + round(a / 1e3) + 'K';
+ return sign + (a >= 100 ? round(a).toLocaleString('en-US') : a.toFixed(2));
 }
-function mins(m) { return m < 60 ? m + ' min' : (m/60).toFixed(m % 60 ? 1 : 0) + ' h'; }
+function mins(m) {
+ const h = floor(m / 60), rest = m % 60;
+ return h ? `${h}h${rest ? ` ${rest}m` : ''}` : `${rest}m`;
+}
 const cents = n => +n.toFixed(2) || 0;
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format;
 const dollars = n => currency(cents(n));
@@ -109,7 +111,7 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
   days, drop, net, net_apr: net/capital*(365/days), need_share: need, pay_cap: pay, verdict, research: verdict === 'skip' ? total(st, 0) : null };
 }
 function stepText(s) {
- var tail = `. Cost: about ${dollars(s.usd)}. Time: ${s.min} min.`, head = s.when + ': ' + s.act;
+ var tail = `. Cost: about ${dollars(s.usd)}. Time: ${mins(s.min)}.`, head = s.when + ': ' + s.act;
  var room = 600 - tail.length;
  return (head.length > room ? head.slice(0, room - 3) + '...' : head) + tail;
 }
