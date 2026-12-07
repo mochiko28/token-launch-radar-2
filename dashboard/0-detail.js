@@ -1,5 +1,10 @@
 'use strict';
 
+const millions = new Intl.NumberFormat('en-US', {
+	minimumFractionDigits: 3, maximumFractionDigits: 3
+});
+const usdMillions = n => millions.format(n / 1e6);
+
 function closestPeers(priced, { p, v }) {
 	const distance = t => Math.abs(Math.log(t.tvl / p.tvl_usd));
 	return [...priced].sort((a, b) => (a.family !== v.family) - (b.family !== v.family) ||
@@ -12,7 +17,7 @@ function detail(r) {
 	const { header, dropFormula, metrics, equation, valueTable, peerBand, scoreDrivers, curve, peerBasis } = details[p.slug];
 	const peers = closestPeers(priced, r);
 	const peerRows = peers.map(({ p, tvl, actual }) =>
-		[esc(p.name), esc(p.category), usd(tvl), usd(actual), '×' + (actual / tvl).toPrecision(2)]);
+		[esc(p.name), esc(p.category), usdMillions(tvl), usdMillions(actual), '×' + fixed(actual / tvl, 4)]);
 	const other = bySlug.get(state.compare);
 	const compare = other && other !== r ? table(['', esc(p.name), esc(other.p.name)], [
 		['Rank', rank, other.rank], ['Implied rank value', usd(v.implied), usd(other.v.implied)],
@@ -35,7 +40,7 @@ function detail(r) {
 	return populate(evidence.detailLayout, {
 		back: link('← Back to board', { selected: '', compare: '', section: '' }),
 		comparePicker: select('compare', 'Compare with', evidence.compare.filter(([slug]) => slug !== p.slug)),
-		header, checkLine, compare, peers: table('Peer|Category|TVL|Mkt cap|Cap/TVL', peerRows), peerBasis,
+		header, checkLine, compare, peers: table('Peer|Category|TVL $M|Cap $M|Cap/TVL', peerRows), peerBasis,
 		score: pct(v.score, 1), verdict: planResult(plan), route: `${esc(plan.chain)} · ${planCost(plan)}`,
 		risk: esc(plan.risk), loss: signedUsd(-plan.stress_usd), mechanism: badge(plan.mechanism),
 		stressNote: esc(plan.stress), sunkCost: signedUsd(-plan.all_in), caution: small(caution && esc(caution)),
@@ -48,4 +53,4 @@ function detail(r) {
 	});
 }
 
-if (typeof module === 'object') module.exports = { closestPeers };
+if (typeof module === 'object') module.exports = { closestPeers, usdMillions };

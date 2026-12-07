@@ -7,7 +7,7 @@ import { buildDossier } from './vendor/makefun-board.ts';
 const root = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const model = require('./dashboard/model.js');
-const { closestPeers } = require('./dashboard/0-detail.js');
+const { closestPeers, usdMillions } = require('./dashboard/0-detail.js');
 const pooling = require('./lib/pooling.js');
 const accounting = require('./dashboard/accounting.js');
 const tables = JSON.parse(readFileSync(join(root, 'lib', 'tables.json'), 'utf8'));
@@ -43,15 +43,16 @@ const radar = model.build(snapshot);
 const rows = model.boardRows(radar);
 const columns = boardColumns();
 const evidence = { ...evaluate(radar, snapshot), ...boardEvidence(radar) };
+evidence.stamp = `<time datetime="${svgText(snapshot.as_of)}" title="${svgText(snapshot.source).replaceAll('"', '&quot;')}">Snapshot ${svgText(snapshot.as_of)}</time><small>${svgText(radar.model.version)}</small>`;
 evidence.plots = chartEvidence(radar, evidence);
 evidence.report = modelReport(evidence, radar);
 evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model.target_cover, evidence.report.whatIf);
 evidence.boardLayout = boardLayout(evidence, rows.length);
 evidence.boardRow = `<tr data-row>
   <td><b>{rank}</b><small>{rankBand}</small>
-  <td class=name title="{name} · {category} · {chains}"><b>{protocol}</b><small style="display:flex;align-items:baseline;gap:4px">{watch}<span>{category} <span style="display:inline-block">· {chain}</span></span></small>
-  <td>{family}<td>{tvl}<td>{growth}<td>{age}
-  <td class=value title="${100 * radar.model.value_coverage}% residual band · {exactBounds}"><b>{implied}</b>{band}<small>{bounds}</small>
+  <td class=name><b>{protocol}</b> {watch}<small>{category} · {chains}</small>
+  <td>{family}<td title="{exactTvl}">{tvl}<td>{growth}<td>{age}
+  <td class=value title="{exactValue} · ${100 * radar.model.value_coverage}% residual band · {exactBounds}"><b>{implied}</b>{band}<small>{bounds}</small>
   <td>{score}<td>{apr}
   <td title="{cost}">{caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small>`;
 evidence.checkLine = `<small title="Group by symbol or token key. Inner training holdouts set test bands. Miss = median of max(implied/cap, cap/implied). Spearman compares their ranks."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho}</small>`;
@@ -137,10 +138,11 @@ function csvColumns() {
 
 function boardColumns() {
   return [
-    ['rank', 'Board rank · central 80% of refit ranks', 7, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 9], ['tvl', 'Snapshot TVL', 6.5, 'TVL'],
-    ['growth', 'TVL 7d change', 6.5, '7d<br>change'], ['age', 'Days since snapshot listing', 6, 'Tracked'],
-    ['value', 'Implied rank value', 12, 'Rank value'], ['score', 'Fitted token-record score', 5.25, 'Token<br>score'],
-    ['apr', 'Gross drop APR if rewarded', 5.25, 'Drop<br>APR'], ['net', 'Plan · net if rewarded', 17, 'Plan · net']
+    ['rank', 'Board rank · central 80% of refit ranks', 7, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 8],
+    ['tvl', 'Snapshot TVL in USD millions', 7.25, 'TVL<br>$M'], ['growth', 'TVL 7d change', 7.25, '7d<br>change'],
+    ['age', 'Days since snapshot listing', 4, 'Age<br>days'], ['value', 'Implied rank value in USD millions', 12, 'Rank value<br>$M'],
+    ['score', 'Fitted token-record score', 5, 'Token<br>score'], ['apr', 'Gross drop APR if rewarded', 5, 'Drop<br>APR'],
+    ['net', 'Plan · net if rewarded', 17, 'Plan · net']
   ];
 }
 
@@ -304,7 +306,7 @@ function chartEvidence({ rows, priced, families, fit, model: config }, { capTick
       <b title="Central 80% of seeded bootstrap refit ranks">Refit ranks ${rlo}–${rhi} · ${config.rank_refits} draws</b></div>
       <div><h1>${svgText(p.name)}</h1><p>${svgText(fit.families[v.family].label)} · ${svgText(p.category)}</p>
       <span class=badge>No token record</span> ${watch ? '<span class="badge watch">On the watchlist</span>' : ''}
-      <p><span class=wide>${svgText(p.chains.join(', ') || 'Chain unreported')} · </span>Tracked since ${svgText(p.listed_at || 'unreported')}</div>
+      <p>${svgText(p.chains.join(', ') || 'Chain unreported')}</p><p>Tracked since ${svgText(p.listed_at || 'unreported')}</div>
       <div class=quote><small>IMPLIED RANK VALUE</small><strong>${money(v.implied)}</strong>
         ${money(v.low)} – ${money(v.high)} · ${100 * config.value_coverage}% residual band<small>×${v.multiple.toFixed(2)} snapshot TVL</small></div></div>`;
   }
@@ -345,11 +347,12 @@ function boardEvidence(radar) {
     const poolDays = p.tvl_usd * v.drift * (Math.min(v.age_used, config.season_days) + config.farm_days);
     const dropFormula = `Drop if rewarded ≈ $${v.fitted.toLocaleString('en-US')} × ${100 * config.drop_share}% × ({days} ÷ ${Math.round(poolDays)})`;
     const growthText = p.change_7d == null ? '—' : `${p.change_7d >= .05 ? '+' : ''}${p.change_7d.toFixed(1)}%`;
-    const chainList = (limit = p.chains.length) => boardText(p.chains.slice(0, limit).join(', ') || 'Chain unreported') +
-      (p.chains.length > limit ? ` +${p.chains.length - limit}` : '');
     const boardFacts = {
-      name: boardText(p.name), category: boardText(p.category), family: boardText(labels[v.family]),
-      chains: chainList(), chain: chainList(1), growth: growthText, age: v.age == null ? '—' : `${v.age}d`
+      category: boardText(p.category), family: boardText(labels[v.family]),
+      chains: boardText(p.chains.join(', ') || 'Chain unreported'), growth: growthText, age: v.age ?? '—',
+      tvl: usdMillions(p.tvl_usd), exactTvl: model.dollars(p.tvl_usd),
+      implied: usdMillions(v.implied), exactValue: model.dollars(v.implied),
+      bounds: `${usdMillions(v.low)}–${usdMillions(v.high)}`, exactBounds: `${model.dollars(v.low)}–${model.dollars(v.high)}`
     };
     const metrics = `<details><summary>More protocol metrics</summary><p>TVL 7d change ${growthText} · ` +
       `Time tracked ${v.age == null ? '—' : `${v.age}d`} · Drop APR if rewarded ${(100 * v.apr).toFixed(1)}%</p>`;

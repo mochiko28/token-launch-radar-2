@@ -336,6 +336,8 @@ const bodyRows = [...cover.innerHTML.matchAll(/<tr data-row>([\s\S]*?)(?=<tr|<\/
 assert(bodyRows.length === rows.length && bodyRows.every(([, row]) => [...row.matchAll(/<td[ >]/g)].length === page.columns.length),
   'Every board row matches the column count');
 const usdExact = amount => amount.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+const usdM = amount => (amount / 1e6).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+const escapeText = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const csvFields = ('rank,rank_range_low,rank_range_high,protocol,slug,on_watchlist,category,chains,family,' +
   'tvl_usd,tvl_change_7d_pct,tracked_days,implied_value_usd,implied_low_usd,implied_high_usd,token_record_score,drop_apr_fraction,' +
   'verdict,capital_usd,net_if_rewarded_usd,net_apr_fraction,drop_if_rewarded_usd,all_in_cost_usd,mechanism,risk,' +
@@ -366,15 +368,17 @@ const pagePlans = runInContext(`rows.map(row => {
 assert.equal(pagePlans.length, rows.length, 'Page plan count');
 for (const [i, [, html]] of bodyRows.entries()) {
   const { slug, implied_low_usd: low, implied_high_usd: high, farm } = rows[i];
-  assert(html.includes(`<td class=value title="${valuePercent}% residual band · ${usdExact(low)}–${usdExact(high)}">`), slug + ': rendered exact range');
+  const { p, plan, v } = modelRows.get(slug);
+  assert(html.includes(`<td class=value title="${usdExact(v.implied)} · ${valuePercent}% residual band · ${usdExact(low)}–${usdExact(high)}">`), slug + ': rendered exact value and range');
   const expected = [slug, farm.verdict, farm.net_usd];
   assert.deepEqual([...pagePlans[i]], expected, slug + ': page plan verdict and net');
   const rendered = html.match(/<span class="badge (farm|marginal|skip)">\1<\/span> <b class="[^"]*">([^<]+)<\/b>/);
   assert.deepEqual(rendered?.slice(1), [farm.verdict, usdExact(farm.net_usd)], slug + ': rendered verdict and net');
-  const { plan, v } = modelRows.get(slug);
-  assert(html.includes(`>${model.usd(v.implied)}</b>`) && html.includes(`>${model.usd(low)}–${model.usd(high)}</small>`));
+  assert(html.includes(`>${usdM(v.implied)}</b>`) && html.includes(`>${usdM(low)}–${usdM(high)}</small>`));
+  assert(html.includes(`<td title="${usdExact(p.tvl_usd)}">${usdM(p.tvl_usd)}`), slug + ': board TVL');
+  assert(html.includes(`<small>${escapeText(p.category)} · ${escapeText(p.chains.join(', ') || 'Chain unreported')}</small>`), slug + ': full board descriptor');
   assert(html.includes(`<td>${(100 * v.score).toFixed(1)}%<td>${(100 * v.apr).toFixed(1)}%`), slug + ': board score and APR');
-  assert(html.includes(`<small>${plan.research ? 'If run' : 'All-in'} ${usdExact(farm.all_in_cost_usd)} · ${model.mins(farm.minutes)}</small>`),
+  assert(html.includes(`<small>${plan.research ? 'If run' : 'All-in'} ${usdExact(farm.all_in_cost_usd)} · ${farm.minutes} min</small>`),
     slug + ': board all-in cost and time');
 }
 console.log('All CSV columns, board values, verdicts, costs and nets verified for', rows.length, 'rows.');

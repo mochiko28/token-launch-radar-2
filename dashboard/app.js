@@ -252,12 +252,11 @@ function boardView() {
 		const { boardFacts } = details[p.slug], { caution } = v;
 		return populate(evidence.boardRow, {
 			...boardFacts, rank: r.rank, rankBand: `${r.rlo}–${r.rhi}`, protocol: protocol(r),
-			watch: r.watch ? badge('watch') : '', tvl: usd(p.tvl_usd), exactBounds: `${dollars(v.low)}–${dollars(v.high)}`,
-			implied: usd(v.implied), band: model.band(v), bounds: usd(v.low) + '–' + usd(v.high),
+			watch: r.watch ? badge('watch') : '', band: model.band(v),
 			score: pct(v.score, 1), apr: pct(v.apr, 1), cost: planCost(plan),
 			caution: caution ? `<b class=watch title="${esc(caution)}" aria-label=Caution>⚠</b> ` : '',
 			verdict: badge(plan.verdict), net: signedUsd(net(r)), risk: esc(plan.risk),
-			trip: `${plan.research ? 'If run' : 'All-in'} ${dollars(plan.all_in)} · ${model.mins(plan.minutes)}`
+			trip: `${plan.research ? 'If run' : 'All-in'} ${dollars(plan.all_in)} · ${plan.minutes} min`
 		});
 	});
 	const best = markup(farms.slice(0, 5), r => {
@@ -339,7 +338,7 @@ const tabs = {
 	board: [rows.length, boardView], model: [checks.length, modelView], audit: ['top ' + audit.length, evidenceView],
 	aside: [aside.length, evidenceView], trading: [priced.length, evidenceView]
 };
-document.querySelector('#stamp').innerHTML = `<time datetime="${esc(snapshot.as_of)}" title="${esc(snapshot.source)}">Snapshot ${esc(snapshot.as_of)}</time>` + small(esc(config.version));
+document.querySelector('#stamp').innerHTML = evidence.stamp;
 
 function render() {
 	state = { ...defaults, ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) };
