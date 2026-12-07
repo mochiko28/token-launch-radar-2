@@ -101,11 +101,17 @@ export function measureLayout() {
   const strip = document.querySelector('#alert-strip');
   const stripBox = boxes.get(strip);
   const stripLinks = '#alert-strip a';
+  const note = document.querySelector('#radar-parameters');
+  const noteBox = boxes.get(note);
   return {
     viewport: [innerWidth, innerHeight], fonts, overflows,
     boardRows: count('.board tr[data-row]'), farmSteps: count('#steps tbody tr'),
     checklist: count('.checklist li'),
     alerts: { total: alerts.length, visible: count('.alerts li') },
+    ...(noteBox && {
+      radarControls: count('.radar-fields label'),
+      radarNoteLines: visible(noteBox.rect) ? round(noteBox.rect.height / px(getComputedStyle(note).lineHeight)) : 0
+    }),
     boardControls: count('.cover .formula,.board-proof,.export,[data-disclosure=assumptions]>summary'),
     ...(stripBox && {
       alertStrip: {

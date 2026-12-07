@@ -103,7 +103,8 @@ evidence.insightsLayout = `<details class=insights><summary>FARM basket &amp; la
 evidence.assumptionsLayout = `<details data-disclosure=assumptions{open}><summary>Plan assumptions</summary>
   <div class=plan-fields><small>Position {position} · FARM cutoff ${radar.model.target_cover}× all-in · Gas {costs} · Time \${hour}/h</small>
     {capital}<label>Time ($/hour)<input data-field=hour type=number min=0 step=any value={hour}></label></div></details>`;
-const filterShot = { scope: 'below', verdict: 'farm', family: 'vault', sort: 'net', dir: 'desc', budget: '100000' };
+const filterShot = { scope: 'below', verdict: 'farm', family: 'vault', sort: 'net', dir: 'desc', budget: '100000',
+  farmWindow: '3', tvlMove: '200', watchOdds: '70', watchShare: '20' };
 if (!radar.rows.some(({ below, v, plan }) => below && v.family === 'vault' && plan.verdict === 'farm')) {
   filterShot.verdict = 'any';
 }
@@ -161,7 +162,8 @@ function csvColumns() {
     'token_record_score', 'drop_apr_fraction', 'verdict', 'capital_usd', 'net_if_rewarded_usd', 'net_apr_fraction',
     'drop_if_rewarded_usd', 'all_in_cost_usd', 'mechanism', 'risk', 'round_trip_usd', 'plan_chain', 'hour_value_usd_per_hour',
     'gas_and_fees_usd', 'hands_on_cost_usd', 'opportunity_cost_usd', 'net_usd_per_hands_on_hour',
-    'launch_odds', 'expected_reward_usd', 'expected_net_usd'
+    'launch_odds', 'expected_reward_usd', 'expected_net_usd',
+    'radar_farm_window_pp', 'radar_min_7d_tvl_move_pct', 'radar_watch_launch_odds_pct', 'radar_watch_depositor_share_pct'
   ].join(',');
 }
 
@@ -496,7 +498,7 @@ function boardEvidence(radar) {
 
 function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatIf) {
   const billRate = (100 * carry_rate).toFixed(2) + '%';
-  return `<div class=toolbar>{back}<small id=detail-alerts><b>Radar alerts</b> · {alerts}</small>{comparePicker}</div>{header}<div class=quote>{checkLine}</div>{compare}
+  return `<div class=toolbar>{back}<small id=detail-alerts><b>Radar alerts</b> · {alerts}</small>{comparePicker}</div>{radarNote}{header}<div class=quote>{checkLine}</div>{compare}
     <div class="detail plan">
       <section class=closest><h3>Closest priced peers</h3>{peers}
         <small>{peerBasis}</small><small><b>Token-record score</b> {score} · ${oddsBasis}</small>
@@ -617,6 +619,12 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       #alert-strip a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
       .cover:has(#alert-strip) .board-proof{margin-top:8px}
       .cover:has(#alert-strip)+.fields{margin-top:6px}
+      .radar-fields,.radar-fields label{display:flex;align-items:center;gap:6px}
+      .radar-fields{flex-wrap:wrap;gap:6px 16px;margin-block:6px}
+      .radar-fields input{width:64px;height:26px;margin:0}
+      .alerts ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:4px 16px;padding:8px 0 0;list-style:none}
+      .alerts li{border-top:1px solid var(--line);padding-top:4px;overflow-wrap:anywhere}
+      .alerts a{color:var(--green);font-weight:700;text-decoration:underline;text-underline-offset:3px}
     </style>`;
 }
 

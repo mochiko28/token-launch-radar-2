@@ -60,7 +60,7 @@ const launchLine = !launch.n ? evidence.launchUnavailable : populate(evidence.la
 });
 const status = ok => ok ? badge('PASS', 'farm') : badge('FAIL', 'skip');
 const signedUsd = page.signedUsd.bind(null, dollars);
-let state, settings, alerts, highlightsOpen;
+let state, settings, alerts, radarSettings, highlightsOpen;
 const disclosures = new Set();
 const wideBoard = window.matchMedia?.('(min-width: 1360px)');
 const cache = new Map();
@@ -70,11 +70,11 @@ const select = (key, label = data.filterLabels[key], options = filters[key]) =>
  page.selectField(evidence.fieldLayout, key, label, options, state[key]);
 
 const oddsInput = value => launch.fitted ? '' : populate(evidence.oddsInput, { value });
-function planFor(row, deposit = settings.deposit, share = config.drop_share) {
-	const { p, v } = row, { hour, odds } = settings, { chain } = state;
+function planFor(row, deposit = settings.deposit, share = config.drop_share, odds = settings.odds) {
+	const { p, v } = row, { hour } = settings, { chain } = state;
 	const launch_odds = odds ?? v.launch_odds;
 	if (!deposit && hour === config.hour_usd && !chain && share === config.drop_share && launch_odds === v.launch_odds) return row.plan;
-	const key = JSON.stringify([p.slug, deposit, hour, chain, share]);
+	const key = JSON.stringify([p.slug, deposit, hour, chain, share, launch_odds]);
 	if (!cache.has(key)) cache.set(key, model.farmPlan(p, { ...v, launch_odds }, deposit, hour, chain, share));
 	return cache.get(key);
 }
@@ -146,15 +146,15 @@ function boardView() {
 		assumptions: page.planAssumptions(evidence.assumptionsLayout, filtered.map(r => planFor(r)), settings,
 			disclosures.has('assumptions') ? ' open' : '', select('deposit') + oddsInput(100 * (settings.odds ?? .5)), model),
 		auditLinks: link('Model fit &amp; holdout checks', { tab: 'model' }) + ' ' + link(evidence.auditLink, { tab: 'audit' }),
-		csv: page.csvLink(data, model, planFor, filtered), open: wideBoard?.matches || highlightsOpen ? ' open' : '',
+		csv: page.csvLink(data, model, planFor, filtered, radarSettings), open: wideBoard?.matches || highlightsOpen ? ' open' : '',
 		featured: plan ? populate(evidence.featuredLayout, {
 			name: protocol(featured), header: planHeader(plan), capital: capital(plan.stake), chain: esc(plan.chain),
 			fees: dollars(plan.cost), steps: planSteps(plan, plan.steps, 4), insights,
 			more: plan.steps.length > 4 ? protocol(featured, `+${plan.steps.length - 4} more steps`, 'steps') : ''
 		}) : insights,
 		summary, headers: boardHeaders(data.columns, sort, dir, link),
-		alertStrip: unfiltered ? page.alertStrip(alerts, protocol) : '',
-		alerts: unfiltered ? '' : page.alertPanel(alerts, protocol),
+		alertStrip: unfiltered ? page.alertStrip(alerts, protocol, radarSettings, config.drop_share * 100) : '',
+		alerts: unfiltered ? '' : page.alertPanel(alerts, protocol, radarSettings),
 		checklist: unfiltered ? '' : populate(evidence.checklistLayout, {
 			covered, watch, items: markup(checklist, ({ slug, name, rank }) => populate(evidence.checklistItem, {
 				slug: esc(slug), name: esc(name), rank: rank ? '<span>✓</span>#' + rank : '—',
@@ -180,7 +180,7 @@ function modelView() {
 
 const detail = r => page.detail(r, {
  evidence, model, config, planFor, planHeader, planSteps, farmFigures, oddsInput,
- checkLine, launchLabel, priced, other: bySlug.get(state.compare), table, link, select, alerts
+ checkLine, launchLabel, priced, other: bySlug.get(state.compare), table, link, select, alerts, radarSettings
 });
 
 const evidenceView = () => page.evidenceView(state.tab, evidence, table, slug => protocol(bySlug.get(slug)));
@@ -193,7 +193,11 @@ function render() {
 	settings = { hour: Number.isFinite(hour) && hour >= 0 ? hour : config.hour_usd,
 		deposit: +state.deposit, odds: !launch.fitted && odds >= 0 && odds <= 1 ? odds : undefined };
 	cache.clear();
-	if (state.tab === 'board') alerts = RadarValue.radarAlerts(rows, planFor);
+	if (state.tab === 'board') {
+		radarSettings = page.radarParameters(state, config.drop_share * 100);
+		alerts = RadarValue.radarAlerts(rows, (r, odds, share) =>
+			planFor(r, settings.deposit, share == null ? undefined : share / 100, odds == null ? undefined : odds / 100), radarSettings);
+	}
 	page.renderPage({ labels: evidence.tabs, state, views: tabs, view, link,
 		getSelected: slug => bySlug.get(slug), detail, setupWhatIf });
 }

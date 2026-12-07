@@ -7,7 +7,7 @@ Launch Radar ranks eligible protocols with no token record in the sealed DefiLla
 
 - Ranks, tracked age, break-even odds, coverage, parity and alerts.
 - Peer caps, FARM odds, alert triggers, eight steps and a capital × launch-odds grid.
-- Below-floor vaults and curators by FARM net, plus watchlist ranks and live radar alerts.
+- Below-floor FARM vaults, 40 watchlist entries and adjustable radar alerts.
 
 ## Build
 
@@ -37,7 +37,9 @@ Reward if received is conditional market cap × depositor allocation × the plan
 
 FARM needs odds-adjusted reward ≥ 2× all-in cost and no caution. MARGINAL meets all-in cost without qualifying for FARM. SKIP falls below all-in cost. SKIP exports research steps and shows the eight execution steps as an if-run estimate. Filtered checklist entries show the current plan verdict on hover.
 
-Radar alerts scan all ranked protocols and link to the protocol detail from the ranked and filtered boards. The detail lists each active rule and its trigger value. The radar takes up to two alerts per rule, in order of nearest reachable FARM odds within five percentage points, largest positive launch-odds gap over watchlist break-even, largest absolute reported 7-day TVL move, then shortest known tracked age. Ties use slug order. Odds alerts use current assumptions at each plan's selected capital. Both sides of the FARM cutoff can fire. A protocol can trigger more than one rule.
+Radar alerts scan all ranked protocols. The filtered board controls the FARM window (default 5 percentage points), minimum absolute reported 7-day TVL move (default 0%, flat excluded), watchlist scenario launch odds (blank follows plan odds) and watchlist scenario depositor share (default 10%). The watchlist rule evaluates all-in break-even at the selected capital or re-optimizes Auto at the scenario odds and share. The ranked strip and protocol detail share the same rules and settings, which the URL preserves and the CSV exports.
+
+The radar takes up to two alerts per rule, ordered by nearest reachable FARM threshold on either side, largest positive watchlist odds gap, largest absolute TVL move or shortest known tracked age. Ties use slug order. The filtered capture uses a 3 pp FARM window, a 200% TVL minimum, 70% watchlist odds and a 20% watchlist depositor share.
 
 The sealed snapshot supplies current status only. The 50% default is a scenario (no dated history in snapshot). Edit launch odds from 0% to 100% in the board’s assumptions or the detail’s Plan assumptions. The URL preserves the scenario and the CSV uses it. Launch odds check is unavailable: 0 dated observations.
 
