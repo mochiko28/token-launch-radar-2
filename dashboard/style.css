@@ -21,7 +21,7 @@ main{padding-block:24px}
 .mast small{color:inherit}
 .topbar,nav,.toolbar,.intro,.eq,.board-links,.assumptions{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .topbar{min-height:64px}
-nav a{padding:8px}
+nav a{padding:8px 6px}
 nav [aria-current]{background:#31485f;color:white;border-radius:4px}
 .stamp,.quote,.eq{text-align:right}
 .cover,.kpis,.fields,.detail,.evidence,.build,.plan-fields{display:grid;gap:16px}
@@ -124,6 +124,7 @@ th{background:#eeeae1}
   .topbar,nav{flex-wrap:wrap}
   .detail,.evidence,.cover{grid-template-columns:minmax(0,1fr)}
   .kpis{border:0;padding:0}
+  .board tr[data-row]{height:60px}
 }
 @media (max-width: 800px){
   .shell{padding-inline:16px}
@@ -150,4 +151,4 @@ th{background:#eeeae1}
   .plan{grid-template-columns:3fr 2fr}
   .steps tr>:nth-child(-n+4){white-space:nowrap}
 }
-@media (min-width:980px){.checklist ul{grid-template-columns:1.32fr 1fr 1.09fr 1fr 1fr}}
+@media (min-width:980px){.checklist ul{grid-template-columns:1.44fr 1.04fr 1.16fr .98fr .98fr}}

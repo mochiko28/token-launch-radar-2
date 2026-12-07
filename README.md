@@ -6,7 +6,7 @@ Launch Radar ranks eligible protocols with no token record in the sealed DefiLla
 ## Dashboard guide
 
 - Implied ranks, coverage ledger and shipped-row parity.
-- Peer caps, residual band, net waterfall and eight steps.
+- Peer caps, capital and break-even waterfall, and eight steps.
 - Below-floor vaults and curators by FARM net, plus all watchlist ranks.
 
 ## Build
@@ -26,6 +26,10 @@ The fitted token-record score uses snapshot token fields as labels. Implied valu
 See **Model & checks** for the cross-sectional score, conditional market cap and holdout metrics. Walk-forward uses `listed_at`, the first day DefiLlama tracked the protocol, and scores the later half in three expanding windows. The fixed baseline uses 0.25× snapshot TVL. Both methods get their own 80% residual bands.
 
 The waterfall starts with expected reward value conditional on receipt. All-in cost adds gas and fees, the value of hands-on time, and capital opportunity cost. Carry is total capital (including reserve) × days ÷ 365 × 4.23%, pinned to the 13-week T-bill coupon-equivalent rate on November 13, 2026. Net subtracts the cent-rounded costs from the cent-rounded reward. Net per hands-on hour divides that net by plan hours. The existing modeled stress loss is a separate adverse scenario. [U.S. Treasury Daily Treasury Bill Rates](https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?field_tdr_date_value_month=202611&type=daily_treasury_bill_rates)
+
+Auto chooses the highest cent-rounded net if rewarded across $500, $2,500 multiples, and the cap of $100,000 or 1% of snapshot TVL, whichever is smaller. If the cap is below $500, Auto uses the cap, with a one-cent floor. Ties choose less capital. The main deposit uses 80% of capital and the follow-up or reserve gets the remaining 20%, rounded to cents. Manual capital and the what-if slider let you test other amounts.
+
+Expected reward is conditional market cap × depositor allocation × the plan's share of TVL over time. That share is eligible dollar-days ÷ (carried TVL dollar-days + eligible dollar-days). Eligible dollar-days sum each eligible tranche times its days in the protocol. Carried TVL dollar-days use the snapshot TVL adjusted for clipped 7-day drift, multiplied by tracked days capped at 365 plus the 90-day plan. For SKIP, the waterfall gives the reward that would make net zero at the chosen capital and duration.
 
 FARM needs modeled drop ≥ 2× all-in cost and no caution. MARGINAL meets all-in cost without qualifying for FARM. SKIP falls below all-in cost. SKIP exports research steps and shows the eight execution steps as an if-run estimate. Filtered checklist entries show the current plan verdict on hover.
 

@@ -2,7 +2,7 @@
 'use strict';
 
 var { M } = typeof module === 'object' ? require('./1-value.js') : root.RadarValue;
-var { abs, floor, max, pow, round, sqrt } = Math;
+var { abs, floor, max, min, round, sqrt } = Math;
 var tables;
 function useFarm(t) { tables = t; }
 function gas(chain) { return tables.gas[chain] ?? tables.gas_default; }
@@ -13,10 +13,23 @@ function planWaterfall(drop, cost, minutes, hour, capital, days) {
  const all_in = cents(cost + labor + carry), net = cents(drop - all_in);
  return { drop, cost, labor, carry, all_in, net, net_per_hour: cents(net / (minutes / 60)) };
 }
+function proRataReward(pool, eligibleDays, tvlDays) {
+ return pool * eligibleDays / (tvlDays + eligibleDays);
+}
+function optimalCapital(tvl, evaluate) {
+ const cap = max(.01, floor(min(10_000_000, tvl))/100);
+ if (cap <= 500) return evaluate(cap);
+ let best = evaluate(500);
+ for (let capital = 2500; capital < cap; capital += 2500) {
+  const plan = evaluate(capital);
+  if (plan.net > best.net) best = plan;
+ }
+ const end = evaluate(cap);
+ return end.net > best.net ? end : best;
+}
 function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  var hr = hour ?? M.hour_usd, {target_cover: target,farm_days: days} = M, reviewMinutes = 5;
  var { name, category, chains, tvl_usd: tvl } = p, { caution, score } = v;
- var apr = v.apr*(share/M.drop_share);
  var main = chains[0], chain = main || 'its main chain';
  chains.slice(0, 3).forEach(c => { if (gas(c) < gas(chain)) chain = c; });
  if (on && chains.includes(on)) chain = on;
@@ -25,41 +38,40 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  var mechanism = category === 'Derivatives' ? 'PERP' : /bridge/i.test(category) ? 'BRIDGE' : tag;
  var preflight = checks + (mechanism === 'PERP' ? ' and the market is perpetual' : '');
  var asset = /^(Bitcoin|Lightning)/.test(chain) ? 'BTC' : 'USDC';
- var amt = x => '$' + x.toLocaleString('en-US'), tx = gas(chain), weeks = round(days/7);
+ var amt = dollars, tx = gas(chain), weeks = round(days/7);
  var day0 = 'Day 0', week = 'Weeks 1-' + weeks, w = tables.weekly[kind], rwa = v.family === 'rwa';
  var fill = (t,n,side) => t.replace(/USDC/g,asset).replace(/\{S\}/g,amt(n)).replace(/\{s\}/g,amt(side)).replace(/\{N\}/g,name).replace(/\{C\}/g,chain);
- function steps(stake) {
-  var side = round(stake/4);
+ const tvlDays = tvl*v.drift*(min(v.age_used, M.season_days) + days);
+ const pool = v.apr*tvlDays/(365*M.drop_share);
+ function position(capital) {
+  const side = round(capital*100/5)/100, stake = cents(capital - side);
+  const tranches = kind === 'vault' ? [[stake,0],[side,1]] : [[stake,kind === 'rwa' ? 2 : 0]];
+  const eligibleDays = tranches.reduce((a, [n, d]) => a + n*(days - d), 0);
+  const reward = proRataReward(pool, eligibleDays, tvlDays);
+  const st = steps(capital, stake, side), { cost, min: minutes } = total(st, reviewMinutes);
+  return { st, minutes, capital, stake, side, tranches, eligibleDays, reward,
+   ...planWaterfall(share*reward, cost, minutes, hr, capital, days) };
+ }
+ var { st, minutes, capital, stake, side, tranches, eligibleDays, reward, ...waterfall } =
+  dep > 0 && Number.isFinite(dep) ? position(max(.01, cents(dep))) : optimalCapital(tvl, position);
+ function steps(capital, stake, side) {
   var [entry, position, route, entryRule] = enter, [followUp, followAmount, followRule] = follow;
   var positionAmount = n => `${amt(n)} ${position.replace('USDC', asset)}`;
   return [
    step('Preflight', '$0 funded', day0, 0, 15, '', 'Fail → stop'),
-   step('Fund', `${amt(stake+side)} ${asset}`, day0, 1+tx, 15,
+   step('Fund', `${amt(capital)} ${asset}`, day0, 1+tx, 15,
     text('fund', { chain, chainNote: tx < gas(main) ? text('cheaper', { main }) : '' }), 'Farm only'),
    step(entry, positionAmount(stake), rwa ? 'Days 0-2' : day0, 2*tx, rwa ? 30 : 10, fill(entryRule, stake, side), route),
    step(followUp, fill(followAmount, stake, side), w ? week : 'Day 1',
     w ? weeks*(side*w[0] + w[1]*tx) : kind === 'restake' ? 0 : 2*tx, w ? weeks*10 : 10, fill(followRule, stake, side)),
    step('Monitor', '1 check/wk', week, weeks*tx, weeks*5, tables.plan_text.weekly),
-   step('Exit', kind === 'vault' ? `${amt(stake+side)} basis` : positionAmount(stake), 'Day ' + days, 2*tx, 15,
+   step('Exit', kind === 'vault' ? `${amt(capital)} basis` : positionAmount(stake), 'Day ' + days, 2*tx, 15,
     text('unwind', { action: fill(unwind, stake, side), threshold: usd(tvl*0.75), tvl: usd(tvl) })),
    step('Claim', '', 'If rewarded', 2*tx, 15,
     text('claim', { fitted: usd(v.fitted), high: usd(v.cap_high), coverage: 100*M.cap_coverage }))
   ];
  }
- function position(stake) {
-  const st = steps(stake), { cost, min: minutes } = total(st, reviewMinutes);
-  const capital = stake + round(stake/4);
-  return { st, minutes, capital, ...planWaterfall(earn(stake), cost, minutes, hr, capital, days) };
- }
- // Tranches: [amount, entry day].
- function tranches(stake) {return kind === 'vault' ? [[stake,0],[round(stake/4),1]] : [[stake,kind === 'rwa' ? 2 : 0]];}
- function earn(stake) { return tranches(stake).reduce((a, [n, d]) => a + n*(days - d), 0)*apr/365; }
- var cov = k => { const { drop, all_in } = position(k); return drop/all_in; };
- var stake = dep ? round(dep/1.25) : 20000;
- for (var k = 400; !dep && k <= 20000; k += 400) if (cov(k) >= target) {stake = k; break;}
- var { st, minutes, capital, ...waterfall } = position(stake);
  var { cost, all_in: all, drop, net } = waterfall;
- var side = capital - stake;
  var claim = st.at(-1), trip = cost - claim.usd;
  claim.amount = `${dollars(drop)} est.`;
  var quote = cents(0.1*drop);
@@ -67,18 +79,14 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  var eligibility = fill(preflight,stake,side);
  st[0].condition = text('preflight', { checks: eligibility, limit });
  var verdict = farmVerdict(drop, all, caution), ratio = drop/all;
- var need = share*target*all/max(drop, 1e-9);
- var pay = 0, at = c => cov(round(c/1.25));
- for (var c = 25000, lo = 0; !pay && c <= 1000000; lo = c, c = round(c*1.25)) if (at(c) >= target) {
-  for (pay = floor(lo/1000)*1000 + 1000; at(pay) < target;) pay += 1000;
- }
- var extra = pay ? text('pay', { target, capital: amt(pay) }) : text('capped', { target });
- var beforeTime = caution || verdict === 'farm' ? '' : text('beforeTime', { net: dollars(net + waterfall.labor), extra });
+ var need = reward > 0 ? target*all/reward : null;
+ var needed = need == null ? 'unavailable' : `${(need*100).toFixed(1)}%`;
+ var beforeTime = caution || verdict === 'farm' ? '' : text('beforeTime', { net: dollars(net + waterfall.labor) });
  var next = text(verdict, { chain }) + (caution ? ' ' + tables.plan_text.caution : '');
  st.unshift(step('Review', `${amt(capital)} plan`, 'Pre-fund', 0, reviewMinutes, text('decide', {
   caution: caution ? `${verdict.toUpperCase()} — ${caution}. ` : '', score: (score*100).toFixed(1),
   weighted: dollars(drop*score), weightedCover: (drop*score/all).toFixed(2),
-  drop: dollars(drop), all: dollars(all), ratio: ratio.toFixed(2), beforeTime, target, need: (need*100).toFixed(1),
+  drop: dollars(drop), all: dollars(all), ratio: ratio.toFixed(2), beforeTime, target, need: needed,
   share: share*100, halfShare: share*50, halfCover: (ratio/2).toFixed(2), doubleShare: share*200, doubleCover: (ratio*2).toFixed(2), next
  }), 'Share cut'));
  var research = null, execution = st;
@@ -86,8 +94,7 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
   const steps = [st[0],
    step('Research', '$0 funded', day0, 0, 15, text('research', { checks: eligibility })),
    step('Check share', `${share*100}% model`, day0, 0, 15, text('allocation', { name })),
-   step('Set triggers', `${(need*100).toFixed(1)}% share`, day0, 0, 5, text('trigger', {
-    payment: pay ? `capital of ${amt(pay)} to commit or ` : '', threshold: usd(tvl*pow(target*all/drop,1/v.slope)), slope: v.slope.toFixed(2) })),
+   step('Set triggers', `${dollars(target*all)} drop`, day0, 0, 5, text('trigger', { target, capital: amt(capital) })),
    step('Revisit', `${amt(capital)} plan`, 'Day 30', 0, 10, text('revisit', { target,
     confirmation: caution ? ' and rewards are confirmed' : '', fees: dollars(cost), time: mins(minutes) }))];
   const { cost: fees, min } = total(steps, 0);
@@ -95,11 +102,10 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
   st = steps;
  }
  var [stress, , base] = stressCase;
- var tr = tranches(stake);
  var loss = { capital, side, stake }[base || 'stake']*stressRate(kind);
  return {...waterfall,mechanism,risk,round_trip: trip,stress,stress_usd: loss,hour: hr,chain,gas: tx,stake: capital,
-  eligible: tr.reduce((a,t) => a + t[0],0),tranches: tr,steps: st,execution,minutes,days,
-  net_apr: net/capital*(365/days),need_share: need,pay_cap: pay,verdict,research};
+  eligible: cents(tranches.reduce((a,t) => a + t[0],0)),eligibleDays,tvlDays,tranches,steps: st,execution,minutes,days,
+  net_apr: net/capital*(365/days),need_share: need,verdict,research};
 }
 function total(steps, min) {
  let cost = 0;

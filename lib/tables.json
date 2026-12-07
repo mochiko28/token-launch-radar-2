@@ -158,15 +158,13 @@
   "quoteLimit": "below {fee} (10% of modeled drop if rewarded)",
   "research": "Research only. Check whether {checks}.",
   "allocation": "Record any user or depositor allocation in {name}'s docs and announcements.",
-  "pay": "modeled drop reaches ×{target} cost at {capital} capital",
-  "capped": "tested capital up to $1M stays below ×{target} all-in cost",
-  "beforeTime": " If rewarded, net before time {net} and {extra}.",
+  "beforeTime": " If rewarded, net before time {net}.",
   "caution": "Verify depositor eligibility before committing.",
   "farm": "Check reward eligibility and review if the team cuts user share.",
   "skip": "Skip unless the team announces a larger user share.",
   "marginal": "Farm only with funds already on {chain}.",
-  "decide": "{caution}{next} Token-record score {score}%, score-weighted drop {weighted} (×{weightedCover} cost). Modeled drop {drop} if rewarded (×{ratio} cost), no-reward cost {all}.{beforeTime} ×{target} cover needs {need}% depositor share ({share}% assumed, {halfShare}% → ×{halfCover}, {doubleShare}% → ×{doubleCover}).",
-  "trigger": "Commit at this share or higher, {payment}at the {threshold} TVL threshold (drop if rewarded scales as TVL^{slope}, other inputs fixed).",
+  "decide": "{caution}{next} Token-record score {score}%, score-weighted drop {weighted} (×{weightedCover} cost). Modeled drop {drop} if rewarded (×{ratio} cost), no-reward cost {all}.{beforeTime} Depositor share for ×{target} cover: {need} ({share}% assumed, {halfShare}% → ×{halfCover}, {doubleShare}% → ×{doubleCover}).",
+  "trigger": "Recheck if the modeled drop can reach ×{target} all-in cost at {capital} capital.",
   "revisit": "On a new snapshot, proceed only if modeled drop reaches ×{target} cost{confirmation} ({fees} fees, {time} hands-on)."
  },
  "act": {

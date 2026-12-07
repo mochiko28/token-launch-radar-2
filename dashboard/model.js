@@ -223,7 +223,7 @@ function filterSummary(rows, planFor) {
   expected += row.v.score * plan.drop - plan.all_in;
  }
  const value = rows.length ? usd(median(rows.map(r => r.v.implied))) : '—';
- return `${rows.length} matched · Median rank value ${value} · ${farms} FARM · ${dollars(cost)} all-in cost · ${dollars(expected)} score-weighted net`;
+ return `${rows.length} matched · Median rank value ${value} · ${farms} FARM if rewarded<br>${dollars(cost)} all-in cost · ${dollars(expected)} score-weighted net`;
 }
 
 var api = { use, digest, FAMILIES, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, cents, dollars, quantile, median };

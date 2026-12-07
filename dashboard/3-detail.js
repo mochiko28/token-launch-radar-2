@@ -18,8 +18,7 @@ function detail(r) {
 		['Rank', rank, other.rank], ['Implied rank value', usd(v.implied), usd(other.v.implied)],
 		['Token-record score', pct(v.score, 1), pct(other.v.score, 1)], ['Net if rewarded', dollars(net(r)), dollars(net(other))]
 	]) : '';
-	const farm = farmFigures(r, plan);
-	const eligible = plan.tranches.reduce((sum, [amount, day]) => sum + amount * (plan.days - day), 0);
+	const farm = farmFigures(plan);
 	return populate(evidence.detailLayout, {
 		...facts,
 		back: link('← Back to board', { selected: '', compare: '', section: '' }),
@@ -31,11 +30,11 @@ function detail(r) {
 		planHeader: planHeader(plan), steps: planSteps(plan), research: plan.research ? planSteps(plan, plan.steps) : '',
 		chart: plots.curveFrames[v.family] + facts.curve, stressTable: farmStressTable(r, plan),
 		gas: dollars(plan.gas), hour: plan.hour, fees: dollars(plan.round_trip), days: plan.days,
-		needed: pct(plan.need_share, 1), pay: plan.pay_cap ? `or ${capital(plan.pay_cap)} capital` : '',
-		...farm, planCapital: capital(plan.stake), planFees: dollars(-cost), labor: dollars(-labor),
+		needed: pct(plan.need_share, 1), breakEvenLine: plan.research ? small(`Break-even at ${plan.days}d · ${farm.breakEven} reward for $0.00 net`) : '',
+		...farm, planCapital: dollars(plan.stake), planFees: dollars(-cost), labor: dollars(-labor),
 		carry: dollars(-carry), netHour: signedUsd(net_per_hour),
 		netApr: pct(plan.net_apr, 1),
-		dropFormula: `${facts.dropFormula.replace('{days}', eligible)} = ${farm.drop}`
+		dropFormula: `${facts.poolValue} × ${(100 * config.drop_share).toFixed(0)}% × (${Math.round(plan.eligibleDays)} ÷ ${Math.round(plan.tvlDays + plan.eligibleDays)}) ≈ ${farm.drop}`
 	});
 }
 

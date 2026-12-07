@@ -176,7 +176,7 @@ user_pref("layout.css.devPixelsPerPx", "1");\n`);
     }
     const browser = spawn(firefox, ['--headless', '--no-remote', '--profile', profile,
       '--window-size', pixelsWide + ',' + pixelsHigh, '--screenshot', png, url],
-      { env, detached: true, stdio: 'ignore' });
+      { env: { ...env, XRE_PROFILE_PATH: profile, XRE_PROFILE_LOCAL_PATH: profile }, detached: true, stdio: 'ignore' });
     let failure;
     browser.on('error', error => { failure = error; });
     try {

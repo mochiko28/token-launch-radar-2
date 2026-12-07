@@ -115,21 +115,18 @@ function setupWhatIf(row) {
 	share.value = config.drop_share * 100;
 	form.oninput = () => {
 		const amount = +deposit.value, fraction = share.value / 100;
-		const { drop, band, cost, net, threshold } = farmFigures(row, planFor(row, amount || .5, fraction), fraction);
+		const figures = farmFigures(planFor(row, amount, fraction));
 		deposit.previousElementSibling.textContent = capital(amount);
 		share.previousElementSibling.textContent = share.value + '%';
-		result.innerHTML = populate(report.whatIfResult, { drop, band, cost, net, threshold });
+		result.innerHTML = populate(report.whatIfResult, figures);
 	};
 	form.oninput();
 }
 
-function farmFigures(row, plan, share) {
-	const more = planFor(row, plan.stake + 1000, share);
-	const gain = (more.net - plan.net) / 1000;
+function farmFigures(plan) {
 	const { drop, all_in, net } = plan;
-	const threshold = gain > 0 ? capital(Math.max(5, 5 * Math.ceil((plan.stake - net / gain) / 5))) : 'No break-even estimate';
 	return { drop: dollars(drop), band: `${dollars(drop * fit.band_low)} – ${dollars(drop * fit.band_high)}${report.dropBand}`, cost: dollars(all_in),
-		net: signedUsd(net), threshold };
+		net: signedUsd(net), breakEven: dollars(all_in) };
 }
 
 function farmStressTable(row, plan) {
@@ -310,10 +307,10 @@ function modelView() {
 		...bands.map(({ label }, i) => [label, ...diagnostics.map(({ stats, n }) =>
 			[coverage(stats[i + 5], n), `${stats[i + 5]}/${n}`])])
 	]]);
-	const { farmTrap } = evidence;
+	const { farmTrap } = evidence, example = farmTrap && bySlug.get(farmTrap.slug);
 	const browser = populate(evidence.checksLayout, {
 		checks: checks.map(([ok, info], i) => `<li>${status(ok)} ${evidence.checkLabels[i]}<code>${esc(info || '')}</code>`).join(''),
-		example: farmTrap ? `<p>${protocol(bySlug.get(farmTrap.slug))} ${badge('skip')} · ${esc(farmTrap.note)}</p>` : ''
+		example: example && planFor(example) === example.plan ? `<p>${protocol(example)} ${badge(example.plan.verdict)} · ${esc(farmTrap.note)}</p>` : ''
 	});
 	return populate(report.layout, {
 		holdoutCheck: `${status(holdoutOK)} · ${holdoutParity}`, browser, checkCount, capTests, checkLine, walkLine,
