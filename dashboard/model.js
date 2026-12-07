@@ -2,7 +2,7 @@
 'use strict';
 
 var { launchOdds, solve, dot, M, useFamilies, family, clamp, sevenDayGrowth, timeWithoutToken, impliedValue,
- hasToken, tradedOrToCome, tokenKey, productOf, productFlag, tokenWords, firstWord, LIQUID } =
+ hasToken, tradedOrToCome, tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID } =
  typeof module === 'object' ? require('./1-value.js') : root.RadarValue;
 var { useFarm, farmPlan, stressRate, stepText, usd, mins } =
  typeof module === 'object' ? require('./2-farm.js') : root.RadarFarm;
@@ -14,8 +14,6 @@ function use(t) {
  useFarm(t);
  M.hour_usd = t.hour_usd; M.drop_share = t.drop_share;
 }
-function bySlug(a, b) { return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0; }
-
 function byDate({ p: a }, { p: b }) {
  return a.listed_at < b.listed_at ? -1 : a.listed_at > b.listed_at ? 1 : bySlug(a, b);
 }
@@ -122,9 +120,8 @@ function fitCurve(pts, k) {
 function build(snap) {
  var fit = calibrate(snap);
  var watch = new Set(snap.watchlist);
- var noToken = snap.protocols.filter(p => tradedOrToCome(p) === 'pre-token' && p.tvl_usd > 0);
  var words = tokenWords(snap);
- var pre = noToken.filter(p => watch.has(p.slug) || !productOf(p, true));
+ var pre = rankedProtocols(snap.protocols, watch);
  var ages = pre.filter(p => watch.has(p.slug) || !productOf(p)).map(p => timeWithoutToken(snap.as_of,p.listed_at)).filter(a => a != null).sort(asc);
  var medianAge = ages.length ? ages[ages.length >> 1] : 365;
  var rows = pre.map(p => {
@@ -132,8 +129,7 @@ function build(snap) {
   if (wordMatch || flag) v.caution = wordMatch ? wordMatch + "'s token may already cover it" : LIQUID.test(p.category) ? 'liquid-staking drop is uncertain' : flag;
   return {p,v,plan: farmPlan(p,v),watch: watch.has(p.slug),below: p.tvl_usd < snap.floor_usd,wordMatch,flag};
  });
- rows.sort((a, b) => b.v.implied - a.v.implied || bySlug(a.p, b.p));
- rows.forEach((r, i) => { r.rank = i + 1; });
+ rankByValue(rows);
  var seed = 7, rnd = () => { seed = (seed*16807) % 2147483647; return seed/2147483647; };
  rows.forEach(r => { r.draws = []; });
  for (var d = 0; d < 40; d++) {

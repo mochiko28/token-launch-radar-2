@@ -19,7 +19,8 @@ nav a{padding:8px}
 nav [aria-current],button[aria-pressed=true]{background:#31485f;color:white}
 .stamp,.quote,.eq,.flow b,.inputs dd{text-align:right}
 .kpis,.farms,.fields,.detail,.evidence,.cover,.legend,.build{display:grid;gap:8px}
-.kpis,.farms{grid-template-columns:repeat(6,1fr)}
+.farms{grid-template-columns:repeat(6,1fr)}
+.kpis{grid-template-columns:repeat(3,1fr);padding:6px 0;border-radius:6px}
 .farms a,.panel,.filters{background:var(--card);border-radius:8px;padding:12px}
 .panel,.filters,.farms a,button,input,select,.chips a,.badge{border:1px solid var(--line)}
 .kpis>div,.farms a{padding:4px 8px}
@@ -28,6 +29,8 @@ nav [aria-current],button[aria-pressed=true]{background:#31485f;color:white}
 .tools .filters{margin:0}
 .tools .fields{grid-template-columns:repeat(3,minmax(0,1fr))}
 .tools .split{flex-wrap:wrap}
+.audits{justify-content:flex-start;margin-block:8px;gap:18px}
+.audits a{text-decoration:underline;text-underline-offset:3px}
 .account>div:first-of-type{font-size:14px}
 .featured .callout{margin:6px 0 2px;background:var(--gain)}
 .featured .steps{font-size:13px}
@@ -69,7 +72,7 @@ th,td{padding:5px 6px;text-align:left}
 th,td,.steps li,.checks li{border-bottom:1px solid var(--line)}
 small,th,.legend{color:var(--muted)}
 th{background:#eeeae1}
-.board td{padding:4px 7px}
+.board td{padding:6px 7px}
 .plan small{line-height:1.1}
 .legend span,.board th,.plan,.value,.evidence td+td{white-space:nowrap}
 .name{width:18%;max-width:0}

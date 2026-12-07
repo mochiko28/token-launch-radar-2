@@ -13,7 +13,7 @@ if (!chrome && !firefox) throw new Error('Set CHROME or install the Playwright C
 const shots = [
   ['1-board', 'tab=board', 1440, 1440, 1, 'Top farm'],
   ['2-detail', detailHash(), 576, 720, 2, 'Farm steps'],
-  ['3-filtered', 'scope=outside&verdict=farm&family=dex&sort=net&dir=desc', 576, 720, 2, 'full board = board.json']
+  ['3-filtered', 'scope=below&verdict=farm&family=dex&sort=net&dir=desc', 576, 720, 2, 'full board = board.json']
 ];
 const scratch = mkdtempSync(join(tmpdir(), 'radar-browser-'));
 mkdirSync(destination, { recursive: true });

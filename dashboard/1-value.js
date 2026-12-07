@@ -34,6 +34,15 @@ function tradedOrToCome(p) {
  return hasToken(p) ? 'recorded' : 'pre-token';
 }
 function tokenKey(p) { return p.gecko_id || p.symbol || p.slug; }
+function bySlug(a, b) { return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0; }
+function rankedProtocols(protocols, watch) {
+ return protocols.filter(p => tradedOrToCome(p) === 'pre-token' && p.tvl_usd > 0 &&
+  (watch.has(p.slug) || !productOf(p, true)));
+}
+function rankByValue(rows) {
+ rows.sort((a, b) => b.v.implied - a.v.implied || bySlug(a.p, b.p));
+ rows.forEach((r, i) => { r.rank = i + 1; });
+}
 function timeWithoutToken(asOf, listed) {
  if (!listed) return null;
  var d = floor((Date.parse(asOf + 'T00:00:00Z') - Date.parse(listed + 'T00:00:00Z'))/DAY);
@@ -120,6 +129,6 @@ function impliedValue(p, fit, asOf, medianAge, haircut) {
 }
 
 var api = { launchOdds, solve, dot, M, useFamilies, family, clamp, sevenDayGrowth, timeWithoutToken, scoreInputs,
- impliedValue, hasToken, tradedOrToCome, tokenKey, productOf, productFlag, tokenWords, firstWord, LIQUID };
+ impliedValue, hasToken, tradedOrToCome, tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.RadarValue = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

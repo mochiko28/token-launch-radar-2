@@ -1,16 +1,9 @@
 (function (root) {
 	'use strict';
 
-	const { hasToken, tokenKey } = typeof module === 'object' ? require('./1-value.js') : root.RadarValue;
+	const { hasToken, tokenKey, productOf, tradedOrToCome } = root.RadarValue || require('./1-value.js');
 
-	// The trading screen also drops receipt tokens and versions.
-	function exclusion({ category, name }, trading) {
-		if (category === 'CEX' || category === 'Restaked BTC' || /bridge/i.test(category || '') ||
-				(trading && /^Liquid (Staking|Restaking)$/.test(category))) return category;
-		if (trading && /\s([Vv]\d+(\.\d+)?|\d+\.\d+)$/.test(name)) return 'Versioned pool';
-		if (/\b(wrapped|staked|staking)\b/i.test(name)) return 'Wrapped / staked';
-		if (/^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/.test(name)) return 'Exchange product';
-	}
+	const exclusion = (p, recorded) => productOf(p, !recorded);
 
 	function account({ protocols }, { rows, fit }) {
 		const rank = new Map(rows.map(row => [row.p.slug, row]));
@@ -19,9 +12,11 @@
 		const segments = new Map(labels.map(label => [label, 0]));
 		const aside = [];
 		for (const p of protocols) {
-			const row = rank.get(p.slug), recorded = hasToken(p);
-			const reason = !row && (exclusion(p, recorded) || (!recorded && 'No positive TVL'));
-			const eligible = p.mcap_usd > 0 && p.tvl_usd > 0 && fitted.has(tokenKey(p));
+			const row = rank.get(p.slug), status = tradedOrToCome(p), recorded = status !== 'pre-token';
+			const rule = !row && (exclusion(p, recorded) || (!recorded && 'no positive TVL'));
+			const reason = rule && (rule === 'exchange' || rule === p.category?.toLowerCase()
+				? p.category : rule[0].toUpperCase() + rule.slice(1));
+			const eligible = status === 'trading' && p.tvl_usd > 0 && fitted.has(tokenKey(p));
 			const label = row ? labels[row.watch ? 0 : 1] : reason || labels[eligible ? 2 : 3];
 			if (reason) aside.push({ p, kind: reason });
 			segments.set(label, (segments.get(label) || 0) + 1);
