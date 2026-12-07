@@ -169,10 +169,10 @@ function csvColumns() {
 
 function boardColumns() {
   return [
-    ['rank', 'Board rank · central 80% of refit ranks', 6.2, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 12.85], ['tvl', 'Snapshot TVL and time tracked', 7, 'TVL'],
-    ['growth', 'TVL 7d change', 7.6, '7d<br>change'], ['breakEven', 'Break-even launch odds for $0 expected net', 8.05, 'Odds to<br>break even'],
-    ['value', 'Implied rank value', 11.28, 'Rank value'], ['score', 'Fitted token-record score', 5.2, 'Token<br>score'],
-    ['apr', 'Gross drop APR if rewarded', 5.05, 'Drop<br>APR'], ['net', 'Plan · expected net', 16.8, 'Plan · net']
+    ['rank', 'Board rank · central 80% of refit ranks', 'Rank', '80% refit'], ['name', 'Protocol'], ['family', 'Family'], ['tvl', 'Snapshot TVL and time tracked', 'TVL'],
+    ['growth', 'TVL 7d change', '7d TVL'], ['breakEven', 'Break-even launch odds for $0 expected net', 'Break-even'],
+    ['value', 'Implied rank value', 'Rank value', `${100 * radar.model.value_coverage}% band`], ['score', 'Fitted token-record score', 'Score'],
+    ['apr', 'Gross drop APR if rewarded', 'Drop APR'], ['net', 'Plan · expected net', 'Plan', 'Expected net']
   ];
 }
 
@@ -383,20 +383,19 @@ function boardEvidence(radar) {
     const search = [p.name, p.slug, p.category, labels[v.family], ...p.chains].join(' ').toLowerCase();
     const poolValue = model.dollars(v.fitted);
     const growthText = p.change_7d == null ? '—' : `${p.change_7d >= .05 ? '+' : ''}${p.change_7d.toFixed(1)}%`;
-    const chainList = (limit = p.chains.length) => boardText(p.chains.slice(0, limit).join(', ') || 'Chain unreported') +
-      (p.chains.length > limit ? ` +${p.chains.length - limit}` : '');
+    const chains = boardText(p.chains.join(', ') || 'Chain unreported');
     const category = boardText(p.category), age = v.age == null ? '—' : `${v.age}d`;
     const tracked = v.age >= 365 ? `${(v.age / 365).toFixed(1)}y` : age;
     const score = (100 * v.score).toFixed(1) + '%', apr = (100 * v.apr).toFixed(1) + '%';
     const watchMark = watch ? '<span class="badge watch">watch</span>' : '';
     const caution = v.caution ? `<b class=watch title="${boardText(v.caution)}" aria-label=Caution>⚠</b> ` : '';
     const boardRow = `<tr data-row>
-  <td><b>${rank}</b><small>${rlo}–${rhi}</small>
-  <td class=name title="${boardText(p.name)} · ${category} · ${chainList()}"><b>{protocol}</b><small style="display:flex;align-items:baseline;gap:1px">${watchMark}<span>${category} <span style="display:inline-block">· ${chainList(1)}</span></span></small>
-  <td>${boardText(boardFamily[v.family])}<td class=tvl>${boardMoney(p.tvl_usd)}<small title="Time tracked: ${age}">${tracked}</small><td>${growthText}<td>{breakEvenOdds}
-  <td class=value title="${100 * config.value_coverage}% residual band · ${model.dollars(v.low)}–${model.dollars(v.high)}"><b>${boardMoney(v.implied)}</b>${model.band(v)}<small>${model.usd(v.low)}–${boardMoney(v.high)}</small>
+  <td><span class=rank-pair><b>${rank}</b> <small>${rlo}–${rhi}</small></span>
+  <td class=name title="${boardText(p.name)} · ${category} · ${chains}"><b>{protocol}</b> ${watchMark}
+  <td title="${boardText(boardFamily[v.family])}">${boardText(labels[v.family])}<td title="Time tracked: ${age === tracked ? age : `${tracked} (${age})`}">${boardMoney(p.tvl_usd)}<td>${growthText}<td>{breakEvenOdds}
+  <td class=value title="${100 * config.value_coverage}% residual band · ${model.dollars(v.low)}–${model.dollars(v.high)}"><span class=value-pair><i aria-hidden=true style="--fill:${100 * v.implied / rows[0].v.implied}%"></i><b>${boardMoney(v.implied)}</b> <small>${model.usd(v.low)}–${boardMoney(v.high)}</small></span>
   <td>${score}<td>${apr}
-  <td>${caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small>`;
+  <td title="{trip} · {risk}"><span class=plan-pair><span>${caution}{verdict}</span> {net}</span>`;
     const metrics = `<details><summary>More protocol metrics</summary><p>TVL 7d change ${growthText} · ` +
       `Time tracked ${age} · Drop APR if rewarded ${apr}</p>`;
     const fitType = fit.k === Infinity ? 'pooled' : 'family-adjusted';
@@ -595,15 +594,14 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
 
 function boardLayout({ equation, accountingBar, below, report }, count) {
   return `<header class=cover>
-    <h1>${count} without token records, by implied value</h1><small class=formula>${equation}</small>{worked}
+    <h1 title="Default rank is descending implied value">${count} protocols without token records</h1>
     <div class="board-proof caption">
       <span>Watchlist <b>{covered}/{watch}</b></span><span>Board parity <b>{parity}</b></span>
       <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b></span>
       <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Walk-forward <b>{forward}</b></span>
       <span title="{launchLabel}">${radar.model.farm_days}-day launch odds <b>{oddsBasis}</b></span>
-    </div>{alertStrip}
-    </header>
-    <div class="toolbar fields"><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}{assumptions}
+    </div>
+    <section class="fields" aria-label="Board controls"><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}{assumptions}
       <details class=context><summary>Coverage &amp; audits</summary><section class="plan-fields panel columns">
         <p>{status} · rebuilt rows {equality} embedded board.json rows · {parity} rows matched · {checksLink} · digest <code>{digest}</code></p>
         {parityDetail}<p>{holdoutCheck}</p>
@@ -614,7 +612,9 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
         <p><strong>{farmCount} FARM</strong>{typicalFarm}</p><div class="audits legend">{auditLinks}</div>
         <details><summary>Model &amp; sensitivity</summary><p>${svgText(report.boardAssumptions)}</p></details>
       </section></details>{csv}
-    </div>
+    </section>
+    <small class=formula>${equation}</small>{worked}{alertStrip}
+    </header>
     <div class=board-grid>
       <details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>{featured}</details>
       {summary}{checklist}{alerts}<div class=scroll style="border-radius:8px"><table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div>
@@ -623,22 +623,53 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       #alert-strip,.board-proof,.scope-summary{display:flex;flex-wrap:wrap;gap:0 16px}
       #alert-strip{overflow-wrap:anywhere;color:var(--muted);line-height:16px}
       #alert-strip a,.alerts a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
-      .board-proof{line-height:16px;margin-block:8px}
+      .board-proof{line-height:20px;margin-block:12px;column-gap:24px}
       .board-proof b,.scope-summary b,#act-now b{color:var(--ink);font-weight:650}
       .scope-summary{color:var(--muted);line-height:24px;column-gap:24px}
       .scope-summary b,#act-now b:last-child{font-size:16px}
       main:has(.cover){padding-top:16px}
-      .fields{display:grid;align-items:end;position:relative;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:8px}
+      .fields{display:grid;align-items:end;position:relative;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+      .cover>.formula{margin-top:12px}
+      .cover>p{margin-top:4px}
+      .cover{margin-bottom:12px}
+      .cover:has(#alert-strip)>p{padding-bottom:12px;border-bottom:1px solid var(--line)}
+      #alert-strip{margin-top:8px}
       .fields>details>summary,.export{line-height:30px;padding-inline:8px;border:1px solid var(--line);border-radius:4px;white-space:nowrap}
       .fields>.export{text-align:center}
+      .board{
+        min-width:960px;line-height:18px;white-space:nowrap;
+        :is(th,td){padding-inline:7px}
+        th{padding-block:9px}
+        th:nth-child(7) a{display:grid;grid-template-columns:1fr 14ch;gap:8px}
+        th:is(:first-child,:last-child) a,.plan-pair{display:flex;justify-content:space-between;gap:8px}
+        th small{display:inline;font-weight:400}
+        td{padding-block:0;border-color:var(--wash)}
+        tr[data-row]{height:45px}
+        tr[data-row]:nth-child(even):not(:hover){background:#f9faf5}
+        .badge{font-size:13px}
+        .name .badge{margin-left:3px}
+        .rank-pair,.value-pair{display:grid;align-items:center;justify-content:end;gap:8px}
+        .rank-pair{grid-template-columns:auto 7ch}
+        .value-pair{grid-template-columns:minmax(36px,1fr) 7ch 14ch}
+        .rank-pair small,.value-pair small{font-size:13px}
+        .value-pair i{height:5px;border-radius:4px;background:linear-gradient(90deg,#43846a var(--fill),var(--gain) var(--fill))}
+        .unit{display:inline-block;min-width:.9em}
+        .plan-pair{text-align:left}
+      }
       @media (min-width:1400px){
-        .fields{grid-template-columns:minmax(135px,1fr) minmax(190px,1.25fr) minmax(152px,1fr) minmax(190px,1.3fr) repeat(4,auto)}
-        .fields>label{display:flex;align-items:center;gap:8px}
-        .fields>label>*{margin:0}
-        .fields>details:first-of-type{margin-left:8px}
+        .board-proof{margin-block:16px;column-gap:32px}
+        .board-proof b{font-size:16px}
+        .fields{grid-template-columns:1.3fr 1fr 1fr 1fr repeat(4,auto);gap:12px}
+        .fields>details:first-of-type{margin-left:12px}
+        .cover>.formula{margin-top:16px}
       }
       @media (max-width:1100px){
-        .board td:first-child small,[data-rule=watch]>.next-action{font-size:13px}
+        .board-proof{column-gap:16px}
+        .board :is(th,td){padding-inline:4px}
+        .board th:nth-child(7) a{display:flex;justify-content:space-between}
+        .board .value-pair{grid-template-columns:7ch 14ch}
+        .board .value-pair i{display:none}
+        [data-rule=watch]>.next-action{font-size:13px}
       }
       @media (max-width:640px){
         .fields{grid-template-columns:repeat(2,minmax(0,1fr))}

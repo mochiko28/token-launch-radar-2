@@ -119,6 +119,11 @@ function checkLineCounts(name, elements) {
     }
   }
 
+  const rankedCells = Object.entries(elements).filter(([key]) => key.startsWith('board:') && !key.startsWith('board:0:'));
+  for (const [key, cell] of rankedCells) {
+    if (cell.lines.length !== 1) regressions.push({ element: key, expected: { lines: 1 }, actual: cell });
+  }
+
   const gaps = Array.from({ length: 4 }, (_, i) => {
     const distances = [];
     for (let row = 0; elements[`preview:${row}:1`]; row++) {
@@ -129,7 +134,8 @@ function checkLineCounts(name, elements) {
     return distances.length ? Math.round(Math.min(...distances) * 100) / 100 : null;
   });
   if (regressions.length || gaps.some(gap => gap !== null && gap < 12)) process.exitCode = 1;
-  return { checked: Object.keys(expected).length, regressions, ...(gaps.some(gap => gap !== null) && { previewGaps: gaps }) };
+  return { checked: Object.keys(expected).length, rankedCells: rankedCells.length, regressions,
+    ...(gaps.some(gap => gap !== null) && { previewGaps: gaps }) };
 }
 
 async function budgeted(capture) {

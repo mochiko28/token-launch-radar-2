@@ -52,22 +52,7 @@ figcaption p i:nth-child(2){padding:5px}
 table{width:100%;border-collapse:collapse}
 th,td{padding:8px;text-align:left}
 .steps tr>:is(:nth-child(2),:nth-child(4)){text-align:right}
-.board{
-  table-layout:fixed;min-width:960px;line-height:16px;
-  td{padding-block:0;border-color:var(--wash)}
-  tr[data-row]{height:64px}
-  th small{font-weight:400}
-  .badge{font-size:13px}
-  td:not(.name,:nth-child(3)){white-space:nowrap}
-  td:nth-child(3){text-wrap:balance}
-}
-.name{
-  overflow-wrap:anywhere;
-  .badge{flex:none;padding-inline:2px}
-}
-.unit{display:inline-block;min-width:.9em}
-.board tr>:not(:nth-child(2),:nth-child(3),[colspan]),
-:is(.detail,.evidence) tr>:not(:first-child){text-align:right}
+.board tr>:not(:nth-child(2),:nth-child(3),[colspan]),:is(.detail,.evidence) tr>:not(:first-child){text-align:right}
 .band{
   position:relative;height:4px;background:var(--gain);margin:4px 0;
   >*{position:absolute;background:var(--green)}
@@ -84,12 +69,6 @@ th,td{padding:8px;text-align:left}
   .shell{padding-inline:16px}
   nav,.stamp{font-size:13px}
   .evidence,.build{grid-template-columns:minmax(0,1fr)}
-  .board{
-    :is(th,td){padding-inline:2px}
-    .name{padding-inline:1px}
-    th:nth-child(6) a{white-space:nowrap}
-    td:nth-child(5){padding-inline:0}
-  }
 }
 @media (max-width:800px){
   main{padding-block:16px}

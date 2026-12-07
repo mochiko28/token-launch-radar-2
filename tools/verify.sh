@@ -798,9 +798,9 @@ assert(cover.innerHTML.includes(`${radar.rows.filter(({ p }) => p.tvl_usd < snap
 assert.equal(cover.innerHTML.match(/<option value="below">([^<]+)/)?.[1], floorLabel, 'Filter and KPI use the same TVL floor');
 assert(!page.evidence.farmTrap || !cover.innerHTML.includes(page.evidence.farmTrap.note), 'Traced case stays in checks');
 assert.deepEqual(page.columns.map(([key]) => key), ['rank', 'name', 'family', 'tvl', 'growth', 'breakEven', 'value', 'score', 'apr', 'net'], 'Board columns');
-assert.match(cover.innerHTML, /<th title="Break-even launch odds for \$0 expected net"[^>]*><a[^>]*>Odds to<br>break even<\/a>/,
-  'Board spells out the zero-net launch odds column');
-assert(cover.innerHTML.includes('>TVL<small>Tracked</small></a>'), 'Board labels tracked age');
+assert.match(cover.innerHTML, /<th title="Break-even launch odds for \$0 expected net"[^>]*><a[^>]*>Break-even<\/a>/,
+  'Board labels the zero-net launch odds column');
+assert(cover.innerHTML.includes('title="Time tracked: '), 'Board TVL tooltips label tracked age');
 const bodyRows = [...cover.innerHTML.matchAll(/<tr data-row>([\s\S]*?)(?=<tr|<\/tbody>)/g)];
 assert(bodyRows.length === rows.length && bodyRows.every(([, row]) => [...row.matchAll(/<td[ >]/g)].length === page.columns.length),
   'Every board row matches the column count');
@@ -850,25 +850,30 @@ const pagePlans = runInContext(`rows.map(row => {
 })`, coverContext);
 assert.equal(pagePlans.length, rows.length, 'Page plan count');
 for (const [i, [, html]] of bodyRows.entries()) {
-  const { slug, implied_low_usd: low, implied_high_usd: high, farm } = rows[i];
+  const { slug, rank, on_watchlist, implied_low_usd: low, implied_high_usd: high, farm } = rows[i];
   assert(html.includes(`<td class=value title="${valuePercent}% residual band · ${usdExact(low)}–${usdExact(high)}">`), slug + ': rendered exact range');
   const expected = [slug, farm.verdict, farm.net_usd];
   assert.deepEqual([...pagePlans[i]], expected, slug + ': page plan verdict and net');
-  const rendered = html.match(/<span class="badge (farm|marginal|skip)">\1<\/span> <b class="[^"]*">([^<]+)<\/b>/);
+  const rendered = html.match(/<span class="badge (farm|marginal|skip)">\1<\/span><\/span> <b class="[^"]*">([^<]+)<\/b>/);
   assert.deepEqual(rendered?.slice(1), [farm.verdict, usdExact(farm.net_usd)], slug + ': rendered verdict and net');
-  const { p, plan, v } = modelRows.get(slug);
-  const chain = escapeHtml(p.chains[0] || 'Chain unreported') + (p.chains.length > 1 ? ` +${p.chains.length - 1}` : '');
-  assert(html.includes(`· ${chain}</span>`), slug + ': board chain summary');
+  const { p, plan, v, rlo, rhi } = modelRows.get(slug);
+  const identity = [p.name, p.category, p.chains.join(', ') || 'Chain unreported'].join(' · ')
+    .replace(/[&<>"]/g, escapeHtml).replaceAll('{', '&#123;');
+  assert(html.includes(`class=name title="${identity}"`), slug + ': board identity tooltip');
+  assert(html.includes(`<b>${rank}</b> <small>${rlo}–${rhi}</small>`), slug + ': visible rank range');
+  assert.equal(html.includes('class="badge watch"'), on_watchlist, slug + ': watchlist badge');
+  assert.equal(html.includes('aria-label=Caution'), Boolean(v.caution), slug + ': caution marker');
   const compact = html.replace(/<span class=unit>([BMK])<\/span>/g, '$1');
   const days = v.age == null ? '—' : `${v.age}d`;
   const age = v.age >= 365 ? `${(v.age / 365).toFixed(1)}y` : days;
-  assert(compact.includes(`<td class=tvl>${model.usd(p.tvl_usd)}<small title="Time tracked: ${days}">${age}</small><td>`),
-    slug + ': compact board TVL and tracked age');
+  const tracked = age === days ? days : `${age} (${days})`;
+  assert(compact.includes(`<td title="Time tracked: ${tracked}">${model.usd(p.tvl_usd)}<td>`),
+    slug + ': compact board TVL and tracked-age tooltip');
   assert(html.includes(`<td>${oddsText(farm.break_even_odds)}\n  <td class=value`), slug + ': board break-even odds');
   assert(compact.includes(`>${model.usd(v.implied)}</b>`) && compact.includes(`>${model.usd(low)}–${model.usd(high)}</small>`));
   assert(html.includes(`<td>${(100 * v.score).toFixed(1)}%<td>${(100 * v.apr).toFixed(1)}%`), slug + ': board score and APR');
-  assert(html.includes(`<small>${plan.research ? 'If run' : 'All-in'} ${usdExact(farm.all_in_cost_usd)} · ${model.mins(farm.minutes)}</small>`),
-    slug + ': board all-in cost and time');
+  assert(html.includes(`<td title="${plan.research ? 'If run' : 'All-in'} ${usdExact(farm.all_in_cost_usd)} · ${model.mins(farm.minutes)} · ${escapeHtml(plan.risk)}">`),
+    slug + ': board all-in cost, time and risk tooltip');
 }
 console.log('All CSV columns, board values, verdicts, costs and nets verified for', rows.length, 'rows.');
 const [sortedByBreakEven] = openPage(page, '#sort=breakEven');
