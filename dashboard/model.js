@@ -89,6 +89,7 @@ function digest(rows) {
  return h.toString(16).padStart(8, '0');
 }
 function quantile(a,t) {var i = (a.length - 1)*t,lo = floor(i); return a[lo] + (a[min(lo + 1,a.length - 1)] - a[lo])*(i - lo);}
+function median(values) { return quantile(values.sort(asc), .5); }
 function predict(f, q) { return q.tc*exp(f.fams[q.f].ln + f.b*q.x); }
 
 // Pooled slope, k pseudo-peers per family.
@@ -165,6 +166,36 @@ function boardRows(radar) {
  });
 }
 
-var api = { use, digest, FAMILIES, farmPlan, stressRate, build, boardRows, usd, mins };
+function boardScope(rows, { scope, chain, verdict, q = '' }, details, planFor) {
+ const search = q.trim().toLowerCase();
+ return rows.filter(row => {
+  const { p, rank, watch } = row;
+  const inScope = { all: true, watch, outside: !watch, below: row.below, top: rank <= 20 }[scope];
+  if (!inScope || !details[p.slug].search.includes(search) || (chain && !p.chains.includes(chain))) return false;
+  if (verdict === 'any') return true;
+  const { verdict: result, net } = planFor(row);
+  return verdict === 'profitable' ? result === 'farm' && +net.toFixed(2) > 0 : result === verdict;
+ });
+}
+
+function band(v, peers = []) {
+ const tick = (tag, n) => `<${tag} style="left:${min(100, 100 * n / (v.high || 1))}%"></${tag}>`;
+ return `<span class=band aria-hidden=true>${tick('i', v.low)}${tick('b', v.implied)}${peers.map(cap => tick('em', cap)).join('')}</span>`;
+}
+
+const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format;
+function filterSummary(rows, planFor) {
+ let farms = 0, cost = 0, expected = 0;
+ for (const row of rows) {
+  const plan = planFor(row);
+  farms += Number(plan.verdict === 'farm');
+  cost += plan.all_in;
+  expected += row.v.time_factor * plan.drop - plan.all_in;
+ }
+ const value = rows.length ? usd(median(rows.map(r => r.v.implied))) : '—';
+ return `${rows.length} matched · Median implied ${value} · ${farms} FARM · ${dollars(cost)} all-in cost · ${dollars(expected)} expected net`;
+}
+
+var api = { use, digest, FAMILIES, farmPlan, stressRate, build, boardRows, boardScope, filterSummary, band, usd, mins, dollars, median };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.RadarModel = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

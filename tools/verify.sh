@@ -175,10 +175,10 @@ for (const { slug } of rows) {
   const flow = pageView.innerHTML.match(/<ol class=flow>(.*?)<\/ol>/s)?.[1];
   assert(flow, 'Missing farm decision for ' + slug);
   const entries = [...flow.matchAll(/<li[^>]*><span>(.*?)<\/span><b>(.*?)<\/b><\/li>/gs)];
-  const [, dropLabel, drop] = entries[2];
-  const cost = entries[3][2];
-  const net = plain(entries[4][2].replace(/<span[^>]*>.*?<\/span> /, ''));
-  const threshold = entries[5][2];
+  const [, dropLabel, drop] = entries[0];
+  const cost = entries[1][2];
+  const net = plain(entries[2][2].replace(/<span[^>]*>.*?<\/span> /, ''));
+  const threshold = entries[3][2];
   const band = dropLabel.match(/<small>(.*?)<\/small>/)?.[1];
   assert.equal(dropLabel.split('<small>')[0],
     `${share.previousElementSibling.textContent} depositor share · ${deposit.previousElementSibling.textContent} capital`,
@@ -194,6 +194,29 @@ for (const { slug } of rows) {
   }
 }
 console.log('Slider defaults match the farm decision for', rows.length + '/' + rows.length, 'rows.');
+
+const captureNotes = readFileSync(join(dashboard, '0-captures.md'), 'utf8');
+if (page.captures.detail) {
+  context.location.hash = '#' + page.captures.detail;
+  runInContext('render()', context);
+  const peerSection = pageView.innerHTML.match(/<section class=closest>(.*?)<\/section>/s)?.[1];
+  assert(peerSection, 'Closest traded peers section');
+  const peerRows = peerSection.match(/<tr><td>[^<]+(?:<td>[^<]+){4}/g) || [];
+  assert(peerRows.length >= 3 && peerRows.length <= 5, 'Peer count');
+  for (const row of peerRows) {
+    assert(captureNotes.includes(row.replace('<tr>', '').replaceAll('<td>', '|') + '|'), 'Peer text matches detail');
+  }
+  const [, basis, odds] = peerSection.match(/<small>(.*?)<\/small><small><b>Launch odds<\/b> (.*?)<\/small>/s);
+  assert(captureNotes.includes(basis) && captureNotes.includes(`**Launch odds** ${odds}`), 'Fit and odds text match detail');
+}
+const [filteredCapture] = openPage(page, '#' + page.captures.filtered);
+const captureSummary = filteredCapture.innerHTML.match(/<div class=scope-summary>(.*?)<\/div>/)?.[1];
+assert(captureSummary && captureNotes.includes(captureSummary), 'Filtered summary matches capture text');
+const shown = (filteredCapture.innerHTML.match(/<tr data-row>/g) || []).length;
+assert(captureSummary.startsWith(`${shown} matched`) && captureSummary.includes(` · ${shown} FARM · `), 'Capture counts match table');
+const [empty] = openPage(page, '#q=___no_matching_protocol___');
+assert.match(empty.innerHTML, /0 matched · Median implied — · 0 FARM · \$0\.00 all-in cost · \$0\.00 expected net/);
+console.log('Capture notes match the detail and filtered dashboard text.');
 
 const assets = [];
 function walk(directory) {

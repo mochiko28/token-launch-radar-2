@@ -10,10 +10,13 @@ if (!output || !destination) throw new Error('Usage: node tools/shoot.mjs BUILD 
 const chrome = process.env.CHROME || findChrome();
 const firefox = process.env.FIREFOX;
 if (!chrome && !firefox) throw new Error('Set CHROME or install the Playwright Chromium headless shell');
+await import(pathToFileURL(resolve(output, 'data.js')));
+const { detail, filtered } = globalThis.radarData.captures;
+if (!detail) throw new Error('No watchlist protocol with a full farm plan');
 const shots = [
   ['1-board', 'tab=board', 1440, 1440, 1, 'full board = board.json'],
-  ['2-detail', detailHash(), 768, 960, 1.5, 'Farm steps'],
-  ['3-filtered', 'scope=below&verdict=farm&family=dex&sort=net&dir=desc', 768, 960, 1.5, 'full board = board.json']
+  ['2-detail', detail, 768, 960, 1.5, 'Closest traded peers'],
+  ['3-filtered', filtered, 768, 960, 1.5, 'expected net']
 ];
 const scratch = mkdtempSync(join(tmpdir(), 'radar-browser-'));
 mkdirSync(destination, { recursive: true });
@@ -23,16 +26,6 @@ function findChrome() {
   const candidates = existsSync(cache) ? readdirSync(cache).sort().reverse().map(name =>
     join(cache, name, 'chrome-headless-shell-linux64', 'chrome-headless-shell')) : [];
   return [...candidates, '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find(existsSync);
-}
-
-function detailHash() {
-  const { rows } = JSON.parse(readFileSync(join(output, 'board.json'), 'utf8'));
-  const eligible = rows.filter(row => row.on_watchlist && row.farm_steps.length === 8);
-  const target = rows.length / 2;
-  const isFarm = row => Number(row.farm.verdict === 'farm');
-  const row = eligible.sort((a, b) => isFarm(b) - isFarm(a) || Math.abs(a.rank - target) - Math.abs(b.rank - target))[0];
-  if (!row) throw new Error('No watchlist protocol with a full farm plan');
-  return new URLSearchParams({ selected: row.slug }).toString();
 }
 
 function devtools(browser) {

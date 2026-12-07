@@ -5,7 +5,7 @@ h1,h2,h3,p,figure,ol,ul{margin:0}
 h1,h2,.brand{font:bold 22px/1.1 Georgia,FreeSerif,serif}
 h1,.intro strong{font-size:36px}
 h3{font-size:inherit;margin-top:16px}
-small,label,th,.badge,.kpis,.scatter,figcaption,summary,.board-links{font-size:13px}
+small,label,th,.badge,.kpis,.scatter,figcaption,summary,.board-links,.scope-summary,.closest{font-size:13px}
 small,.kpis strong,.intro strong,input,select,.scatter,.what-if output{display:block}
 small,th,.legend{color:var(--muted)}
 sup{font-size:inherit;line-height:0}
@@ -76,6 +76,10 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{padding:8px;text-align:left;border-bottom:1px solid var(--line)}
 th{background:#eeeae1}
 .board-grid>.scroll{border-radius:8px}
+.scope-summary{background:var(--wash);padding:4px 8px}
+.closest{line-height:1.15}
+.closest h3{margin:0}
+.closest :is(th,td){padding:1px 6px}
 .board{background:var(--card);table-layout:fixed;min-width:720px;font-size:13px;line-height:1.25}
 .board :is(th,td){padding:4px;border-color:#ede9df}
 .board th{padding-block:8px}
@@ -89,6 +93,7 @@ th{background:#eeeae1}
 .trading tr>:nth-child(n+3),.aside tr>:nth-child(3),
 .audit tr>:not(:nth-child(2),:nth-child(3),:last-child),
 :is(.detail,.evidence) tr>:not(:first-child),.stress tr>*{text-align:right}
+.closest tr>:nth-child(2){text-align:left}
 .band{display:block;position:relative;height:4px;background:#dde8dd;margin:4px 0}
 .band>*{position:absolute;background:var(--green)}
 .band i{right:0;height:100%;opacity:.4}
@@ -104,7 +109,7 @@ th{background:#eeeae1}
 .steps{padding-left:24px}
 .flow,.checks{padding:0}
 .flow li{padding:8px;background:var(--wash)}
-.flow li:nth-child(5),.waterfall tr:last-child{background:var(--gain);font-weight:bold}
+.flow li:nth-child(3),.waterfall tr:last-child{background:var(--gain);font-weight:bold}
 .steps li,.checks li{padding-block:8px;border-bottom:1px solid var(--line)}
 .farm-risk{margin-bottom:8px}
 .checks li{display:flex;gap:8px}
@@ -142,7 +147,7 @@ th{background:#eeeae1}
   .eq{justify-content:flex-start}
   .detail>.decision{grid-row:1;display:flex;flex-direction:column}
   .decision>.narrow,.farm-risk{order:-2;padding:8px}
-  .farm-steps{order:-1}
+  .closest,.farm-steps{order:-1}
   .detail .panel{padding:8px}
   .build{grid-template-columns:minmax(0,1fr)}
 }
