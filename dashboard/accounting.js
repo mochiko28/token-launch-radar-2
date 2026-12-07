@@ -19,7 +19,7 @@
 	function account({ protocols }, { rows, fit }) {
 		const rank = new Map(rows.map(row => [row.p.slug, row]));
 		const fitted = new Set(fit.points.map(q => tokenKey(q.p)));
-		const labels = ['Watchlist ranked', 'Outside watchlist ranked', 'Trading fit', 'Token records left out'];
+		const labels = ['Watchlist ranked', 'Outside list ranked', 'Trading fit', 'Tokens left out'];
 		const segments = new Map(labels.map(label => [label, 0]));
 		const aside = [];
 		for (const p of protocols) {

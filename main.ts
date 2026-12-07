@@ -60,7 +60,8 @@ try {
   const defaults = { tab: 'board', scope: 'all', verdict: 'any', deposit: '0', budget: '50000', sort: 'rank', dir: 'asc' };
   const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), csvHeader: csvColumns(), digest: model.digest(rows),
     columns: boardColumns(), farmColumns: ['verdict', 'stake', 'net', 'net_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour'],
-    version: radar.model.version };
+    questions: ['Watchlist covered?', 'Fit beats flat?', 'Do bands cover? · LOO/WF', 'Score separates records?',
+      'Which farms pay?', 'Does the board match?'], version: radar.model.version };
   writeFileSync(join(stage, 'data.js'), 'globalThis.radarData = ' + JSON.stringify(data) + ';\n' +
     'globalThis.radarData.board = ' + boardJson + ';\n');
   writeFileSync(join(stage, 'dossier.json'), buildDossier(stage, { text_max_bytes: 65536 }));
@@ -108,10 +109,11 @@ function chartEvidence({ rows, live, families }, capTicks) {
   const time = new Map([[30, '1m'], [180, '6m'], [365, '1y'], [730, '2y'], [1095, '3y'], [1825, '5y']]);
   const palette = ['#1b7561', '#3b65a7', '#ad5b26', '#8e4179', '#7c6719', '#5b5995', '#9e3f41', '#417580'];
   const colors = Object.fromEntries(families.map(([key], i) => [key, palette[i]]));
+  const left = 66;
   const percent = value => (value * 100).toFixed(1) + '%';
   const scale = (v, ticks) => Math.min(1, Math.max(0, Math.log(v / ticks[0]) / Math.log(ticks.at(-1) / ticks[0])));
   function plot(right, bottom, xTicks, yTicks, axisX, axisY, formatX, formatY) {
-    const x = value => 60 + scale(value, xTicks) * (right - 60);
+    const x = value => left + scale(value, xTicks) * (right - left);
     const y = value => bottom - scale(value, yTicks) * (bottom - 14);
     const axes = { right, bottom, axisX, axisY,
       xTicks: xTicks.map(value => [x(value), formatX(value)]),
@@ -119,42 +121,50 @@ function chartEvidence({ rows, live, families }, capTicks) {
     const dot = (name, first, value, r, color = '#176549', ageNote = '') => {
       const cx = x(first), cy = y(value);
       const tooltip = `${name} · ${formatX(first)}${ageNote} · ${formatY(value)}`;
-      return { name, cx, cy, r, mark: `<circle fill="${color}" cx="${cx}" cy="${cy}" r="${r}"><title>${svgText(tooltip)}</title></circle>` };
+      return { name, cx, cy, r, mark: `<circle fill="${color}" opacity=".68" cx="${cx}" cy="${cy}" r="${r}"><title>${svgText(tooltip)}</title></circle>` };
     };
     return { axes, dot };
   }
   function frame({ right, bottom, axisX, axisY, xTicks, yTicks }, parity = false) {
     const label = (text, x, y, anchor = 'middle') => `<text x="${x}" y="${y}" text-anchor=${anchor}>${text}</text>`;
     const vertical = xTicks.map(([x, text]) => `<path d="M${x} 14V${bottom}"/>${label(text, x, bottom + 15)}`);
-    const horizontal = yTicks.map(([y, text]) => `<path d="M60 ${y}H${right}"/>${label(text, 52, y + 3, 'end')}`);
+    const horizontal = yTicks.map(([y, text]) => `<path d="M${left} ${y}H${right}"/>${label(text, left - 8, y + 3, 'end')}`);
     return `<svg class=scatter viewBox="0 0 ${right + 26} ${bottom + 40}" role=img aria-label="${axisY} by ${axisX} (log)">
       <g class=grid>${vertical.join('')}${horizontal.join('')}</g>
-      ${parity ? `<path class=diagonal d="M60 ${bottom}L${right} 14"/>` : ''}
-      ${label(axisX + ' · log', (right + 60) / 2, bottom + 34)}
+      ${parity ? `<path class=diagonal d="M${left} ${bottom}L${right} 14"/>` : ''}
+      ${label(axisX + ' · log', (right + left) / 2, bottom + 34)}
       <g transform="translate(12 ${bottom / 2}) rotate(-90)">${label(axisY + ' · log', 0, 0)}</g>`;
   }
   const svgText = value => value.replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
-  const radar = plot(446, 282, [1, ...time.keys(), 2100], [.001, .003, .01, .03, .1, .3, 1],
+  const radar = plot(470, 323, [1, ...time.keys(), 2100], [.001, .003, .01, .03, .1, .3, 1],
     'Time tracked', 'Drop APR if launched', days => time.get(days) || `${days} days`, percent);
   radar.axes.xTicks = radar.axes.xTicks.slice(1, -1);
   function labelOptions({ cx, cy, name }) {
-    const w = name.length * 7 + 4, h = 15;
-    return [[15, -16], [-15, -16], [15, 6], [-15, 6], [25, -30], [-25, 20]].map(([dx, dy]) => {
+    const w = name.length * 8 + 4, h = 16;
+    return [[15, -18], [-15, -18], [15, 6], [-15, 6], [25, -30], [-25, 20]].map(([dx, dy]) => {
       const x = cx + dx - (dx < 0 ? w : 0), y = cy + dy;
       const end = dx < 0 ? x + w : x;
-      return { x, y, w, h, mark: `<path class=leader d="M${cx} ${cy}L${end} ${y + 7}"/><text x="${x + 2}" y="${y + 11}">${svgText(name)}</text>` };
-    }).filter(({ x, y }) => x >= 60 && x + w <= radar.axes.right && y >= 12 && y + h <= radar.axes.bottom);
+      const text = dx < 0 ? `x="${end - 2}" text-anchor=end` : `x="${end + 2}"`;
+      return { x, y, w, h, mark: `<path class=leader d="M${cx} ${cy}L${end} ${y + 8}"/><text ${text} y="${y + 12}">${svgText(name)}</text>` };
+    }).filter(({ x, y }) => x >= left && x + w <= radar.axes.right && y >= 12 && y + h <= radar.axes.bottom);
   }
   const calibration = plot(590, 137, capTicks, capTicks, 'Actual market cap', 'LOO prediction', dollars.format, dollars.format);
+  const familyLegend = families.map(([key, label]) =>
+    `<span><i style="color:${colors[key]}"></i>${svgText(label)}</span>`).join('');
+  const legend = `<figcaption><p><i></i><i></i>Implied value by bubble size</p>
+    <div class=legend>${familyLegend}</div></figcaption>`;
   return {
     colors,
-    radar: { frame: frame(radar.axes), dots: Object.fromEntries(rows.map(({ p, v }) => {
-      const dot = radar.dot(p.name, v.age_used || 1, v.apr, 2 + 6 * Math.sqrt(v.implied / rows[0].v.implied),
-        colors[v.family], v.age == null ? ' (imputed)' : '');
-      const { cx, cy, r, mark } = dot;
-      const box = { x: cx - r - 2, y: cy - r - 2, w: 2 * r + 4, h: 2 * r + 4 };
-      return [p.slug, { mark, box, labels: labelOptions(dot) }];
-    })) },
+    radar: {
+      frame: frame(radar.axes), legend,
+      dots: Object.fromEntries(rows.map(({ p, v }) => {
+        const dot = radar.dot(p.name, v.age_used || 1, v.apr, 2 + 6 * Math.sqrt(v.implied / rows[0].v.implied),
+          colors[v.family], v.age == null ? ' (imputed)' : '');
+        const { cx, cy, r, mark } = dot;
+        const box = { x: cx - r - 2, y: cy - r - 2, w: 2 * r + 4, h: 2 * r + 4 };
+        return [p.slug, { mark, box, labels: labelOptions(dot) }];
+      }))
+    },
     calibration: { frame: frame(calibration.axes, true), dots: live.map(t => calibration.dot(t.p.name, t.actual, t.loo, 3)) }
   };
 }
@@ -221,7 +231,7 @@ function boardEvidence(radar) {
   return { below, farmCount: farms.length, farmMedian, stress, scoreInputs, details, auditLine, tables, equation, csv, compare };
 }
 
-function modelReport({ ablation, bands, pooling, scoreInputs }, { families, fit, model: config }) {
+function modelReport({ ablation, bands, pooling, scoreInputs, dates }, { families, fit, live, model: config }) {
   const splits = ['LOO', 'Walk-forward', 'Family hold-out'];
   const three = value => value.toFixed(3);
   const signed = value => (value > 0 ? '+' : '') + three(value);
@@ -236,6 +246,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs }, { families, fit,
   const bandMultipliers = bands.map(b => 100 * b.level + '% ' + b.multipliers.map(multiple).join('–'));
   return {
     splits,
+    cohorts: `${live.length} trading tokens · ${dates.folds} cohorts · ${dates.first} to ${dates.last}`,
     termsNote: 'Miss = exp(median absolute log cap error). Keep on lower miss in ≥2 of 3 splits. Δ is vs the named reference. Shrunk pooling needs 3 wins to ship.',
     coverageNote: 'Inner LOO residuals set bands for conditional caps. The board applies the full-fit central 50% multipliers to implied value.',
     oddsTest: 'Keep on higher AUC and lower Brier in ≥2 splits. Flat AUC is 0.5 and flat Brier uses each fold’s training rate.',
