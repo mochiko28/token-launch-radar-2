@@ -7,6 +7,7 @@ import { buildDossier } from './vendor/makefun-board.ts';
 const root = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const model = require('./dashboard/model.js');
+const { closestPeers } = require('./dashboard/0-detail.js');
 const pooling = require('./lib/pooling.js');
 const accounting = require('./dashboard/accounting.js');
 const tables = JSON.parse(readFileSync(join(root, 'lib', 'tables.json'), 'utf8'));
@@ -43,7 +44,6 @@ model.use(tables);
 const radar = model.build(snapshot);
 const rows = model.boardRows(radar);
 const columns = boardColumns();
-const peerColumns = 'Peer|Category|TVL|Observed cap|Cap/TVL';
 const evidence = { ...evaluate(radar, snapshot), ...boardEvidence(radar) };
 evidence.plots = chartEvidence(radar, evidence);
 evidence.report = modelReport(evidence, radar);
@@ -75,7 +75,6 @@ try {
     version: radar.model.version };
   writeFileSync(join(stage, 'data.js'), 'globalThis.radarData = ' + JSON.stringify(data) + ';\n' +
     'globalThis.radarData.board = ' + boardJson + ';\n');
-  writeFileSync(join(stage, 'dashboard', '0-captures.md'), captureNotes());
   writeFileSync(join(stage, 'dossier.json'), buildDossier(stage, { text_max_bytes: 65536 }));
 
   for (const directory of directories) {
@@ -86,25 +85,6 @@ try {
   }
 } finally {
   rmSync(stage, { recursive: true, force: true });
-}
-
-function captureNotes() {
-  const { details } = evidence;
-  const planFor = row => {
-    const { caution } = details[row.p.slug];
-    return caution && caution !== row.v.caution ? model.farmPlan(row.p, { ...row.v, caution }) : row.plan;
-  };
-  const matched = model.boardScope(radar.rows, filterShot, details, planFor)
-    .filter(row => row.v.family === filterShot.family);
-  const filtered = `## Filtered board\n\n${model.filterSummary(matched, planFor)}\n\nExpected net = Σ(score × drop − all-in cost).\n`;
-  if (!detailShot) return filtered;
-  const { peerRows, peerBasis, odds } = details[detailShot.slug];
-  const line = cells => '|' + cells.map(cell => String(cell).replaceAll('|', '\\|')).join('|') + '|';
-  const headers = peerColumns.split('|');
-  return [
-    `## ${detailShot.name} · Closest traded peers`, '', line(headers), line(headers.map(() => '---')),
-    ...peerRows.map(line), '', peerBasis, '', `**Launch odds** ${odds}`, '', filtered
-  ].join('\n');
 }
 
 function csvColumns() {
@@ -235,7 +215,7 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
   }));
   function sizeCurve({ p, v }, peers) {
     const marks = [];
-    const comparisons = peers.slice(0, 5).map(slug => trading.get(slug)).sort((a, b) => b.mcap - a.mcap);
+    const comparisons = peers.map(t => trading.get(t.p.slug)).sort((a, b) => b.mcap - a.mcap);
     const ticks = [];
     // The right rail preserves cap order and gives each name its own line.
     const gap = 22;
@@ -272,7 +252,9 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
   for (const row of rows) {
     const { p, v, rank, rlo, rhi, watch } = row;
     const detail = details[row.p.slug];
-    detail.curve = sizeCurve(row, detail.peerSlugs);
+    const peers = closestPeers(live, row);
+    detail.curve = sizeCurve(row, peers);
+    detail.peerBand = `<p>50% band · blue peer ticks clip at upper bound${model.band(v, peers.map(t => t.actual))}`;
     const money = model.usd;
     // Snapshot identity and rank stay fixed when plan settings change.
     detail.header = `<div class=intro><div><strong>#${rank}</strong><small>of ${rows.length}</small>
@@ -282,7 +264,6 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
       <p><span class=wide>${svgText(p.chains.join(', ') || 'Chain unreported')} · </span>Tracked since ${svgText(p.listed_at || 'unreported')}</div>
       <div class=quote><small>IMPLIED VALUE</small><strong>${money(v.implied)}</strong>
         ${money(v.low)} – ${money(v.high)} · 50% band<small>×${v.multiple.toFixed(2)} TVL</small></div></div>`;
-    delete detail.peerSlugs;
   }
   return {
     colors, curveFrames,
@@ -314,8 +295,6 @@ function boardEvidence(radar) {
       .map(([label, n]) => `${svgText(label)} ${n > 0 ? '+' : ''}${n.toFixed(3)}`).join(' · ');
     const scoreDrivers = `<h3>Token-record score drivers</h3><small>Log-odds · intercept ${fit.odds.w[0].toFixed(3)} · ${drivers}</small>` +
       (v.age == null ? `<small>Imputed age ${v.age_used} days</small>` : '');
-    const peers = [...live].sort((a, b) => (a.family !== v.family) - (b.family !== v.family) ||
-      Math.abs(Math.log(a.tvl / p.tvl_usd)) - Math.abs(Math.log(b.tvl / p.tvl_usd))).slice(0, 4);
     csv[p.slug] = [rank, rlo, rhi, p.name, p.slug, watch, p.category, p.chains.join(', '), labels[v.family],
       p.tvl_usd, p.change_7d, v.age, v.implied, v.low, v.high, v.time_factor, v.apr];
     const search = [p.name, p.slug, p.category, labels[v.family], ...p.chains].join(' ').toLowerCase();
@@ -326,13 +305,8 @@ function boardEvidence(radar) {
       `Time tracked ${v.age == null ? '—' : `${v.age}d`} · Launch drop APR ${(100 * v.apr).toFixed(1)}%</p>`;
     // The recommendation screen also recognizes attached version suffixes such as CommunityV3.
     const caution = v.caution || (/[Vv]\d+(?:\.\d+)?$/.test(p.name) ? 'This version may share a token.' : '');
-    const curve = fit.k === Infinity ? 'pooled' : 'family-adjusted';
-    const peerBasis = `Family, then nearest TVL. ${fit.n}-token ${curve} fit sets ${v.fam_multiple.toFixed(3)}× before size, score and haircut.`;
-    const odds = `${(100 * v.time_factor).toFixed(1)}% · Token-record probability from snapshot TVL, age, 7d growth and family.`;
-    const peerRows = peers.map(t => [t.p.name, t.p.category, model.usd(t.tvl), model.usd(t.actual), '×' + (t.actual / t.tvl).toPrecision(2)]);
-    const closest = `<section class=closest><h3>Closest traded peers</h3>` +
-      tableMarkup(peerColumns, peerRows.map(row => row.map(svgText))) +
-      `<small>${svgText(peerBasis)}</small><small><b>Launch odds</b> ${svgText(odds)}</small></section>`;
+    const fitType = fit.k === Infinity ? 'pooled' : 'family-adjusted';
+    const peerBasis = `Family, then nearest TVL. ${fit.n}-token ${fitType} fit sets ${v.fam_multiple.toFixed(3)}× before size, score and haircut.`;
     const factors = [
       ['Snapshot TVL', p.tvl_usd], ['7d drift', v.drift], ['Peer multiple', v.fam_multiple],
       ['Size curve', v.size_mult], ['Token-record score', v.time_factor], ['Haircut', v.haircut]
@@ -346,9 +320,7 @@ function boardEvidence(radar) {
     waterfall[3][2] += '<small>Launch cap</small>';
     waterfall.push(['Implied value', 'Round ≥ $1', '$' + v.implied.toLocaleString('en-US')]);
     const valueTable = tableMarkup('Factor|Input|Running value', waterfall, 'waterfall');
-    const peerBand = `<p>50% band · blue peer ticks clip at upper bound${model.band(v, peers.map(t => t.actual))}`;
-    return [p.slug, { search, scoreDrivers, caution, dropFormula, metrics, closest, peerBasis, odds, equation, valueTable, peerBand,
-      peerSlugs: peers.map(t => t.p.slug), peerRows }];
+    return [p.slug, { search, scoreDrivers, caution, dropFormula, metrics, equation, valueTable, peerBasis }];
   }));
   const auditFlags = audit.map(({ r: { p, v }, exclusion, p95, ratio }) => ({
     token: accounting.hasToken(p), excluded: Boolean(exclusion),
@@ -406,7 +378,8 @@ function boardEvidence(radar) {
   const coverCosts = farms.filter(({ plan }) => plan.drop >= 2 * plan.all_in).length;
   const atTarget = farms.filter(({ plan }) => plan.drop >= config.target_cover * (2 * plan.all_in)).length;
   const stress = `With double costs or half the depositor share, ${coverCosts} of ${farms.length} default FARM plans cover costs and ${atTarget} meet the ${config.target_cover}× target.`;
-  return { below, stress, scoreInputs, details, auditLine, tables, equation, worked, csv, compare, rankRefits, farmTrap, accountingBar };
+  const oddsBasis = 'Token-record probability from snapshot TVL, age, 7d growth and family.';
+  return { below, stress, scoreInputs, details, auditLine, tables, equation, worked, csv, compare, rankRefits, farmTrap, accountingBar, oddsBasis };
 }
 
 function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plots }, { families, fit, live, model: config }) {

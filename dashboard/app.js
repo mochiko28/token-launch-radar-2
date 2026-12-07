@@ -209,7 +209,7 @@ function boardView() {
 	const scoped = model.boardScope(rows, state, details, planFor);
 	const filtered = scoped.filter(r => !family || r.v.family === family);
 	const unfiltered = scope === 'all' && verdict === 'any' && !family && !chain && !q.trim();
-	const summary = unfiltered ? '' : `<div class=scope-summary>${model.filterSummary(filtered, planFor)}</div>`;
+	const summary = unfiltered ? '' : `<div class=scope-summary>${model.filterSummary(filtered, planFor)} · FARM&nbsp;assumes&nbsp;a&nbsp;reward</div>`;
 	const get = sorters[sort];
 	filtered.sort((a, b) => {
 		const x = get(a), y = get(b);
@@ -307,54 +307,6 @@ function boardView() {
 		</details>
 		<div class=scroll>${summary}<table class=board><thead><tr>${headers}</thead>
 			<tbody>${body || `<tr><td colspan=${data.columns.length}>No matches.`}</tbody></table></div></div>`;
-}
-
-function detail(r) {
-	const { p, v, rank } = r, plan = planFor(r);
-	const { scoreDrivers, peerBand, closest, curve, caution, header, dropFormula, metrics, equation, valueTable } = details[p.slug];
-	const other = bySlug.get(state.compare);
-	const compare = other && other !== r ? table(['', esc(p.name), esc(other.p.name)], [
-		['Rank', rank, other.rank], ['Value', usd(v.implied), usd(other.v.implied)],
-		['Score', pct(v.time_factor), pct(other.v.time_factor)], ['Net if rewarded', dollars(net(r)), dollars(net(other))]
-	]) : '';
-	const farm = farmFigures(r, plan);
-	const eligible = plan.tranches.reduce((sum, [amount, day]) => sum + amount * (plan.days - day), 0);
-	const flow = [
-		[`${pct(config.drop_share)} depositor share · ${capital(plan.stake)} capital${small(farm.band)}`, `${farm.drop} drop if rewarded`],
-		[`${plan.research ? 'If executed' : 'All-in'} · ${usd(plan.cost)} fees + ${model.mins(plan.minutes)} time`, farm.cost],
-		[`Net if rewarded · ${pct(plan.net_apr, 1)} APR`, `${badge(plan.verdict)} ${farm.net}`],
-		['Break-even deposit', farm.threshold]
-	];
-	const scenarios = [plan, ...[10000, 25000, 100000].filter(d => d !== plan.stake).slice(0, 2)
-		.map(d => planFor(r, d))];
-	const stress = [1, .5].flatMap(share => [1, 2].map(cost => [share, cost]));
-	return `<div class=toolbar>${link('← Back to board', { selected: '', compare: '', section: '' })}
-		${select('compare', 'Compare with', evidence.compare.filter(([slug]) => slug !== p.slug))}</div>
-		${header}
-		<div class=eq>${equation}</div>${compare}
-		<div class=detail><section class=panel><h2>How the value is built</h2>
-			${plots.curveFrames[v.family]}${curve}
-			<div class=build>${valueTable}${report.whatIf}</div>
-			${peerBand}
-			${scoreDrivers}
-			<h3>Net if rewarded under stress</h3>
-			${table(['Capital', ...stress.map(([share, cost]) => `${pct(share * config.drop_share)} · ${cost}× cost`)],
-				scenarios.map(({ stake, drop, all_in }, i) => [capital(stake) + (i ? '' : ' (plan)'),
-					...stress.map(([share, cost]) => signedUsd(drop * share - all_in * cost))]), 'stress')}
-			<h3>Plan assumptions</h3><p>Gas ${dollars(plan.gas)}/tx · Time $${plan.hour}/h · Round-trip fees ${dollars(plan.round_trip)}</p>
-			<p>${plan.days} days · ${usd(plan.carry)} carry outside net · ${config.target_cover}× cover at ${pct(plan.need_share, 1)} share
-			${plan.pay_cap ? `or ${capital(plan.pay_cap)} capital` : ''}.</section>
-		<section class="panel decision"><div class=narrow>${planResult(plan)}
-			<small>${esc(plan.chain)} · ${planCost(plan)}</small></div>
-			<div class="callout farm-risk"><b>Farm risk · ${esc(plan.risk)}</b> · ${signedUsd(-plan.stress_usd, dollars)} modeled stress loss ${badge(plan.mechanism)}
-			${small(`${esc(plan.stress)} · Net with no reward ${dollars(-plan.all_in)}`)}${small(caution && esc(caution))}</div>
-			${closest}
-			<div class=split><h2>From value to farm decision</h2>${badge(plan.chain)}</div>
-			<ol class=flow>${markup(flow, ([label, value]) => `<li><span>${label}</span><b>${value}</b></li>`)}</ol>
-			${metrics}<p>${dropFormula.replace('{days}', eligible)} = ${farm.drop}</p><p>Cost cover <b>×${fixed(plan.drop / plan.all_in)}</b></p></details>
-			${small(`Score-weighted drop ${usd(plan.drop * v.time_factor)}.`)}
-			<div class=farm-steps id=steps><h3>Farm steps · cost and time</h3>${planSteps(plan, caution)}</div>
-		</section></div>`;
 }
 
 function table(headers, rows, cls = '') {

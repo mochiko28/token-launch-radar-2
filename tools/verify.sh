@@ -89,7 +89,9 @@ for (const band of bands) {
 }
 
 const dashboard = join(output, 'dashboard');
-const scripts = ['1-value.js', '2-farm.js', 'model.js', 'accounting.js', 'app.js'];
+const index = readFileSync(join(dashboard, 'index.html'), 'utf8');
+const scripts = [...index.matchAll(/<script defer src=([^ >]+)>/g)]
+  .map(([, src]) => src).filter(src => src !== '../data.js');
 function openPage(data, hash) {
   const view = { addEventListener() {} };
   const context = createContext({
@@ -195,28 +197,41 @@ for (const { slug } of rows) {
 }
 console.log('Slider defaults match the farm decision for', rows.length + '/' + rows.length, 'rows.');
 
-const captureNotes = readFileSync(join(dashboard, '0-captures.md'), 'utf8');
 if (page.captures.detail) {
   context.location.hash = '#' + page.captures.detail;
   runInContext('render()', context);
   const peerSection = pageView.innerHTML.match(/<section class=closest>(.*?)<\/section>/s)?.[1];
   assert(peerSection, 'Closest traded peers section');
   const peerRows = peerSection.match(/<tr><td>[^<]+(?:<td>[^<]+){4}/g) || [];
-  assert(peerRows.length >= 3 && peerRows.length <= 5, 'Peer count');
-  for (const row of peerRows) {
-    assert(captureNotes.includes(row.replace('<tr>', '').replaceAll('<td>', '|') + '|'), 'Peer text matches detail');
-  }
-  const [, basis, odds] = peerSection.match(/<small>(.*?)<\/small><small><b>Launch odds<\/b> (.*?)<\/small>/s);
-  assert(captureNotes.includes(basis) && captureNotes.includes(`**Launch odds** ${odds}`), 'Fit and odds text match detail');
+  assert.equal(peerRows.length, Math.min(4, radar.live.length), 'Peer count');
+  assert.match(peerSection, /<small>Family, then nearest TVL\./);
+  const odds = radar.rows.find(({ p }) => p.slug === new URLSearchParams(page.captures.detail).get('selected')).v.time_factor;
+  assert(peerSection.includes(`<b>Launch odds</b> ${(100 * odds).toFixed(1)}%`), 'Launch odds match model score');
+
+  runInContext(`{
+    const { p, v } = bySlug.get(state.selected);
+    live.unshift({ p: { name: 'Live peer check', category: 'Test' }, tvl: p.tvl_usd, actual: p.tvl_usd, family: v.family });
+    v.time_factor = .125;
+    render();
+  }`, context);
+  const changedPeers = pageView.innerHTML.match(/<section class=closest>(.*?)<\/section>/s)?.[1];
+  assert.match(changedPeers, /<\/thead>\s*<tr><td>Live peer check<td>Test<td>[^<]+<td>[^<]+<td>×1\.0/);
+  assert.match(changedPeers, /<b>Launch odds<\/b> 12\.5%/, 'Detail recomputes peer table and odds');
 }
-const [filteredCapture] = openPage(page, '#' + page.captures.filtered);
+const [filteredCapture, filteredContext] = openPage(page, '#' + page.captures.filtered);
 const captureSummary = filteredCapture.innerHTML.match(/<div class=scope-summary>(.*?)<\/div>/)?.[1];
-assert(captureSummary && captureNotes.includes(captureSummary), 'Filtered summary matches capture text');
+const expected = runInContext(`rows.filter(row => row.below && row.v.family === state.family && planFor(row).verdict === 'farm')
+  .reduce((sum, row) => {
+    const { drop, all_in } = planFor(row);
+    return sum + row.v.time_factor * drop - all_in;
+  }, 0)`, filteredContext);
+assert(captureSummary?.replaceAll('&nbsp;', ' ').endsWith(`${model.dollars(expected)} expected net · FARM assumes a reward`),
+  'Filtered expected net and FARM basis');
 const shown = (filteredCapture.innerHTML.match(/<tr data-row>/g) || []).length;
 assert(captureSummary.startsWith(`${shown} matched`) && captureSummary.includes(` · ${shown} FARM · `), 'Capture counts match table');
 const [empty] = openPage(page, '#q=___no_matching_protocol___');
 assert.match(empty.innerHTML, /0 matched · Median implied — · 0 FARM · \$0\.00 all-in cost · \$0\.00 expected net/);
-console.log('Capture notes match the detail and filtered dashboard text.');
+console.log('Live detail peers, launch odds and filtered expected net verified.');
 
 const assets = [];
 function walk(directory) {

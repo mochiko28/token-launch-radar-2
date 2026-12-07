@@ -130,5 +130,5 @@ function impliedValue(p, fit, asOf, medianAge, haircut) {
 
 var api = { launchOdds, solve, dot, M, useFamilies, family, clamp, sevenDayGrowth, timeWithoutToken, scoreInputs,
  impliedValue, hasToken, tradedOrToCome, tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID };
-if (typeof module === 'object' && module.exports) module.exports = api; else root.RadarValue = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this);
+if (typeof module === 'object') module.exports = api; else root.RadarValue = api;
+})(globalThis);

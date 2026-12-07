@@ -197,5 +197,5 @@ function filterSummary(rows, planFor) {
 }
 
 var api = { use, digest, FAMILIES, farmPlan, stressRate, build, boardRows, boardScope, filterSummary, band, usd, mins, dollars, median };
-if (typeof module === 'object' && module.exports) module.exports = api; else root.RadarModel = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this);
+if (typeof module === 'object') module.exports = api; else root.RadarModel = api;
+})(globalThis);
