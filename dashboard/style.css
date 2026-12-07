@@ -1,5 +1,1 @@
-@media (max-width:1100px){
-  .board{
-    th:nth-child(6) a{white-space:nowrap}
-  }
-}
+.stress{line-height:16px}

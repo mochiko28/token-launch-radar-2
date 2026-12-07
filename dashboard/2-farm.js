@@ -274,7 +274,27 @@ function budgetSchedule(funded, settings) {
   });
  }
 }
-var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction, rowDecision, thresholdOdds, portfolioPlan, allocateBudget, budgetSchedule };
+function budgetStress(funded, settings) {
+ const prices = [-50, 0, 50], odds = [25, null, 75];
+ const plans = prices.map(price => funded.map(({ capital, row: { p, v } }) =>
+  farmPlan(p, v, capital, settings.hour, settings.chain, M.drop_share * (1 + price / 100))));
+ const grid = odds.map(pct => plans.map(group => cents(group.reduce((sum, { drop, launch_odds, all_in }) =>
+  sum + cents(cents((pct == null ? launch_odds : pct / 100) * drop) - all_in), 0))));
+ const base = plans[1];
+ const cost = cents(base.reduce((sum, plan) => sum + plan.all_in, 0));
+ let breakEvenOdds = null;
+ if (base.length && cents(base.reduce((sum, plan) => sum + plan.drop, 0)) >= cost) {
+  let low = 0, high = cost ? 1 : 0;
+  for (let mid; (mid = (low + high) / 2) > low && mid < high;) {
+   const reward = cents(base.reduce((sum, plan) => sum + cents(mid * plan.drop), 0));
+   if (reward < cost) low = mid;
+   else high = mid;
+  }
+  breakEvenOdds = high;
+ }
+ return { prices, odds, grid, breakEvenOdds };
+}
+var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction, rowDecision, thresholdOdds, portfolioPlan, allocateBudget, budgetSchedule, budgetStress };
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarFarm;

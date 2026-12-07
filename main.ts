@@ -673,10 +673,24 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       .budget-controls input{width:112px;height:24px;margin:0}
       #budget-result{overflow-wrap:anywhere}
       #budget-result>small{font-weight:700;color:var(--ink)}
+      #stress-result{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:4px 12px;align-items:center;
+        margin-top:4px;padding-top:2px;border-top:1px solid var(--line)}
+      #stress-result :is(th,td){padding-block:0}
+      #stress-break-even{margin-top:4px}
+      #stress-break-even b{color:var(--ink)}
       #schedule-result{margin-top:4px;padding-top:2px;border-top:1px solid var(--line);font-size:13px;line-height:16px;overflow-wrap:anywhere}
       #schedule-result small{font-size:inherit}
       #schedule-result b{color:var(--ink)}
       .schedule-positions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:4px 16px}
+      @media (min-width:980px) and (max-width:1100px){
+        main:has(#stress-result){padding-top:5px}
+        main:has(#stress-result) :is(.formula,.board-proof,.fields,.highlights){margin-block:4px}
+        main:has(#stress-result) .scope-summary{padding-block:4px}
+        main:has(#stress-result) .checklist li{padding-block:0;line-height:15px}
+        main:has(#stress-result) .alerts li{line-height:17px}
+        #portfolio .portfolio-table :is(th,td){padding-block:1px}
+        #schedule-result{line-height:15px}
+      }
       .featured{
         display:grid;grid-template-columns:minmax(0,32fr) minmax(0,68fr);gap:24px;align-items:start;
         small{line-height:16px}

@@ -371,7 +371,7 @@ if (existsSync(projectionFile)) {
   assert.match(projection, /function rowDecision\(row, plan\) \{\n[^]*?thresholdOdds\(plan\.break_even_odds\)[^]*?return `\$\{verb\} · \$\{threshold\} · \$\{cue\}`;\n\}/,
     'Projection contains the complete row decision and its fixed-capital break-even input');
   for (const name of ['impliedValue', 'farmPlan', 'farmSensitivity', 'proRataReward', 'optimalCapital', 'planWaterfall', 'farmThreshold', 'modelCheck', 'walkForwardCheck', 'termCheck',
-    'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget', 'budgetSchedule']) {
+    'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget', 'budgetSchedule', 'budgetStress']) {
     assert(projection.includes('function ' + name + '('), 'Projection contains ' + name);
   }
   const portfolioSource = readFileSync(join(dashboard, '2-farm.js'), 'utf8').match(/^function portfolioPlan\(rows, settings\) \{[^]*?^\}/m);
@@ -932,7 +932,67 @@ function budgetCSV(budget, { funded, unfunded, expectedNet, noDropLoss }) {
       const safeName = /^[\s]*[=+@-]|^[\t\r\n]/.test(protocol) ? "'" + protocol : protocol;
       return ['budget_funded', '', '', money(capital), '', '', money(expectedNet), '', '"' + safeName.replaceAll('"', '""') + '"', '', ''].join(',');
     })
+  ].map(row => row + ',,,,,');
+}
+function recomputeStress(funded, { hour, chain }) {
+  const positions = funded.map(({ row: { p, v }, capital }) => {
+    const plan = model.farmPlan(p, v, capital, hour, chain);
+    const { cost } = verifyWaterfall(plan);
+    const eligible = plan.tranches.reduce((days, [amount, start]) => days + amount * (plan.days - start), 0);
+    const others = p.tvl_usd * v.drift * (Math.min(v.age_used, config.season_days) + plan.days);
+    const reward = v.apr / 365 * eligible / (1 + eligible / others);
+    return { reward, costCents: Math.round(cost * 100), modelOdds: v.launch_odds };
+  });
+  const prices = [-50, 0, 50], odds = [25, null, 75];
+  function netAt(price, chance) {
+    return positions.reduce((total, { reward, costCents, modelOdds }) => {
+      const drop = exact(reward * (100 + price) / 100);
+      const expected = exact(drop * (chance ?? modelOdds));
+      return total + Math.round(expected * 100) - costCents;
+    }, 0);
+  }
+  const grid = odds.map(pct => prices.map(price => netAt(price, pct == null ? null : pct / 100) / 100));
+  let breakEvenPct = '';
+  if (positions.length) {
+    for (let basisPoints = 0; basisPoints <= 10_000; basisPoints++) {
+      if (netAt(0, (basisPoints / 100) / 100) < 0) continue;
+      breakEvenPct = (basisPoints / 100).toFixed(2);
+      break;
+    }
+  }
+  return { prices, odds, grid, breakEvenPct, netAt };
+}
+function checkBudgetStress(funded, settings, expected, expectedNet) {
+  const { breakEvenOdds, ...grid } = farmModel.budgetStress(funded, settings);
+  assert.deepEqual(grid, { prices: expected.prices, odds: expected.odds, grid: expected.grid },
+    'All nine stress cells match independently rounded fixed-position net');
+  assert.equal(grid.grid[1][1], expectedNet, 'Model odds at base price match funded budget net');
+  if (expected.breakEvenPct === '') assert.equal(breakEvenOdds, null);
+  else {
+    assert(breakEvenOdds >= 0 && breakEvenOdds <= 1 && expected.netAt(0, breakEvenOdds) >= 0,
+      'Base price breaks even at the returned common odds');
+    if (breakEvenOdds > 0) assert(expected.netAt(0, previousFloat(breakEvenOdds)) < 0,
+      'The preceding float is below break-even');
+    assert.equal(oddsText(breakEvenOdds), expected.breakEvenPct + '%', 'First displayed odds at break-even');
+  }
+}
+function stressCSV({ prices, odds, grid, breakEvenPct }) {
+  return [
+    ...grid.flatMap((row, i) => row.map((net, j) =>
+      ['budget_stress', ...Array(10).fill(''), i === 1 ? 'model_per_plan' : 'fixed', odds[i], prices[j], net.toFixed(2), ''].join(','))),
+    ['budget_break_even', ...Array(14).fill(''), breakEvenPct].join(',')
   ];
+}
+function verifyStressBlock(html, { grid, breakEvenPct }) {
+  assert(html.includes('Funded budget stress') && html.includes('Expected net (USD) by airdrop token price'));
+  const trs = [...html.matchAll(/<tr>(.*?)<\/tr>/gs)].map(([, tr]) =>
+    [...tr.matchAll(/<(?:th|td) [^>]+>([^<]+)/g)].map(([, cell]) => cell));
+  assert.deepEqual(trs, [
+    ['Launch odds', '-50%', 'Base (0%)', '+50%'],
+    ...grid.map((nets, i) => [['25%', 'Model per plan', '75%'][i], ...nets.map(usdExact)])
+  ], 'Funded budget stress cells, axes and units');
+  const threshold = breakEvenPct === '' ? '—' : breakEvenPct + '%';
+  assert(html.includes(`id=stress-break-even>Break-even launch odds at base price · <b>${threshold}</b>`));
 }
 function recomputeSchedule(funded, { hour, chain }) {
   const dated = new Map();
@@ -1017,10 +1077,10 @@ function verifyScheduleBlock(html, { actions, weeks }) {
   assert(shown.length === weeks.length || html.includes('More in Schedule CSV'), 'The preview accounts for all dated work');
   return csv;
 }
-function checkPortfolio(html, settings, expected, allocation) {
+function checkPortfolio(html, settings, expected, allocation, stress) {
   const panel = html.match(/<aside class="panel" id=portfolio[^>]*>(.*?)<\/aside>/s)?.[1];
   assert(panel && html.indexOf('id=portfolio ') > html.indexOf('aria-labelledby=radar-alerts'), 'Portfolio below radar alerts');
-  const trs = [...panel.matchAll(/<tr>(.*?)<\/tr>/gs)].map(([, tr]) =>
+  const trs = [...panel.split('</table>')[0].matchAll(/<tr>(.*?)<\/tr>/gs)].map(([, tr]) =>
     [...tr.matchAll(/<(?:th|td)(?: [^>]*)?>([^<]+)/g)].map(([, cell]) => cell));
   assert.deepEqual(trs[0], [`Decision · Farm needs expected reward ≥ ${config.target_cover}× all-in`,
     'Capital', 'All-in cost', 'Hands-on', 'Net at model odds', 'No-airdrop loss']);
@@ -1033,13 +1093,15 @@ function checkPortfolio(html, settings, expected, allocation) {
   assert(encoded, 'Portfolio has a separate CSV export');
   assert(panel.includes('Capital budget (USD)<input id=capital-budget type=number min=0 step=.01 value=100000>'),
     'Portfolio capital budget defaults to $100,000 USD');
-  verifyBudgetBlock(panel.split('<div id=budget-result>')[1].split('<section id=schedule-result')[0], 100_000, allocation);
+  const stressStart = '<section class=stress id=stress-result';
+  verifyBudgetBlock(panel.split('<div id=budget-result>')[1].split(stressStart)[0], 100_000, allocation);
+  verifyStressBlock(panel.split(stressStart)[1].split('</section>')[0], stress);
   assert.deepEqual(decodeURIComponent(encoded).trimEnd().split('\r\n'), [
-    'group,protocols,scenario_launch_odds_pct,capital_usd,all_in_cost_usd,hands_on_hours,expected_net_at_model_odds_usd,no_airdrop_loss_usd,protocol,budget_usd,unfunded_usd',
+    'group,protocols,scenario_launch_odds_pct,capital_usd,all_in_cost_usd,hands_on_hours,expected_net_at_model_odds_usd,no_airdrop_loss_usd,protocol,budget_usd,unfunded_usd,stress_odds_basis,stress_launch_odds_pct,airdrop_token_price_change_pct,stress_expected_net_usd,base_price_break_even_odds_pct',
     ...groups.map(({ slugs, capital, allIn, hours, modelNet, noDropLoss }, i) =>
       [i ? 'watch_to_farm' : 'farm', slugs.length, i ? settings.scenarioPercent : '', capital.toFixed(2), allIn.toFixed(2),
-        hours.toFixed(6), modelNet.toFixed(2), noDropLoss.toFixed(2), '', '', ''].join(',')),
-    ...budgetCSV(100_000, allocation)
+        hours.toFixed(6), modelNet.toFixed(2), noDropLoss.toFixed(2), '', '', ''].join(',') + ',,,,,'),
+    ...budgetCSV(100_000, allocation), ...stressCSV(stress)
   ], 'Portfolio CSV and rendered numbers agree with the independent sums');
   return trs;
 }
@@ -1638,26 +1700,44 @@ for (const [i, { settings, view }] of portfolioCases.entries()) {
   const schedule = recomputeSchedule(allocation.funded, settings);
   assert.deepEqual(farmModel.budgetSchedule(actual.funded, actualSettings), schedule, 'Independent funded schedule');
   verifyScheduleBlock(view.innerHTML.split('<section id=schedule-result')[1], schedule);
-  const rendered = checkPortfolio(view.innerHTML, settings, expected, allocation);
+  const stress = recomputeStress(allocation.funded, settings);
+  checkBudgetStress(actual.funded, actualSettings, stress, allocation.expectedNet);
+  const rendered = checkPortfolio(view.innerHTML, settings, expected, allocation, stress);
   if (i === 0) {
     console.log('Portfolio capture:', JSON.stringify(rendered));
     console.log('Portfolio members:', JSON.stringify({ farm: expected.farm.slugs, watch: expected.watch.slugs }));
     console.log('Capital budget capture ($100,000):', JSON.stringify({ ...allocation, funded: allocation.funded.map(({ row, ...position }) => position) }));
     console.log('Schedule capture:', JSON.stringify({ actions: schedule.actions.length, weeks: schedule.weeks }));
-    const result = {}, editedSchedule = {}, csv = { dataset: { base: view.innerHTML.match(/data-base="([^"]+)"/)[1] } };
-    view.querySelector = selector => ({ '#budget-result': result, '#schedule-result': editedSchedule, '.portfolio-export': csv })[selector];
+    console.log('Budget stress capture:', JSON.stringify(stress));
+    const result = {}, editedStress = {}, editedSchedule = {}, csv = { dataset: { base: view.innerHTML.match(/data-base="([^"]+)"/)[1] } };
+    view.querySelector = selector => ({
+      '#budget-result': result, '#stress-result': editedStress, '#schedule-result': editedSchedule, '.portfolio-export': csv
+    })[selector];
     for (const budget of [0, .01, 50_000, 1_000_000, 100_000]) {
       const edited = recomputeBudget(budget, settings, expected);
+      const stress = recomputeStress(edited.funded, settings);
       view.events.get('input')({ target: { id: 'capital-budget', value: String(budget), validity: { valid: true } } });
       verifyBudgetBlock(result.innerHTML, budget, edited);
-      assert.deepEqual(decodeURIComponent(csv.href.split(',')[1]).trimEnd().split('\r\n').slice(3), budgetCSV(budget, edited));
+      verifyStressBlock(editedStress.innerHTML, stress);
+      assert.deepEqual(decodeURIComponent(csv.href.split(',')[1]).trimEnd().split('\r\n').slice(3), [
+        ...budgetCSV(budget, edited), ...stressCSV(stress)
+      ]);
       verifyScheduleBlock(editedSchedule.innerHTML, recomputeSchedule(edited.funded, settings));
     }
   }
 }
 assert.deepEqual(portfolioRows, radar.rows, 'Portfolio leaves inputs intact');
 assert(!cover.innerHTML.includes('id=portfolio'), 'Portfolio leaves the unfiltered cover intact');
-console.log('Portfolio, capital budget and funded schedule independently verified for capture, default and capped manual assumptions, including live input and CSV.');
+const mixedOdds = radar.rows.slice(0, 2).map((row, i) => ({
+  capital: 100, row: { ...row, v: { ...row.v, apr: 100, launch_odds: (i + 1) / 4 } }
+}));
+const frozenOdds = structuredClone(mixedOdds);
+const fixtureStress = recomputeStress(mixedOdds, { hour: 20 });
+const fixtureNet = exact(mixedOdds.reduce((sum, { row: { p, v }, capital }) =>
+  sum + model.farmPlan(p, v, capital, 20).net, 0));
+checkBudgetStress(mixedOdds, { hour: 20, odds: .9 }, fixtureStress, fixtureNet);
+assert.deepEqual(mixedOdds, frozenOdds, 'Stress analysis leaves the funded positions intact');
+console.log('Portfolio, capital budget, stress and funded schedule independently verified for capture, default and capped manual assumptions, including live input and CSV.');
 checkAlertDetails(filteredCapture, filteredContext, shownAlerts.alerts, captureFilters);
 const captureSettings = new URLSearchParams([...captureFilters].filter(([key]) => Object.hasOwn(captureRadar, key)));
 filteredContext.location.hash = '#' + captureSettings;

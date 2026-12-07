@@ -113,6 +113,7 @@ export function measureLayout() {
   const steps = boxes.get(document.querySelector('#steps'));
   const sensitivity = boxes.get(document.querySelector('#sensitivity'));
   const portfolio = boxes.get(document.querySelector('#portfolio'));
+  const stress = boxes.get(document.querySelector('#stress-result'));
   const schedule = boxes.get(document.querySelector('#schedule-result'));
   const budget = boxes.get(document.querySelector('#budget-result'));
   const radar = boxes.get(document.querySelector('.alerts'));
@@ -150,10 +151,17 @@ export function measureLayout() {
     ...(portfolio && radar && {
       portfolio: {
         top: round(portfolio.rect.top), bottom: round(portfolio.rect.bottom), alertsBottom: round(radar.rect.bottom),
-        cells: count('#portfolio :is(th,td)'), singleLineCells: singleLine('#portfolio :is(th,td)'),
+        cells: count('.portfolio-table :is(th,td)'), singleLineCells: singleLine('.portfolio-table :is(th,td)'),
         exports: count('#portfolio a[download="portfolio.csv"]'),
         budgetInputs: count('#capital-budget'), budgetTotals: singleLine('#budget-result>small'),
         budgetLines: singleLine('#budget-result>div small')
+      }
+    }),
+    ...(stress && budget && schedule && {
+      stress: {
+        top: round(stress.rect.top), bottom: round(stress.rect.bottom),
+        cells: count('#stress-result td'), singleLineCells: singleLine('#stress-result td'),
+        headings: singleLine('#stress-result th'), checkpoint: singleLine('#stress-break-even')
       }
     }),
     ...(schedule && budget && {
