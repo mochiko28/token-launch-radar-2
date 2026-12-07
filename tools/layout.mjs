@@ -95,10 +95,18 @@ export function measureLayout() {
   }).length;
   const featured = boxes.get(document.querySelector('.featured'));
   const table = boxes.get(document.querySelector('.featured .steps'));
+  const steps = boxes.get(document.querySelector('#steps'));
+  const sensitivity = boxes.get(document.querySelector('#sensitivity'));
   return {
     viewport: [innerWidth, innerHeight], fonts, overflows,
     boardRows: count('.board tr[data-row]'), farmSteps: count('#steps tbody tr'),
     checklist: count('.checklist li'),
+    ...(steps && sensitivity && {
+      sensitivity: {
+        stepsBottom: round(steps.rect.bottom), top: round(sensitivity.rect.top),
+        bottom: round(sensitivity.rect.bottom), rows: count('#sensitivity tbody tr')
+      }
+    }),
     ...(featured && table && {
       featuredTable: {
         width: round(table.rect.width), available: round(featured.contentRight - featured.contentLeft),

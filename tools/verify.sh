@@ -361,7 +361,7 @@ if (existsSync(projectionFile)) {
   assert(projection.includes(guide), 'Projection contains the README captions');
   assert(projection.includes(' if (on && chains.includes(on)) chain = on;\n'),
     'Projection contains the supported-chain override');
-  for (const name of ['impliedValue', 'farmPlan', 'proRataReward', 'optimalCapital', 'planWaterfall', 'farmThreshold', 'modelCheck', 'walkForwardCheck', 'termCheck',
+  for (const name of ['impliedValue', 'farmPlan', 'farmSensitivity', 'proRataReward', 'optimalCapital', 'planWaterfall', 'farmThreshold', 'modelCheck', 'walkForwardCheck', 'termCheck',
     'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds']) {
     assert(projection.includes('function ' + name + '('), 'Projection contains ' + name);
   }
@@ -375,6 +375,8 @@ if (existsSync(projectionFile)) {
   assert(projection.includes(' : optimalCapital(tvl, position);'), 'Projection shows the farmPlan optimizer call');
   assert(projection.includes('...planWaterfall(share*reward, cost, minutes, hr, capital, days, launch_odds)'),
     'Projection shows farmPlan passing launch odds into the waterfall');
+  assert.match(projection, /function farmSensitivity\([^]*?return \[\.5, 1, 2\]\.map\(scale => \[\.25, \.5, \.75\]\.map\(launch_odds =>\s+farmPlan\(/,
+    'Projection shows the sensitivity calculation');
   assert(projection.includes('predict: p => fit ? fit.predict(launchInputs(p, snap.as_of, families)) : .5'),
     'Projection shows the fitted odds and the scenario fallback');
   assert(projection.includes('q.end <= date && !held.has(q.group)'), 'Projection shows time and group separation');
@@ -1019,6 +1021,76 @@ for (const { slug, farm, farm_steps } of rows) {
   }
 }
 console.log('Slider defaults match the farm decision for', rows.length + '/' + rows.length, 'rows.');
+
+const farmKind = ({ p, v }) => p.category === 'Prediction Market' ? 'predict'
+  : /^(Liquid )?Restaking$/.test(p.category) ? 'restake' : v.family;
+function checkSensitivity({ p, v }, { odds = v.launch_odds, hour = config.hour_usd, chain, deposit } = {}) {
+  const { gas, gas_default, weekly } = page.tables;
+  const fee = name => gas[name] ?? gas_default;
+  const tx = fee(chain ?? p.chains.slice(0, 3).sort((a, b) => fee(a) - fee(b))[0]);
+  const kind = farmKind({ p, v }), days = config.farm_days, weeks = Math.round(days / 7);
+  const activity = weekly[kind];
+  const minutes = 65 + (v.family === 'rwa' ? 30 : 10) + (activity ? 10 * weeks : 10) + 5 * weeks;
+  const labor = exact(hour * minutes / 60);
+  const tvlDays = p.tvl_usd * v.drift * (Math.min(v.age_used, config.season_days) + days);
+  function evaluate(capital, launchOdds) {
+    const reserve = Math.round(capital * 20) / 100, principal = exact(capital - reserve);
+    const eligible = principal * (days - (kind === 'rwa' ? 2 : 0)) + (kind === 'vault' ? reserve * (days - 1) : 0);
+    const reward = exact(v.apr * eligible / (365 * (1 + eligible / tvlDays)));
+    const follow = activity ? weeks * (reserve * activity[0] + activity[1] * tx) : kind === 'restake' ? 0 : 2 * tx;
+    const fees = exact([1 + tx, 2 * tx, follow, weeks * tx, 2 * tx, 2 * tx].reduce((a, b) => a + b));
+    const cost = exact(fees + labor + exact(capital * config.carry_rate * days / 365));
+    const expected = exact(launchOdds * reward), net = exact(expected - cost);
+    const verdict = net < 0 ? 'SKIP' : !v.caution && expected >= config.target_cover * cost ? 'FARM' : 'MARGINAL';
+    return { net, verdict };
+  }
+  const cap = Math.max(.01, Math.min(100_000, Math.floor(p.tvl_usd) / 100));
+  const candidates = [Math.min(500, cap)];
+  for (let amount = 2500; amount < cap; amount += 2500) candidates.push(amount);
+  if (cap > 500) candidates.push(cap);
+  const [optimum] = candidates.map(amount => [amount, evaluate(amount, odds).net])
+    .sort(([a, x], [b, y]) => y - x || a - b)[0];
+  const capital = [optimum / 2, optimum, 2 * optimum].map(amount => Math.max(.01, exact(amount)));
+  const rates = [.25, .5, .75];
+  const grid = rates.map(rate => capital.map(amount => evaluate(amount, rate)));
+  const params = new URLSearchParams({ selected: p.slug, hour });
+  if (!radar.launch.fitted) params.set('odds', odds * 100);
+  if (chain) params.set('chain', chain);
+  if (deposit) params.set('deposit', deposit);
+  context.location.hash = '#' + params;
+  runInContext('render()', context);
+  const panel = pageView.innerHTML.match(/<section class="panel plan" id=sensitivity>(.*?)<\/section>/s)?.[1];
+  assert(panel, p.slug + ': sensitivity panel');
+  const labels = ['½× optimal', 'Optimal', '2× optimal'];
+  assert.deepEqual([...panel.matchAll(/<th>([^<]+)/g)].map(([, label]) => label),
+    ['Launch odds', ...capital.map((amount, i) => labels[i] + ' · ' + usdExact(amount))], p.slug + ': Auto capital scenarios');
+  const lines = [...panel.matchAll(/<tr><td>(\d+)%((?:<td>[^]*?<\/span>){3})/g)];
+  assert.deepEqual(lines.map(([, percent]) => +percent / 100), rates, p.slug + ': launch odds scenarios');
+  assert.deepEqual(lines.map(([, , cells]) => [...cells.matchAll(/<span title="(\w+)"><b class="[^"]*">([^<]+)<\/b>( ✓)?<\/span>/g)]
+    .map(([, verdict, money, mark]) => [verdict, money, !!mark])),
+  grid.map(line => line.map(({ net, verdict }) => [verdict, usdExact(net), net >= 0])),
+  p.slug + ': independently recomputed net, verdict and break-even marker');
+  let oddsChanges = 0, capitalChanges = 0;
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+    if (i > 0 && grid[i][j].verdict !== grid[i - 1][j].verdict) oddsChanges++;
+    if (j > 0 && grid[i][j].verdict !== grid[i][j - 1].verdict) capitalChanges++;
+  }
+  const driver = oddsChanges === capitalChanges
+    ? oddsChanges ? `Both inputs change the verdict equally (${oddsChanges} each).` : 'Verdict holds across the grid.'
+    : `Most verdict changes come from ${oddsChanges > capitalChanges ? 'launch odds' : 'capital'} (${Math.max(oddsChanges, capitalChanges)} vs ${Math.min(oddsChanges, capitalChanges)}).`;
+  assert(panel.includes(driver), p.slug + ': verdict-change summary');
+}
+const detailSlug = new URLSearchParams(page.captures.detail).get('selected');
+const sensitivityRows = [modelRows.get(detailSlug)];
+for (const match of [row => page.tables.weekly[farmKind(row)]?.[0] > 0, row => farmKind(row) === 'rwa']) {
+  const others = radar.rows.filter(row => !sensitivityRows.includes(row));
+  sensitivityRows.push(others.find(match) ?? others[0]);
+}
+for (const row of sensitivityRows) {
+  checkSensitivity(row);
+  checkSensitivity(row, { odds: radar.launch.fitted ? row.v.launch_odds : .65, hour: 40, chain: row.p.chains[0], deposit: 5000 });
+}
+console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ p }) => p.slug).join(', '), 'at default and edited settings.');
 
 if (page.captures.detail) {
   const slug = new URLSearchParams(page.captures.detail).get('selected');

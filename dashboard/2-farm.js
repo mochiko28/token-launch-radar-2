@@ -33,6 +33,11 @@ function optimalCapital(tvl, evaluate) {
  const end = evaluate(cap);
  return end.net > best.net ? end : best;
 }
+function farmSensitivity(p, v, hour, chain) {
+ const { stake } = farmPlan(p, v, 0, hour, chain);
+ return [.5, 1, 2].map(scale => [.25, .5, .75].map(launch_odds =>
+  farmPlan(p, { ...v, launch_odds }, stake * scale, hour, chain)));
+}
 function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  var hr = hour ?? M.hour_usd, {target_cover: target,farm_days: days} = M, reviewMinutes = 5;
  var { name, category, chains, tvl_usd: tvl } = p, { caution, launch_odds } = v;
@@ -166,7 +171,7 @@ function usd(n) {
 const cents = n => +n.toFixed(2) || 0;
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format;
 const dollars = n => currency(cents(n));
-var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars };
+var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity };
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarFarm;

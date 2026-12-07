@@ -344,7 +344,7 @@ function closestPeers(priced, { p, v }) {
 		distance(a) - distance(b)).slice(0, 4);
 }
 
-var api = { closestPeers, use, digest, FAMILIES, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, cents, dollars, quantile, median, valueMetrics, tickerFolds, residualBand, termCheck };
+var api = { closestPeers, use, digest, FAMILIES, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, cents, dollars, quantile, median, valueMetrics, tickerFolds, residualBand, termCheck, farmSensitivity: farm.farmSensitivity };
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarModel;

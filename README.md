@@ -6,7 +6,7 @@ Launch Radar ranks eligible protocols with no token record in the sealed DefiLla
 ## Dashboard guide
 
 - Ranks, tracked age, break-even odds, coverage and parity.
-- Peer caps, break-even and FARM odds, and eight steps.
+- Peer caps, break-even and FARM odds, eight steps and a capital × launch-odds grid.
 - Below-floor vaults and curators by FARM net, plus watchlist ranks.
 
 ## Build
@@ -30,6 +30,8 @@ The waterfall multiplies reward if received by the 90-day launch probability. Al
 Auto chooses the highest cent-rounded expected net across $500, $2,500 multiples, and the cap of $100,000 or 1% of snapshot TVL, whichever is smaller. If the cap is below $500, Auto uses the cap, with a one-cent floor. Ties choose less capital. The main deposit uses 80% of capital and the follow-up or reserve gets the remaining 20%, rounded to cents. Manual capital and the what-if slider let you test other amounts.
 
 Break-even odds, FARM odds and the 25%, 50% and 75% expected-net scenarios hold the displayed plan capital fixed. This is the Auto capital at the selected launch scenario or the manual amount. Break-even odds divide all-in cost by the reward if received. FARM odds use the same cent-rounded verdict rule as the plan. Displayed thresholds round up to 0.01 percentage points. Unreachable thresholds display as “never.”
+
+The farm sensitivity table tests 25%, 50% and 75% launch odds at half, full and twice Auto capital for the current plan odds, chain and hourly rate. The same plan rules apply across the grid, with capital rounded to cents. The double-capital scenario can exceed the Auto search cap. The summary counts FARM, MARGINAL and SKIP changes between adjacent scenarios along each input.
 
 Reward if received is conditional market cap × depositor allocation × the plan's share of TVL over time. That share is eligible dollar-days ÷ (carried TVL dollar-days + eligible dollar-days). Eligible dollar-days sum each eligible tranche times its days in the protocol. Carried TVL dollar-days use the snapshot TVL adjusted for clipped 7-day drift, multiplied by tracked days capped at 365 plus the 90-day plan. For SKIP, the waterfall gives the reward that would make expected net zero at the chosen capital and duration.
 

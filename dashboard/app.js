@@ -85,8 +85,6 @@ const setupWhatIf = row => page.bindWhatIf(view, planFor(row).stake, config.drop
 
 const farmFigures = page.farmFigures.bind(null, model, fit, report.dropBand);
 
-const chart = ({ frame, dots }, labels = '') => frame + markup(dots, p => p.mark) + labels + '</svg>';
-
 const sorters = {
 	rank: r => r.rank, name: r => r.p.name, family: r => familyLabels[r.v.family],
 	tvl: r => r.p.tvl_usd, growth: r => r.p.change_7d, age: r => r.v.age,
@@ -118,9 +116,9 @@ function boardView() {
 	const kpiFarms = rows.filter(r => (!chain || r.p.chains.includes(chain)) && isFarm(r)).map(r => planFor(r));
 	const typicalFarm = kpiFarms.length && `Median ${capital(median(kpiFarms.map(p => p.stake)))} capital<br>${mins(median(kpiFarms.map(p => p.minutes)))} hands-on`;
 	const basket = page.farmBasket(farms, +state.budget, planFor, protocol, model);
-	const plot = plots.radar;
-	const dots = [...filtered].sort((a, b) => a.rank - b.rank).map(({ p }) => plot.dots[p.slug]);
-	const insights = populate(evidence.insightsLayout, { ...basket, chart: chart({ frame: plot.frame, dots }, radarLabels(dots)) });
+	const { frame, dots: marks } = plots.radar;
+	const dots = [...filtered].sort((a, b) => a.rank - b.rank).map(({ p }) => marks[p.slug]);
+	const insights = populate(evidence.insightsLayout, { ...basket, chart: frame + markup(dots, p => p.mark) + radarLabels(dots) + '</svg>' });
 
 	const body = markup(filtered, r => {
 		const plan = planFor(r);
@@ -146,7 +144,7 @@ function boardView() {
 		noTvl: noTvl ? ` + ${noTvl} without positive TVL` : '',
 		filters: controls(['scope', 'verdict', 'family']), moreFilters: disclosure('filters', 'More filters', controls(['chain', 'budget', 'sort', 'dir'])),
 		assumptions: page.planAssumptions(evidence.assumptionsLayout, filtered.map(r => planFor(r)), settings,
-			disclosures.has('assumptions') ? ' open' : '', select('deposit') + oddsInput(100 * (settings.odds ?? .5)), model), shown: unfiltered ? `<b>${rows.length} of ${rows.length} shown</b>` : '',
+			disclosures.has('assumptions') ? ' open' : '', select('deposit') + oddsInput(100 * (settings.odds ?? .5)), model),
 		auditLinks: link('Model fit &amp; holdout checks', { tab: 'model' }) + ' ' + link(evidence.auditLink, { tab: 'audit' }),
 		csv: page.csvLink(data, model, planFor, filtered), open: wideBoard?.matches || highlightsOpen ? ' open' : '',
 		featured: plan ? populate(evidence.featuredLayout, {

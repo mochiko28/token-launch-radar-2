@@ -484,7 +484,10 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
   return `<div class=toolbar>{back}{comparePicker}</div>{header}<div class=quote>{checkLine}</div>{compare}
     <div class="detail plan">
       <section class=closest><h3>Closest priced peers</h3>{peers}
-        <small>{peerBasis}</small><small><b>Token-record score</b> {score} · ${oddsBasis}</small></section>
+        <small>{peerBasis}</small><small><b>Token-record score</b> {score} · ${oddsBasis}</small>
+        <div id=farm-risk class="callout farm-risk"><b>{risk}</b> {mechanism}<br>Modeled stress loss {loss}
+          <small>{stressNote}</small><small>No-reward net {sunkCost}</small>{caution}</div>
+      </section>
       <section class=panel>
         <h3>NET WATERFALL {planBadge} · {route}</h3>
         <small>Plan capital <b>{planCapital}</b> · {days} days</small>
@@ -503,11 +506,11 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         <small><b>{farmRule}</b> · ${target_cover}× all-in, no caution</small>
         <small>Expected net · {sensitivity}</small>
         {breakEvenLine}
-        <div class="callout farm-risk"><b>{risk}</b> {mechanism}<br>Modeled stress loss {loss}
-          <small>{stressNote}</small><small>No-reward net {sunkCost}</small>{caution}</div>
       </section>
     </div>
     <section class=panel id=steps><h2>Farm steps</h2>{planHeader}{steps}</section>
+    <section class="panel plan" id=sensitivity><h3 title="Optimal capital uses the current plan odds, chain and hourly rate">Farm plan sensitivity · Expected net</h3>
+      {sensitivityTable}</section>
     <div class=detail><section class=panel><h2>How rank value is built</h2><div class=eq>{equation}</div>{chart}
       <div class=build>{valueTable}${whatIf}</div>{peerBand}{scoreDrivers}
       <h3>Net if rewarded under stress</h3>{stressTable}
@@ -520,9 +523,14 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       </section>
     </div>
     <style>
+      main:has(#sensitivity){padding-top:16px}
+      .detail.plan{margin-top:0}
+      .detail.plan>section{padding-block:8px}
       .net-waterfall th{text-wrap:balance}
       #steps tbody tr:nth-child(2) td:last-child{text-wrap:balance}
       #steps tbody tr:is(:nth-child(-n+2),:nth-child(4)) td:last-child{font-size:13px}
+      #sensitivity{padding-block:4px}
+      .sensitivity tr>:not(:first-child){text-align:right}
       .detail .band>em[style="left:100%"]{margin-left:-2px}
       .detail svg g[transform]{translate:1px}
     </style>`;
@@ -544,7 +552,7 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
         <small id=coverage-ledger><b>COVERAGE LEDGER</b> · {total} protocols = {ranked} ranked ({watchRanked} watchlist + {outside} others)
         + {tokens} token records + {products} product screens (CEX {cex} · bridge {bridge} · staked/wrapped {wrapped} · Restaked BTC {restaked} · exchange product {exchange}){noTvl}</small>
         {checkLine}{walkLine}{launchLine}${accountingBar}
-        <p>{shown} · {outside} outside watchlist · ${below} with TVL below ${model.usd(snapshot.floor_usd)}</p>
+        <p>{outside} outside watchlist · ${below} with TVL below ${model.usd(snapshot.floor_usd)}</p>
         <p><strong>{farmCount} FARM</strong>{typicalFarm}</p><div class=audits>{auditLinks}</div>
         <details><summary>Model &amp; sensitivity</summary><p>${svgText(report.boardAssumptions)}</p></details>
       </section></details>{csv}
