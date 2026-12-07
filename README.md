@@ -26,6 +26,6 @@ tools/render.sh /input/snapshot.json
 tools/verify.sh /input/snapshot.json
 ```
 
-Set `CHROME` to the Chromium executable if it is outside the Playwright cache. Render captures the four dashboard views and rebuilds the dossier. Verify compares two independent builds and checks the board, dashboard, images and dossier against the output contract.
+Set `CHROME` to the Chromium executable if it is outside the Playwright cache. Render captures the square board and two portrait views, then rebuilds the dossier. Verify compares two independent builds and checks the board, dashboard, images and dossier against the output contract.
 
-For local rendering on a host without Chromium, set `FIREFOX` to a Firefox executable and install FFmpeg. Chromium uses the DevTools pipe and the Node standard library for capture.
+For local rendering on a host without Chromium, set `FIREFOX` to a Firefox executable and install FFmpeg and `cjpeg`. Chromium uses the DevTools pipe and the Node standard library for capture.

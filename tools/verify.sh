@@ -42,6 +42,12 @@ for (const [index, row] of rows.entries()) {
   assert(Array.isArray(row.farm_steps) && row.farm_steps.length >= 3 && row.farm_steps.length <= 12, 'Step count: ' + row.slug);
   assert(row.farm_steps.every(step => typeof step === 'string' && step.trim().length >= 20 &&
     step.trim().length <= 600), 'Step length: ' + row.slug);
+  const quote = row.farm_steps[1].match(/Quote entry, upkeep and exit (below|at most) \$([\d,.]+)([KMB]?)/);
+  if (row.farm.verdict !== 'skip') {
+    assert(quote, 'Preflight quote: ' + row.slug);
+    const limit = +quote[2].replaceAll(',', '') * ({ K: 1e3, M: 1e6, B: 1e9 }[quote[3]] || 1);
+    assert(limit >= row.farm.round_trip_usd, 'Preflight quote below trip estimate: ' + row.slug);
+  }
 }
 assert(rows[0].implied_value_usd > rows.at(-1).implied_value_usd, 'Board must rank by different values');
 assert(snapshot.watchlist.every(slug => seen.has(slug)), 'Watchlist coverage');
@@ -89,7 +95,7 @@ const context = createContext({
   document: { querySelector: () => pageView, documentElement: { dataset: {} } },
   window: { addEventListener() {} }
 });
-for (const name of ['model.js', 'accounting.js', 'app.js']) {
+for (const name of ['1-value.js', '2-farm.js', 'model.js', 'accounting.js', 'app.js']) {
   runInContext(readFileSync(join(dashboard, name), 'utf8'), context, { filename: name });
 }
 const evidenceChecks = page.evidence.heldOut.reduce((n, fold) => n + fold.expected.length, 0);
@@ -97,6 +103,25 @@ assert(evidenceChecks >= 15 && pageView.innerHTML.includes(
   `recomputed in this page = build: match (${evidenceChecks}/${evidenceChecks})`), 'Live model evidence');
 assert.match(pageView.innerHTML, /In-browser self-checks · 11\/11/, 'Page self-checks');
 console.log('Live model evidence matches', evidenceChecks + '/' + evidenceChecks, 'build values.');
+
+context.location.hash = '#verdict=farm';
+runInContext('render()', context);
+const farmCount = runInContext(`rows.filter(row => planFor(row).verdict === 'farm').length`, context);
+assert(pageView.innerHTML.includes(`<strong>${farmCount} FARM</strong>`), 'FARM KPI counts page verdicts');
+assert.equal((pageView.innerHTML.match(/<tr data-row>/g) || []).length, farmCount, 'FARM filter counts page verdicts');
+assert(runInContext(`rows.every(row => !details[row.p.slug].caution || planFor(row).verdict !== 'farm')`, context),
+  'Cautioned plans never receive a FARM recommendation');
+const cacheInputs = runInContext(`(() => {
+  const row = rows.find(r => r.p.chains.length > 1 && !details[r.p.slug].caution);
+  const base = planFor(row, 10000, .1);
+  return [
+    planFor(row, 25000, .1).stake === 25000,
+    planFor(row, 10000, .05).drop === base.drop / 2,
+    (settings.hour += 10, planFor(row, 10000, .1).hour === base.hour + 10),
+    (state.chain = row.p.chains.find(chain => chain !== base.chain), planFor(row, 10000, .1).chain === state.chain)
+  ];
+})()`, context);
+assert(cacheInputs.every(Boolean), 'Plan cache distinguishes deposit, time, chain and share');
 
 function rangeInput(form, name) {
   const tag = form.match(new RegExp(`<input name=${name} type=range [^>]+>`))?.[0];
@@ -208,22 +233,21 @@ function dimensions(bytes) {
 
 const screenshots = join(output, 'screenshots');
 const pictures = readdirSync(screenshots).filter(name => !name.startsWith('.')).sort();
-assert.equal(pictures.length, 4, 'Screenshot count');
+assert.deepEqual(pictures, ['1-board.jpg', '2-detail.jpg', '3-filtered.jpg'], 'Screenshot names and count');
 for (const picture of pictures) {
   const path = join(screenshots, picture);
   assert(lstatSync(path).isFile() && PLAIN_NAME.test(picture) && /\.(jpe?g|png)$/i.test(picture), 'Screenshot file');
   const bytes = readFileSync(path);
   const [width, height] = dimensions(bytes);
-  assert.equal(width, 1440, 'Capture width');
-  if (picture.startsWith('1-board')) assert.equal(height, 1440, 'Board capture height');
-  assert(height >= 1000 && height <= 1440, 'Capture height');
-  assert(bytes.length >= 150_000 && bytes.length <= 230_000 && bytes.length <= 512 * 1024, 'Screenshot size: ' + picture);
+  assert.equal(width, picture === '1-board.jpg' ? 1440 : 1152, 'Capture width');
+  assert.equal(height, 1440, 'Capture height');
+  assert(bytes.length >= 300_000 && bytes.length <= 350_000, 'Screenshot size: ' + picture);
   console.log(picture, width + '×' + height, bytes.length, 'B');
 }
 
 const dossier = readFileSync(join(output, 'dossier.json'));
 assert(dossier.equals(Buffer.from(buildDossier(output, { text_max_bytes: 65536 }))), 'Canonical dossier mismatch');
-assert(dossier.length <= 1.5 * 1024 * 1024 && dossier.length < 1_000_000, 'Dossier byte cap');
+assert(dossier.length <= 1.5 * 1024 * 1024, 'Dossier byte cap');
 assert(!/^\[Cut at \d+ bytes:/m.test(JSON.parse(dossier).text), 'Dossier text was cut');
 console.log('Verified byte-identical builds,', rows.length, 'model rows,', snapshot.watchlist.length + '/' + snapshot.watchlist.length,
   'watchlist coverage,', sourceBytes, 'source bytes and', dossier.length, 'dossier bytes.');

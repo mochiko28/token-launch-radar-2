@@ -10,12 +10,10 @@ if (!output || !destination) throw new Error('Usage: node tools/shoot.mjs BUILD 
 const chrome = process.env.CHROME || findChrome();
 const firefox = process.env.FIREFOX;
 if (!chrome && !firefox) throw new Error('Set CHROME or install the Playwright Chromium headless shell');
-const width = 1440;
 const shots = [
-  ['1-board', 'tab=board', 1440, 'Board = board.json'],
-  ['2-detail', detailHash(), 1440, 'Median miss for these peers'],
-  ['3-filtered', 'scope=outside&verdict=profitable&chain=Solana&sort=net&dir=desc', 1216, 'full board = board.json'],
-  ['4-model', 'tab=model', 1294, 'terms added in order']
+  ['1-board', 'tab=board', 1440, 1440, 1, 'Top farm'],
+  ['2-detail', detailHash(), 576, 720, 2, 'Farm steps'],
+  ['3-filtered', 'scope=outside&verdict=farm&family=dex&sort=net&dir=desc', 576, 720, 2, 'full board = board.json']
 ];
 const scratch = mkdtempSync(join(tmpdir(), 'radar-browser-'));
 mkdirSync(destination, { recursive: true });
@@ -90,12 +88,12 @@ async function budgeted(capture) {
   while (lower <= upper) {
     const quality = Math.ceil((lower + upper) / 2);
     const bytes = await capture(quality);
-    if (!closest || Math.abs(bytes.length - 168000) < Math.abs(closest.length - 168000)) closest = bytes;
-    if (bytes.length < 163000) lower = quality + 1;
-    else if (bytes.length > 175000) upper = quality - 1;
+    if (!closest || Math.abs(bytes.length - 322000) < Math.abs(closest.length - 322000)) closest = bytes;
+    if (bytes.length < 315000) lower = quality + 1;
+    else if (bytes.length > 330000) upper = quality - 1;
     else return bytes;
   }
-  if (!closest || closest.length < 150000 || closest.length > 230000) {
+  if (!closest || closest.length < 300000 || closest.length > 350000) {
     throw new Error('Could not meet JPEG byte budget (' + closest?.length + ' B)');
   }
   return closest;
@@ -112,8 +110,8 @@ async function captureChrome() {
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     const page = (method, params) => send(method, params, sessionId);
-    for (const [name, hash, height, marker] of shots) {
-      await page('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    for (const [name, hash, width, height, deviceScaleFactor, marker] of shots) {
+      await page('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
       const url = pageUrl(hash);
       const navigation = await page('Page.navigate', { url });
       if (navigation.errorText) throw new Error(navigation.errorText);
@@ -163,14 +161,28 @@ async function run(binary, args, options = {}) {
 // An explicit fallback supports local rendering when Chromium is unavailable.
 async function captureFirefox() {
   const env = { ...process.env, XDG_CACHE_HOME: scratch, XDG_CONFIG_HOME: scratch };
-  for (const [name, hash, height] of shots) {
+  for (const [name, hash, width, height, scale] of shots) {
     const profile = join(scratch, name);
     const png = join(scratch, name + '.png');
+    const ppm = join(scratch, name + '.ppm');
     const jpg = join(scratch, name + '.jpg');
+    const pixelsWide = width * scale, pixelsHigh = height * scale;
     mkdirSync(profile);
-    writeFileSync(join(profile, 'user.js'), 'user_pref("toolkit.shutdown.fastShutdownStage", 1);\n');
+    writeFileSync(join(profile, 'user.js'), `user_pref("toolkit.shutdown.fastShutdownStage", 1);
+user_pref("layout.css.devPixelsPerPx", "${scale}");\n`);
+    let url = pageUrl(hash);
+    if (scale !== 1) {
+      // Firefox's CLI captures at one pixel per outer CSS pixel. Paint the DPR-sized
+      // frame in the outer viewport while the dashboard lays out at its own CSS width.
+      const frame = join(scratch, name + '.html');
+      const src = url.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+      writeFileSync(frame, `<!doctype html><meta charset=utf-8>
+<style>body{margin:0;overflow:hidden}iframe{border:0;display:block;width:${width}px;height:${height}px;transform:scale(${scale});transform-origin:top left}</style>
+<iframe title="Launch Radar" src="${src}"></iframe>`);
+      url = pathToFileURL(frame).href;
+    }
     const browser = spawn(firefox, ['--headless', '--no-remote', '--profile', profile,
-      '--window-size', width + ',' + height, '--screenshot', png, pageUrl(hash)],
+      '--window-size', pixelsWide + ',' + pixelsHigh, '--screenshot', png, url],
       { env, detached: true, stdio: 'ignore' });
     let failure;
     browser.on('error', error => { failure = error; });
@@ -189,10 +201,13 @@ async function captureFirefox() {
         catch (error) { if (error.code !== 'ESRCH') throw error; }
       }
     }
+    const pixels = readFileSync(png);
+    if (pixels.readUInt32BE(16) !== pixelsWide || pixels.readUInt32BE(20) !== pixelsHigh) {
+      throw new Error('Unexpected Firefox capture dimensions for ' + name);
+    }
+    await run('ffmpeg', ['-v', 'error', '-threads', '1', '-i', png, '-frames:v', '1', '-y', ppm]);
     save(name, await budgeted(async quality => {
-      const q = Math.max(1, Math.round((101 - quality) / 3));
-      await run('ffmpeg', ['-v', 'error', '-threads', '1', '-i', png, '-frames:v', '1',
-        '-threads', '1', '-q:v', String(q), '-pix_fmt', 'yuvj444p', '-y', jpg]);
+      await run('cjpeg', ['-quality', String(quality), '-sample', '1x1', '-optimize', '-outfile', jpg, ppm]);
       return readFileSync(jpg);
     }));
   }

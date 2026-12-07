@@ -233,7 +233,7 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
       <b>Range ${rlo}–${rhi} in ${rankRefits} refits</b></div>
       <div><h1>${svgText(p.name)}</h1><p>${svgText(fit.families[v.family].label)} · ${svgText(p.category)}</p>
       <span class=badge>Records no token</span> ${watch ? '<span class="badge watch">On the watchlist</span>' : ''}
-      <p>${svgText(p.chains.join(', ') || 'Chain unreported')} · tracked since ${svgText(p.listed_at || 'unreported')}</div>
+      <p><span class=wide>${svgText(p.chains.join(', ') || 'Chain unreported')} · </span>Tracked since ${svgText(p.listed_at || 'unreported')}</div>
       <div class=quote><small>IMPLIED VALUE</small><strong>${money(v.implied)}</strong>
         ${money(v.low)} – ${money(v.high)} · 50% band<small>×${v.multiple.toFixed(2)} TVL</small></div></div>`;
     delete detail.peerSlugs;
@@ -256,8 +256,6 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
 
 function boardEvidence(radar) {
   const { rows, audit, live, model: config, families, fit } = radar;
-  const farms = rows.filter(row => row.plan.verdict === 'farm');
-  const median = key => farms.length ? quantile(farms.map(row => row.plan[key]), .5) : null;
   const scoreInputs = ['Intercept', 'ln(spot TVL / reference TVL)', 'ln(1 + days tracked / 365)', 'ln(7d drift)',
     ...families.slice(0, -1).map(([, label]) => label)];
   const labels = Object.fromEntries(families);
@@ -310,14 +308,14 @@ function boardEvidence(radar) {
   const peerFactor = fit.k === Infinity ? fit.base.toFixed(3) : 'family multiple';
   const ref = model.usd(config.ref_tvl).replace('.0M', 'M');
   const equation = [`Implied $ = max(1, round(C × ${peerFactor} × (C / ${ref})`,
-    fit.slope.toFixed(3), ` × score × haircut)) · C = TVL × 7d drift`];
+    fit.slope.toFixed(3), ' × token-record score × haircut))'];
   const below = rows.filter(r => r.below).length;
   const compare = [['', 'Choose protocol'], ...rows.map(({ rank, p }) => [p.slug, `#${rank} ${p.name}`])];
-  const farmMedian = farms.length ? `Default · medians ${model.usd(median('stake'))} / ${(median('minutes') / 60).toFixed(1)} h` : 'Default settings';
+  const farms = rows.filter(({ p, plan }) => plan.verdict === 'farm' && !details[p.slug].caution);
   const coverCosts = farms.filter(({ plan }) => plan.drop >= 2 * plan.all_in).length;
-  const atTarget = farms.filter(({ plan }) => plan.shocks.costs[2] === 'farm').length;
+  const atTarget = farms.filter(({ plan }) => plan.drop >= config.target_cover * (2 * plan.all_in)).length;
   const stress = `Stress test for default plans. With costs doubled, ${coverCosts} of ${farms.length} FARM plans still cover costs. With half the depositor share, ${coverCosts} still do. ${atTarget || 'None'} meet${atTarget === 1 ? 's' : ''} the ${config.target_cover}× FARM target in either case.`;
-  return { below, farmCount: farms.length, farmMedian, stress, scoreInputs, details, auditLine, tables, equation, csv, compare, rankRefits };
+  return { below, stress, scoreInputs, details, auditLine, tables, equation, csv, compare, rankRefits };
 }
 
 function modelReport({ ablation, bands, pooling, scoreInputs, dates }, { families, fit, live, model: config }) {

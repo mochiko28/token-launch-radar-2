@@ -23,7 +23,17 @@ nav [aria-current],button[aria-pressed=true]{background:#31485f;color:white}
 .farms a,.panel,.filters{background:var(--card);border-radius:8px;padding:12px}
 .panel,.filters,.farms a,button,input,select,.chips a,.badge{border:1px solid var(--line)}
 .kpis>div,.farms a{padding:4px 8px}
-.cover{grid-template-columns:minmax(0,64fr) minmax(0,36fr)}
+.cover{grid-template-columns:minmax(0,63fr) minmax(0,37fr);align-items:start}
+.tools{display:grid;grid-template-columns:minmax(0,60fr) minmax(0,40fr);gap:8px;margin-top:8px}
+.tools .filters{margin:0}
+.tools .fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+.tools .split{flex-wrap:wrap}
+.account>div:first-of-type{font-size:14px}
+.featured .callout{margin:6px 0 2px;background:var(--gain)}
+.featured .steps{font-size:13px}
+.featured .steps li{padding-block:3px}
+.featured .steps p{margin:0}
+.narrow{display:none}
 .kpis,.cover,.evidence,.heading,.filters,.eq,.farms{margin-block:8px}
 .lead p,.stack,.fields,.chips{margin-block:4px}
 .proof,.account,.basket,.callout,.what-if{padding:4px 8px;background:var(--wash);border-radius:6px}
@@ -49,7 +59,7 @@ input,select{width:100%;min-height:28px;border-radius:4px}
 .badge:is(.farm,.skip,.watch,.marginal){background:color-mix(in srgb,currentColor 13%,var(--card));border-color:transparent}
 figcaption{text-align:center}
 figcaption p i:nth-child(2){padding:5px}
-.radar .legend{grid-template-columns:repeat(3,auto);margin-top:8px}
+.radar .legend{grid-template-columns:repeat(2,auto);margin-top:4px}
 .scatter{width:100%;fill:var(--muted)}
 .grid path{stroke:#e9e5db}
 .diagonal,.leader{stroke:#839098}
@@ -59,7 +69,8 @@ th,td{padding:5px 6px;text-align:left}
 th,td,.steps li,.checks li{border-bottom:1px solid var(--line)}
 small,th,.legend{color:var(--muted)}
 th{background:#eeeae1}
-.board td{padding:7px}
+.board td{padding:4px 7px}
+.plan small{line-height:1.1}
 .legend span,.board th,.plan,.value,.evidence td+td{white-space:nowrap}
 .name{width:18%;max-width:0}
 .name small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -79,6 +90,7 @@ tbody tr:nth-child(odd){background:var(--card)}
 .intro>:nth-child(2){flex:1}
 .detail,.evidence{grid-template-columns:1fr 1fr}
 .detail{align-items:start;line-height:1.4}
+.wide-title{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .build{grid-template-columns:1fr 1fr;align-items:start;margin-top:8px}
 .what-if{padding:8px}
 .what-if h3{margin:0}
@@ -102,3 +114,37 @@ tbody tr:nth-child(odd){background:var(--card)}
   .detail,.evidence,.cover{grid-template-columns:1fr}
 }
 @media (max-width: 620px){.build{display:block}}
+@media (max-width: 600px){
+  .shell{padding-inline:14px}
+  .topbar{padding-block:5px;gap:3px}
+  nav{order:1;width:100%;gap:2px;font-size:11px}
+  nav a{padding:3px}
+  h1,.intro strong{font-size:26px}
+  .kpis,.wide,.featured,.radar,.farms,.account,.chips{display:none}
+  .tools{display:block}
+  .filters{padding:6px}
+  .seg>b{width:32px}
+  .basket{margin-block:4px}
+  .board td,.board th{padding:5px 4px}
+  .board tr>:is(:nth-child(n+3):nth-child(-n+6),:nth-child(8),:nth-child(9)){display:none}
+  .board .name{width:35%}
+  .board .value small{display:none}
+  .narrow{display:block}
+  .toolbar label{display:flex;align-items:center;gap:4px}
+  .toolbar select{width:auto;max-width:160px}
+  .intro{display:grid;grid-template-columns:1fr auto;gap:4px}
+  .intro>:nth-child(2){grid-area:1/1}
+  .intro p{margin:2px 0}
+  .intro .quote{grid-area:1/2/span 2}
+  .intro>:first-child :is(strong,small){display:inline}
+  .intro>:first-child b{display:block}
+  .eq{justify-content:flex-start;gap:4px;padding:4px 0}
+  .eq small{font-size:11px}
+  .detail>.decision{grid-row:1;display:flex;flex-direction:column}
+  .decision>.narrow{order:-2;background:var(--gain);padding:5px 8px}
+  .farm-steps{order:-1}
+  .detail .panel{padding:8px}
+  .detail .steps li{padding-block:3px}
+  .detail .steps{font:inherit;font-size:13px;line-height:1.25}
+  .detail .steps p{margin-top:0}
+}

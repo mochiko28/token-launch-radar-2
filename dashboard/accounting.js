@@ -1,8 +1,7 @@
 (function (root) {
 	'use strict';
 
-	const hasToken = p => p.gecko_id != null || p.symbol != null || p.mcap_usd != null;
-	const tokenKey = p => p.gecko_id || p.symbol || p.slug;
+	const { hasToken, tokenKey } = typeof module === 'object' ? require('./1-value.js') : root.RadarValue;
 
 	// The trading screen also drops receipt tokens and versions.
 	function exclusion({ category, name }, trading) {
