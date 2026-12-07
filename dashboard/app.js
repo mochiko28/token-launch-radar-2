@@ -13,6 +13,7 @@ model.use(data.tables);
 const { snapshot, board: { rows: shipped }, evidence, defaults, filters } = data,
 	radar = model.build(snapshot);
 const ledger = RadarValue.coverageLedger(snapshot, radar);
+const valueCheck = RadarValue.modelCheck(snapshot, model, radar.medianAge);
 const { fit, rows, live, families, audit, model: config } = radar,
 	{ report, heldOut, plots, details, bands } = evidence;
 const bySlug = new Map(rows.map(r => [r.p.slug, r])),
@@ -79,6 +80,7 @@ const passed = count(checks, ([, ok]) => ok), checkCount = `${passed}/${checks.l
 const small = text => text ? `<small>${text}</small>` : '';
 const markup = (items, draw) => items.map(draw).join('');
 const populate = (template, values) => template.replace(/\{(\w+)\}/g, (token, key) => values[key] ?? token);
+const checkLine = populate(evidence.checkLine, { ...valueCheck, miss: fixed(valueCheck.miss, 1), inside: pct(valueCheck.inside, 1), rho: fixed(valueCheck.rho) });
 const status = ok => ok ? badge('PASS', 'farm') : badge('FAIL', 'skip');
 const signedUsd = (n, format = usd) => `<b class="${n > 0 ? 'gain' : n < 0 ? 'loss' : ''}">${format(n)}</b>`;
 const three = n => fixed(n, 3), missFactor = n => three(n) + '×',
@@ -204,7 +206,7 @@ function csvLink(rows) {
 	const records = rows.map(r => [...evidence.csv[r.p.slug], ...data.farmColumns.map(key =>
 		key === 'net' ? net(r) : planFor(r)[key])].map(cell).join(','));
 	const csv = encodeURIComponent([data.csvHeader, ...records, ''].join('\r\n'));
-	return `<a class=export download=radar.csv href="data:text/csv;charset=utf-8,${csv}">Export shown rows (CSV)</a>`;
+	return populate(evidence.exportLink, { csv });
 }
 
 function boardView() {
@@ -276,7 +278,7 @@ function boardView() {
 		worked: unfiltered ? `<p><b>${protocol(first, '#1 ' + esc(first.p.name))}</b> · ${evidence.worked}</p>` : '',
 		covered, watch, parity, checkCount, typicalFarm: small(typicalFarm), farmCount: kpiFarms.length,
 		status: status(passed === checks.length), checksLink: link(checkCount + ' checks', { tab: 'model', section: 'checks' }),
-		digest, liveCheck: `${status(liveOK)} ${liveProof}`, parityDetail, ...ledger, search: esc(q),
+		digest, liveCheck: `${status(liveOK)} ${liveProof}`, parityDetail, checkLine, ...ledger, search: esc(q),
 		noTvl: noTvl ? ` + ${noTvl} without positive TVL` : '',
 		filters: controls(['scope', 'verdict', 'family']), moreFilters: disclosure('filters', 'More filters', controls(['chain', 'budget', 'sort', 'dir'])),
 		assumptions: assumptions(filtered.map(r => planFor(r))), shown: unfiltered ? `<b>${rows.length} of ${rows.length} shown</b>` : '',
@@ -290,8 +292,9 @@ function boardView() {
 		basket: basketNames.join(' + ') || 'No FARM fits.',
 		basketTotals: basket.length ? `<br><b>${capital(sum(r => planFor(r).stake))}</b> capital · ${model.mins(sum(r => planFor(r).minutes))} hands-on · <b>${dollars(sum(net))} net if rewarded</b>` : '',
 		chart: chart({ frame: plot.frame, dots }, radarLabels(dots)), summary, headers,
-		checklist: unfiltered ? '' : `<section class=checklist><h2>WATCHLIST CHECKLIST · ${covered}/${watch} watchlist protocols on the board · TVL ↓</h2>
-			<ul>${markup(checklist, ({ slug, name, rank }) => `<li data-watch="${esc(slug)}"><b class=gain>${rank ? '✓ #' + rank : '—'}</b> ${esc(name)}</li>`)}</ul></section>`,
+		checklist: unfiltered ? '' : populate(evidence.checklistLayout, {
+			covered, watch, items: markup(checklist, ({ slug, name, rank }) => `<li data-watch="${esc(slug)}"><b class=gain>${rank ? '✓ #' + rank : '—'}</b> ${esc(name)}</li>`)
+		}),
 		body: body || `<tr><td colspan=${data.columns.length}>No matches.`
 	});
 }

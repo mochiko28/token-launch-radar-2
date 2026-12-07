@@ -149,7 +149,7 @@ function build(snap) {
   var review = r.wordMatch ? 'Possible link to ' + r.wordMatch : flag || (!r.watch && !r.below ? 'Above watchlist floor' : '');
   return { r, exclusion, review, ratio: v.fitted/p.tvl_usd, p95: band?.p95 ?? null };
  });
- return { model: M, fit, rows, live, families: FAMILIES, audit };
+ return { model: M, fit, rows, live, families: FAMILIES, audit, medianAge };
 }
 
 function boardRows(radar) {
@@ -194,6 +194,6 @@ function filterSummary(rows, planFor) {
  return `${rows.length} matched · Median implied ${value} · ${farms} FARM · ${dollars(cost)} all-in cost · ${dollars(expected)} expected net`;
 }
 
-var api = { use, digest, FAMILIES, farmPlan, stressRate, build, boardRows, boardScope, filterSummary, band, usd, mins, dollars, median };
+var api = { use, digest, FAMILIES, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, dollars, median };
 if (typeof module === 'object') module.exports = api; else root.RadarModel = api;
 })(globalThis);

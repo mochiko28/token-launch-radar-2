@@ -34,7 +34,7 @@ function detail(r) {
 	return populate(evidence.detailLayout, {
 		back: link('← Back to board', { selected: '', compare: '', section: '' }),
 		comparePicker: select('compare', 'Compare with', evidence.compare.filter(([slug]) => slug !== p.slug)),
-		header, compare, peers: table('Peer|Category|TVL|Observed cap|Cap/TVL', peerRows), peerBasis,
+		header, checkLine, compare, peers: table('Peer|Category|TVL|Observed cap|Cap/TVL', peerRows), peerBasis,
 		odds: pct(v.time_factor, 1), verdict: planResult(plan), route: `${esc(plan.chain)} · ${planCost(plan)}`,
 		risk: esc(plan.risk), loss: signedUsd(-plan.stress_usd, dollars), mechanism: badge(plan.mechanism),
 		stressNote: esc(plan.stress), sunkCost: dollars(-plan.all_in), caution: small(caution && esc(caution)),

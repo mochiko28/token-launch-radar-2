@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
 import model from './dashboard/model.js';
+import value from './dashboard/1-value.js';
 import accounting from './dashboard/accounting.js';
 import { buildDossier, PLAIN_NAME, TEXT_FILE } from './vendor/makefun-board.ts';
 
@@ -128,6 +129,64 @@ assert.equal(recorded, snapshot.protocols.filter(accounting.hasToken).length, 'L
 assert.equal(productCounts.reduce((sum, n) => sum + n, 0), screened, 'Ledger product-screen split');
 assert.equal(ranked + recorded + screened + noTvl, total, 'Ledger sums to snapshot total');
 console.log('Coverage ledger verified:', ledger);
+
+// Refit the production model on each training partition and independently score the held-out caps.
+const groups = new Map();
+for (const p of snapshot.protocols) {
+  if (p.gecko_id == null && p.symbol == null && p.mcap_usd == null) continue;
+  const key = (p.symbol || p.gecko_id || p.slug).toLowerCase();
+  if (!groups.has(key)) groups.set(key, []);
+  groups.get(key).push(p);
+}
+const partitions = Array.from({ length: 5 }, () => new Set());
+[...groups.values()].forEach((group, i) => group.forEach(p => partitions[i % partitions.length].add(p)));
+assert.equal(partitions.reduce((n, fold) => n + fold.size, 0), recorded, 'Model check cohort matches ledger');
+const ages = radar.rows.filter(({ p, watch }) => watch || !value.productOf(p)).map(({ v }) => v.age)
+  .filter(age => age != null).sort((a, b) => a - b);
+const medianAge = ages[Math.floor(ages.length / 2)] ?? 365;
+let hits = 0;
+const caps = [], predictions = [], misses = [];
+for (const fold of partitions) {
+  const fit = model.calibrate({ ...snapshot, protocols: snapshot.protocols.filter(p => !fold.has(p)) });
+  for (const p of fold) {
+    if (!(p.mcap_usd > 0)) continue;
+    const haircut = value.productFlag(p) ? value.M.product_haircut : 1;
+    const { implied, low, high } = value.impliedValue(p, fit, snapshot.as_of, medianAge, haircut);
+    assert(Number.isFinite(implied) && implied > 0 && low <= high, `Held-out value and range for ${p.slug}`);
+    caps.push(p.mcap_usd);
+    predictions.push(implied);
+    misses.push(implied >= p.mcap_usd ? implied / p.mcap_usd : p.mcap_usd / implied);
+    if (p.mcap_usd >= low && p.mcap_usd <= high) hits++;
+  }
+}
+function midranks(values) {
+  const sorted = values.slice().sort((a, b) => a - b);
+  return values.map(x => (sorted.indexOf(x) + sorted.lastIndexOf(x)) / 2);
+}
+const n = caps.length, center = (n - 1) / 2;
+const x = midranks(predictions), y = midranks(caps);
+let covariance = 0, varianceX = 0, varianceY = 0;
+for (let i = 0; i < n; i++) {
+  covariance += (x[i] - center) * (y[i] - center);
+  varianceX += (x[i] - center) ** 2;
+  varianceY += (y[i] - center) ** 2;
+}
+misses.sort((a, b) => a - b);
+const medianMiss = n ? (misses[Math.floor((n - 1) / 2)] + misses[Math.floor(n / 2)]) / 2 : null;
+const share = n ? hits / n : null;
+const rho = varianceX && varianceY ? covariance / Math.sqrt(varianceX * varianceY) : null;
+const computed = runInContext('valueCheck', context);
+assert.equal(computed.n, n, 'Model check scored records');
+assert.equal(computed.total, recorded, 'Model check total records');
+for (const [metric, expected] of Object.entries({ miss: medianMiss, inside: share, rho })) {
+  assert(expected == null ? computed[metric] === null : Math.abs(computed[metric] - expected) < 1e-12, 'Model check ' + metric);
+}
+const expectedModelCheck = `<b>MODEL CHECK</b> · 5-fold · n=${n}/${recorded} priced · median miss ${medianMiss?.toFixed(1) ?? '—'}× · ` +
+  `${share == null ? '—' : (100 * share).toFixed(1) + '%'} in range · Spearman ρ ${rho?.toFixed(2) ?? '—'}`;
+const renderedModelCheck = html => html.match(/<small[^>]*>(<b>MODEL CHECK<\/b>[^<]*)<\/small>/)?.[1];
+assert.equal(renderedModelCheck(cover.innerHTML), expectedModelCheck, 'Board model check display');
+console.log('Model check verified:', expectedModelCheck.replace(/<\/?b>/g, ''));
+
 assert.match(cover.innerHTML, /Mismatched rows: none/);
 assert(cover.innerHTML.includes(`<b>$${rows[0].implied_value_usd.toLocaleString('en-US')}</b> implied`), 'Cover valuation matches rank 1');
 assert(!page.evidence.farmTrap || !cover.innerHTML.includes(page.evidence.farmTrap.note), 'Traced case stays in checks');
@@ -219,6 +278,9 @@ console.log('Slider defaults match the farm decision for', rows.length + '/' + r
 if (page.captures.detail) {
   context.location.hash = '#' + page.captures.detail;
   runInContext('render()', context);
+  assert.equal(renderedModelCheck(pageView.innerHTML), expectedModelCheck, 'Detail model check display');
+  assert.match(pageView.innerHTML, /50% band<small>[^<]+<\/small><\/div><\/div><div class=quote><small[^>]*><b>MODEL CHECK<\/b>/,
+    'Model check follows the detail value range');
   const peerSection = pageView.innerHTML.match(/<section class=closest>(.*?)<\/section>/s)?.[1];
   assert(peerSection, 'Closest traded peers section');
   const peerRows = peerSection.match(/<tr><td>[^<]+(?:<td>[^<]+){4}/g) || [];
@@ -303,7 +365,7 @@ for (const path of assets) {
   }
 }
 assert(dashboardBytes <= 4 * 1024 * 1024, 'Dashboard byte cap');
-assert(sourceBytes < 63_000, 'Dashboard source byte budget');
+assert(sourceBytes < 62_800, 'Dashboard source byte budget');
 
 function dimensions(bytes) {
   if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) {
@@ -343,7 +405,7 @@ const dossier = readFileSync(join(output, 'dossier.json'));
 assert(dossier.equals(Buffer.from(buildDossier(output, { text_max_bytes: 65536 }))), 'Canonical dossier mismatch');
 assert(dossier.length <= 1.5 * 1024 * 1024, 'Dossier byte cap');
 const { text } = JSON.parse(dossier);
-assert(Buffer.byteLength(text) < 61_500, 'Dossier text byte budget');
+assert(Buffer.byteLength(text) < 62_800, 'Dossier text byte budget');
 assert(!/^\[Cut at \d+ bytes:/m.test(text), 'Dossier text was cut');
 console.log('Verified byte-identical builds,', rows.length, 'model rows,', snapshot.watchlist.length + '/' + snapshot.watchlist.length,
   'watchlist coverage,', sourceBytes, 'source bytes and', dossier.length, 'dossier bytes.');

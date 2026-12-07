@@ -143,7 +143,31 @@ function impliedValue(p, fit, asOf, medianAge, haircut) {
   low: round(implied*fit.band_low),high: round(implied*fit.band_high),cap_high: round(fitted*fit.band_high),multiple: implied/p.tvl_usd,apr};
 }
 
-var api = { coverageLedger, watchlistChecklist, launchOdds, solve, dot, M, useFamilies, family, clamp, sevenDayGrowth, timeWithoutToken, scoreInputs,
+function modelCheck(snap, { calibrate, median }, medianAge) {
+ const tokens = snap.protocols.filter(hasToken);
+ const key = p => (p.symbol || tokenKey(p)).toLowerCase();
+ const groups = [...new Set(tokens.map(key))];
+ const actual = [], implied = [];
+ let hits = 0;
+ for (let i = 0; i < 5; i++) {
+  const held = p => hasToken(p) && groups.indexOf(key(p)) % 5 === i;
+  const fit = calibrate({ ...snap, protocols: snap.protocols.filter(p => !held(p)) });
+  for (const p of tokens) if (held(p) && p.mcap_usd > 0) {
+   const v = impliedValue(p, fit, snap.as_of, medianAge, productFlag(p) ? M.product_haircut : 1);
+   implied.push(v.implied);
+   actual.push(p.mcap_usd);
+   hits += v.low <= p.mcap_usd && p.mcap_usd <= v.high;
+  }
+ }
+ // Twice the centered midranks.
+ const ranks = a => a.map(x => a.reduce((r, y) => r + Math.sign(x - y), 0));
+ const x = ranks(implied), y = ranks(actual), scale = Math.sqrt(dot(x, x) * dot(y, y));
+ const n = actual.length;
+ return { n, total: tokens.length, miss: n ? median(actual.map((a, i) => max(implied[i] / a, a / implied[i]))) : null,
+  inside: n ? hits / n : null, rho: scale ? dot(x, y) / scale : null };
+}
+
+var api = { coverageLedger, watchlistChecklist, modelCheck, launchOdds, solve, dot, M, useFamilies, family, clamp, sevenDayGrowth, timeWithoutToken, scoreInputs,
  impliedValue, hasToken, tradedOrToCome, tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID };
 if (typeof module === 'object') module.exports = api; else root.RadarValue = api;
 })(globalThis);

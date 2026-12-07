@@ -49,6 +49,9 @@ evidence.plots = chartEvidence(radar, evidence);
 evidence.report = modelReport(evidence, radar);
 evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model.target_cover, evidence.report.whatIf);
 evidence.boardLayout = boardLayout(evidence, rows.length);
+evidence.checkLine = `<small title="Shared tickers stay in one fold. Metrics use positive snapshot market caps."><b>MODEL CHECK</b> · 5-fold · n={n}/{total} priced · median miss {miss}× · {inside} in range · Spearman ρ {rho}</small>`;
+evidence.checklistLayout = `<section class=checklist><h2>WATCHLIST CHECKLIST · {covered}/{watch} watchlist protocols on the board · TVL ↓</h2><ul>{items}</ul></section>`;
+evidence.exportLink = `<a class=export download=radar.csv href="data:text/csv;charset=utf-8,{csv}">Export shown rows (CSV)</a>`;
 evidence.featuredLayout = `<section class="panel featured"><h2>Top farm · {name}</h2>
   <div class=callout>{verdict}<small>{capital} capital · {chain}<br>{fees} fees · {cost}</small></div>{steps}{more}</section>`;
 evidence.assumptionsLayout = `<div class=assumptions><small><b>Assumptions</b> · Position {position} ·
@@ -395,7 +398,7 @@ function boardEvidence(radar) {
 }
 
 function detailLayout(oddsBasis, targetCover, whatIf) {
-  return `<div class=toolbar>{back}{comparePicker}</div>{header}{compare}
+  return `<div class=toolbar>{back}{comparePicker}</div>{header}<div class=quote>{checkLine}</div>{compare}
     <div class="detail plan">
       <section class=closest><h3>Closest traded peers</h3>{peers}
         <small>{peerBasis}</small><small><b>Launch odds</b> {odds} · ${oddsBasis}</small></section>
@@ -426,10 +429,10 @@ function boardLayout({ equation, accountingBar, below, report, plots }, count) {
       <div>Plan verdict<strong>{farmCount} FARM</strong>{typicalFarm}</div>
       <div>Exact match to board.json<strong>{parity}</strong><small>{checkCount} checks passed</small></div>
     </section></div>
-    <div class=proof>{status} · full board = board.json · {parity} rows matched · {checksLink}
+    <div class=proof style="margin-top:8px;padding-block:3px">{status} · full board = board.json · {parity} rows matched · {checksLink}
       <span class=wide> · digest <code>{digest}</code> · {liveCheck}</span>{parityDetail}
       <small id=coverage-ledger><b>COVERAGE LEDGER</b> · {total} snapshot protocols = {ranked} ranked ({watchRanked} watchlist + {outside} more)
-      + {tokens} with token records + {products} product screens (CEX {cex}, bridge {bridge}, staked/wrapped {wrapped}, Restaked BTC {restaked}, exchange product {exchange}){noTvl}</small></div>
+      + {tokens} with token records + {products} product screens (CEX {cex}, bridge {bridge}, staked/wrapped {wrapped}, Restaked BTC {restaked}, exchange product {exchange}){noTvl}</small>{checkLine}</div>
     <div class=fields><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}</div>
     {assumptions}
     <div class=board-links>{shown} <details class=context><summary>Coverage &amp; best farms</summary>
