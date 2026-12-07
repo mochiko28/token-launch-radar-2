@@ -4,7 +4,7 @@
 const data = radarData, model = RadarModel, page = data.page;
 const view = document.querySelector('#view');
 const { dollars, median, mins } = model;
-const { esc, fixed, pct, capital, small, markup, populate, badge, radarLabels, sortRows, boardHeaders } = page;
+const { esc, capital, small, markup, populate, badge, radarLabels, sortRows, boardHeaders } = page;
 model.use(data.tables);
 const { snapshot, board: { rows: shipped }, evidence, defaults, filters } = data,
 	radar = model.build(snapshot);
@@ -24,9 +24,7 @@ const accountingOK = total === ranked + tokens + products + noTvl &&
 	evidence.fitted === priced.reduce((n, t) => n + t.members, 0);
 const values = shipped.map(r => r.implied_value_usd);
 function inside(n, lo, hi) { return lo <= n && n <= hi; }
-const { diagnostics, matches, metricCount } = page.holdoutMetrics(heldOut, bands, median);
-const holdoutOK = matches === metricCount;
-const holdoutParity = `Holdout metric matches: ${matches}/${metricCount}`;
+const { diagnostics, holdoutOK, holdoutParity } = page.holdoutMetrics(heldOut, bands, median);
 const checks = [
 	[holdoutOK],
 	[accountingOK && inside(board.length, 100, 4000), ranked + '/' + shipped.length],
@@ -42,20 +40,11 @@ const checks = [
 	[!mismatches.length && data.version === config.version]
 ];
 const passed = checks.filter(([ok]) => ok).length, checkCount = `${passed}/${checks.length}`;
-const checkLine = populate(evidence.checkLine, { ...valueCheck, miss: fixed(valueCheck.miss, 1),
-	inside: pct(valueCheck.inside, 1), rho: fixed(valueCheck.rho) });
-const walk = valueCheck.walkForward;
-const metrics = ({ miss, inside, rho }, gap = '/') => [fixed(miss) + '×', pct(inside, 1), fixed(rho)].join(gap);
-const walkLine = populate(evidence.walkLine, { n: walk.n, model: metrics(walk),
-	flat: metrics(walk.baseline), holdout: metrics(valueCheck.baseline) });
+const { checkLine, walkLine } = page.valueEvidence(evidence, valueCheck);
 const { launch } = radar;
 const scenario = 'scenario (no dated history in snapshot)';
 const launchLabel = launch.fitted ? 'fitted' : snapshot.history?.length ? 'scenario (fit unavailable)' : scenario;
-const splits = Object.values(launch.check);
-const launchLine = !launch.n ? evidence.launchUnavailable : populate(evidence.launchLine, {
- title: esc(splits.map(s => s?.fifths.map(b => b && `${pct(b.predicted, 1)}/${pct(b.observed, 1)} n=${b.n}`).join(', ') || '—').join(' · ')),
- results: splits.map(s => s ? `n=${s.n} ${fixed(s.brier, 3)}/${fixed(s.baseline, 3)} Brier · ${fixed(s.auc, 3)} AUC` : 'unavailable').join(' · Walk-forward ')
-});
+const launchLine = page.launchEvidence(launch, evidence);
 const status = ok => ok ? badge('PASS', 'farm') : badge('FAIL', 'skip');
 const signedUsd = page.signedUsd.bind(null, dollars);
 let state, settings, alerts, radarSettings, highlightsOpen;
@@ -84,10 +73,19 @@ function alertPlan(row, { watchOdds, watchShare } = {}) {
 	});
 }
 
+const net = r => planFor(r).net;
 const setupWhatIf = row => page.bindWhatIf(view, planFor(row).stake, config.drop_share,
  report.whatIfResult, (deposit, share) => farmFigures(planFor(row, { deposit, share })));
 
 const farmFigures = page.farmFigures.bind(null, model, fit, report.dropBand);
+
+const sorters = {
+	rank: r => r.rank, name: r => r.p.name, family: r => familyLabels[r.v.family],
+	tvl: r => r.p.tvl_usd, growth: r => r.p.change_7d, age: r => r.v.age,
+	value: r => r.v.implied,
+	score: r => r.v.score, apr: r => r.v.apr, net,
+	breakEven: r => page.reachableOdds(planFor(r).break_even_odds)
+};
 
 const link = (text, changes, active = false) =>
 	`<a href="${esc(url(changes))}"${active ? ' aria-current=true' : ''}>${text}</a>`;
@@ -104,10 +102,11 @@ function boardView() {
 	const filtered = scoped.filter(r => !family || r.v.family === family);
 	const unfiltered = scope === 'all' && verdict === 'any' && !family && !chain && !q.trim();
 	const summary = unfiltered ? '' : populate(evidence.summaryLayout, { summary: model.filterSummary(filtered, planFor) });
-	sortRows(filtered, sort, dir, familyLabels, planFor);
+	const get = sorters[sort];
+	sortRows(filtered, get, dir);
 	const isFarm = r => planFor(r).verdict === 'farm';
 	const farms = filtered.filter(isFarm)
-		.sort((a, b) => planFor(b).net - planFor(a).net || a.rank - b.rank);
+		.sort((a, b) => net(b) - net(a) || a.rank - b.rank);
 	const kpiFarms = rows.filter(r => (!chain || r.p.chains.includes(chain)) && isFarm(r)).map(r => planFor(r));
 	const typicalFarm = kpiFarms.length && `Median ${capital(median(kpiFarms.map(p => p.stake)))} capital<br>${mins(median(kpiFarms.map(p => p.minutes)))} hands-on`;
 	const basket = page.farmBasket(farms, +state.budget, planFor, protocol, model);
@@ -130,10 +129,11 @@ function boardView() {
 	const first = rows[0];
 	const featured = farms[0], plan = featured && planFor(featured);
 	const controls = keys => markup(keys, key => select(key));
+	const scenarioPercent = radarSettings.watchOdds ?? 75;
 	return populate(evidence.boardLayout, {
 		worked: unfiltered ? `<p><b>${protocol(first, '#1 ' + esc(first.p.name))}</b> · ${evidence.worked}</p>` : '',
 		covered, watch, parity, typicalFarm: small(typicalFarm), farmCount: kpiFarms.length,
-		holdout: metrics(valueCheck, ' / '), forward: metrics(walk, ' / '), launchLabel,
+		holdout: page.valueMetrics(valueCheck, ' / '), forward: page.valueMetrics(valueCheck.walkForward, ' / '), launchLabel,
 		oddsBasis: launch.fitted ? 'fitted' : `${settings.odds === undefined ? 50 : +state.odds}% scenario`,
 		status: status(passed === checks.length), checksLink: link(checkCount + ' checks', { tab: 'model', section: 'checks' }),
 		digest, holdoutCheck: `${status(holdoutOK)} ${holdoutParity}`, parityDetail, checkLine, walkLine, launchLine, ...ledger, search: esc(q),
@@ -153,7 +153,7 @@ function boardView() {
 		alertStrip: unfiltered ? page.alertStrip(alerts, protocol, radarSettings, config.drop_share * 100, dollars) : '',
 		alerts: unfiltered ? '' : page.alertPanel(alerts, protocol, radarSettings, dollars) +
 			page.portfolioBlock(RadarFarm.portfolioPlan(rows, { ...settings, chain,
-				scenarioOdds: (radarSettings.watchOdds ?? 75) / 100 }), radarSettings.watchOdds ?? 75, dollars),
+				scenarioOdds: scenarioPercent / 100 }), scenarioPercent, dollars, config.target_cover),
 		checklist: unfiltered ? '' : populate(evidence.checklistLayout, {
 			covered, watch, items: markup(checklist, ({ slug, name, rank }) => populate(evidence.checklistItem, {
 				slug: esc(slug), name: esc(name), rank: rank ? '<span>✓</span>#' + rank : '—',

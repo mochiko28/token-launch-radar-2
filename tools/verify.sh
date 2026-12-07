@@ -362,6 +362,7 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
 if (existsSync(projectionFile)) {
   const projection = readFileSync(projectionFile, 'utf8');
   assert(Buffer.byteLength(projection) <= 24_800, 'Projection byte budget');
+  assert(projection.includes('const sorters = {') && projection.includes('sortRows'), 'Projection shows the board sorters');
   assert(projection.includes(guide), 'Projection contains the README captions');
   assert(projection.includes(' if (on && chains.includes(on)) chain = on;\n'),
     'Projection contains the supported-chain override');
@@ -883,7 +884,8 @@ function checkPortfolio(html, settings, expected) {
   assert(panel && html.indexOf('id=portfolio ') > html.indexOf('aria-labelledby=radar-alerts'), 'Portfolio below radar alerts');
   const trs = [...panel.matchAll(/<tr>(.*?)<\/tr>/gs)].map(([, tr]) =>
     [...tr.matchAll(/<(?:th|td)(?: [^>]*)?>([^<]+)/g)].map(([, cell]) => cell));
-  assert.deepEqual(trs[0], ['Decision', 'Capital', 'All-in cost', 'Hands-on', 'Net at model odds', 'No-airdrop loss']);
+  assert.deepEqual(trs[0], [`Decision · Farm needs expected reward ≥ ${config.target_cover}× all-in`,
+    'Capital', 'All-in cost', 'Hands-on', 'Net at model odds', 'No-airdrop loss']);
   const order = ['farm', 'watch'];
   const groups = order.map(key => expected[key]);
   assert.deepEqual(trs.slice(1), groups.map(({ slugs, capital, allIn, hours, modelNet, noDropLoss }, i) =>

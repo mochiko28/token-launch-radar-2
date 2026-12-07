@@ -110,13 +110,14 @@ function useFamilyMultiples(pts, slope) {
  function score(k) {
   const fit = train => fitCurve(train, k, slope);
   const error = (f, q) => abs(log(q.mcap/q.tc) - (f.fams[q.f].ln + f.b*q.x));
+  var med = a => exp(quantile(a.sort(asc), 0.5));
   const earlier = fit(dated.slice(0, cut));
-  return [median(pts.map(q => error(fit(pts.filter(o => o !== q)), q))),
-   median(dated.slice(cut).map(q => error(earlier, q))),
-   median(pts.map(q => error(fit(pts.filter(o => o.f !== q.f)), q)))];
+  return [med(pts.map(q => error(fit(pts.filter(o => o !== q)), q))),
+   med(dated.slice(cut).map(q => error(earlier, q))),
+   med(pts.map(q => error(fit(pts.filter(o => o.f !== q.f)), q)))];
  }
  const pooled = score(Infinity);
- return score(M.family_prior).every((miss, i) => exp(miss) < exp(pooled[i]));
+ return score(M.family_prior).every((miss, i) => miss < pooled[i]);
 }
 function digest(rows) {
  var h = 2166136261;

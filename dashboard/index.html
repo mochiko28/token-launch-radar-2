@@ -63,10 +63,7 @@ th,td{padding:8px;text-align:left}
   table-layout:fixed;min-width:960px;line-height:16px;
   td{padding-block:0;border-color:var(--wash)}
   tr[data-row]{height:64px}
-  th small{font-weight:400}
   .badge{font-size:13px}
-  td:not(.name,:nth-child(3)){white-space:nowrap}
-  td:nth-child(3){text-wrap:balance}
 }
 .name{
   overflow-wrap:anywhere;
@@ -92,12 +89,6 @@ th,td{padding:8px;text-align:left}
   .shell{padding-inline:16px}
   nav,.stamp{font-size:13px}
   .evidence,.build{grid-template-columns:minmax(0,1fr)}
-  .board{
-    :is(th,td){padding-inline:2px}
-    .name{padding-inline:1px}
-    th:nth-child(6) a{white-space:nowrap}
-    td:nth-child(5){padding-inline:0}
-  }
 }
 @media (max-width:800px){
   main{padding-block:16px}
