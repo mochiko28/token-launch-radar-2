@@ -7,7 +7,7 @@ var odds = typeof module === 'object' ? require('./1-launch.js') : RadarLaunch;
 var { modelCheck, fitTokenScore, M, useFamilies, family, clamp, sevenDayGrowth, trackedDays, impliedValue, solve, dot,
  hasToken, snapshotTokenStatus, tokenKey, bySlug, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID, valueRange, blendValue } = value;
 var { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars } = farm;
-var { abs, exp, floor, imul, log, max, min, round } = Math;
+var { abs, ceil, exp, floor, imul, log, max, min, round } = Math;
 var FAMILIES = [], asc = (a, b) => a - b;
 function use(t) {
  FAMILIES = api.FAMILIES = t.families;
@@ -72,11 +72,11 @@ function calibrate(snap, medianAge = 365, dropped = [], diagnostics = true, chro
   });
  });
  let best = Infinity;
- for (const weight of [0, .25, .5, .75, 1]) {
-  const { miss, rho } = valueMetrics(inner.map(({ actual, base, anchor }) =>
-   ({ actual, implied: max(1, round(blendValue(base, anchor, weight))) })));
-  const loss = log(miss) - (rho ?? 0);
-  if (miss != null && loss < best) { best = loss; fit.blendWeight = weight; }
+ for (let i = 0; inner.length && i <= 8; i++) {
+  const weight = i / 8;
+  const loss = median(inner.map(({ actual, base, anchor }) =>
+   abs(log(max(1, round(blendValue(base, anchor, weight))) / actual))));
+  if (loss < best) { best = loss; fit.blendWeight = weight; }
  }
  if (fit.blendWeight) fit.tvlRidge = fitTvlRidge(fit.points, as_of, medianAge);
  return fit;
@@ -177,9 +177,11 @@ function valueMetrics(tests, hits = 0) {
 }
 
 function residualBand(errors) {
- const tail = (1 - M.value_coverage) / 2;
- errors.sort(asc);
- return [tail, 1 - tail].map(q => errors.length ? exp(quantile(errors, q)) : 1);
+ if (!errors.length) return [1, 1];
+ const center = median(errors);
+ const distances = errors.map(e => abs(e - center)).sort(asc), n = distances.length;
+ const radius = distances[min(n, ceil((n + 1) * M.value_coverage)) - 1];
+ return [exp(center - radius), exp(center + radius)];
 }
 
 function checkPredictions(windows, predictValue = p => max(1, round(.25 * p.tvl_usd))) {

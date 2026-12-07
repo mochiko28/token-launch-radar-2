@@ -63,7 +63,6 @@ function modelCheck(snap, { calibrate, valueMetrics, tickerFolds, residualBand }
  };
  if (!bands) return valueMetrics(folds.flatMap((_, i) => score(i)));
  const band = points => residualBand(points.map(p => log(p.actual/p.implied)));
- // Inner validation excludes the outer test fold from every fit.
  let hits = 0;
  const tests = folds.flatMap((_, i) => {
   const bounds = band(folds.flatMap((_, j) => j === i ? [] : score(i, j)));

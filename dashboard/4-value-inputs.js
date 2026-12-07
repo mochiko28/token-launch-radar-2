@@ -4,7 +4,7 @@ var RadarInputs = (() => {
 var DAY = 86400000;
 var { abs, exp, floor, log, max, min } = Math;
 var M = {
- version: 'radar-fit-9',
+ version: 'radar-fit-10',
  ref_tvl: 1e8,
  ratio_floor: 0.02,
  ratio_cap: 20,

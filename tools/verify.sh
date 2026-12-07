@@ -588,10 +588,10 @@ function independentBlendWeight(protocols, chronological, fallback) {
   });
   if (!points.length) return 0;
   let chosen = 0, loss = Infinity;
-  for (const w of [0, .25, .5, .75, 1]) {
-    const tested = points.map(({ cap, a, b }) => ({ cap, model: roundValue(a, b, w) }));
-    const { miss, rho } = scoreWindows([{ test: tested, prior: [] }], 'model');
-    const objective = Math.log(miss) - (Number.isFinite(rho) ? rho : 0);
+  for (let i = 0; i <= 8; i++) {
+    const w = i / 8;
+    const errors = points.map(({ cap, a, b }) => Math.abs(Math.log(roundValue(a, b, w) / cap)));
+    const objective = midpoint(errors);
     if (objective < loss) { chosen = w; loss = objective; }
   }
   return chosen;
@@ -608,13 +608,15 @@ function predict(p, refit) {
 const priced = partitions.map(fold => [...fold].filter(p => p.mcap_usd > 0));
 const logError = (p, fit) => Math.log(p.mcap_usd) - Math.log(predict(p, fit));
 function multipliers(errors) {
-  const sorted = [...errors].sort((a, b) => a - b);
-  const tail = (1 - valueCoverage) / 2;
-  return [tail, 1 - tail].map(quantile => {
-    const pos = quantile * (sorted.length - 1), i = Math.floor(pos);
-    const part = pos - i;
-    return Math.exp((1 - part) * sorted[i] + part * sorted[Math.ceil(pos)]);
-  });
+  if (!errors.length) return [1, 1];
+  const center = midpoint(errors);
+  const distances = errors.map(error => Math.abs(error - center)).sort((a, b) => a - b);
+  const rank = Math.min(Math.ceil(valueCoverage * (errors.length + 1)), errors.length);
+  return [-1, 1].map(sign => Math.exp(center + sign * distances[rank - 1]));
+}
+function midpoint(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2;
 }
 let hits = 0;
 const caps = [], predictions = [], misses = [], residuals = [];
@@ -671,7 +673,7 @@ for (const row of rows) {
 }
 assert(cover.innerHTML.includes('token-record score × rank calibration × haircut'), 'Board formula includes rank calibration');
 const expectedModelCheck = `<b>HOLDOUT CHECK</b> · 5 folds · ${n} priced / ${recorded} token records · ${medianMiss?.toFixed(1) ?? '—'}× median miss · ` +
-  `${share == null ? '—' : (100 * share).toFixed(1) + '%'} hit (${valuePercent}% band) · Spearman ${rho?.toFixed(2) ?? '—'} · TVL ridge weight fitted per fold`;
+  `${share == null ? '—' : (100 * share).toFixed(1) + '%'} hit (${valuePercent}% band) · Spearman ${rho?.toFixed(2) ?? '—'} · TVL ridge blend · inner median log miss`;
 const renderedModelCheck = html => html.match(/<small[^>]*>(<b>HOLDOUT CHECK<\/b>[^<]*)<\/small>/)?.[1];
 assert.equal(renderedModelCheck(cover.innerHTML), expectedModelCheck, 'Board model check display');
 console.log('Model check verified:', expectedModelCheck.replace(/<\/?b>/g, ''));

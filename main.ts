@@ -40,7 +40,7 @@ checkDestination(out);
 const snapshot = JSON.parse(readFileSync(input, 'utf8'));
 model.use(tables);
 const radar = model.build(snapshot);
-const calibrationLabel = 'TVL ridge weight fitted per fold';
+const calibrationLabel = 'TVL ridge blend · inner median log miss';
 const rows = model.boardRows(radar);
 const columns = boardColumns();
 const evidence = { ...evaluate(radar, snapshot), ...boardEvidence(radar) };
@@ -48,7 +48,7 @@ evidence.plots = chartEvidence(radar, evidence);
 evidence.report = modelReport(evidence, radar);
 evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model, evidence.report.whatIf);
 evidence.boardLayout = boardLayout(evidence, rows.length);
-evidence.checkLine = `<small title="Ticker groups. Inner holdouts set test bands. Miss = median of max(implied/cap, cap/implied)."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho} · ${calibrationLabel}</small>`;
+evidence.checkLine = `<small title="Ticker groups. Median-centered bands use inner holdouts. Miss = median of max(implied/cap, cap/implied)."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho} · ${calibrationLabel}</small>`;
 evidence.walkLine = `<small class=walk-check style="font-size:13px" tabindex=0 title="{n} priced records ordered by DefiLlama first-tracked date"><b>WALK-FORWARD</b> ({n}) · Median miss / ${100 * radar.model.value_coverage}% hit / Spearman · Model {model} · 0.25× TVL {flat} · Holdout TVL {holdout}</small>`;
 evidence.launchLine = `<small class=walk-check style="font-size:13px" tabindex=0 title="Fifths in order (predicted/observed, count), grouped holdout then walk-forward · {title}"><b>${radar.model.farm_days}D LAUNCH ODDS</b> · Grouped {results}</small>`;
 evidence.launchUnavailable = `<small class=walk-check><b>${radar.model.farm_days}D LAUNCH ODDS CHECK</b> · unavailable: 0 dated observations</small>`;
@@ -595,8 +595,6 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
   const labels = Object.fromEntries(families);
   const multiple = value => '×' + value.toFixed(2);
   const bandMultipliers = bands.map(b => `${b.label} ${b.multipliers.map(multiple).join('–')}`);
-  const tail = (1 - config.value_coverage) * 50;
-  const percentiles = [tail, 100 - tail].map(p => Number(p.toFixed(8)));
   const farmNote = `Auto maximizes expected net across $500, $2,500 increments and the cap, the smaller of $100K and 1% of snapshot TVL. Ties choose less capital. All-in cost includes gas, fees, time and capital carry. FARM requires odds-adjusted reward ≥ ${config.target_cover}× all-in cost and no caution. MARGINAL meets all-in cost without qualifying for FARM. SKIP falls below all-in cost. Net uses cent-rounded reward and cost components.`;
   const controlsNote = 'Search covers name, slug, category, family and chains. The chain filter also sets plan costs. Auto uses the cheapest gas among the first three listed chains. The basket takes shown FARM plans with positive expected net, highest first, within budget. Best farms and the basket exclude cautions such as CommunityV3. Sorting uses underlying values, missing last and ties by rank. Plan net rounds to cents.';
   const aprNote = `Gross drop APR if rewarded uses conditional market cap, ${config.drop_share * 100}% depositor share, carried TVL and tracked days capped at ${config.season_days}, plus the ${config.farm_days}-day plan.`;
@@ -606,7 +604,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
     cohorts: `${priced.length} trading tokens · Cap holdouts on ${dates.folds} tracking dates · ${dates.first} to ${dates.last}`,
     termsNote: 'Miss = exp(median absolute log cap error). Keep on lower miss in ≥2 of 3 splits. Δ is vs the named reference. Shrunk pooling needs 3 wins to ship.',
     dropBand: ` (${100 * config.cap_coverage}% diagnostic drop band)`,
-    coverageNote: `Cap coverage tests set diagnostic bands by inner LOO. The displayed cap band uses leave-one-token-out errors from the cap fit set. The ${100 * config.value_coverage}% rank-value residual band uses percentiles ${percentiles.join(' and ')} of five-fold log(actual cap ÷ implied value) errors. Each test fold uses quantiles from inner holdouts of its training folds.`,
+    coverageNote: `Cap bands use leave-one-token-out errors. The rank-value band centers on median log(actual cap ÷ implied value). Its radius is the distance at rank ⌈(n + 1) × ${config.value_coverage}⌉, capped at n, among sorted distances from that median. The board uses grouped holdout residuals. Each grouped test fold uses its own inner holdouts.`,
     oddsTest: 'Keep on higher AUC and lower Brier in ≥2 splits. Chance-level AUC is 0.5. Baseline Brier uses each fold’s training rate.',
     holdoutNote: 'Browser checks recompute the saved diagnostic metrics.',
     fitNotes: [
@@ -615,7 +613,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
       `Conditional-cap LOO multipliers · ${bandMultipliers.join(' · ')}.`,
       `Shrinkage τ ${pooling.tau ?? '∞'} · unseen families get zero adjustment.`,
       `Rank calibration fits log(actual cap ÷ (conditional cap × token-record score)). Ridge is ${config.rank_ridge} for family and ${config.rank_feature_ridge} for multichain status and clipped 7d trend.`,
-      `The TVL ridge estimates log(cap ÷ (0.25 × TVL)) using size, family, growth, multichain status and age. It shares the product haircut. The inner folds select its log-blend weight by minimizing log(median miss) − Spearman. The all-data weight is ${100 * fit.blendWeight}%.`,
+      `The TVL ridge estimates log(cap ÷ (0.25 × TVL)) using size, family, growth, multichain status and age. It shares the product haircut. Inner folds minimize median absolute log miss over blend weights from 0 to 1 in eighths. The all-data weight is ${100 * fit.blendWeight}%.`,
       `Refit ranks use the central 80% of ${config.rank_refits} seeded refits with the all-data blend weight fixed.`
     ],
     rules: `Haircut ${multiple(config.product_haircut)} for Liquid Staking, Liquid Restaking or version-suffixed names, ${multiple(1)} otherwise. Receipt tokens can obscure governance token status, and versions can share a token. The dollar output is rounded and floored at $1.`,
@@ -655,7 +653,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
   const layout = `<h1>Model &amp; checks</h1><small>${svgText(report.cohorts)}</small>
     <div class=panel>${equation}<small>${svgText(report.scoreNote)}</small>
       <p class=proof>{holdoutCheck}<small>${svgText(report.holdoutNote)}</small>{checkLine}{walkLine}{launchLine}
-      <small>Walk-forward groups rows by first-tracked date and uses strictly earlier rows for fitting, blend selection and bands. The second quarter seeds residuals for the later half. The values and TVL come from one snapshot. The fixed 0.25× TVL baseline has its own residual bands.</small></div>
+      <small>Walk-forward orders first-tracked dates and uses strictly earlier rows for fitting, blend selection and median-centered bands. The second quarter seeds the residuals. Cap and TVL come from one snapshot. The 0.25× TVL baseline uses its own residuals.</small></div>
     {termEvidence}<div class="evidence model-grid"><div>${termsPanel}
       ${panelMarkup('Token-record score · {verdict}', '<p>' + svgText(report.oddsTest) + '{odds}')}</div>
       <div>${calibration}${panelMarkup('Cap miss and band coverage', '{capTests}<p>' + svgText(report.coverageNote))}${rulesPanel}</div>
