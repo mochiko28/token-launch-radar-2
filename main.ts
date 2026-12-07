@@ -42,6 +42,7 @@ const radar = model.build(snapshot);
 const rows = model.boardRows(radar);
 const evidence = { ...evaluate(radar, snapshot), ...boardEvidence(radar) };
 evidence.report = modelReport(evidence, radar);
+evidence.plots = chartEvidence(radar, evidence.capTicks);
 
 const stage = mkdtempSync(join(out, '.radar-'));
 try {
@@ -56,7 +57,8 @@ try {
   const boardJson = JSON.stringify({ rows });
   writeFileSync(join(stage, 'board.json'), boardJson + '\n');
   // Classic script data works when index.html is opened directly from disk.
-  const data = { snapshot, tables, evidence, filters: boardFilters(), digest: model.digest(rows), version: radar.model.version };
+  const data = { snapshot, tables, evidence, filters: boardFilters(), csvHeader: csvColumns(), digest: model.digest(rows),
+    version: radar.model.version };
   writeFileSync(join(stage, 'data.js'), 'globalThis.radarData = ' + JSON.stringify(data) + ';\n' +
     'globalThis.radarData.board = ' + boardJson + ';\n');
   writeFileSync(join(stage, 'dossier.json'), buildDossier(stage, { text_max_bytes: 65536 }));
@@ -71,6 +73,15 @@ try {
   rmSync(stage, { recursive: true, force: true });
 }
 
+function csvColumns() {
+  return [
+    'rank', 'rank_band_low', 'rank_band_high', 'protocol', 'slug', 'on_watchlist', 'category', 'chains', 'family',
+    'tvl_usd', 'tvl_change_7d_pct', 'tracked_days', 'implied_value_usd', 'value_band_low_usd', 'value_band_high_usd',
+    'token_record_score', 'drop_apr_fraction', 'verdict', 'capital_usd', 'net_if_rewarded_usd', 'net_apr_fraction',
+    'drop_if_launched_usd', 'all_in_cost_usd', 'mechanism', 'risk', 'round_trip_usd'
+  ].join(',');
+}
+
 function boardFilters() {
   return {
     scope: [['all', 'All'], ['watch', 'Watchlist'], ['outside', 'Outside watchlist'],
@@ -83,7 +94,42 @@ function boardFilters() {
   };
 }
 
-function boardEvidence({ rows, audit, live, model: config, families, fit }) {
+function chartEvidence({ rows, live }, capTicks) {
+  const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact' });
+  const days = new Intl.NumberFormat('en-US');
+  const percent = value => (value * 100).toFixed(1) + '%';
+  const scale = (v, ticks) => Math.min(1, Math.max(0, Math.log(v / ticks[0]) / Math.log(ticks.at(-1) / ticks[0])));
+  function plot(right, bottom, xTicks, yTicks, axisX, axisY, formatX, formatY) {
+    const x = value => 60 + scale(value, xTicks) * (right - 60);
+    const y = value => bottom - scale(value, yTicks) * (bottom - 14);
+    const axes = { right, bottom, axisX, axisY,
+      xTicks: xTicks.map(value => [x(value), formatX(value)]),
+      yTicks: yTicks.map(value => [y(value), formatY(value)]) };
+    const dot = (name, days, value, r, watch) => ({ name, cx: x(days), cy: y(value), r, watch,
+      tooltip: `${name} · ${formatX(days)} · ${formatY(value)}` });
+    return { axes, dot };
+  }
+  const radar = plot(446, 302, [1, 10, 100, 1000, 10000], [.001, .003, .01, .03, .1, .3, 1],
+    'Days without a token record', 'Drop APR', days.format, percent);
+  function labelOptions({ cx, cy, name }) {
+    const w = name.length * 7 + 4, h = 15;
+    return [[15, -16], [-15, -16], [15, 6], [-15, 6], [25, -30], [-25, 20]].map(([dx, dy]) => {
+      const x = cx + dx - (dx < 0 ? w : 0), y = cy + dy;
+      return { x, y, w, h, end: dx < 0 ? x + w : x };
+    }).filter(({ x, y }) => x >= 60 && x + w <= radar.axes.right && y >= 12 && y + h <= radar.axes.bottom);
+  }
+  const calibration = plot(590, 137, capTicks, capTicks, 'Actual market cap', 'LOO prediction', dollars.format, dollars.format);
+  return {
+    radar: { ...radar.axes, dots: Object.fromEntries(rows.map(({ p, v, watch }) => {
+      const dot = radar.dot(p.name, v.age_used || 1, v.apr, 2 + 6 * Math.sqrt(v.implied / rows[0].v.implied), watch);
+      return [p.slug, { ...dot, labels: labelOptions(dot) }];
+    })) },
+    calibration: { ...calibration.axes, dots: live.map(t => calibration.dot(t.p.name, t.actual, t.loo, 3, false)) }
+  };
+}
+
+function boardEvidence(radar) {
+  const { rows, audit, live, model: config, families, fit } = radar;
   const farms = rows.filter(row => row.plan.verdict === 'farm');
   const median = key => farms.length ? quantile(farms.map(row => row.plan[key]), .5) : null;
   const scoreInputs = ['Intercept', 'TVL size', 'Days tracked', '7d drift', ...families.slice(0, -1).map(([, label]) => label)];
@@ -91,10 +137,12 @@ function boardEvidence({ rows, audit, live, model: config, families, fit }) {
     const features = [1, Math.log(p.tvl_usd / config.ref_tvl), Math.log(1 + v.age_used / 365), Math.log(v.drift),
       ...families.slice(0, -1).map(([key]) => Number(v.family === key))];
     const contributions = fit.odds.w.map((weight, i) => [scoreInputs[i], weight * features[i]]).slice(1);
-    const drivers = contributions.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3);
+    const drivers = contributions.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3)
+      .map(([label, n]) => `${label} ${n > 0 ? '+' : ''}${n.toFixed(3)}`);
     const peers = [...live].sort((a, b) => (a.family !== v.family) - (b.family !== v.family) ||
       Math.abs(Math.log(a.tvl / p.tvl_usd)) - Math.abs(Math.log(b.tvl / p.tvl_usd))).slice(0, 4);
-    return [p.slug, { drivers, peers }];
+    return [p.slug, { drivers, peerCaps: peers.map(t => t.actual), peerRows: peers.map(t =>
+      [t.p.name, model.usd(t.tvl), model.usd(t.actual), '×' + (t.actual / t.tvl).toFixed(2)]) }];
   }));
   const auditFlags = audit.map(({ r: { p, v }, exclusion, p95, ratio }) => ({
     token: accounting.hasToken(p), excluded: Boolean(exclusion),
@@ -111,16 +159,27 @@ function boardEvidence({ rows, audit, live, model: config, families, fit }) {
   const labels = Object.fromEntries(families);
   const tradingRows = live.map(({ p, family, tvl, members, actual, fit, loo }) =>
     [p.name, labels[family], model.usd(tvl), members, model.usd(actual), model.usd(fit), model.usd(loo), multiple(fit / actual)]);
+  const { aside } = accounting.account(snapshot, radar);
+  const tables = {
+    audit: ['Growth, outliers and refits', 'Rank|Protocol|Token status|7d → fitted|Launch ratio / peer p95|Refit range|Review', auditRows],
+    aside: [aside.length + ' protocol exclusions', 'Protocol|Category|TVL|Chains|Exclusion rule', aside.map(({ p, kind }) =>
+      [p.name, p.category, model.usd(p.tvl_usd), p.chains.join(', ') || 'Chain unreported', kind])],
+    trading: [live.length + ' fits · shared tokens combined',
+      'Protocol|Family|Combined TVL|Protocols|Market cap|Fitted cap|LOO fit|Fit / market', tradingRows]
+  };
   const auditLine = Object.entries({ token: 'token records found', excluded: 'product exclusions',
     clipped: 'growth clips', outlier: 'outliers' }).map(([key, label]) => `${auditFlags.filter(f => f[key]).length} ${label}`).join(' · ');
   const peerFactor = fit.k === Infinity ? fit.base.toFixed(3) + ' pooled peers' : 'family peers';
   const equation = [`TVL × 7d drift × ${peerFactor} × (carried TVL / ${model.usd(config.ref_tvl)})`,
     fit.slope.toFixed(3), ` × token-record score × haircut (1 or ${config.product_haircut})`];
-  return { below: rows.filter(r => r.below).length, medianCapital: median('stake'), medianMinutes: median('minutes'),
-    scoreInputs, details, auditLine, auditRows, tradingRows, equation };
+  const below = rows.filter(r => r.below).length;
+  const farmMedian = farms.length ? `${model.usd(median('stake'))} · ${(median('minutes') / 60).toFixed(1)}h median` : 'No FARM plans';
+  const { base, changes } = model.farmFlips(rows);
+  const shockLine = `2× costs: ${base + changes.costs[2]}/${base} FARM survive · half depositor share: ${base + changes.share[0]}/${base} survive`;
+  return { below, farmCount: farms.length, farmMedian, shockLine, scoreInputs, details, auditLine, tables, equation };
 }
 
-function modelReport({ ablation, bands, scores, pooling, scoreInputs }, { families, fit, model: config }) {
+function modelReport({ ablation, baseline, conditional, bands, scores, pooling, scoreInputs }, { families, fit, model: config }) {
   const splits = ['LOO', 'Walk-forward', 'Family hold-out'];
   const three = value => value.toFixed(3);
   const signed = value => (value > 0 ? '+' : '') + three(value);
@@ -129,7 +188,19 @@ function modelReport({ ablation, bands, scores, pooling, scoreInputs }, { famili
   const labels = Object.fromEntries(families);
   const multiple = value => '×' + value.toFixed(2);
   const bandMultipliers = bands.map(b => 100 * b.level + '% ' + b.multipliers.map(multiple).join('–'));
+  const pair = (values, format) => values.slice(0, 2).map(format).join(' / ');
+  const miss = value => three(value) + '×';
+  const coverage = ({ inside, n }) => (100 * inside / n).toFixed(1) + '%';
   return {
+    cards: [
+      ['Does the fit beat a flat guess?', pair(conditional, miss), `vs ${pair(baseline, miss)} flat · LOO / WF`],
+      ['Is the printed range honest?', pair(bands[0].counts, coverage), `50% · 80%: ${pair(bands[1].counts, coverage)} · LOO / WF`],
+      ['Does the score separate?', pair(scores, r => three(r.auc)), `AUC · Brier ${pair(scores, r => three(r.brier))} · LOO / WF`]
+    ],
+    termsNote: 'Keep on lower held-out cap miss in ≥2 splits. Δ is vs the named reference. Pooling needs 3 wins to ship.',
+    coverageNote: 'Inner LOO residuals set the bands. Walk-forward uses listing-date cohorts.',
+    oddsTitle: 'Token-record odds · ' + (scores.filter(r => r.win).length >= 2 ? 'KEPT' : 'NOT KEPT'),
+    oddsTest: 'Keep on higher AUC and lower Brier in ≥2 splits. Flat AUC scores ties at 0.5. Flat Brier uses fold training rates.',
     fitNotes: [
       `${fit.k === Infinity ? 'Pooled ' + multiple(fit.base) : 'Family multiples'} at ${model.usd(config.ref_tvl)} · exponent ${three(fit.slope)} · elasticity ${three(fit.elasticity)}.`,
       `LOO band multipliers · ${bandMultipliers.join(' · ')}.`,

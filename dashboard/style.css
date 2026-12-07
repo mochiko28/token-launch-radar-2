@@ -30,7 +30,7 @@ nav [aria-current] { background: #31445a }
 .metrics, .farms { grid-template-columns: repeat(6, minmax(0, 1fr)) }
 .metric, .farms a, .panel, .filters { background: var(--card); border: 1px solid var(--line); padding: 8px }
 .metric, .board-controls, .farms, label, figcaption { font-size: 12px }
-.metric strong, code, dd, .value { font-family: var(--mono) }
+.metric strong, code, dd { font-family: var(--mono) }
 .metric strong { display: block; font-size: 16px }
 .metrics, .board-lead { margin-top: 8px }
 .board-lead { grid-template-columns: minmax(0, 64fr) minmax(0, 36fr) }
@@ -48,12 +48,13 @@ input, select { display: block; width: 100%; padding: 4px; border: 1px solid var
 .segments b { width: 40px }
 .chips a, .segments a, .badge { display: inline-block; padding: 1px 4px; border: 1px solid var(--line); font-size: 11px }
 .chips a, .segments a, .farms a { text-decoration: none }
+.export { margin-left: auto; color: var(--green); font-weight: bold }
 .chips [aria-current], .segments [aria-current], .farm, .proof, .callout, .basket { background: #e3eee2 }
 p.proof, .basket { padding: 4px }
 .farm, .positive, .value, .detail-value strong { color: var(--green) }
 .negative, .skip { color: #9c372e }
 .watch, .on, .marginal { color: var(--amber); background: #f6ebcf }
-.farm, .skip, .watch, .marginal { text-transform: uppercase }
+.badge { text-transform: uppercase }
 figcaption { text-align: center }
 .bubble-key { color: var(--green) }
 figcaption i { color: #ac6819 }
@@ -67,9 +68,13 @@ table { width: 100%; border-collapse: collapse }
 th, td { padding: 6px; text-align: left; border-bottom: 1px solid var(--line) }
 th { font-size: 11px; text-transform: uppercase; background: #ebe7dc }
 .board-table { font-size: 12px; min-width: 1060px }
-.board-table td { padding-block: 4px; line-height: 1.2 }
+.board-table tbody td { padding-block: 6px 5px; line-height: 1.2 }
 .board-table td:nth-child(2) { width: 19% }
-.chains { white-space: nowrap }
+.board-table tr > :not(:nth-child(2), :nth-child(3), [colspan]) { text-align: right; font-variant-numeric: tabular-nums }
+.board-table th a { text-decoration: none; white-space: nowrap }
+.board-table th[aria-sort] { background: #dbe8df }
+.board-table .value { min-width: 124px }
+.chains, .plan-cell { white-space: nowrap }
 tbody tr:nth-child(even) { background: #f1ede4 }
 .protocol { font-weight: bold }
 .plan-cell { width: 24% }
@@ -92,11 +97,19 @@ tbody tr:nth-child(even) { background: #f1ede4 }
 .steps, .checks { margin: 4px 0; padding-left: 20px }
 .risks { margin: 0; padding-left: 18px }
 .callout h3 { margin: 0 }
-.detail-grid .callout { margin: 8px 0 }
-.steps li, .checks li, .breakdown div { border-bottom: 1px solid var(--line); padding: 4px 0 }
-.breakdown div, .checks li { display: flex; gap: 8px }
-.breakdown div { justify-content: space-between }
+.detail-panel { padding: 12px; line-height: 1.5 }
+.callout { margin: 8px 0 }
+.detail-panel tr > :not(:first-child) { text-align: right; font-variant-numeric: tabular-nums }
+.waterfall tr:last-child { background: #dbe8df; font-weight: bold }
+.inputs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 4px 0 8px }
+.inputs div { border-top: 1px solid var(--line); padding-top: 4px }
+.inputs dt { font-size: 12px; color: #515d63 }
+.steps li, .checks li { border-bottom: 1px solid var(--line); padding: 4px 0 }
+.steps li { padding: 8px 0 }
+.steps li::marker { color: var(--green); font-weight: bold }
+.risks li > b + b { float: right; color: #9c372e; font-variant-numeric: tabular-nums }
 .checks { list-style: none; padding: 0 }
+.checks li { display: flex; gap: 8px }
 .checks code { margin-left: auto }
 @media (max-width: 1000px) {
   .topbar, nav, .equation { flex-wrap: wrap }
