@@ -88,7 +88,7 @@ const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'U
 const three = n => fixed(n, 3), missFactor = n => three(n) + '×',
 	coverage = (inside, n) => pct(inside / n, 1);
 
-let state, settings, farmSettingsOpen, highlightsOpen;
+let state, settings, filtersOpen, highlightsOpen;
 const wideBoard = window.matchMedia?.('(min-width: 1360px)');
 const cache = new Map();
 const url = changes => '#' + (new URLSearchParams(Object.entries({ ...state, ...changes })
@@ -180,22 +180,26 @@ const sorters = {
 
 const link = (text, changes, active = false) =>
 	`<a href="${esc(url(changes))}"${active ? ' aria-current=true' : ''}>${text}</a>`;
-const protocol = (r, text = esc(r.p.name)) => link(text, { tab: 'board', selected: r.p.slug, compare: '' });
-function planSteps(plan, caution, compact) {
+const protocol = (r, text = esc(r.p.name), section = '') => link(text, { tab: 'board', selected: r.p.slug, compare: '', section });
+function planSteps(plan, caution, limit) {
 	const decision = report.farmDecision[caution ? 'caution' : plan.verdict].replace('{chain}', plan.chain);
 	const { research } = plan;
-	return `${small(`${capital(plan.eligible)} eligible position · FARM cutoff ${dollars(config.target_cover * plan.all_in)} drop (${config.target_cover}× cost)`)}
+	return `${small(`${capital(plan.eligible)} eligible · FARM cutoff ${dollars(config.target_cover * plan.all_in)} drop (${config.target_cover}× cost)`)}
 	${research ? small(`<b>Research only</b> · ${dollars(research.cost)} fees · ${research.min} min · ${dollars(research.all)} all-in`) +
 		small(`<b>If executed</b> · ${dollars(plan.cost)} fees · ${plan.minutes} min · ${dollars(plan.all_in)} all-in`) : ''}
-	<ol class=steps>${markup(plan.steps, ({ when, usd: cost, min, act }, i) => {
+	<ol class=steps>${markup(plan.steps.slice(0, limit), ({ when, usd: cost, min, act }, i) => {
 		const line = `<b>${esc(when)}</b><small>Fee <b>${dollars(cost)}</b> · Hands-on <b>${min} min</b></small>`;
 		const action = `<p>${i ? esc(act.replace(/; ([a-z])/g, (_, c) => '. ' + c.toUpperCase())) + '.' : esc(decision)}</p>`;
-		return `<li>${compact ? `<details><summary>${line}</summary>${action}</details>` : `<div class=split>${line}</div>${action}`}</li>`;
+		return `<li>${limit ? `<details><summary>${line}</summary>${action}</details>` : `<div class=split>${line}</div>${action}`}</li>`;
 	})}</ol>`;
 }
 
 const planResult = plan => `${badge(plan.verdict)} ${signedUsd(cents(plan.net), dollars)} net if rewarded`;
 const planCost = plan => `${dollars(plan.all_in)} ${plan.research ? 'if executed' : 'all-in'} · ${model.mins(plan.minutes)}`;
+const boardColumns = [
+	['rank', 'Rank'], ['name', 'Protocol'], ['value', 'Implied value'], ['tvl', 'TVL'],
+	['score', 'Token score'], ['', 'Plan'], ['net', 'Net', 'if rewarded']
+];
 
 function csvLink(rows) {
 	const cell = value => typeof value !== 'string' ? value ?? '' :
@@ -250,29 +254,22 @@ function boardView() {
 	));
 	const dots = [...filtered].sort((a, b) => a.rank - b.rank).map(({ p }) => plot.dots[p.slug]);
 	const shown = `${filtered.length} of ${rows.length} shown`;
-	const headers = markup(data.columns, ([key, label, width]) => {
+	const headers = markup(boardColumns, ([key, label, note]) => {
+		if (!key) return `<th>${label}`;
 		const active = sort === key, down = dir === 'desc';
-		const desc = active ? !down : !['rank', 'name', 'family'].includes(key);
-		return `<th style="--width:${width ? width + 'px' : 'auto'}"${active ? ` aria-sort=${dir}ending` : ''}>${link(label + (active ? down ? ' ↓' : ' ↑' : ''),
+		const desc = active ? !down : !['rank', 'name'].includes(key);
+		const arrow = active ? down ? ' ↓' : ' ↑' : '';
+		return `<th${active ? ` aria-sort=${dir}ending` : ''}>${link(label + arrow + small(note),
 			{ sort: key, dir: desc ? 'desc' : 'asc' })}`;
 	});
 	const body = markup(filtered, r => {
-		const { p, v } = r, plan = planFor(r), threshold = breakEven(r, plan);
-		const eligible = plan.tranches.reduce((sum, [amount, day]) => sum + amount * (plan.days - day), 0);
-		const drop = usd(plan.drop), formula = details[p.slug].dropFormula.replace('{days}', eligible);
+		const { p, v } = r, plan = planFor(r);
 		return `<tr data-row>
 			<td><b>${r.rank}</b>${small(`${r.rlo}–${r.rhi}`)}
 			<td class=name><b>${protocol(r)}</b> ${r.watch ? badge('watch') : ''}<small>${esc(p.category)} · ${chainList(p, p.category?.length > 14 ? 1 : 2)}</small>
-			<td>${esc(familyLabels[v.family])}<td>${usd(p.tvl_usd)}
-			<td>${growth(p.change_7d)}<td>${tracked(v.age)}
 			<td class=value><b>${usd(v.implied)}</b>${band(r)}${small(range(v.low, v.high))}
-			<td>${pct(v.time_factor)}<td>${pct(v.apr, 1)}
-			<td class=plan title="${formula} = ${drop}">${badge(plan.verdict)} ${signedUsd(net(r), dollars)}
-				<small class=narrow>${planCost(plan)}</small>
-				<div class=wide>
-			<small>Pays <b>×${fixed(plan.drop / plan.all_in)}</b> of costs · ${threshold ? `break-even <b>${capital(threshold)}</b>` : 'no deposit pays'}</small>
-				<small>${planCost(plan)}</small>
-					<small>${badge(plan.mechanism)} ${esc(plan.risk)} · ${signedUsd(-plan.stress_usd)} stress</small></div>`;
+			<td>${usd(p.tvl_usd)}<td>${pct(v.time_factor)}
+			<td>${badge(plan.verdict)}${small(model.mins(plan.minutes))}<td>${signedUsd(net(r), dollars)}`;
 	});
 	const best = markup(farms.slice(0, 5), r => {
 		const { net_apr, stake, minutes } = planFor(r);
@@ -298,9 +295,10 @@ function boardView() {
 		<div class=fields><label>Search<input data-field=q type=search value="${esc(q)}"></label>
 			${select('scope', 'Scope')}${select('verdict', 'Plan')}
 			${select('family', 'Family', [['', 'All families'], ...families])}
-			<details class=farm-settings${farmSettingsOpen ? ' open' : ''}><summary>Farm settings</summary><div class=plan-fields>
+			<details class=more-filters${filtersOpen ? ' open' : ''}><summary>More filters</summary><div class=plan-fields>
 			${select('deposit', 'Capital')}<label>Time ($/hour)<input data-field=hour type=number min=0 step=any value=${settings.hour}></label>
-			${select('chain', 'Filter &amp; plan chain')}${select('budget', 'Basket cap')}</div></details></div>
+			${select('chain', 'Filter &amp; plan chain')}${select('budget', 'Basket cap')}
+			${select('sort', 'Sort by', data.columns)}${select('dir', 'Order', [['asc', 'Ascending'], ['desc', 'Descending']])}</div></details></div>
 		<div class=board-links><b>${shown}</b>
 		<details class=context><summary>Coverage &amp; best farms</summary>
 			${evidence.accountingBar}
@@ -315,14 +313,14 @@ function boardView() {
 			${plan ? `<section class="panel featured"><h2>Top farm · ${protocol(featured)}</h2>
 				<div class=callout>${planResult(plan)}<small>${capital(plan.stake)} capital · ${esc(plan.chain)}<br>
 				${dollars(plan.cost)} fees · ${planCost(plan)}</small></div>
-				${planSteps(plan, false, true)}</section>` : ''}
+				${planSteps(plan, false, 4)}${plan.steps.length > 4 ? protocol(featured, `+${plan.steps.length - 4} more steps`, 'steps') : ''}</section>` : ''}
 			<div class=basket><h2>FARM basket</h2>${basketNames.join(' + ') || 'No FARM fits.'}
 				${basket.length ? `<br><b>${capital(sum(r => planFor(r).stake))}</b> capital · ${model.mins(sum(r => planFor(r).minutes))} hands-on · <b>${dollars(sum(net))} net if rewarded</b>` : ''}
 				${small('Excludes cautioned rows.')}</div>
 			<figure class="panel radar"><h2>Launch radar</h2>${chart({ frame: plot.frame, dots }, radarLabels(dots))}${plot.legend}</figure>
 		</details>
 		<div class=scroll><table class=board><thead><tr>${headers}</thead>
-			<tbody>${body || '<tr><td colspan=10>No matches.'}</tbody></table></div></div>`;
+			<tbody>${body || `<tr><td colspan=${boardColumns.length}>No matches.`}</tbody></table></div></div>`;
 }
 
 function detail(r) {
@@ -344,6 +342,8 @@ function detail(r) {
 		['Score', pct(v.time_factor), pct(other.v.time_factor)], ['Net if rewarded', dollars(net(r)), dollars(net(other))]
 	]) : '';
 	const farm = farmFigures(r, plan);
+	const eligible = plan.tranches.reduce((sum, [amount, day]) => sum + amount * (plan.days - day), 0);
+	const formula = details[p.slug].dropFormula.replace('{days}', eligible);
 	const flow = [
 		[`${launchValue} launch cap × ${pct(v.time_factor, 1)} score`, `${weighted} score-weighted`],
 		[`Implied value · ${range(v.low, v.high)} (50% band)`, usd(v.implied)],
@@ -356,7 +356,7 @@ function detail(r) {
 	const scenarios = [plan, ...[10000, 25000, 100000].filter(d => d !== plan.stake).slice(0, 2)
 		.map(d => planFor(r, d))];
 	const stress = [1, .5].flatMap(share => [1, 2].map(cost => [share, cost]));
-	return `<div class=toolbar>${link('← Back to board', { selected: '', compare: '' })}
+	return `<div class=toolbar>${link('← Back to board', { selected: '', compare: '', section: '' })}
 		${select('compare', 'Compare with', evidence.compare.filter(([slug]) => slug !== p.slug))}</div>
 		${header}
 		<div class=eq>${equation}<div class=wide><small>Implied value</small><b>${capital(v.implied)}</b></div></div>${compare}
@@ -386,11 +386,14 @@ function detail(r) {
 			<small>${esc(plan.chain)} · ${planCost(plan)} · ${esc(plan.risk)}</small>${small(esc(caution))}</div>
 			<div class=wide-title><h2>From value to farm decision</h2>${badge(plan.chain)}</div>
 			<ol class=flow>${markup(flow, ([label, value]) => `<li><span>${label}</span><b>${value}</b></li>`)}</ol>
+			<details><summary>More protocol metrics</summary>
+			<p>TVL 7d change ${growth(p.change_7d)} · Time tracked ${tracked(v.age)} · Launch drop APR ${pct(v.apr, 1)}</p>
+			<p>${formula} = ${farm.drop}</p><p>Pays <b>×${fixed(plan.drop / plan.all_in)}</b> of costs · ${planCost(plan)}</p></details>
 			${small(`Score-weighted drop ${usd(plan.drop * v.time_factor)}.`)}
 			${small(esc(caution))}
 			<h3>Nearest trading peers</h3>${small('Family, then nearest TVL')}
 			${reportTable(['Peer|TVL|Market cap|Cap/TVL', peerRows])}
-			<div class=farm-steps><h3>Farm steps · cost and time</h3>${planSteps(plan, caution)}</div>
+			<div class=farm-steps id=steps><h3>Farm steps · cost and time</h3>${planSteps(plan, caution)}</div>
 		</section></div>`;
 }
 
@@ -458,6 +461,7 @@ function render() {
 	if (state.tab === 'board' && selected) {
 		view.innerHTML = detail(selected);
 		setupWhatIf(selected);
+		if (state.section === 'steps') document.querySelector('#steps').scrollIntoView();
 	} else view.innerHTML = tabs[state.tab][2]();
 	if (state.tab === 'model' && state.section === 'checks') document.querySelector('#checks').scrollIntoView();
 	document.documentElement.dataset.ready = 'true';
@@ -467,7 +471,7 @@ view.addEventListener('change', ({ target }) => {
 	if (target.dataset.field && target.validity.valid) location.hash = url({ [target.dataset.field]: target.value });
 });
 view.addEventListener('toggle', ({ target }) => {
-	if (target.matches('.farm-settings')) farmSettingsOpen = target.open;
+	if (target.matches('.more-filters')) filtersOpen = target.open;
 	if (target.matches('.highlights') && !wideBoard?.matches) highlightsOpen = target.open;
 }, true);
 wideBoard?.addEventListener('change', ({ matches }) => {

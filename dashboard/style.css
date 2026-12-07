@@ -35,30 +35,23 @@ nav [aria-current]{background:#31485f;color:white;border-radius:4px}
 .chips,.legend,.audits{display:flex;gap:8px 16px;flex-wrap:wrap}
 .stack{display:flex;height:8px;gap:1px;margin-block:8px}
 .legend i,.chips i,figcaption p i{display:inline-block;padding:3px;margin-right:4px;background:currentColor;border-radius:50%}
-.fields{position:relative;align-items:end;grid-template-columns:1fr minmax(178px,1.4fr) 1fr minmax(142px,1.13fr) 120px;gap:8px}
+.fields{position:relative;align-items:end;grid-template-columns:1.4fr repeat(3,minmax(0,1fr)) auto;gap:12px}
 input,select{width:100%;min-width:0;height:40px;padding:0 8px;border:1px solid var(--line);border-radius:4px;color:inherit;background:var(--card);font:inherit}
 label :is(input,select){margin-top:4px}
-.farm-settings summary{height:40px;padding-inline:8px;border:1px solid var(--line);border-radius:4px;background:var(--card);font-size:13px;line-height:38px}
-.plan-fields{position:absolute;right:0;z-index:1;display:grid;grid-template-columns:1.25fr 96px 1.2fr 96px;gap:8px;width:min(100%,640px);padding:8px;background:var(--wash);border:1px solid var(--line);border-radius:4px}
-@supports selector(::details-content){
-  @media (min-width: 1101px){
-    .fields{grid-template-columns:1fr 1.1fr 1.35fr 1.15fr 1.25fr 96px 1.2fr 96px}
-    .farm-settings,.farm-settings::details-content,.plan-fields{display:contents}
-    .farm-settings::details-content{content-visibility:visible}
-    .farm-settings summary{display:none}
-  }
-}
+.more-filters summary{padding:10px 12px;border:1px solid var(--line);border-radius:4px;background:var(--card);font-size:13px;white-space:nowrap}
+.plan-fields{position:absolute;right:0;z-index:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:12px;width:min(100%,640px);padding:16px;background:var(--card);border:1px solid var(--line);border-radius:4px}
 .board-links{justify-content:flex-start;flex-wrap:wrap;margin-bottom:12px}
 .board-links details[open]{order:1;width:100%}
 .context>*+*{margin-top:16px}
 .export{margin-left:auto}
 .highlights{margin-bottom:12px}
-.highlights>:not(summary){padding:12px}
-.highlights>*+*{margin-top:12px}
-.featured :is(h2,.callout){margin-bottom:6px}
+.highlights>:not(summary){padding:20px}
+.highlights>*+*{margin-top:20px}
+.highlights h2,.featured .callout{margin-bottom:10px}
 .featured .steps{list-style:none;padding:0}
-.featured li{padding-block:4px}
+.featured .steps li{border-color:#ede9df}
 .featured summary small{float:right;margin-left:4px}
+.featured>a{display:inline-block;margin-top:10px;color:var(--green);font-weight:bold}
 .radar{max-width:560px;overflow-x:auto}
 .radar .scatter{min-width:366px}
 .chips a,.badge{display:inline-block;padding:0 6px;border-radius:16px}
@@ -79,20 +72,23 @@ figcaption p i:nth-child(2){padding:5px}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{padding:8px;text-align:left;border-bottom:1px solid var(--line)}
 th{background:#eeeae1}
-.board{background:var(--card)}
-.board :is(th,td){padding-inline:12px}
-.board td{padding-block:16px}
+.board-grid>.scroll{border-radius:8px}
+.board{background:var(--card);table-layout:fixed}
+.board :is(th,td){padding:12px;border-color:#ede9df}
+.board tr[data-row]{height:142px}
+.board th{padding-block:8px}
+.board tr>:first-child{width:80px;white-space:nowrap}
+.board th:nth-child(2){width:23%}
+.board th:nth-child(3){width:19%}
+.board th:last-child{width:16%}
 .board th[aria-sort]{color:var(--ink)}
-.board th:first-child{white-space:nowrap}
 .board tr:hover td{background:var(--wash)}
-.board :is(.plan,.value){white-space:nowrap}
-.name{width:21%;max-width:0;overflow-wrap:anywhere}
-.name small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.board tr>:not(:nth-child(2),:nth-child(3),[colspan]),
+.name{overflow-wrap:anywhere}
+.board :is(.name,.value)>b,.board td:last-child>b{font-size:17px}
+.board tr>:not(:nth-child(2),:nth-child(6),[colspan]),
 .trading tr>:nth-child(n+3),.aside tr>:nth-child(3),
 .audit tr>:not(:nth-child(2),:nth-child(3),:last-child),
 :is(.detail,.evidence) tr>:not(:first-child),.stress tr>*{text-align:right}
-.plan small b:not([class]){color:var(--ink)}
 .band{display:block;position:relative;height:4px;background:#dde8dd;margin:4px 0}
 .band>*{position:absolute;background:var(--green)}
 .band i{right:0;height:100%;opacity:.4}
@@ -115,18 +111,11 @@ th{background:#eeeae1}
 .checks li{display:flex;gap:8px}
 .checks code{margin-left:auto}
 @media (min-width:1360px){
-  .board-grid{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:16px;align-items:start}
+  .board-grid{display:grid;grid-template-columns:minmax(0,1fr) 416px;gap:24px;align-items:start}
   .highlights{grid-column:2;grid-row:1}
   .highlights>summary{display:none}
   .highlights>:nth-child(2){margin-top:0}
   .board-grid>.scroll{grid-column:1;grid-row:1}
-  .board{table-layout:fixed}
-  .board :is(th,td){padding-inline:6px}
-  .board td{padding-block:14px}
-  .board th{width:var(--width)}
-  .board .plan{white-space:normal}
-  .board :is(.badge,.gain,.loss){white-space:nowrap}
-  .board .name small{white-space:normal}
 }
 @media (max-width: 1100px){
   .topbar,nav,.eq{flex-wrap:wrap}
@@ -140,10 +129,13 @@ th{background:#eeeae1}
   nav{order:1;width:100%;justify-content:flex-start}
   nav a{padding:4px}
   .kpis,.wide{display:none}
+  .fields{grid-template-columns:1.1fr 1.55fr 1fr 1fr auto}
+  .board{min-width:460px}
+  .board tr[data-row]{height:96px}
   .board :is(th,td){padding-inline:8px}
-  .board td{padding-block:12px}
-  .board tr>:is(:nth-child(n+3):nth-child(-n+6),:nth-child(8),:nth-child(9)){display:none}
-  .board .name{width:34%}
+  .board tr>:is(:nth-child(4),:nth-child(5)){display:none}
+  .board th:nth-child(2){width:31%}
+  .board th:last-child{width:19%}
   .board .value small{display:none}
   .narrow{display:block}
   .toolbar{margin-top:0}
