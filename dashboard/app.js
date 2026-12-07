@@ -248,10 +248,9 @@ function boardView() {
 		return true;
 	});
 	const sum = get => basket.reduce((n, r) => n + get(r), 0);
-	const { colors, radar: plot } = plots;
+	const plot = plots.radar;
 	const chips = markup([['', 'All families'], ...families], ([key, label]) => link(
-		`<i style="color:${colors[key] || '#515d63'}"></i>${esc(label)} <b>${
-			key ? count(scoped, r => r.v.family === key) : scoped.length}</b>`,
+		`${esc(label)} <b>${key ? count(scoped, r => r.v.family === key) : scoped.length}</b>`,
 		{ family: key }, key === family
 	));
 	const dots = [...filtered].sort((a, b) => a.rank - b.rank).map(({ p }) => plot.dots[p.slug]);
@@ -266,16 +265,16 @@ function boardView() {
 		const { p, v } = r, plan = planFor(r);
 		const { caution } = details[p.slug];
 		return `<tr data-row>
-			<td><b>${r.rank}</b>${small(`${r.rlo}–${r.rhi}`)}
+			<td title="Refit ranks ${r.rlo}–${r.rhi}"><b>${r.rank}</b>${small(r.rlo !== r.rhi && `${r.rlo}–${r.rhi}`)}
 			<td class=name title="${esc(p.name)} · ${esc(p.category)} · ${chainList(p)}"><b>${protocol(r)}</b>
-				<small>${r.watch ? badge('watch') + ' ' : ''}${esc(p.category)} · ${chainList(p, 1)}</small>
+				<small>${r.watch ? '<b title=Watchlist aria-label=Watchlist>★</b> ' : ''}${chainList(p, 1)}</small>
 			<td>${esc(familyLabels[v.family])}<td>${usd(p.tvl_usd)}
 			<td>${growth(p.change_7d)}<td>${tracked(v.age)}
-			<td class=value><b>${usd(v.implied)}</b>${band(r)}${small(usd(v.low) + '–' + usd(v.high).slice(1))}
+			<td class=value title="50% band ${range(v.low, v.high)}"><span class=measure><i style="--fill:${100 * v.implied / values[0]}%"></i><b>${usd(v.implied)}</b></span>
 			<td>${pct(v.time_factor)}<td>${pct(v.apr, 1)}
-			<td title="${planCost(plan)}">${caution ? `<b class=watch title="${esc(caution)}" aria-label=Caution>⚠</b> ` : ''}${badge(plan.verdict)} ${signedUsd(net(r))}
+			<td title="${planCost(plan)}">${badge(plan.verdict)} ${signedUsd(net(r))}
 				<small>${plan.research ? 'If run' : 'Cost'} ${usd(plan.all_in)} · ${model.mins(plan.minutes)}</small>
-				<small class=risk>${esc(plan.risk)}</small>`;
+				<div class=risk>${caution ? `<b class=caution title="${esc(caution)}" aria-label=Caution>⚠</b> ` : ''}${esc(plan.risk)}</div>`;
 	});
 	const best = markup(farms.slice(0, 5), r => {
 		const { net_apr, stake, minutes } = planFor(r);
@@ -293,7 +292,7 @@ function boardView() {
 		</section><section class=kpis>
 		<div>Watchlist covered<strong>${covered}/${watch}</strong><small>${outside} ranked beyond the watchlist · ${evidence.below} below ${usd(snapshot.floor_usd)}</small></div>
 		<div>Plan verdict<strong>${kpiFarms.length} FARM</strong>${small(typicalFarm)}</div>
-		<div>Exact match to board.json<strong>${parity}</strong><small>${checkCount} checks passed</small></div>
+		<div>Board parity<strong>${parity}</strong><small>${checkCount} checks passed</small></div>
 		</section></div>
 		<div class=proof>${status(passed === checks.length)} · full board = board.json · ${parity} rows matched · ${link(checkCount + ' checks', { tab: 'model', section: 'checks' })}
 		<span class=wide> · digest <code>${digest}</code> · ${status(liveOK)} ${liveProof}</span>${parityDetail}</div>
@@ -365,7 +364,7 @@ function detail(r) {
 		<div class=detail><section class=panel><h2>How the value is built</h2>
 			${plots.curveFrames[v.family]}${curve}
 			<div class=build>${table('Factor|Input|Running value', waterfall, 'waterfall')}${report.whatIf}</div>
-			<p>50% band · blue peer ticks clip at upper bound${band(r, peerCaps)}
+			<p>50% band · peer ticks clip at upper bound${band(r, peerCaps)}
 			<h3>Token-record score drivers</h3><small>Log-odds · intercept ${three(fit.odds.w[0])} · ${drivers.map(esc).join(' · ')}</small>
 				${small(v.age == null && `Imputed age ${v.age_used} days`)}
 			<h3>Net if rewarded under stress</h3>

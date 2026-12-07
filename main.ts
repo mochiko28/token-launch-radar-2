@@ -89,9 +89,9 @@ function csvColumns() {
 
 function boardColumns() {
   return [
-    ['rank', 'Rank', 8], ['name', 'Protocol'], ['family', 'Family', 10], ['tvl', 'TVL', 7],
-    ['growth', 'TVL 7d change', 8, '7d growth'], ['age', 'Time tracked', 6.5, 'Tracked'],
-    ['value', 'Implied value', 14, 'Implied'], ['score', 'Token score', 6, 'Score'],
+    ['rank', 'Rank', 7], ['name', 'Protocol'], ['family', 'Family', 10], ['tvl', 'TVL', 8],
+    ['growth', 'TVL 7d change', 8, '7d Δ'], ['age', 'Time tracked', 7, 'Tracked'],
+    ['value', 'Implied value · bar relative to board leader', 14, 'Implied'], ['score', 'Token score', 6.5, 'Score'],
     ['apr', 'Launch drop APR', 7, 'Drop APR'], ['net', 'Plan · net if rewarded', 19.5, 'Plan · net']
   ];
 }
@@ -100,14 +100,15 @@ function boardFilters(rows) {
   const chains = [...new Set(rows.flatMap(r => r.p.chains))].sort().map(chain => [chain, chain]);
   return {
     scope: [['all', 'All ranked'], ['watch', 'Watchlist'], ['outside', 'Outside watchlist'],
-      ['below', `TVL below $${snapshot.floor_usd.toLocaleString('en-US')}`], ['top', 'Ranks 1–20']],
+      ['below', `TVL < ${model.usd(snapshot.floor_usd)}`], ['top', 'Ranks 1–20']],
     verdict: [['any', 'Any verdict'], ['farm', 'Farm'], ['marginal', 'Marginal'], ['skip', 'Skip'],
       ['profitable', 'Farm + net if rewarded > $0']],
     deposit: [['0', `Auto · ${radar.model.target_cover}× cover or $25K`], ['1000', '$1K'], ['10000', '$10K'],
       ['25000', '$25K'], ['100000', '$100K']],
     chain: [['', 'Any · auto plan chain'], ...chains],
     family: [['', 'All families'], ...radar.families],
-    sort: columns, dir: [['asc', 'Ascending'], ['desc', 'Descending']],
+    sort: columns.map(([key, label]) => [key, key === 'value' ? 'Implied value' : label]),
+    dir: [['asc', 'Ascending'], ['desc', 'Descending']],
     budget: [['10000', '$10K'], ['25000', '$25K'], ['50000', '$50K'], ['100000', '$100K']]
   };
 }
@@ -119,8 +120,19 @@ function svgText(value) {
 function chartEvidence({ rows, live, families, fit, model: config }, { capTicks, details }) {
   const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact' });
   const time = new Map([[30, '1m'], [180, '6m'], [365, '1y'], [730, '2y'], [1095, '3y'], [1825, '5y']]);
-  const palette = ['#1b7561', '#3b65a7', '#ad5b26', '#8e4179', '#7c6719', '#5b5995', '#9e3f41', '#417580'];
-  const colors = Object.fromEntries(families.map(([key], i) => [key, palette[i]]));
+  const markers = new Map(families.map(([key, label], i) => [key, { i, label }]));
+  const accent = 'var(--accent)', neutral = 'var(--muted)';
+  function marker(x, y, r, i, tooltip = '') {
+    const paint = i < 4 ? `fill="${accent}" opacity=".65"` : `fill="var(--card)" fill-opacity=".35" stroke="${accent}"`;
+    const d = r * 1.2, s = r * .9;
+    const [tag, shape] = [
+      ['circle', `cx="${x}" cy="${y}" r="${r}"`],
+      ['rect', `x="${x - s}" y="${y - s}" width="${2 * s}" height="${2 * s}"`],
+      ['path', `d="M${x} ${y - d}l${d} ${d} -${d} ${d} -${d} -${d}Z"`],
+      ['path', `d="M${x} ${y - d}l${d} ${2 * r}h-${2 * d}Z"`]
+    ][i % 4];
+    return `<${tag} ${paint} ${shape}>${tooltip}</${tag}>`;
+  }
   const left = 66;
   const percent = value => (value * 100).toFixed(1) + '%';
   const scale = (v, ticks) => Math.min(1, Math.max(0, Math.log(v / ticks[0]) / Math.log(ticks.at(-1) / ticks[0])));
@@ -130,12 +142,13 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
     const axes = { right, bottom, axisX, axisY,
       xTicks: xTicks.map(value => [x(value), formatX(value)]),
       yTicks: yTicks.map(value => [y(value), formatY(value)]) };
-    const dot = (name, first, value, r, color = '#176549', ageNote = '') => {
-      const cx = x(first), cy = y(value);
-      const tooltip = `${name} · ${formatX(first)}${ageNote} · ${formatY(value)}`;
-      return { name, cx, cy, r, mark: `<circle fill="${color}" opacity=".68" cx="${cx}" cy="${cy}" r="${r}"><title>${svgText(tooltip)}</title></circle>` };
+    const point = (name, first, value, r) => ({ name, cx: x(first), cy: y(value), r });
+    const dot = (name, first, value, r, color = accent) => {
+      const { cx, cy } = point(name, first, value, r);
+      const tooltip = `${name} · ${formatX(first)} · ${formatY(value)}`;
+      return { mark: `<circle fill="${color}" opacity=".68" cx="${cx}" cy="${cy}" r="${r}"><title>${svgText(tooltip)}</title></circle>` };
     };
-    return { axes, dot };
+    return { axes, point, dot };
   }
   function frame({ right, bottom, axisX, axisY, xTicks, yTicks }, parity = false, width = right + 26) {
     const label = (text, x, y, anchor = 'middle') => `<text x="${x}" y="${y}" text-anchor=${anchor}>${text}</text>`;
@@ -160,9 +173,9 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
     }).filter(({ x, y }) => x >= left && x + w <= radar.axes.right && y >= 12 && y + h <= radar.axes.bottom);
   }
   const calibration = plot(590, 137, capTicks, capTicks, 'Actual market cap', 'LOO prediction', dollars.format, dollars.format);
-  const familyLegend = families.map(([key, label]) =>
-    `<span><i style="color:${colors[key]}"></i>${svgText(label)}</span>`).join('');
-  const legend = `<figcaption><p><i></i><i></i>Implied value by bubble size</p>
+  const familyLegend = [...markers.values()].map(({ i, label }) =>
+    `<span><svg viewBox="0 0 12 12" aria-hidden="true">${marker(6, 6, 3.5, i)}</svg>${svgText(label)}</span>`).join('');
+  const legend = `<figcaption><p>• ● Implied value by marker size</p>
     <div class=legend>${familyLegend}</div></figcaption>`;
   const trading = new Map(fit.points.map(point => [point.p.slug, point]));
   function decades(values) {
@@ -184,15 +197,14 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
   const { axes } = size;
   const x = tvl => (left + scale(tvl, xTicks) * (axes.right - left)).toFixed(1);
   const y = cap => (axes.bottom - scale(cap, yTicks) * (axes.bottom - 14)).toFixed(1);
-  const grayDots = fit.points.map(q => size.dot(q.p.name, q.tc, q.mcap, 2.4, '#8a9196').mark).join('');
-  const ink = '#176247', blue = '#365f8b';
+  const grayDots = fit.points.map(q => size.dot(q.p.name, q.tc, q.mcap, 2.4, neutral).mark).join('');
   const curveFrames = Object.fromEntries(Object.entries(curves).map(([key, [start, end]]) => {
     const right = axes.right;
     const [lowStart, lowEnd, highStart, highEnd] = [start * fit.band_low, end * fit.band_low,
       start * fit.band_high, end * fit.band_high].map(y);
     return [key, `<figure><h3>Size curve</h3>${frame(axes, false, 650)}
-      <path fill="${ink}" fill-opacity=".14" d="M${left} ${lowStart}L${right} ${lowEnd}V${highEnd}L${left} ${highStart}Z"/>
-      <path stroke="${ink}" stroke-width="2" d="M${left} ${y(start)}L${right} ${y(end)}"/>${grayDots}`];
+      <path fill="${accent}" fill-opacity=".14" d="M${left} ${lowStart}L${right} ${lowEnd}V${highEnd}L${left} ${highStart}Z"/>
+      <path stroke="${accent}" stroke-width="2" d="M${left} ${y(start)}L${right} ${y(end)}"/>${grayDots}`];
   }));
   function sizeCurve({ p, v }, peers) {
     const marks = [];
@@ -212,22 +224,22 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
       lastLabel = labelY;
       const name = svgText(q.p.name);
       const fitName = q.p.name.length > 24 ? ' textLength="163" lengthAdjust="spacingAndGlyphs"' : '';
-      marks.push(`<g stroke="${blue}"><title>${name} · ${dollars.format(q.mcap)} cap · ${dollars.format(q.loo)} LOO</title>
+      marks.push(`<g stroke="${neutral}"><title>${name} · ${dollars.format(q.mcap)} cap · ${dollars.format(q.loo)} LOO</title>
         <path opacity=".45" fill="none" d="M${actualX} ${actualY}H${axes.right + 10}L${axes.right + 26} ${labelY}"/>
         <path opacity=".6" fill="none" stroke-dasharray="2 2" d="M${actualX} ${actualY}H${tickX}V${looY}"/>
         <path stroke-width="2" d="M${tickX - 3.5} ${looY}h7"/>
-        <circle fill="${blue}" cx="${actualX}" cy="${actualY}" r="3.2"/></g>
-        <text fill="${blue}" font-size="13" x="${axes.right + 31}" y="${labelY + 4}"${fitName}>${name}</text>`);
+        <circle fill="${neutral}" cx="${actualX}" cy="${actualY}" r="3.2"/></g>
+        <text fill="${neutral}" x="${axes.right + 31}" y="${labelY + 4}"${fitName}>${name}</text>`);
     }
     const cx = x(carriedTvl({ p, v })), cy = y(v.implied);
-    marks.push(`<g stroke="${ink}" stroke-width="2" fill="var(--card)">
+    marks.push(`<g stroke="${accent}" stroke-width="2" fill="var(--card)">
       <title>${svgText(p.name)} · ${dollars.format(v.implied)} implied · ${dollars.format(v.low)}–${dollars.format(v.high)}</title>
       <path d="M${cx} ${y(v.low)}V${y(v.high)}"/><circle cx="${cx}" cy="${cy}" r="5"/></g>`);
     const miss = Math.exp(quantile(comparisons.map(q => q.err), .5));
     return `${marks.join('')}</svg>
-      <figcaption><small><span style="color:#747d83">●</span> Fit set (${fit.points.length}) ·
-      <span style="color:${ink}">▬</span> Curve + 50% band · <span style="color:${blue}">● ━</span> Peers (actual, held-out tick) ·
-      <span style="color:${ink}">◯</span> This protocol + 50% band</small>
+      <figcaption><small>● Fit set (${fit.points.length}) ·
+      <span style="color:${accent}">▬</span> Curve + 50% band · ● ━ Peers (actual, held-out tick) ·
+      <span style="color:${accent}">◯</span> This protocol + 50% band</small>
       Median miss for these peers is ${miss.toFixed(2)}× when each is held out.</figcaption></figure>`;
   }
   for (const row of rows) {
@@ -246,14 +258,17 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
     delete detail.peerSlugs;
   }
   return {
-    colors, curveFrames,
+    curveFrames,
     radar: {
       frame: frame(radar.axes), legend,
       dots: Object.fromEntries(rows.map(({ p, v }) => {
-        const dot = radar.dot(p.name, v.age_used || 1, v.apr, 2 + 6 * Math.sqrt(v.implied / rows[0].v.implied),
-          colors[v.family], v.age == null ? ' (imputed)' : '');
-        const { cx, cy, r, mark } = dot;
-        const box = { x: cx - r - 2, y: cy - r - 2, w: 2 * r + 4, h: 2 * r + 4 };
+        const days = v.age_used || 1;
+        const dot = radar.point(p.name, days, v.apr, 2 + 6 * Math.sqrt(v.implied / rows[0].v.implied));
+        const { i, label } = markers.get(v.family), { cx, cy, r } = dot, edge = 1.2 * r + 2;
+        const age = (time.get(days) || `${days} days`) + (v.age == null ? ' (imputed)' : '');
+        const tooltip = svgText(`${p.name} · ${label} · ${age} · ${percent(v.apr)}`);
+        const mark = marker(cx, cy, r, i, `<title>${tooltip}</title>`);
+        const box = { x: cx - edge, y: cy - edge, w: 2 * edge, h: 2 * edge };
         return [p.slug, { mark, box, labels: labelOptions(dot) }];
       }))
     },
@@ -302,8 +317,7 @@ function boardEvidence(radar) {
   const { aside, segments } = accounting.account(snapshot, radar);
   const [[, watch], [, outside], [, fitted], [, other]] = segments;
   const accounted = segments.reduce((sum, [, count]) => sum + count, 0);
-  const colors = segments.map((_, i) =>
-    ['#a77322', '#207456', '#486f90', '#aaa792'][i] || `hsl(${25 + (i - 4) * 32} 18% 52%)`);
+  const colors = ['var(--accent)', '#515957', '#838987', '#b5bab8'];
   const accountingBar = `<div class=account><b>${accounted} of ${snapshot.protocols.length} protocols accounted for</b>
     <div>${watch + outside} ranked pre-token · ${fitted} trading fit · ${other} other token records · ${aside.length} set aside</div>
     <div class=stack>${segments.map(([, n], i) => `<i style="background:${colors[i]};flex:${n}"></i>`).join('')}</div>
