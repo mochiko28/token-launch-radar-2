@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+input="${1:-/input/snapshot.json}"
+if [[ $# -eq 0 && ! -f "$input" ]]; then input=/work/kit/input/snapshot.json; fi
+mkdir -p /work/.tmp
+scratch="$(mktemp -d /work/.tmp/rw1-verify.XXXXXX)"
+trap 'rm -rf -- "$scratch"' EXIT
+
+MAKEFUN_OUTPUT_DIR="$scratch/first" node main.ts --input "$input"
+MAKEFUN_OUTPUT_DIR="$scratch/second" node main.ts --input "$input"
+diff -r -- "$scratch/first" "$scratch/second"
+node --input-type=module - "$scratch/first" "$input" <<'JS'
+import assert from 'node:assert/strict';
+import { lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import model from './dashboard/model.js';
+import { buildDossier, PLAIN_NAME, TEXT_FILE } from './vendor/makefun-board.ts';
+
+const [, , output, input] = process.argv;
+const json = path => JSON.parse(readFileSync(path, 'utf8'));
+const snapshot = json(input);
+const boardPath = join(output, 'board.json');
+const { rows } = json(boardPath);
+const protocols = new Map(snapshot.protocols.map(protocol => [protocol.slug, protocol]));
+const seen = new Set();
+assert(lstatSync(boardPath).size <= 8 * 1024 * 1024, 'Board byte cap');
+assert(rows.length >= 100 && rows.length <= 4000, 'Board row count');
+for (const [index, row] of rows.entries()) {
+  assert(/^[^\s]{1,128}$/u.test(row.slug) && protocols.has(row.slug) && !seen.has(row.slug), 'Invalid slug: ' + row.slug);
+  seen.add(row.slug);
+  assert.equal(row.name, protocols.get(row.slug).name);
+  assert(row.name.trim(), 'Empty name');
+  assert.equal(row.rank, index + 1, 'Rank sequence');
+  const value = row.implied_value_usd;
+  assert(Number.isInteger(value) && value > 0 && value <= 100_000_000_000_000, 'Invalid value: ' + row.slug);
+  assert(index === 0 || value <= rows[index - 1].implied_value_usd, 'Monotone values');
+  assert(Array.isArray(row.farm_steps) && row.farm_steps.length >= 3 && row.farm_steps.length <= 12, 'Step count: ' + row.slug);
+  assert(row.farm_steps.every(step => typeof step === 'string' && step.trim().length >= 20 &&
+    step.trim().length <= 600), 'Step length: ' + row.slug);
+}
+assert(rows[0].implied_value_usd > rows.at(-1).implied_value_usd, 'Board must rank by different values');
+assert(snapshot.watchlist.every(slug => seen.has(slug)), 'Watchlist coverage');
+model.use(json('lib/tables.json'));
+assert.deepEqual(rows, model.boardRows(model.build(snapshot)), 'Board model parity');
+
+const dashboard = join(output, 'dashboard');
+const assets = [];
+function walk(directory) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    assert(PLAIN_NAME.test(entry.name), 'Invalid dashboard path: ' + entry.name);
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) walk(path);
+    else {
+      assert(entry.isFile(), 'Nonregular dashboard file: ' + path);
+      assets.push(path);
+    }
+  }
+}
+walk(dashboard);
+assert(assets.includes(join(dashboard, 'index.html')), 'Missing dashboard index');
+for (const ext of ['.css', '.js']) assert(assets.some(path => path.endsWith(ext)), 'Missing ' + ext);
+assert(assets.length <= 400, 'Dashboard file count');
+const url = /https?:\/\//i;
+const specifier = /\b(?:from\s*|import\s*\(?\s*|require\s*\(\s*)["'`]https?:\/\//i;
+let sourceBytes = 0;
+let dashboardBytes = 0;
+for (const path of assets) {
+  const bytes = lstatSync(path).size;
+  dashboardBytes += bytes;
+  if (!TEXT_FILE.test(path)) continue;
+  sourceBytes += bytes;
+  const text = readFileSync(path, 'utf8');
+  if (path.endsWith('.css')) assert(!url.test(text), 'External CSS URL: ' + path);
+  if (/\.(?:m?js|html)$/i.test(path)) assert(!specifier.test(text), 'External import: ' + path);
+  if (/\.(html|svg)$/i.test(path)) {
+    for (const tag of text.matchAll(/<[A-Za-z][\w:-]*(?:\s+(?:"[^"]*"|'[^']*'|[^<>"'])*)?\s*\/?>/g)) {
+      assert(!url.test(tag[0]), 'External HTML attribute: ' + path);
+    }
+    for (const style of text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) {
+      assert(!url.test(style[1]), 'External inline CSS: ' + path);
+    }
+  }
+}
+assert(dashboardBytes <= 4 * 1024 * 1024, 'Dashboard byte cap');
+assert(sourceBytes < 63_000, 'Dashboard source byte budget');
+
+function dimensions(bytes) {
+  if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) {
+    assert.equal(bytes.toString('ascii', 12, 16), 'IHDR', 'PNG header');
+    assert(bytes.subarray(-12).equals(Buffer.from('0000000049454e44ae426082', 'hex')), 'PNG end');
+    return [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
+  }
+  assert(bytes[0] === 0xff && bytes[1] === 0xd8 && bytes.readUInt16BE(bytes.length - 2) === 0xffd9, 'JPEG framing');
+  for (let offset = 2; offset + 8 < bytes.length;) {
+    assert.equal(bytes[offset++], 0xff, 'JPEG marker');
+    while (bytes[offset] === 0xff) offset++;
+    const marker = bytes[offset++];
+    const length = bytes.readUInt16BE(offset);
+    assert(length >= 2 && offset + length < bytes.length, 'JPEG segment');
+    const frame = marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker);
+    if (frame) return [bytes.readUInt16BE(offset + 5), bytes.readUInt16BE(offset + 3)];
+    offset += length;
+  }
+  throw new Error('Missing JPEG frame');
+}
+
+const screenshots = join(output, 'screenshots');
+const pictures = readdirSync(screenshots).filter(name => !name.startsWith('.')).sort();
+assert.equal(pictures.length, 4, 'Screenshot count');
+for (const picture of pictures) {
+  const path = join(screenshots, picture);
+  assert(lstatSync(path).isFile() && PLAIN_NAME.test(picture) && /\.(jpe?g|png)$/i.test(picture), 'Screenshot file');
+  const bytes = readFileSync(path);
+  const [width, height] = dimensions(bytes);
+  assert.equal(width, 1440, 'Capture width');
+  assert(height >= 1000 && height <= 1440, 'Capture height');
+  assert(bytes.length >= 150_000 && bytes.length <= 230_000 && bytes.length <= 512 * 1024, 'Screenshot size: ' + picture);
+  console.log(picture, width + '×' + height, bytes.length, 'B');
+}
+
+const dossier = readFileSync(join(output, 'dossier.json'));
+assert(dossier.equals(Buffer.from(buildDossier(output, { text_max_bytes: 65536 }))), 'Canonical dossier mismatch');
+assert(dossier.length <= 1.5 * 1024 * 1024 && dossier.length < 1_000_000, 'Dossier byte cap');
+assert(!/^\[Cut at \d+ bytes:/m.test(JSON.parse(dossier).text), 'Dossier text was cut');
+console.log('Verified byte-identical builds,', rows.length, 'model rows,', snapshot.watchlist.length + '/' + snapshot.watchlist.length,
+  'watchlist coverage,', sourceBytes, 'source bytes and', dossier.length, 'dossier bytes.');
+JS

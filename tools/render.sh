@@ -1,11 +1,27 @@
 #!/usr/bin/env bash
-# Build the output, capture the screenshots from it, then rebuild so the dossier carries the new captures.
 set -euo pipefail
-here=$(cd "$(dirname "$0")/.." && pwd)
-out=${1:-$here/../.tmp/out}
-chrome=${CHROME:-$(ls -d ~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64 | tail -1)/chrome-headless-shell}
-mkdir -p "$out" && find "$out" -mindepth 1 -delete
-MAKEFUN_OUTPUT_DIR="$out" node "$here/main.ts" --input "$here/../kit/input/snapshot.json" >/dev/null || true
-node "$here/tools/shoot.mjs" "$chrome" "$out" "$here/screenshots"
-find "$out/screenshots" -mindepth 1 -delete
-MAKEFUN_OUTPUT_DIR="$out" node "$here/main.ts" --input "$here/../kit/input/snapshot.json"
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+input="${1:-/input/snapshot.json}"
+if [[ $# -eq 0 && ! -f "$input" ]]; then input=/work/kit/input/snapshot.json; fi
+build="${MAKEFUN_OUTPUT_DIR:-/work/.tmp/rw1-out}"
+mkdir -p /work/.tmp
+captures="$(mktemp -d /work/.tmp/rw1-captures.XXXXXX)"
+trap 'rm -rf -- "$captures"' EXIT
+
+MAKEFUN_OUTPUT_DIR="$build" node main.ts --input "$input"
+node tools/shoot.mjs "$build" "$captures"
+for image in "$captures"/*.jpg; do cp -- "$image" screenshots/; done
+MAKEFUN_OUTPUT_DIR="$build" node main.ts --input "$input"
+
+node --input-type=module - "$build" <<'JS'
+import { readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+const root = process.argv[2];
+const file = join(root, 'dossier.json');
+const { images, text } = JSON.parse(readFileSync(file, 'utf8'));
+for (const image of images) console.log(image.name, statSync(join(root, 'screenshots', image.name)).size, 'B');
+const cut = text.match(/\[Cut at \d+ bytes: (\d+) files? and (\d+) bytes left out\.\]/);
+console.log('dossier.json', statSync(file).size, 'B');
+console.log('Dossier text', Buffer.byteLength(text), 'B;', cut?.[1] || 0, 'files and', cut?.[2] || 0, 'B cut');
+JS

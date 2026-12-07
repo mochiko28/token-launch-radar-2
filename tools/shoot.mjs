@@ -1,64 +1,207 @@
-// Capture the dashboard's three screenshots from a built output directory, with headless Chromium over
-// the DevTools protocol (Node's own WebSocket, nothing installed). Each capture is the page at
-// 1440 wide by SHOT_H (default 1340; the gate takes a long side up to 1440, a short side from 800) at a URL hash, saved as PNG when that lands in 300-350 KB, else as the JPEG quality that does.
-//   node tools/shoot.mjs <chrome binary> <output dir> <screenshots dir>
 import { spawn } from 'node:child_process';
-import { writeFileSync, readdirSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 
-const [chrome, outDir, shotDir] = process.argv.slice(2);
-// An optional fourth argument, name=hash pairs split by spaces, captures other views for review.
-const SHOTS = process.argv[5] ? process.argv[5].split(' ').map((s) => [s.split('=')[0], s.slice(s.indexOf('=') + 1)]) : [
-  ['1-board', '', 1440],
-  ['2-detail', '#p=nonce-capital', 1280],
-  ['3-filtered', '#dep=10000&verdict=farm&sort=plan&dir=desc', 1340],
+const [output, destination] = process.argv.slice(2);
+if (!output || !destination) throw new Error('Usage: node tools/shoot.mjs BUILD SCREENSHOTS');
+const chrome = process.env.CHROME || findChrome();
+const firefox = process.env.FIREFOX;
+if (!chrome && !firefox) throw new Error('Set CHROME or install the Playwright Chromium headless shell');
+const width = 1440;
+const shots = [
+  ['1-board', 'tab=board', 1224, 'pre-token protocols'],
+  ['2-detail', detailHash(), 1264, 'Farm plan'],
+  ['3-filtered', 'scope=outside&verdict=farm&sort=net&dir=desc', 1176, 'FARM basket'],
+  ['4-model', 'tab=model', 1392, 'In-browser self-checks']
 ];
-const H = Number(process.env.SHOT_H || 1340);
-const LO = 300 * 1024, HI = 350 * 1000; // inside 300-350 KB whether a KB is 1,000 or 1,024 bytes
+const scratch = mkdtempSync(join(tmpdir(), 'radar-browser-'));
+mkdirSync(destination, { recursive: true });
 
-// A port nobody answers on: a leftover browser on a reused port would hand back its own stale page.
-let port;
-for (let i = 0; i < 20 && !port; i++) {
-  const p = 9300 + Math.floor(Math.random() * 500);
-  try { await fetch(`http://127.0.0.1:${p}/json`); } catch { port = p; }
+function findChrome() {
+  const cache = join(homedir(), '.cache', 'ms-playwright');
+  const candidates = existsSync(cache) ? readdirSync(cache).sort().reverse().map(name =>
+    join(cache, name, 'chrome-headless-shell-linux64', 'chrome-headless-shell')) : [];
+  return [...candidates, '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find(existsSync);
 }
-if (!port) throw new Error('no free debugging port');
-const proc = spawn(chrome, ['--headless', `--remote-debugging-port=${port}`, `--window-size=1440,${H}`, '--hide-scrollbars', '--force-device-scale-factor=1', '--no-sandbox', '--allow-file-access-from-files', 'about:blank'], { stdio: 'ignore' });
-process.on('exit', () => proc.kill());
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let target;
-for (let i = 0; i < 50 && !target; i++) {
-  await sleep(200);
-  try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page'); } catch {}
-}
-const ws = new WebSocket(target.webSocketDebuggerUrl);
-await new Promise((r) => ws.addEventListener('open', r));
-let id = 0; const waiting = new Map();
-ws.addEventListener('message', (e) => { const m = JSON.parse(e.data); if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); } });
-const send = (method, params = {}) => new Promise((r) => { const n = ++id; waiting.set(n, r); ws.send(JSON.stringify({ id: n, method, params })); });
 
-await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: H, deviceScaleFactor: 1, mobile: false });
-for (const name of readdirSync(shotDir)) if (/\.(png|jpe?g)$/.test(name)) unlinkSync(join(shotDir, name));
-const page = 'file://' + resolve(outDir, 'dashboard/index.html');
-for (const [name, hash, h] of SHOTS) {
-  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: h || H, deviceScaleFactor: 1, mobile: false });
-  await send('Page.navigate', { url: page + hash });
-  await sleep(900);
-  const at = (await send('Runtime.evaluate', { expression: 'location.href', returnByValue: true })).result.result.value;
-  if (at !== page + hash) throw new Error(`${name}: browser shows ${at}, not ${page + hash}`);
-  const png = Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64');
-  let file = name + '.png', bytes = png;
-  if (!process.argv[5] && (png.length < LO || png.length > HI)) {
-    let lo = 30, hi = 100, best = null, bestQ = 0;
-    while (lo <= hi) {
-      const q = (lo + hi) >> 1;
-      const jpg = Buffer.from((await send('Page.captureScreenshot', { format: 'jpeg', quality: q })).result.data, 'base64');
-      if (jpg.length > HI) hi = q - 1; else { if (jpg.length >= LO) { best = jpg; bestQ = q; } lo = q + 1; }
+function detailHash() {
+  const { rows } = JSON.parse(readFileSync(join(output, 'board.json'), 'utf8'));
+  const eligible = rows.filter(row => row.on_watchlist && row.farm_steps.length >= 7);
+  const target = rows.length / 2;
+  const row = eligible.sort((a, b) => Math.abs(a.rank - target) - Math.abs(b.rank - target))[0];
+  if (!row) throw new Error('No watchlist protocol with a full farm plan');
+  return new URLSearchParams({ selected: row.slug }).toString();
+}
+
+function devtools(browser) {
+  // Chrome's debugging pipe uses null-delimited CDP JSON on descriptors 3 and 4.
+  const pending = new Map();
+  let nextId = 0;
+  let received = '';
+  browser.stdio[4].setEncoding('utf8').on('data', chunk => {
+    received += chunk;
+    let end;
+    while ((end = received.indexOf('\0')) >= 0) {
+      const packet = JSON.parse(received.slice(0, end));
+      received = received.slice(end + 1);
+      const call = pending.get(packet.id);
+      if (!call) continue;
+      pending.delete(packet.id);
+      clearTimeout(call.timeout);
+      if (packet.error) call.reject(new Error(packet.error.message));
+      else call.resolve(packet.result);
     }
-    if (!best) throw new Error(`${name}: no PNG or JPEG quality lands in 300-350 KB (png ${png.length})`);
-    file = name + '.jpg'; bytes = best; console.log(`${name}: jpeg quality ${bestQ}`);
+  });
+  function abort(error) {
+    for (const call of pending.values()) {
+      clearTimeout(call.timeout);
+      call.reject(error);
+    }
+    pending.clear();
   }
-  writeFileSync(join(shotDir, file), bytes);
-  console.log(`${file} ${bytes.length} bytes`);
+  browser.on('error', abort);
+  browser.on('exit', code => abort(new Error('Chromium exited (' + code + ')')));
+  browser.stdio[3].on('error', abort);
+  return (method, params = {}, sessionId) => new Promise((resolveCall, reject) => {
+    const id = ++nextId;
+    const timeout = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error('DevTools timed out on ' + method));
+    }, 30000);
+    pending.set(id, { resolve: resolveCall, reject, timeout });
+    browser.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0');
+  });
 }
-ws.close(); proc.kill();
+
+function pageUrl(hash) {
+  const url = pathToFileURL(resolve(output, 'dashboard', 'index.html'));
+  url.hash = hash;
+  return url.href;
+}
+
+async function budgeted(capture) {
+  let lower = 35;
+  let upper = 100;
+  let closest;
+  while (lower <= upper) {
+    const quality = Math.ceil((lower + upper) / 2);
+    const bytes = await capture(quality);
+    if (!closest || Math.abs(bytes.length - 168000) < Math.abs(closest.length - 168000)) closest = bytes;
+    if (bytes.length < 163000) lower = quality + 1;
+    else if (bytes.length > 175000) upper = quality - 1;
+    else return bytes;
+  }
+  if (!closest || closest.length < 150000 || closest.length > 230000) {
+    throw new Error('Could not meet JPEG byte budget (' + closest?.length + ' B)');
+  }
+  return closest;
+}
+
+async function captureChrome() {
+  const browser = spawn(chrome, [
+    '--headless', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu',
+    '--no-first-run', '--disable-background-networking', '--remote-debugging-pipe',
+    '--user-data-dir=' + scratch
+  ], { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'] });
+  const send = devtools(browser);
+  try {
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    const page = (method, params) => send(method, params, sessionId);
+    for (const [name, hash, height, marker] of shots) {
+      await page('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      const url = pageUrl(hash);
+      const navigation = await page('Page.navigate', { url });
+      if (navigation.errorText) throw new Error(navigation.errorText);
+      const filtered = name === '3-filtered'
+        ? "&& document.querySelector('[data-field=scope]')?.value === 'outside'"
+        : '';
+      const expression = `location.href === ${JSON.stringify(url)} &&
+        document.documentElement.dataset.ready === 'true' &&
+        document.querySelector('#view').innerText.includes(${JSON.stringify(marker)}) ${filtered}`;
+      let ready = false;
+      for (let attempt = 0; attempt < 120 && !ready; attempt++) {
+        const { result } = await page('Runtime.evaluate', { expression });
+        ready = result.value;
+        if (!ready) await delay(250);
+      }
+      if (!ready) throw new Error('View did not render: ' + name);
+      await page('Runtime.evaluate', {
+        expression: 'document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))',
+        awaitPromise: true
+      });
+      save(name, await budgeted(async quality => {
+        const { data } = await page('Page.captureScreenshot', { format: 'jpeg', quality, fromSurface: true });
+        return Buffer.from(data, 'base64');
+      }));
+    }
+  } finally {
+    browser.kill();
+  }
+}
+
+function save(name, bytes) {
+  writeFileSync(join(destination, name + '.jpg'), bytes);
+}
+
+async function run(binary, args, options = {}) {
+  const child = spawn(binary, args, { stdio: ['ignore', 'ignore', 'pipe'], ...options });
+  let errors = '';
+  child.stderr.on('data', chunk => { errors += chunk; });
+  return new Promise((done, fail) => {
+    const timeout = setTimeout(() => child.kill('SIGKILL'), 45000);
+    child.on('error', fail);
+    child.on('close', (code, signal) => {
+      clearTimeout(timeout);
+      if (code !== 0) fail(new Error(binary + ' (' + (signal || code) + '): ' + errors.trim()));
+      else done();
+    });
+  });
+}
+
+// An explicit fallback supports local rendering when Chromium is unavailable.
+async function captureFirefox() {
+  const env = { ...process.env, XDG_CACHE_HOME: scratch, XDG_CONFIG_HOME: scratch };
+  for (const [name, hash, height] of shots) {
+    const profile = join(scratch, name);
+    const png = join(scratch, name + '.png');
+    const jpg = join(scratch, name + '.jpg');
+    mkdirSync(profile);
+    writeFileSync(join(profile, 'user.js'), 'user_pref("toolkit.shutdown.fastShutdownStage", 1);\n');
+    const browser = spawn(firefox, ['--headless', '--no-remote', '--profile', profile,
+      '--window-size', width + ',' + height, '--screenshot', png, pageUrl(hash)],
+      { env, detached: true, stdio: 'ignore' });
+    let failure;
+    browser.on('error', error => { failure = error; });
+    try {
+      const end = Buffer.from('0000000049454e44ae426082', 'hex');
+      let complete = false;
+      for (let attempt = 0; attempt < 150 && !complete; attempt++) {
+        if (failure) throw failure;
+        if (existsSync(png)) complete = readFileSync(png).subarray(-12).equals(end);
+        if (!complete) await delay(200);
+      }
+      if (!complete) throw new Error('Firefox did not finish capturing ' + name);
+    } finally {
+      if (browser.pid) {
+        try { process.kill(-browser.pid, 'SIGKILL'); }
+        catch (error) { if (error.code !== 'ESRCH') throw error; }
+      }
+    }
+    save(name, await budgeted(async quality => {
+      const q = Math.max(1, Math.round((101 - quality) / 3));
+      await run('ffmpeg', ['-v', 'error', '-threads', '1', '-i', png, '-frames:v', '1',
+        '-threads', '1', '-q:v', String(q), '-pix_fmt', 'yuvj444p', '-y', jpg]);
+      return readFileSync(jpg);
+    }));
+  }
+}
+
+try {
+  await (chrome ? captureChrome() : captureFirefox());
+} finally {
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
+}
