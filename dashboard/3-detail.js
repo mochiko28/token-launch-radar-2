@@ -16,7 +16,7 @@ function detail(r) {
 	const other = bySlug.get(state.compare);
 	const compare = other && other !== r ? table(['', esc(p.name), esc(other.p.name)], [
 		['Rank', rank, other.rank], ['Implied rank value', usd(v.implied), usd(other.v.implied)],
-		['Token-record score', pct(v.score, 1), pct(other.v.score, 1)], ['Net if rewarded', dollars(net(r)), dollars(net(other))]
+		['Token-record score', pct(v.score, 1), pct(other.v.score, 1)], ['Expected net', dollars(net(r)), dollars(net(other))]
 	]) : '';
 	const farm = farmFigures(plan);
 	return populate(evidence.detailLayout, {
@@ -25,7 +25,7 @@ function detail(r) {
 		comparePicker: select('compare', 'Compare with', evidence.compare.filter(([slug]) => slug !== p.slug)),
 		checkLine, compare, peers: table('Peer|Category|TVL|Mkt cap|Cap/TVL', peerRows),
 		score: pct(v.score, 1), route: esc(plan.chain), planBadge: badge(plan.verdict),
-		risk: esc(plan.risk), loss: signedUsd(-plan.stress_usd), mechanism: badge(plan.mechanism),
+		oddsLabel: launchLabel, risk: esc(plan.risk), loss: signedUsd(-plan.stress_usd), mechanism: badge(plan.mechanism),
 		stressNote: esc(plan.stress), sunkCost: signedUsd(-plan.all_in), caution: small(caution && esc(caution)),
 		planHeader: planHeader(plan), steps: planSteps(plan), research: plan.research ? planSteps(plan, plan.steps) : '',
 		chart: plots.curveFrames[v.family] + facts.curve, stressTable: farmStressTable(r, plan),
@@ -33,7 +33,7 @@ function detail(r) {
 		needed: pct(plan.need_share, 1), breakEvenLine: plan.research ? small(`Break-even at ${plan.days}d · ${farm.breakEven} reward for $0.00 net`) : '',
 		...farm, planCapital: dollars(plan.stake), planFees: dollars(-cost), labor: dollars(-labor),
 		carry: dollars(-carry), netHour: signedUsd(net_per_hour),
-		netApr: pct(plan.net_apr, 1),
+		netApr: pct(plan.conditional_apr, 1),
 		dropFormula: `${facts.poolValue} × ${(100 * config.drop_share).toFixed(0)}% × (${Math.round(plan.eligibleDays)} ÷ ${Math.round(plan.tvlDays + plan.eligibleDays)}) ≈ ${farm.drop}`
 	});
 }

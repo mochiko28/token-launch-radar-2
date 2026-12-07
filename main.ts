@@ -50,10 +50,12 @@ evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model, evidence.r
 evidence.boardLayout = boardLayout(evidence, rows.length);
 evidence.checkLine = `<small title="Ticker groups. Inner holdouts set test bands. Miss = median of max(implied/cap, cap/implied)."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho} · Multichain + clipped 7d calibration</small>`;
 evidence.walkLine = `<small class=walk-check tabindex=0 title="{n} priced records ordered by DefiLlama first-tracked date"><b>WALK-FORWARD</b> ({n}) · Median miss / ${100 * radar.model.value_coverage}% hit / Spearman · Model {model} · 0.25× TVL {flat} · Holdout TVL {holdout}</small>`;
+evidence.launchLine = `<small class=walk-check tabindex=0 title="Fifths in order (predicted/observed, count), grouped holdout then walk-forward · {title}"><b>${radar.model.farm_days}D LAUNCH ODDS</b> · Grouped {results}{note}</small>`;
+evidence.launchUnavailable = ' · 50% scenario · Brier / AUC / fifths unavailable';
 evidence.mismatchLayout = '<details><summary>{count} mismatched rows</summary><ul>{items}</ul></details>';
 evidence.stepLayout = {
-  header: '<small><b>{cost} over {days}d · {net} net EV if rewarded</b></small>',
-  totals: `<small>Eligible deposits {deposit} · FARM cutoff {cutoff} drop (${radar.model.target_cover}× cost)</small>`,
+  header: '<small><b>{cost} over {days}d · {net} expected net</b></small>',
+  totals: `<small>Eligible deposits {deposit} · FARM cutoff {cutoff} expected reward (${radar.model.target_cover}× cost)</small>`,
   table: '<table class=steps><thead><tr><th>Action<th>Amount<th>When<th>Fee<th>Condition</thead><tbody>{rows}</tbody></table>',
   row: '<tr><th scope=row>{action}<td>{amount}<td>{when} · {time}<td>{fee}<td>{condition}',
   folded: '<details><summary>{preview}</summary>{condition}</details>',
@@ -63,7 +65,7 @@ evidence.fieldLayout = '<label>{label}<select data-field={key}>{options}</select
 evidence.optionsLayout = '<details data-disclosure={key}{open}><summary>{label}</summary><div class=plan-fields>{controls}</div></details>';
 evidence.checksLayout = '<ol class=checks>{checks}</ol>{example}';
 evidence.tableLayout = '<div class=scroll><table class="{className}"><thead><tr><th>{headers}</thead>{rows}</table></div>';
-evidence.summaryLayout = '<div class=scope-summary title="Score-weighted net sums score × drop if rewarded − all-in cost across shown plans.">{summary}</div>';
+evidence.summaryLayout = '<div class=scope-summary title="Expected net sums odds-adjusted reward less all-in cost.">{summary}</div>';
 evidence.checkLabels = ['Holdout metric parity', 'Accounting counts', 'Board digest', 'Watchlist slugs present', 'Consecutive ranks',
   'Positive whole dollars', 'Nonincreasing values', 'Unique ranked snapshot slugs', 'No populated token fields in ranks', 'Farm step count and length', 'Row and model version parity'];
 evidence.tabLabels = { board: 'Ranked board', model: 'Model & checks', audit: 'Rank audit', aside: 'Screens', trading: 'Priced tokens' };
@@ -85,8 +87,11 @@ evidence.assumptionsLayout = `<div class=assumptions><small><b>Assumptions</b> �
     <label>Time ($/hour)<input data-field=hour type=number min=0 step=any value={hour}></label></div></details>
 </div>`;
 const filterShot = { scope: 'below', verdict: 'farm', family: 'vault', sort: 'net', dir: 'desc', budget: '100000' };
-const detailShot = rows.filter(row => row.on_watchlist && row.farm.verdict === 'farm')
-  .sort((a, b) => b.farm.net_usd - a.farm.net_usd || a.rank - b.rank)[0] ??
+if (!radar.rows.some(({ below, v, plan }) => below && v.family === 'vault' && plan.verdict === 'farm')) {
+  filterShot.verdict = 'any';
+}
+const detailShot = rows.filter(row => row.farm.verdict === 'farm')
+  .sort((a, b) => Number(b.on_watchlist) - Number(a.on_watchlist) || b.farm.net_usd - a.farm.net_usd || a.rank - b.rank)[0] ??
   rows.find(row => row.slug === 'keyrock' && row.on_watchlist) ?? rows.find(row => row.on_watchlist);
 const captures = {
   detail: new URLSearchParams(detailShot ? { selected: detailShot.slug } : {}).toString(),
@@ -112,12 +117,12 @@ try {
   const filterLabels = { scope: 'Scope', verdict: 'Plan', family: 'Family', chain: 'Filter &amp; plan chain',
     budget: 'Basket cap', sort: 'Sort by', dir: 'Order', deposit: 'Capital' };
   const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), filterLabels, csvHeader: csvColumns(), digest: model.digest(rows),
-    columns, captures, farmColumns: ['verdict', 'stake', 'net', 'net_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour',
-      'cost', 'labor', 'carry', 'net_per_hour'],
-    csvMoney: ['net', 'drop', 'all_in', 'round_trip', 'cost', 'labor', 'carry', 'net_per_hour'],
+    columns, captures, farmColumns: ['verdict', 'stake', 'net_if_rewarded', 'conditional_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour',
+      'cost', 'labor', 'carry', 'net_per_hour', 'launch_odds', 'expected_reward', 'net'],
+    csvMoney: ['net', 'net_if_rewarded', 'expected_reward', 'drop', 'all_in', 'round_trip', 'cost', 'labor', 'carry', 'net_per_hour'],
     version: radar.model.version };
   writeFileSync(join(stage, 'data.js'), 'globalThis.radarData = ' + JSON.stringify(data) + ';\n' +
-    'globalThis.radarData.board = ' + boardJson + ';\n');
+    'globalThis.radarData.board = ' + boardJson + ';\n' + readFileSync(join(root, 'lib/page.js'), 'utf8'));
   writeFileSync(join(stage, 'dossier.json'), buildDossier(stage, { text_max_bytes: 65536 }));
 
   for (const directory of directories) {
@@ -136,7 +141,8 @@ function csvColumns() {
     'tvl_usd', 'tvl_change_7d_pct', 'tracked_days', 'implied_value_usd', 'implied_low_usd', 'implied_high_usd',
     'token_record_score', 'drop_apr_fraction', 'verdict', 'capital_usd', 'net_if_rewarded_usd', 'net_apr_fraction',
     'drop_if_rewarded_usd', 'all_in_cost_usd', 'mechanism', 'risk', 'round_trip_usd', 'plan_chain', 'hour_value_usd_per_hour',
-    'gas_and_fees_usd', 'hands_on_cost_usd', 'opportunity_cost_usd', 'net_usd_per_hands_on_hour'
+    'gas_and_fees_usd', 'hands_on_cost_usd', 'opportunity_cost_usd', 'net_usd_per_hands_on_hour',
+    'launch_odds', 'expected_reward_usd', 'expected_net_usd'
   ].join(',');
 }
 
@@ -145,7 +151,7 @@ function boardColumns() {
     ['rank', 'Board rank · central 80% of refit ranks', 7, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 9], ['tvl', 'Snapshot TVL', 6.5, 'TVL'],
     ['growth', 'TVL 7d change', 6.5, '7d<br>change'], ['age', 'Days since snapshot listing', 6, 'Tracked'],
     ['value', 'Implied rank value', 12, 'Rank value'], ['score', 'Fitted token-record score', 5.25, 'Token<br>score'],
-    ['apr', 'Gross drop APR if rewarded', 5.25, 'Drop<br>APR'], ['net', 'Plan · net if rewarded', 17, 'Plan · net']
+    ['apr', 'Gross drop APR if rewarded', 5.25, 'Drop<br>APR'], ['net', 'Plan · expected net', 17, 'Plan · net']
   ];
 }
 
@@ -159,7 +165,7 @@ function boardFilters(rows) {
     scope: [['all', 'All ranked'], ['watch', 'Watchlist'], ['outside', 'Outside watchlist'],
       ['below', `TVL below ${model.usd(snapshot.floor_usd)}`], ['top', 'Ranks 1–20']],
     verdict: [['any', 'Any verdict'], ['farm', 'Farm'], ['marginal', 'Marginal'], ['skip', 'Skip'],
-      ['profitable', 'Farm + net if rewarded > $0']],
+      ['profitable', 'Farm + expected net > $0']],
     deposit: [['0', 'Auto · highest net'], ['1000', '$1K'], ['10000', '$10K'],
       ['25000', '$25K'], ['100000', '$100K']],
     chain: [['', 'Any · auto plan chain'], ...chains],
@@ -453,9 +459,9 @@ function boardEvidence(radar) {
       `With ${model.mins(trap.plan.minutes)} of work and ${dollars(trap.plan.carry)} in capital carry, cost rises to ${dollars(trap.plan.all_in)}. Research only.`
   };
   const farms = rows.filter(({ plan }) => plan.verdict === 'farm');
-  const coverCosts = farms.filter(({ plan }) => plan.drop >= 2 * plan.all_in).length;
-  const atTarget = farms.filter(({ plan }) => plan.drop >= config.target_cover * (2 * plan.all_in)).length;
-  const stress = `If rewarded, with double costs or half the depositor share, ${coverCosts} of ${farms.length} default FARM plans cover costs and ${atTarget} meet the ${config.target_cover}× target.`;
+  const coverCosts = farms.filter(({ plan }) => plan.expected_reward >= 2 * plan.all_in).length;
+  const atTarget = farms.filter(({ plan }) => plan.expected_reward >= config.target_cover * (2 * plan.all_in)).length;
+  const stress = `With double costs or half the depositor share at the same launch odds, ${coverCosts} of ${farms.length} default FARM plans cover costs and ${atTarget} meet the ${config.target_cover}× target.`;
   const oddsBasis = 'Fits token records from snapshot TVL, age, 7d change and family.';
   return { below, stress, scoreInputs, details, auditLine, tables, equation, worked, csv, compare, farmTrap, accountingBar, fitted, oddsBasis };
 }
@@ -470,12 +476,15 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         <h3>NET WATERFALL {planBadge} · {route}</h3>
         <small>Plan capital <b>{planCapital}</b> · {days} days</small>
         <table class=net-waterfall aria-label="Net waterfall in USD"><tbody>
-          <tr><th scope=row>Expected reward value<td>{drop}
+          <tr><th scope=row>Reward value if received<td>{drop}
+          <tr><th scope=row title="New token record within {days} days. Receipt depends on depositor eligibility.">× Launch odds ({oddsLabel})<td>{launchOdds}
+          <tr><th scope=row>Expected reward<td>{expectedReward}
           <tr><th scope=row>Gas &amp; fees<td>{planFees}
           <tr><th scope=row>Hands-on time<td>{labor}
           <tr><th scope=row title="{planCapital} × {days} days × ${billRate} ÷ 365">Capital carry · T-bill ${billRate}/yr<td>{carry}
-          <tr><th scope=row>Net if rewarded<td>{net}
-          <tr><th scope=row>Net per hands-on hour<td>{netHour}
+          <tr><th scope=row>Net if rewarded<td>{conditionalNet}
+          <tr><th scope=row>Expected net<td>{net}
+          <tr><th scope=row>Expected net per hands-on hour<td>{netHour}
         </tbody></table>{breakEvenLine}
         <div class="callout farm-risk"><b>{risk}</b> {mechanism}<br>Modeled stress loss {loss}
           <small>{stressNote}</small><small>No-reward net {sunkCost}</small>{caution}</div>
@@ -490,7 +499,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       <section class=panel><h2>From value to farm decision</h2>
         <p>${(100 * drop_share).toFixed(0)}% depositor share · {planCapital} capital<small>{band}</small></p>
         <p>Net APR if rewarded <b>{netApr}</b></p>
-        {metrics}<p>{dropFormula}</p></details>
+        {metrics}<p>{dropFormula}</p>
       </section>
     </div>`;
 }
@@ -506,7 +515,7 @@ function boardLayout({ equation, accountingBar, below, report, plots }, count) {
     <div class=proof style="margin-block:8px 6px;padding-block:4px">{status} · rebuilt rows {equality} embedded board.json rows · {parity} rows matched · {checksLink}
       <span class=wide> · digest <code>{digest}</code> <span style="display:inline-block">{holdoutCheck}</span></span>{parityDetail}
       <small id=coverage-ledger><b>COVERAGE LEDGER</b> · {total} protocols = {ranked} ranked ({watchRanked} watchlist + {outside} others)
-      + {tokens} token records + {products} product screens <span style="display:inline-block">(CEX\u00a0{cex} · bridge\u00a0{bridge} · staked/wrapped\u00a0{wrapped} · Restaked\u00a0BTC\u00a0{restaked} · exchange\u00a0product\u00a0{exchange})</span>{noTvl}</small>{checkLine}{walkLine}</div>
+      + {tokens} token records + {products} product screens <span style="display:inline-block">(CEX\u00a0{cex} · bridge\u00a0{bridge} · staked/wrapped\u00a0{wrapped} · Restaked\u00a0BTC\u00a0{restaked} · exchange\u00a0product\u00a0{exchange})</span>{noTvl}</small>{checkLine}{walkLine}{launchLine}</div>
     <div class=fields style="margin-top:6px"><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}</div>
     {assumptions}
     <div class=board-links>{shown} <details class=context><summary>Coverage &amp; audits</summary>
@@ -536,8 +545,8 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
   const bandMultipliers = bands.map(b => `${b.label} ${b.multipliers.map(multiple).join('–')}`);
   const tail = (1 - config.value_coverage) * 50;
   const percentiles = [tail, 100 - tail].map(p => Number(p.toFixed(8)));
-  const farmNote = `Auto maximizes net if rewarded across $500, $2,500 increments and the cap, the smaller of $100K and 1% of snapshot TVL. Ties choose less capital. All-in cost includes gas, fees, time and capital carry. FARM requires modeled drop ≥ ${config.target_cover}× all-in cost and no caution. MARGINAL meets all-in cost without qualifying for FARM. SKIP falls below all-in cost. Net uses cent-rounded reward and cost components.`;
-  const controlsNote = 'Search covers name, slug, category, family and chains. The chain filter also sets plan costs. Auto uses the cheapest gas among the first three listed chains. The basket takes shown FARM plans with positive net if rewarded, highest first, within budget. Best farms and the basket exclude cautions such as CommunityV3. Sorting uses underlying values, missing last and ties by rank. Plan net rounds to cents.';
+  const farmNote = `Auto maximizes expected net across $500, $2,500 increments and the cap, the smaller of $100K and 1% of snapshot TVL. Ties choose less capital. All-in cost includes gas, fees, time and capital carry. FARM requires odds-adjusted reward ≥ ${config.target_cover}× all-in cost and no caution. MARGINAL meets all-in cost without qualifying for FARM. SKIP falls below all-in cost. Net uses cent-rounded reward and cost components.`;
+  const controlsNote = 'Search covers name, slug, category, family and chains. The chain filter also sets plan costs. Auto uses the cheapest gas among the first three listed chains. The basket takes shown FARM plans with positive expected net, highest first, within budget. Best farms and the basket exclude cautions such as CommunityV3. Sorting uses underlying values, missing last and ties by rank. Plan net rounds to cents.';
   const aprNote = `Gross drop APR if rewarded uses conditional market cap, ${config.drop_share * 100}% depositor share, carried TVL and tracked days capped at ${config.season_days}, plus the ${config.farm_days}-day plan.`;
   const dropBasis = 'Drop if rewarded = conditional market cap × depositor share × eligible dollar-days ÷ (carried TVL dollar-days + eligible dollar-days).';
   const report = {
@@ -567,14 +576,14 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
       [labels[f.family], f.n, signed(f.adjustment), verdict(pooling), multiple(fit.rankScale(f.family))])],
     weights: ['Input|Weight', fit.score.w.map((weight, i) => [scoreInputs[i], weight.toFixed(4)])],
     oddsNote: `Ridge ${config.score_ridge} · ${fit.score.with_token}/${fit.score.n} record a token. A record means any token ID, symbol or market cap is present. The omitted family is ${families.at(-1)[1]}.`,
-    boardAssumptions: [controlsNote, farmNote, aprNote, stress, 'Score-weighted net = Σ(score × drop − all-in cost).'].join(' '),
+    boardAssumptions: [controlsNote, farmNote, aprNote, stress].join(' '),
     whatIf: `<form class=what-if><h3>Pro-rata what-if</h3>
       <label>Plan capital <b></b><input name=deposit type=range min=.01 step=.01></label>
       <label>Depositor share of supply <b></b><input name=share type=range min=0 max=100 step=.1></label>
       <output></output>
       <small>${dropBasis}</small>
     </form>`,
-    whatIfResult: '<b>{drop}</b> drop if rewarded<small>{band}</small><small>{cost} all-in · {net} net if rewarded</small><small>Break-even reward · <b>{breakEven}</b></small>'
+    whatIfResult: '<b>{drop}</b> drop if rewarded<small>{band}</small><small>{cost} all-in · {net} expected net</small><small>Break-even reward · <b>{breakEven}</b></small>'
   };
   const { termsNote, terms, rules, fitNotes, pooling: familyTable, oddsNote, weights, ...page } = report;
   const [termsPanel, rulesPanel, fitPanel, weightsPanel] = [
@@ -592,7 +601,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
   const calibration = panelMarkup('Held-out fits vs snapshot market cap', '<p>Leave one token out · parity line' + frame + dots.map(dot => dot.mark).join('') + '</svg>');
   const layout = `<h1>Model &amp; checks</h1><small>${svgText(report.cohorts + ' · ' + valueEvidence)}</small>
     <div class=panel>${equation}<small>${svgText(report.scoreNote)}</small>
-      <p class=proof>{holdoutCheck}<small>${svgText(report.holdoutNote)}</small>{checkLine}{walkLine}
+      <p class=proof>{holdoutCheck}<small>${svgText(report.holdoutNote)}</small>{checkLine}{walkLine}{launchLine}
       <small>Walk-forward orders priced rows by DefiLlama’s first-tracked date (listed_at) and excludes undated rows. Same-day rows stay together. The first quarter fits the model for the next quarter, whose out-of-sample errors seed the bands. Three expanding windows score the later half. Each fit uses only earlier dated rows and excludes test IDs and tickers. Each method sets its band from its own earlier out-of-sample errors, with test IDs and tickers excluded. The fixed baseline is 0.25× snapshot TVL, rounded to at least $1. Its five-fold bands use the other four folds. All inputs are from one snapshot.</small></div>
     <div class="evidence model-grid"><div>${termsPanel}
       ${panelMarkup('Token-record score · {verdict}', '<p>' + svgText(report.oddsTest) + '{odds}')}</div>

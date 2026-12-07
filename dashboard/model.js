@@ -6,6 +6,7 @@ var { modelCheck, fitTokenScore, M, useFamilies, family, clamp, sevenDayGrowth, 
  typeof module === 'object' ? require('./1-value.js') : root.RadarValue;
 var { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars } =
  typeof module === 'object' ? require('./2-farm.js') : root.RadarFarm;
+var launchOddsModel = typeof module === 'object' ? require('./1-launch.js').launchOddsModel : root.launchOddsModel;
 var { abs, exp, floor, imul, log, max, min, round } = Math;
 var FAMILIES = [], asc = (a, b) => a - b;
 function use(t) {
@@ -61,7 +62,6 @@ function useFamilyMultiples(pts) {
  var pooled = score(curve(Infinity));
  return score(curve(M.family_prior)).every((miss, i) => miss < pooled[i]);
 }
-// FNV-1a board digest.
 function digest(rows) {
  var h = 2166136261;
  var s = JSON.stringify(rows);
@@ -157,12 +157,14 @@ function build(snap) {
  var ages = pre.filter(p => watch.has(p.slug) || !productOf(p)).map(p => trackedDays(snap.as_of,p.listed_at)).filter(a => a != null).sort(asc);
  var medianAge = ages.length ? ages[ages.length >> 1] : 365;
  var fit = calibrate(snap, medianAge);
+ const launch = launchOddsModel(snap, FAMILIES);
  var { folds, ...valueCheck } = modelCheck(snap, api, medianAge);
  valueCheck.baseline = checkPredictions(folds.map(fold => [fold, folds.filter(other => other !== fold).flat()]));
  valueCheck.walkForward = walkForwardCheck(snap);
  fit.valueBand = valueCheck.band;
  var rows = pre.map(p => {
   var flag = productFlag(p),wordMatch = words[firstWord(p.name)],v = impliedValue(p,fit,snap.as_of,medianAge,flag ? M.product_haircut : 1);
+  v.launch_odds = launch.predict(p);
   if (wordMatch || flag) v.caution = wordMatch ? 'Shares first name word with ' + wordMatch + ', check token status' : LIQUID.test(p.category) ? 'Liquid staking: check token status' : flag;
   else if (/[Vv]\d+(?:\.\d+)?$/.test(p.name)) v.caution = 'Version suffix: check for a shared token';
   return {p,v,plan: farmPlan(p,v),watch: watch.has(p.slug),below: p.tvl_usd < snap.floor_usd,wordMatch,flag};
@@ -182,7 +184,7 @@ function build(snap) {
  rows.forEach(r => { var d = r.draws.sort(asc); r.rlo = d[4]; r.rhi = d[35]; delete r.draws; });
  var priced = fit.points.map(q => ({p: q.p,tvl: q.tvl,members: q.members,family: q.f,fit: q.fit,loo: round(q.loo),actual: q.mcap}))
   .sort((a, b) => b.actual - a.actual || bySlug(a.p, b.p));
- return { model: M, fit, rows, priced, families: FAMILIES, medianAge, valueCheck };
+ return { model: M, fit, rows, priced, families: FAMILIES, medianAge, valueCheck, launch };
 }
 
 function boardRows(radar) {
@@ -193,16 +195,17 @@ function boardRows(radar) {
    token_status: 'pre-token', on_watchlist: watch, implied_low_usd: v.low, implied_high_usd: v.high,
    farm: { mechanism, risk, round_trip_usd: cents(pl.round_trip), capital_usd: pl.stake,
     cost_usd: pl.cost,all_in_cost_usd: pl.all_in,minutes,drop_usd: pl.drop,net_usd: pl.net,
-    net_apr_if_launched: pl.net_apr,days: pl.days,stress,stress_usd: cents(pl.stress_usd),verdict}};
+    launch_odds: pl.launch_odds, expected_reward_usd: pl.expected_reward, net_if_rewarded_usd: pl.net_if_rewarded,
+    net_apr_if_launched: pl.conditional_apr,days: pl.days,stress,stress_usd: cents(pl.stress_usd),verdict}};
  });
 }
 
 function boardScope(rows, { scope, chain, verdict, q = '' }, details, planFor) {
- const search = q.trim().toLowerCase();
+ q = q.trim().toLowerCase();
  return rows.filter(row => {
   const { p, rank, watch } = row;
   const inScope = { all: true, watch, outside: !watch, below: row.below, top: rank <= 20 }[scope];
-  if (!inScope || !details[p.slug].search.includes(search) || (chain && !p.chains.includes(chain))) return false;
+  if (!inScope || !details[p.slug].search.includes(q) || (chain && !p.chains.includes(chain))) return false;
   if (verdict === 'any') return true;
   const { verdict: result, net } = planFor(row);
   return verdict === 'profitable' ? result === 'farm' && net > 0 : result === verdict;
@@ -220,10 +223,10 @@ function filterSummary(rows, planFor) {
   const plan = planFor(row);
   farms += Number(plan.verdict === 'farm');
   cost += plan.all_in;
-  expected += row.v.score * plan.drop - plan.all_in;
+  expected += plan.net;
  }
  const value = rows.length ? usd(median(rows.map(r => r.v.implied))) : '—';
- return `${rows.length} matched · Median rank value ${value} · ${farms} FARM if rewarded<br>${dollars(cost)} all-in cost · ${dollars(expected)} score-weighted net`;
+ return `${rows.length} matched · Median rank value ${value} · ${farms} FARM<br>${dollars(cost)} all-in cost · ${dollars(expected)} expected net`;
 }
 
 var api = { use, digest, FAMILIES, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, cents, dollars, quantile, median };

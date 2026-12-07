@@ -1,0 +1,112 @@
+(function (root) {
+'use strict';
+
+var DAY = 86400000;
+var { exp, floor, log, max, min } = Math;
+var M = {
+ version: 'radar-fit-7',
+ ref_tvl: 1e8,
+ ratio_floor: 0.02,
+ ratio_cap: 20,
+ growth_floor: -30,
+ growth_cap: 50,
+ score_ridge: 1,
+ family_prior: 4,
+ rank_ridge: 5,
+ rank_feature_ridge: 64,
+ value_coverage: .8,
+ cap_coverage: .5,
+ rank_refits: 40,
+ farm_days: 90,
+ carry_rate: 0.0423,
+ target_cover: 2,
+ season_days: 365,
+ product_haircut: 0.65
+};
+
+var FAM_OF = {}, FAMILIES = [];
+function useFamilies(families) {
+ FAMILIES = families;
+ FAM_OF = Object.fromEntries(families.flatMap(([key, , cats]) => cats.map(c => [c, key])));
+}
+
+function family(p) { return FAM_OF[p.category] || 'infra'; }
+function clamp(x, lo, hi) { return max(lo, min(hi, x)); }
+var sevenDayGrowth = p => clamp(p.change_7d ?? 0, M.growth_floor, M.growth_cap);
+function hasToken(p) { return p.gecko_id != null || p.symbol != null || p.mcap_usd != null; }
+function snapshotTokenStatus(p) {
+ if (p.mcap_usd > 0) return 'trading';
+ return hasToken(p) ? 'recorded' : 'pre-token';
+}
+function tokenKey(p) { return p.gecko_id || p.symbol || p.slug; }
+function bySlug(a, b) { return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0; }
+function trackedDays(asOf, listed) {
+ if (!listed) return null;
+ var d = floor((Date.parse(asOf + 'T00:00:00Z') - Date.parse(listed + 'T00:00:00Z'))/DAY);
+ return isFinite(d) ? max(0, d) : null;
+}
+var LIQUID = /^Liquid (Staking|Restaking)$/;
+var VERSIONED = /\s([Vv]\d+(\.\d+)?|\d+\.\d+)$/;
+var WRAPPED = /\b(wrapped|staked|staking)\b/i;
+var EXCHANGE = /^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/;
+function firstWord(n) { return n.toLowerCase().split(/[\s.-]+/)[0]; }
+function tokenWords(snap) {
+ var w = Object.create(null);
+ snap.protocols.forEach(p => {if (hasToken(p) && firstWord(p.name).length >= 3) w[firstWord(p.name)] = p.name;});
+ return w;
+}
+function productOf(p, forBoard) {
+ if (p.category === 'CEX') return 'exchange';
+ if (p.category === 'Restaked BTC' || /bridge/i.test(p.category || '') || (!forBoard && LIQUID.test(p.category))) return p.category.toLowerCase();
+ if (!forBoard && VERSIONED.test(p.name)) return 'versioned pool';
+ if (WRAPPED.test(p.name)) return 'wrapped or staked';
+ if (EXCHANGE.test(p.name)) return 'exchange product';
+ return null;
+}
+function productFlag(p) {
+ if (LIQUID.test(p.category)) return 'liquid staking: check receipt and governance token status';
+ var base = p.name.replace(VERSIONED, '');
+ return base !== p.name ? 'version suffix: check for a shared token with ' + base : '';
+}
+function scoreInputs(p, age, families) {
+ return [1, log(p.tvl_usd/M.ref_tvl), log(1 + age/365), log(1 + sevenDayGrowth(p)/100)]
+  .concat(families.map(([key]) => family(p) === key ? 1 : 0));
+}
+
+function solve(A, v) {
+ var n = v.length;
+ for (var i = 0; i < n; i++) for (var r = 0; r < n; r++) if (r !== i) {
+  var t = A[r][i]/A[i][i];
+  for (var j = 0; j < n; j++) A[r][j] -= t*A[i][j];
+  v[r] -= t*v[i];
+ }
+ return v.map((x, i) => x/A[i][i]);
+}
+function fitLogit(T, w0, steps) {
+ var n = T[0].x.length, w = [], it, i, j, g, H;
+ for (i = 0; i < n; i++) w.push(w0 ? w0[i] : 0);
+ for (it = 0; it < (steps || 25); it++) {
+  g = w.map((v, i) => i ? -M.score_ridge*v : 0);
+  H = w.map((v, i) => w.map((u, j) => i === j ? (i ? M.score_ridge : 1e-6) : 0));
+  T.forEach(q => {var pr = sig(dot(w,q.x)); for (i = 0; i < n; i++) {g[i] += (q.y - pr)*q.x[i]; for (j = 0; j < n; j++) H[i][j] += pr*(1 - pr)*q.x[i]*q.x[j];}});
+  solve(H, g).forEach((x, i) => { w[i] += x; });
+ }
+ return w;
+}
+function sig(z) { return 1/(1 + exp(-z)); }
+function dot(w, x) { return x.reduce((s, v, i) => s + v*w[i], 0); }
+
+function fitTokenScore(snap) {
+ var peers = snap.protocols.filter(p => p.tvl_usd > 0 && !productOf(p));
+ var known = peers.map(p => trackedDays(snap.as_of, p.listed_at)).filter(a => a != null).sort((a, b) => a - b);
+ var mid = known[known.length >> 1], fams = FAMILIES.slice(0, -1);
+ var X = (p, a) => scoreInputs(p, a, fams);
+ var pts = peers.map(p => {var a = trackedDays(snap.as_of,p.listed_at); return {x: X(p,a ?? mid),y: hasToken(p) ? 1 : 0};});
+ var w = fitLogit(pts), F = (p, a) => sig(dot(w, X(p, a)));
+ var boot = rnd => {var wb = fitLogit(pts.map(() => pts[floor(rnd()*pts.length)]),w,4); return (p,a) => sig(dot(wb,X(p,a)));};
+
+ return { boot, w, n: pts.length, with_token: pts.filter(q => q.y).length, F };
+}
+var api = { M, useFamilies, family, clamp, sevenDayGrowth, hasToken, snapshotTokenStatus, tokenKey, bySlug, trackedDays, LIQUID, firstWord, tokenWords, productOf, productFlag, scoreInputs, fitTokenScore, fitLogit, solve, sig, dot };
+if (typeof module === 'object') module.exports = api; else root.RadarInputs = api;
+})(globalThis);

@@ -81,7 +81,7 @@ th{background:#eeeae1}
 .board :is(th,td){padding:4px;border-color:#ede9df}
 .board tr>:last-child{padding-inline:0 3px}
 .board th{padding-block:8px}
-.board tr[data-row]{height:64px}
+.board tr[data-row]{height:61px}
 .board th small{font-weight:400}
 .name{overflow-wrap:anywhere}
 .name .badge{flex:none}
@@ -109,7 +109,7 @@ th{background:#eeeae1}
 .steps tr>:nth-child(4){text-align:right}
 .steps summary{color:var(--green)}
 .checks{padding:0}
-.waterfall tr:last-child,.net-waterfall tr:nth-child(n+5){background:var(--gain);font-weight:bold}
+.waterfall tr:last-child,.net-waterfall tr:nth-child(8){background:var(--gain);font-weight:bold}
 .checks li{display:flex;gap:8px;padding-block:8px;border-bottom:1px solid var(--line)}
 #steps{margin:8px 0;line-height:1.2}
 .checks code{margin-left:auto}
