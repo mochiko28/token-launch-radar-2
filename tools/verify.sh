@@ -151,39 +151,30 @@ if (vault) {
   assert.equal(model.farmPlan(p, v).stake, 25_000, 'Search can select an interior optimum');
   assert.equal(model.farmPlan({ ...p, tvl_usd: 10_000 }, v).stake, 100, 'TVL cap below ordinary minimum');
 }
-const oddsFixture = [];
-const date = day => new Date(Date.UTC(2020, 0, 1 + day)).toISOString().slice(0, 10);
-for (let cohort = 0; cohort < 4; cohort++) {
-  const start = cohort * 91;
-  const protocols = Array.from({ length: 10 }, (_, i) => ({
-    slug: `cohort${cohort}-${i}`, name: `C${cohort}I${i}`, category: 'Yield',
-    listed_at: date(start - 100), tvl_usd: i < 5 ? 5_000_000 : 500_000_000, change_7d: i < 5 ? -20 : 40
-  }));
-  oddsFixture.push({ as_of: date(start), protocols }, {
-    as_of: date(start + 90), protocols: protocols.map((p, i) => i < 5 ? p : { ...p, symbol: 'Record' + i })
-  });
-}
-const latest = { as_of: date(400), protocols: [], history: oddsFixture };
+const asOf = Date.UTC(2020, 0, 1);
+const listingAt = age => new Date(asOf - age * 86400000).toISOString().slice(0, 10);
+const oddsFixture = [0, 365, 730, 1095].flatMap((age, cohort) =>
+  ['Yield', 'Lending'].flatMap(category => Array.from({ length: 10 }, (_, i) => ({
+    slug: `${category}-${cohort}-${i}`, name: `${category} ${cohort} ${i}`, category,
+    listed_at: listingAt(age), tvl_usd: 5_000_000 * 2**i, change_7d: i * 5,
+    symbol: i >= 8 - 2 * cohort ? 'Recorded' : null
+  }))));
+const latest = { as_of: listingAt(0), protocols: oddsFixture };
 const launchFit = launchOddsModel(latest, radar.families);
-assert.equal(launchFit.n, 40, 'Only mature token-free observations have a horizon label');
+const check = launchFit.check;
 assert(launchFit.fitted);
-assert.deepEqual(launchOddsModel({ ...latest, history: [...oddsFixture].reverse() }, radar.families).check, launchFit.check,
-  'Chronology and grouped splits are deterministic');
-assert(launchFit.predict(oddsFixture[0].protocols.at(-1)) > launchFit.predict(oddsFixture[0].protocols[0]));
-assert.equal(launchFit.check.holdout.n, 40);
-assert.equal(launchFit.check.forward.n, 30, 'First cohort has no earlier resolved outcomes');
-for (const s of Object.values(launchFit.check)) {
-  assert.equal(s.positives, s.n / 2);
-  assert.equal(s.auc, 1);
-  assert(s.brier < s.baseline);
-  assert.equal(s.fifths.reduce((n, bin) => n + bin.n, 0), s.n);
-  assert.equal(s.fifths.reduce((n, bin) => n + bin.n * bin.observed, 0), s.positives);
-}
-const immature = launchOddsModel({ ...latest, as_of: date(89) }, radar.families);
-assert.equal(immature.n, 0);
-assert.deepEqual(immature.check, { holdout: null, forward: null });
-assert.equal(immature.predict(oddsFixture[0].protocols[0]), .5);
-console.log('Launch odds checked on dated fixture and live plan inputs.', JSON.stringify({ n: radar.launch.n, ...radar.launch.check }));
+assert.equal(check.n, 80);
+assert.equal(check.positives, 40);
+assert(check.auc > .9 && check.brier < check.baseline);
+assert.equal(check.baseline, .25, 'Training base rate is 50% in both held-out families');
+assert.equal(check.fifths.reduce((n, bin) => n + bin.n, 0), check.n);
+assert.equal(check.fifths.reduce((n, bin) => n + bin.n * bin.observed, 0), check.positives);
+const query = { ...oddsFixture[0], listed_at: listingAt(330) };
+assert(launchFit.predict(query) > 0 && launchFit.predict(query) < 1, 'A horizon crossing an age knot has finite positive odds');
+const quiet = launchOddsModel({ ...latest, protocols: [] }, radar.families);
+assert.equal(quiet.check, null);
+assert.equal(quiet.predict(query), 0);
+console.log('Launch odds checked on cross-sectional fixture and live plan inputs.', JSON.stringify(radar.launch.check));
 
 const { segments, aside } = accounting.account(page.snapshot, radar);
 const [[, watch], [, outside], [, fit], [, unused]] = segments;
@@ -319,13 +310,13 @@ if (existsSync(projectionFile)) {
   assert.match(projection, /function optimalCapital\([^]*?plan\.net > best\.net[^]*?return end\.net > best\.net \? end : best;/,
     'Projection includes the capital search and endpoint comparison');
   assert(projection.includes(' : optimalCapital(tvl, position);'), 'Projection shows the farmPlan optimizer call');
-  assert(projection.includes('...planWaterfall(share*reward, cost, minutes, hr, capital, days, launch_odds)'),
+  assert(projection.includes('planWaterfall(share*reward, cost, minutes, hr, capital, days, launch_odds)'),
     'Projection shows farmPlan passing launch odds into the waterfall');
-  assert(projection.includes('predict: p => fit ? fit.predict(launchInputs(p, snap.as_of, families)) : .5'),
-    'Projection shows the fitted odds and the scenario fallback');
-  assert(projection.includes('q.end <= date && !held.has(q.group)'), 'Projection shows time and group separation');
+  assert(projection.includes('fitLogit(points.map('), 'Projection shows ridge fitting');
+  assert(projection.includes('positives(peers) + 12 * pooled + 12 * ridge'), 'Projection shows peer shrinkage');
+  assert(projection.includes('points.filter(q => q.family !== family)'), 'Projection shows family holdout');
   assert(projection.includes('baseline: mean(tests, q => (q.rate - q.y)**2)'), 'Projection shows baseline Brier arithmetic');
-  assert(projection.includes('scenario (no dated history in snapshot)'), 'Projection labels the sealed-snapshot scenario');
+  assert(projection.includes('-Math.expm1(H(age) - H(age + M.farm_days))'), 'Projection shows conditional 90-day odds');
   await checkProjectedGlobals(projection);
   checkCoverage(projection, 'Projection');
   console.log('Projected text:', Buffer.byteLength(projection), 'B; README captions match.');
@@ -346,9 +337,16 @@ function openPage(data, hash) {
 }
 const [pageView, context] = openPage(page, '#tab=model');
 checkMarkupCoverage(pageView.innerHTML, 'Model & checks');
-const modelOdds = JSON.parse(runInContext('JSON.stringify({ n: launch.n, ...launch.check })', context));
-assert.deepEqual(modelOdds, { n: radar.launch.n, ...radar.launch.check }, 'Live launch checks agree with the build');
-if (!radar.launch.n) assert(pageView.innerHTML.includes('LAUNCH ODDS CHECK</b> · unavailable: 0 dated observations</small>'));
+const modelOdds = JSON.parse(runInContext('JSON.stringify(launch.check)', context));
+assert.deepEqual(modelOdds, radar.launch.check, 'Live launch checks agree with the build');
+if (modelOdds) {
+  const { n, auc, brier, baseline, fifths } = modelOdds;
+  const peers = snapshot.protocols.filter(p => p.tvl_usd > 0 && !value.productOf(p) && value.trackedDays(snapshot.as_of, p.listed_at) != null);
+  assert.equal(n, peers.length);
+  assert.equal(modelOdds.positives, peers.filter(accounting.hasToken).length);
+  const bins = fifths.map(bin => bin ? [bin.predicted, bin.observed].map(p => (100 * p).toFixed(0)).join('/') : '—').join(', ');
+  assert(pageView.innerHTML.includes(`LAUNCH ODDS CHECK</b> · Family holdout · n=${n} · AUC ${auc.toFixed(3)} · Brier ${brier.toFixed(3)} vs ${baseline.toFixed(3)} base · fifths % pred/obs ${bins}`));
+}
 
 const trackingDates = capFit.points.map(({ p }) => p.listed_at).filter(Boolean).sort();
 const testDates = [...new Set(trackingDates.slice(Math.floor(trackingDates.length * .6)))];
@@ -392,17 +390,20 @@ assert.equal(aside.length - recordedScreens, screened + noTvl, 'Board and fit sc
 assert.equal(fit + unused + recordedScreens, recorded, 'Token records reconcile with screen and fit counts');
 assert(tabs.innerHTML.includes(`Screens ${aside.length}`));
 assert(tabs.innerHTML.includes(`Priced tokens ${radar.priced.length}`));
-if (!radar.launch.fitted) {
-  assert.match(cover.innerHTML, /data-field=odds type=number min=0 max=100 step=any value=50/);
-  for (const [odds, expected] of [['0', 0], ['37.5', .375], ['100', 1], ['101', .5], ['invalid', .5]]) {
-    const [board, planContext] = openPage(page, '#odds=' + odds);
-    assert(board.innerHTML.includes(`data-field=odds type=number min=0 max=100 step=any value=${100 * expected}>`));
-    const plan = runInContext('planFor(rows[0])', planContext);
-    assert.equal(plan.launch_odds, expected);
-    assert.equal(plan.expected_reward, exact(expected * plan.drop));
-    assert.equal(plan.net, exact(plan.expected_reward - plan.all_in));
-    assert.equal(plan.verdict, verdictOf(plan, radar.rows[0].v.caution));
-  }
+assert.match(cover.innerHTML, /data-field=odds type=number min=0 max=100 step=any value=""/);
+const fittedOdds = radar.rows[0].v.launch_odds;
+for (const [odds, override] of [['0', 0], ['37.5', .375], ['100', 1], ['', null], ['101', null], ['invalid', null]]) {
+  const expected = override ?? fittedOdds;
+  const [board, planContext] = openPage(page, '#odds=' + odds);
+  assert(board.innerHTML.includes(`data-field=odds type=number min=0 max=100 step=any value="${override == null ? '' : odds}"`));
+  const plan = runInContext('planFor(rows[0])', planContext);
+  assert.equal(plan.launch_odds, expected);
+  assert.equal(plan.expected_reward, exact(expected * plan.drop));
+  assert.equal(plan.net, exact(plan.expected_reward - plan.all_in));
+  assert.equal(plan.verdict, verdictOf(plan, radar.rows[0].v.caution));
+  const detail = runInContext('detail(rows[0])', planContext);
+  const label = override != null ? 'scenario' : radar.launch.fitted ? 'fitted' : 'unavailable';
+  assert(detail.includes(`× Launch odds p (${label})<td>${(100 * expected).toFixed(2)}%`));
 }
 assert(page.evidence.tables.aside[0].startsWith(`${aside.length} exclusions: ${screened + noTvl} board exclusions and ${recordedScreens} trading-fit exclusions`));
 assert.deepEqual(bands[0].multipliers.map(x => x.toFixed(2)), [capFit.band_low.toFixed(2), capFit.band_high.toFixed(2)],
@@ -761,8 +762,10 @@ function verifyFeatured(html, top) {
   const { farm, farm_steps } = exported.get(top.p.slug);
   verifySteps(featured, farm, top.plan.steps, 'All-in', farm_steps, 4);
 }
-verifyFeatured(cover.innerHTML, radar.rows.filter(({ plan }) => plan.verdict === 'farm')
-  .sort((a, b) => exact(b.plan.net) - exact(a.plan.net) || a.rank - b.rank)[0]);
+const topFarm = radar.rows.filter(({ plan }) => plan.verdict === 'farm')
+  .sort((a, b) => b.plan.net - a.plan.net || a.rank - b.rank)[0];
+if (topFarm) verifyFeatured(cover.innerHTML, topFarm);
+else assert(!cover.innerHTML.includes('class="panel featured"'));
 for (const { slug, farm, farm_steps } of rows) {
   context.location.hash = '#' + new URLSearchParams({ selected: slug });
   runInContext('render()', context);
@@ -790,7 +793,8 @@ for (const { slug, farm, farm_steps } of rows) {
   assert(pageView.innerHTML.includes(`NET WATERFALL <span class="badge ${farm.verdict}">${farm.verdict}</span> · ${escapeHtml(plan.chain)}`),
     slug + ': waterfall verdict and chain match the board');
   assert(pageView.innerHTML.includes(`Plan capital <b>${usdExact(plan.stake)}</b> · ${plan.days} days`), slug + ': visible plan capital');
-  assert.equal(pageView.innerHTML.includes(`Break-even at ${plan.days}d · ${usdExact(all_in_cost_usd / farm.launch_odds)} reward for $0.00 net`),
+  const breakEven = farm.launch_odds ? usdExact(all_in_cost_usd / farm.launch_odds) : 'unreachable';
+  assert.equal(pageView.innerHTML.includes(`Break-even at ${plan.days}d · ${breakEven} reward for $0.00 net`),
     farm.verdict === 'skip', slug + ': SKIP reward needed to break even');
   const waterfall = pageView.innerHTML.match(/<table class=net-waterfall[^>]*><tbody>(.*?)<\/tbody>/s)?.[1];
   assert(waterfall, 'Missing waterfall for ' + slug);
@@ -798,7 +802,7 @@ for (const { slug, farm, farm_steps } of rows) {
     .map(([, label, amount]) => [label, plain(amount)]);
   assert.deepEqual(waterfallRows, [
     ['Reward value if received', usdExact(farm.drop_usd)],
-    [`× Launch odds · ${radar.launch.fitted ? 'fitted' : snapshot.history?.length ? 'scenario (fit unavailable)' : 'scenario (no dated history in snapshot)'}`, (100 * farm.launch_odds).toFixed(2) + '%'],
+    [`× Launch odds p (${radar.launch.fitted ? 'fitted' : 'unavailable'})`, (100 * farm.launch_odds).toFixed(2) + '%'],
     ['Expected reward', usdExact(farm.expected_reward_usd)], ['Gas &amp; fees', model.dollars(-plan.cost)],
     ['Hands-on time', model.dollars(-plan.labor)], ['Capital carry · T-bill 4.23%/yr', model.dollars(-plan.carry)],
     ['Net if rewarded', usdExact(farm.net_if_rewarded_usd)], ['Expected net', usdExact(farm.net_usd)], ['Expected net per hands-on hour', usdExact(plan.net_per_hour)]
@@ -810,7 +814,7 @@ for (const { slug, farm, farm_steps } of rows) {
     `${share.previousElementSibling.textContent} depositor share · ${usdExact(+deposit.value)} capital`,
     slug + ': slider input defaults');
   assert.deepEqual([...result.innerHTML.matchAll(/<small>(.*?)<\/small>/g)].map(([, value]) => plain(value)),
-    [band, `${usdExact(all_in_cost_usd)} all-in · ${usdExact(net_usd)} expected net`, `Break-even reward · ${usdExact(all_in_cost_usd / farm.launch_odds)}`], slug + ': slider default results');
+    [band, `${usdExact(all_in_cost_usd)} all-in · ${usdExact(net_usd)} expected net`, `Break-even reward · ${breakEven}`], slug + ': slider default results');
   assert.equal(plain(result.innerHTML.split('<small>')[0]), `${usdExact(drop_usd)} drop if rewarded`, slug + ': slider default drop');
   const execution = pageView.innerHTML.match(/<section class=panel id=steps>(.*?)<\/section>/s)?.[1];
   verifySteps(execution, farm, plan.execution, plan.research ? 'If run' : 'All-in', plan.research ? null : farm_steps);
@@ -825,10 +829,9 @@ console.log('Slider defaults match the farm decision for', rows.length + '/' + r
 
 if (page.captures.detail) {
   const slug = new URLSearchParams(page.captures.detail).get('selected');
-  const watchFarms = rows.filter(row => row.farm.verdict === 'farm')
-    .sort((a, b) => Number(b.on_watchlist) - Number(a.on_watchlist) || b.farm.net_usd - a.farm.net_usd || a.rank - b.rank);
-  assert.equal(slug, (watchFarms[0] ?? rows.find(row => row.slug === 'keyrock' && row.on_watchlist) ?? rows.find(row => row.on_watchlist)).slug,
-    'Detail capture uses the top watchlist FARM, top FARM overall, or Keyrock fallback');
+  const mezzanine = rows.find(row => row.slug === 'mezzanine');
+  const expected = mezzanine?.farm.verdict === 'farm' ? mezzanine.slug : topFarm?.p.slug ?? mezzanine?.slug ?? rows.find(row => row.on_watchlist).slug;
+  assert.equal(slug, expected, 'Detail capture uses Mezzanine when FARM, otherwise the highest net FARM or a comparison if no FARM qualifies');
   context.location.hash = '#' + page.captures.detail;
   runInContext('render()', context);
   assert.equal(renderedModelCheck(pageView.innerHTML), expectedModelCheck, 'Detail model check display');

@@ -49,9 +49,8 @@ evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model, evidence.r
 evidence.boardLayout = boardLayout(evidence, rows.length);
 evidence.checkLine = `<small title="Ticker groups. Inner holdouts set test bands. Miss = median of max(implied/cap, cap/implied)."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho} · Multichain + clipped 7d calibration</small>`;
 evidence.walkLine = `<small class=walk-check tabindex=0 title="{n} priced records ordered by DefiLlama first-tracked date"><b>WALK-FORWARD</b> ({n}) · Median miss / ${100 * radar.model.value_coverage}% hit / Spearman · Model {model} · 0.25× TVL {flat} · Holdout TVL {holdout}</small>`;
-evidence.launchLine = `<small class=walk-check tabindex=0 title="Fifths in order (predicted/observed, count), grouped holdout then walk-forward · {title}"><b>${radar.model.farm_days}D LAUNCH ODDS</b> · Grouped {results}</small>`;
-evidence.launchUnavailable = `<small class=walk-check><b>${radar.model.farm_days}D LAUNCH ODDS CHECK</b> · unavailable: 0 dated observations</small>`;
-evidence.oddsInput = '<label>Launch odds scenario (%)<input data-field=odds type=number min=0 max=100 step=any value={value}></label>';
+evidence.launchLine = `<small class=walk-check tabindex=0 title="Token-record status held out by family. The 90-day hazard assumes stationarity across listing cohorts."><b>LAUNCH ODDS CHECK</b> · Family holdout · {results}</small>`;
+evidence.oddsInput = '<label>Launch odds override (%)<input data-field=odds type=number min=0 max=100 step=any value="{value}" placeholder="Fitted if blank"></label>';
 evidence.mismatchLayout = '<details><summary>{count} mismatched rows</summary><ul>{items}</ul></details>';
 evidence.stepLayout = {
   header: '<small><b>{cost} over {days}d · {net} expected net</b></small>',
@@ -90,9 +89,9 @@ const filterShot = { scope: 'below', verdict: 'farm', family: 'vault', sort: 'ne
 if (!radar.rows.some(({ below, v, plan }) => below && v.family === 'vault' && plan.verdict === 'farm')) {
   filterShot.verdict = 'any';
 }
-const detailShot = rows.filter(row => row.farm.verdict === 'farm')
-  .sort((a, b) => Number(b.on_watchlist) - Number(a.on_watchlist) || b.farm.net_usd - a.farm.net_usd || a.rank - b.rank)[0] ??
-  rows.find(row => row.slug === 'keyrock' && row.on_watchlist) ?? rows.find(row => row.on_watchlist);
+const mezzanine = rows.find(row => row.slug === 'mezzanine');
+const detailShot = mezzanine?.farm.verdict === 'farm' ? mezzanine : rows.filter(row => row.farm.verdict === 'farm')
+  .sort((a, b) => b.farm.net_usd - a.farm.net_usd || a.rank - b.rank)[0] ?? mezzanine ?? rows.find(row => row.on_watchlist);
 const captures = {
   detail: new URLSearchParams(detailShot ? { selected: detailShot.slug } : {}).toString(),
   filtered: new URLSearchParams(filterShot).toString()
@@ -479,7 +478,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         <small>Plan capital <b>{planCapital}</b> · {days} days</small>
         <table class=net-waterfall aria-label="Net waterfall in USD"><tbody>
           <tr><th scope=row>Reward value if received<td>{drop}
-          <tr><th scope=row title="New token record within {days} days. Receipt depends on depositor eligibility.">× Launch odds · {oddsLabel}<td>{launchOdds}
+          <tr><th scope=row title="New token record within {days} days. Receipt depends on depositor eligibility.">× Launch odds p ({oddsLabel})<td>{launchOdds}
           <tr><th scope=row>Expected reward<td>{expectedReward}
           <tr><th scope=row>Gas &amp; fees<td>{planFees}
           <tr><th scope=row>Hands-on time<td>{labor}

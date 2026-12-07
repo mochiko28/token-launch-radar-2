@@ -7,7 +7,9 @@ Launch Radar ranks eligible protocols with no token record in the sealed DefiLla
 
 - Implied ranks, coverage ledger and shipped-row parity.
 - Peer caps, capital and break-even waterfall, and eight steps.
-- Below-floor vaults and curators by FARM net, plus all watchlist ranks.
+- Below-floor vaults and curators by expected net, plus all watchlist ranks.
+
+The 90-day hazard assumes stationarity across listing cohorts.
 
 ## Build
 
@@ -33,9 +35,9 @@ Reward if received is conditional market cap × depositor allocation × the plan
 
 FARM needs odds-adjusted reward ≥ 2× all-in cost and no caution. MARGINAL meets all-in cost without qualifying for FARM. SKIP falls below all-in cost. SKIP exports research steps and shows the eight execution steps as an if-run estimate. Filtered checklist entries show the current plan verdict on hover.
 
-The sealed snapshot supplies current status only. The 50% default is a scenario (no dated history in snapshot). Edit launch odds from 0% to 100% in the board’s assumptions or the detail’s Plan assumptions. The URL preserves the scenario and the CSV uses it. Launch odds check is unavailable: 0 dated observations.
+The snapshot records token ID, symbol or market cap alongside first-tracked dates. The fit uses positive-TVL protocols with dates after product screens. It groups tracked ages by the nearest annual knot from 0 to 5 years. Family-band token prevalence shrinks toward pooled age-band prevalence and a ridge logistic fit on TVL, clipped 7-day growth, age and family. Pooled age bands shrink toward the overall rate. The fitted curve pools reversals in cumulative hazard, interpolates with constant hazard between knots and holds the curve flat beyond five years. Predictions use the median tracked age when a plan lacks a date. The 90-day odds are one minus the ratio of survival at age plus 90 days to survival at current age.
 
-The dashboard can fit launch odds offline when the input includes a `history` array of dated snapshots with `as_of` and `protocols` in the same schema. Training starts from token-free observations with a snapshot exactly 90 days later. A record observed on any follow-up within that window is positive. An absent protocol with no observed record is censored. Ridge logistic regression uses baseline TVL, clipped growth, age and family. Five-fold holdout groups protocols by first name word, keeping each slug together. Walk-forward uses labels resolved by the prediction date and excludes the test groups. Each split compares Brier error with its training-rate forecast and reports AUC and five equal-count calibration groups. The target is a newly observed token record. Reward receipt still depends on depositor eligibility and allocation.
+Launch odds check holds out one family at a time and scores current token status with AUC, Brier against the fold’s training base rate, and five predicted/observed calibration groups. The snapshot has no launch dates or 90-day outcome labels. Reward receipt depends on depositor eligibility and allocation. Enter a 0%–100% override in the board or detail assumptions and clear the field to restore fitted odds. The URL and CSV preserve the active scenario.
 
 ## Capture and verify
 

@@ -4,13 +4,6 @@ var RadarFarm = (() => {
 var { M } = typeof module === 'object' ? require('./1-value.js') : RadarValue;
 var { abs, floor, max, min, round, sqrt } = Math;
 var tables;
-function useFarm(t) { tables = t; }
-function gas(chain) { return tables.gas[chain] ?? tables.gas_default; }
-function text(key, fields) { return tables.plan_text[key].replace(/\{(\w+)\}/g, (_, field) => fields[field]); }
-function farmVerdict(net, cost, caution) {
- if (net < 0) return 'skip';
- return !caution && net >= (M.target_cover - 1)*cost ? 'farm' : 'marginal';
-}
 function planWaterfall(drop, cost, minutes, hour, capital, days, launch_odds) {
  drop = cents(drop); cost = cents(cost);
  const labor = cents(minutes / 60 * hour), carry = cents(capital * M.carry_rate * days / 365);
@@ -113,6 +106,13 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
     text('claim', { fitted: usd(v.fitted), high: usd(v.cap_high), coverage: 100*M.cap_coverage }))
   ];
  }
+}
+function useFarm(t) { tables = t; }
+function gas(chain) { return tables.gas[chain] ?? tables.gas_default; }
+function text(key, fields) { return tables.plan_text[key].replace(/\{(\w+)\}/g, (_, field) => fields[field]); }
+function farmVerdict(net, cost, caution) {
+ if (net < 0) return 'skip';
+ return !caution && net >= (M.target_cover - 1)*cost ? 'farm' : 'marginal';
 }
 function planText(template, name, chain, stake, side) {
  const asset = /^(Bitcoin|Lightning)/.test(chain) ? 'BTC' : 'USDC';

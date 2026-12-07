@@ -79,13 +79,7 @@ const metrics = ({ miss, inside, rho }) => `${fixed(miss)}×/${pct(inside, 1)}/$
 const walkLine = populate(evidence.walkLine, { n: walk.n, model: metrics(walk),
 	flat: metrics(walk.baseline), holdout: metrics(valueCheck.baseline) });
 const { launch } = radar;
-const scenario = 'scenario (no dated history in snapshot)';
-const launchLabel = launch.fitted ? 'fitted' : snapshot.history?.length ? 'scenario (fit unavailable)' : scenario;
-const splits = Object.values(launch.check);
-const launchLine = !launch.n ? evidence.launchUnavailable : populate(evidence.launchLine, {
- title: esc(splits.map(s => s?.fifths.map(b => b && `${pct(b.predicted, 1)}/${pct(b.observed, 1)} n=${b.n}`).join(', ') || '—').join(' · ')),
- results: splits.map(s => s ? `n=${s.n} ${fixed(s.brier, 3)}/${fixed(s.baseline, 3)} Brier · ${fixed(s.auc, 3)} AUC` : 'unavailable').join(' · Walk-forward ')
-});
+const launchLine = page.launchOddsLine(evidence.launchLine, launch.check);
 const status = ok => ok ? badge('PASS', 'farm') : badge('FAIL', 'skip');
 const signedUsd = page.signedUsd.bind(null, dollars);
 let state, settings, highlightsOpen;
@@ -97,7 +91,7 @@ const url = changes => '#' + (new URLSearchParams(Object.entries({ ...state, ...
 const select = (key, label = data.filterLabels[key], options = filters[key]) =>
  page.selectField(evidence.fieldLayout, key, label, options, state[key]);
 
-const oddsInput = value => launch.fitted ? '' : populate(evidence.oddsInput, { value });
+const oddsInput = () => populate(evidence.oddsInput, { value: settings.oddsInput });
 function planFor(row, deposit = settings.deposit, share = config.drop_share) {
 	const { p, v } = row, { hour, odds } = settings, { chain } = state;
 	const launch_odds = odds ?? v.launch_odds;
@@ -121,8 +115,6 @@ function farmStressTable(row, plan) {
 		scenarios.map(({ stake, drop, all_in }, i) => [capital(stake) + (i ? '' : ' (plan)'),
 			...stress.map(([share, cost]) => signedUsd(drop * share - all_in * cost))]), 'stress');
 }
-
-const chart = ({ frame, dots }, labels = '') => frame + markup(dots, p => p.mark) + labels + '</svg>';
 
 const sorters = {
 	rank: r => r.rank, name: r => r.p.name, family: r => familyLabels[r.v.family],
@@ -211,7 +203,7 @@ function boardView() {
 		noTvl: noTvl ? ` + ${noTvl} without positive TVL` : '',
 		filters: controls(['scope', 'verdict', 'family']), moreFilters: disclosure('filters', 'More filters', controls(['chain', 'budget', 'sort', 'dir'])),
 		assumptions: page.planAssumptions(evidence.assumptionsLayout, filtered.map(r => planFor(r)), settings,
-			disclosures.has('assumptions') ? ' open' : '', select('deposit') + oddsInput(100 * (settings.odds ?? .5)), model), shown: unfiltered ? `<b>${rows.length} of ${rows.length} shown</b>` : '',
+			disclosures.has('assumptions') ? ' open' : '', select('deposit') + oddsInput(), model), shown: unfiltered ? `<b>${rows.length} of ${rows.length} shown</b>` : '',
 		auditLinks: link('Model fit &amp; holdout checks', { tab: 'model' }) + ' ' + link(evidence.auditLink, { tab: 'audit' }),
 		csv: csvLink(filtered), open: wideBoard?.matches || highlightsOpen ? ' open' : '',
 		featured: plan ? populate(evidence.featuredLayout, {
@@ -221,7 +213,8 @@ function boardView() {
 		}) : '',
 		basket: basketNames || 'No FARM fits.',
 		basketTotals: basket.length ? `<b>${capital(sum(r => planFor(r).stake))}</b> capital · ${mins(sum(r => planFor(r).minutes))} hands-on<br><b>${dollars(sum(net))} expected net</b>` : '',
-		chart: chart({ frame: plot.frame, dots }, radarLabels(dots)), summary, headers: boardHeaders(data.columns, sort, dir, link),
+		chart: plot.frame + markup(dots, dot => dot.mark) + radarLabels(dots) + '</svg>',
+		summary, headers: boardHeaders(data.columns, sort, dir, link),
 		checklist: unfiltered ? '' : populate(evidence.checklistLayout, {
 			covered, watch, items: markup(checklist, ({ slug, name, rank }) => populate(evidence.checklistItem, {
 				slug: esc(slug), name: esc(name), rank: rank ? '<span>✓</span>#' + rank : '—',
@@ -264,8 +257,8 @@ function detail(r) {
 		comparePicker: select('compare', 'Compare with', evidence.compare.filter(([slug]) => slug !== p.slug)),
 		checkLine, compare, peers: table('Peer|Category|TVL|Mkt cap|Cap/TVL', peerRows),
 		score: pct(v.score, 1), route: esc(plan.chain), planBadge: badge(plan.verdict),
-		oddsLabel: launchLabel,
-		oddsInput: oddsInput(100 * plan.launch_odds), risk: esc(plan.risk), loss: signedUsd(-plan.stress_usd), mechanism: badge(plan.mechanism),
+		oddsLabel: settings.odds != null ? 'scenario' : launch.fitted ? 'fitted' : 'unavailable',
+		oddsInput: oddsInput(), risk: esc(plan.risk), loss: signedUsd(-plan.stress_usd), mechanism: badge(plan.mechanism),
 		stressNote: esc(plan.stress), sunkCost: signedUsd(-plan.all_in), caution: small(caution && esc(caution)),
 		planHeader: planHeader(plan), steps: planSteps(plan), research: plan.research ? planSteps(plan, plan.steps) : '',
 		chart: plots.curveFrames[v.family] + facts.curve, stressTable: farmStressTable(r, plan),
@@ -286,7 +279,8 @@ function render() {
 	const hour = state.hour?.trim() ? +state.hour : NaN;
 	const odds = state.odds?.trim() ? +state.odds / 100 : NaN;
 	settings = { hour: Number.isFinite(hour) && hour >= 0 ? hour : config.hour_usd,
-		deposit: +state.deposit, odds: !launch.fitted && odds >= 0 && odds <= 1 ? odds : undefined };
+		deposit: +state.deposit, odds: odds >= 0 && odds <= 1 ? odds : undefined,
+		oddsInput: odds >= 0 && odds <= 1 ? esc(state.odds.trim()) : '' };
 	cache.clear();
 	page.renderPage({ labels: evidence.tabs, state, views: tabs, view, link,
 		getSelected: slug => bySlug.get(slug), detail, setupWhatIf });

@@ -1,79 +1,89 @@
 var RadarLaunch = (() => {
 'use strict';
 
-const { M, hasToken, productOf, firstWord, scoreInputs, trackedDays, fitLogit, dot, sig } =
+const { M, hasToken, productOf, scoreInputs, trackedDays, fitLogit, dot, sig } =
  typeof module === 'object' ? require('./1-value.js') : RadarValue;
 
-function launchSamples(snap, families) {
- const snapshots = [...(snap.history ?? []).filter(s => s.as_of < snap.as_of), snap];
- const dates = new Map(snapshots.map(s => [Date.parse(s.as_of), s]));
- const seen = [...dates].sort(([a], [b]) => a - b);
- const groups = new Map(seen.slice().reverse().flatMap(([, s]) => s.protocols.map(p => [p.slug, firstWord(p.name)])));
- return seen.flatMap(([date, { as_of, protocols }], i) => {
-  const end = date + M.farm_days * 86400000;
-  if (!dates.has(end)) return [];
-  const later = seen.slice(i + 1).filter(([day]) => day <= end);
-  const recorded = new Set(later.flatMap(([, s]) => s.protocols.filter(hasToken).map(p => p.slug)));
-  const observed = new Set(dates.get(end).protocols.map(p => p.slug));
-  return protocols.filter(p => !hasToken(p) && p.tvl_usd > 0 && !productOf(p) &&
-   (recorded.has(p.slug) || observed.has(p.slug))).map(p => ({
-    end, date, group: groups.get(p.slug), x: launchInputs(p, as_of, families), y: Number(recorded.has(p.slug))
-   }));
+const ages = [0, 365, 730, 1095, 1460, 1825];
+const band = age => Math.min(ages.length - 1, Math.round(age / 365));
+const positives = points => points.reduce((n, q) => n + q.y, 0);
+
+// Pool adjacent reversals so cumulative hazard cannot fall with age.
+function monotone(values) {
+ const blocks = [];
+ for (const value of values) {
+  blocks.push({ sum: value, n: 1 });
+  while (blocks.length > 1) {
+   const a = blocks.at(-2), b = blocks.at(-1);
+   if (a.sum / a.n <= b.sum / b.n) break;
+   a.sum += b.sum; a.n += b.n;
+   blocks.pop();
+  }
+ }
+ return blocks.flatMap(({ sum, n }) => Array(n).fill(sum / n));
+}
+
+function fitLaunchOdds(points, families) {
+ const rate = points.length ? positives(points) / points.length : 0;
+ const w = rate > 0 && rate < 1 ? fitLogit(points.map(q => ({ y: q.y, x: scoreInputs(q.p, q.age, families, q.family) }))) : null;
+ const byAge = Map.groupBy(points, q => band(q.age));
+ const priors = ages.map((_, i) => {
+  const peers = byAge.get(i) ?? [];
+  return { pooled: (positives(peers) + 12 * rate) / (peers.length + 12), groups: Map.groupBy(peers, q => q.family) };
  });
+ const hazard = (p, family) => {
+  const curve = monotone(ages.map((age, i) => {
+   const { pooled, groups } = priors[i], peers = groups.get(family) ?? [];
+   const ridge = w ? sig(dot(w, scoreInputs(p, age, families, family))) : rate;
+   const prevalence = (positives(peers) + 12 * pooled + 12 * ridge) / (peers.length + 24);
+   return -Math.log1p(-Math.min(.999, prevalence));
+  }));
+  return age => {
+   const i = ages.findIndex(end => end > age);
+   if (i < 0) return curve.at(-1);
+   return curve[i - 1] + (curve[i] - curve[i - 1]) * (age - ages[i - 1]) / (ages[i] - ages[i - 1]);
+  };
+ };
+ return { rate, hazard };
 }
 
-const launchInputs = (p, asOf, families) => scoreInputs(p, trackedDays(asOf, p.listed_at) ?? 365, families);
-
-function fitLaunchOdds(points) {
- const positives = points.filter(q => q.y).length;
- if (positives === 0 || positives === points.length) return null;
- const w = fitLogit(points);
- return { rate: positives / points.length, predict: x => sig(dot(w, x)) };
-}
-
-function oddsMetrics(tests) {
+function launchOddsCheck(points, families) {
+ const groups = Map.groupBy(points, q => q.family);
+ if (groups.size < 2) return null;
+ const tests = [...groups].flatMap(([family, test]) => {
+  const { rate, hazard } = fitLaunchOdds(points.filter(q => q.family !== family), families);
+  return test.map(q => ({ y: q.y, p: -Math.expm1(-hazard(q.p, family)(q.age)), rate }));
+ }).sort((a, b) => a.p - b.p);
  const n = tests.length;
- if (!n) return null;
  const mean = (a, f) => a.reduce((sum, q) => sum + f(q), 0) / a.length;
- const ranked = tests.sort((a, b) => a.p - b.p);
- let wins = 0, positives = 0, negatives = 0;
- for (const group of Map.groupBy(ranked, q => q.p).values()) {
-  const pos = group.filter(q => q.y).length, neg = group.length - pos;
-  wins += pos * (negatives + neg / 2);
-  positives += pos;
-  negatives += neg;
+ let wins = 0, pos = 0, neg = 0;
+ for (const group of Map.groupBy(tests, q => q.p).values()) {
+  const y = positives(group), z = group.length - y;
+  wins += y * (neg + z / 2); pos += y; neg += z;
  }
  const fifths = Array.from({ length: 5 }, (_, i) => {
-  const bin = ranked.slice(Math.floor(i * n / 5), Math.floor((i + 1) * n / 5));
+  const bin = tests.slice(Math.floor(i * n / 5), Math.floor((i + 1) * n / 5));
   return bin.length ? { n: bin.length, predicted: mean(bin, q => q.p), observed: mean(bin, q => q.y) } : null;
  });
- return { n, positives, brier: mean(tests, q => (q.p - q.y)**2),
-  baseline: mean(tests, q => (q.rate - q.y)**2), auc: positives && negatives ? wins / (positives * negatives) : null, fifths };
-}
-
-function launchOddsCheck(points) {
- const groups = new Map([...new Set(points.map(q => q.group))].sort().map((g, i) => [g, i % 5]));
- const folds = Map.groupBy(points, q => groups.get(q.group));
- const predict = (train, test) => {
-  const fit = fitLaunchOdds(train);
-  return fit ? test.map(q => ({ y: q.y, p: fit.predict(q.x), rate: fit.rate })) : [];
- };
- const holdout = [...folds.values()].flatMap(test => {
-  const held = new Set(test.map(q => q.group));
-  return predict(points.filter(q => !held.has(q.group)), test);
- });
- const forward = [...Map.groupBy(points, q => q.date)].flatMap(([date, test]) => {
-  const held = new Set(test.map(q => q.group));
-  return predict(points.filter(q => q.end <= date && !held.has(q.group)), test);
- });
- return { holdout: oddsMetrics(holdout), forward: oddsMetrics(forward) };
+ return { n, positives: pos, auc: pos && neg ? wins / (pos * neg) : null,
+  brier: mean(tests, q => (q.p - q.y)**2), baseline: mean(tests, q => (q.rate - q.y)**2), fifths };
 }
 
 function launchOddsModel(snap, families) {
- const points = launchSamples(snap, families);
- const fit = fitLaunchOdds(points);
- return { n: points.length, fitted: !!fit, check: launchOddsCheck(points),
-  predict: p => fit ? fit.predict(launchInputs(p, snap.as_of, families)) : .5 };
+ const byCategory = new Map(families.flatMap(([family, , cats]) => cats.map(cat => [cat, family])));
+ const familyOf = p => byCategory.get(p.category) || 'infra';
+ const sample = p => ({ p, family: familyOf(p), age: trackedDays(snap.as_of, p.listed_at), y: Number(hasToken(p)) });
+ const points = snap.protocols.filter(p => p.tvl_usd > 0 && !productOf(p)).map(sample).filter(q => q.age != null);
+ const sorted = points.map(q => q.age).sort((a, b) => a - b);
+ const median = sorted[sorted.length >> 1] ?? 365;
+ const fit = fitLaunchOdds(points, families);
+ const fitted = fit.rate > 0 && fit.rate < 1;
+ return { fitted, check: launchOddsCheck(points, families), predict(p) {
+  if (!fitted) return 0;
+  const age = trackedDays(snap.as_of, p.listed_at) ?? median;
+  const H = fit.hazard(p, familyOf(p));
+  return -Math.expm1(H(age) - H(age + M.farm_days)) || 0;
+ } };
 }
 
 return { launchOddsModel };

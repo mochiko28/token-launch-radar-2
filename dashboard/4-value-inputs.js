@@ -68,9 +68,9 @@ function productFlag(p) {
  var base = p.name.replace(VERSIONED, '');
  return base !== p.name ? 'version suffix: check for a shared token with ' + base : '';
 }
-function scoreInputs(p, age, families) {
+function scoreInputs(p, age, families, key = family(p)) {
  return [1, log(p.tvl_usd/M.ref_tvl), log(1 + age/365), log(1 + sevenDayGrowth(p)/100)]
-  .concat(families.map(([key]) => family(p) === key ? 1 : 0));
+  .concat(families.map(([f]) => key === f ? 1 : 0));
 }
 
 function solve(A, v) {
