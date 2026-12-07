@@ -3,9 +3,13 @@
 
 var { M } = typeof module === 'object' ? require('./1-value.js') : root.RadarValue;
 var { abs, floor, max, pow, round, sqrt } = Math;
-var GAS = {}, GAS0 = 0.3, ACT = {};
-function useFarm(t) { GAS = t.gas; GAS0 = t.gas_default; ACT = t.act; }
+var GAS = {}, GAS0 = 0.3, ACT, WEEKLY, MECH, TEXT;
+function useFarm(t) {
+ GAS = t.gas; GAS0 = t.gas_default; ACT = t.act;
+ WEEKLY = t.weekly; MECH = t.mechanisms; TEXT = t.plan_text;
+}
 function gas(chain) { return GAS[chain] ?? GAS0; }
+function text(key, fields) { return TEXT[key].replace(/\{(\w+)\}/g, (_, field) => fields[field]); }
 
 function usd(n) {
  var a = abs(n);
@@ -16,14 +20,6 @@ function usd(n) {
  return '$' + n.toFixed(2);
 }
 function mins(m) { return m < 60 ? m + ' min' : (m/60).toFixed(m % 60 ? 1 : 0) + ' h'; }
-
-var WEEKLY = { dex: [0.0005, 1], deriv: [0.001, 2], predict: [0.01, 2], infra: [0, 2] };
-var MECH = {
- vault: ['VAULT', 'Bad debt / exit haircut'], lend: ['LEND', 'Liquidation'], dex: ['LP', 'Impermanent loss'],
- deriv: ['DERIV', 'Funding / liquidation'], predict: ['PREDICT', 'Adverse outcome'], stable: ['MINT', 'Depeg'],
- rwa: ['RWA','Redemption delay'],stake: ['STAKE','Slashing / exit discount'],restake: ['RESTAKE','Operator slashing'],
- infra: ['ROUTE', 'Route interruption']
-};
 
 function stressRate(kind) {
  var rate = ACT[kind][4][1];
@@ -49,13 +45,13 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
   var tx = tx0, side = round(stake/4);
   return [
    {usd: 0,min: 15,when: day0},
-   {act: `Withdraw ${amt(stake+side)} of ${asset} from an exchange straight to a fresh wallet on ${chain}${tx0 < gas(main)?` (cheaper than ${main}, where it also runs)` : ''}; keep only farm funds in it`,
+   {act: text('fund', { capital: amt(stake+side), asset, chain, chainNote: tx0 < gas(main) ? text('cheaper', { main }) : '' }),
     usd: 1 + tx, min: 15, when: day0 },
    { act: fill(act[0], stake, side), usd: 2*tx, min: rwa ? 30 : 10, when: rwa ? 'Days 0-2' : day0 },
    {act: fill(act[1],stake,side),usd: w ? weeks*(side*w[0] + w[1]*tx) : kind === 'restake' ? 0 : 2*tx,min: w ? weeks*10 : 10,when: w ? week : 'Day 1'},
-   {act: `Once a week for ${weeks} weeks, open the points or rewards page, re-check the position and re-deposit any claimed rewards in one transaction (no new principal)`,usd: weeks*tx,min: weeks*5,when: week},
-   {act: `Unwind: ${act[2]}; do it early if TVL falls below ${usd(tvl*0.75)} (25% under today's ${usd(tvl)}) or the team reports an incident`,usd: 2*tx,min: 15,when: 'Day ' + days},
-   {act: `At launch claim only through the protocol's own app; the model prices it near ${usd(v.fitted)} if launched, so sell the claim if its market cap opens above ${usd(v.cap_high)} (top of its 50% band; the model fits market cap, not FDV)`,usd: 2*tx,min: 15,when: 'At launch'}
+   {act: text('weekly', { weeks }),usd: weeks*tx,min: weeks*5,when: week},
+   {act: text('unwind', { action: act[2], threshold: usd(tvl*0.75), tvl: usd(tvl) }),usd: 2*tx,min: 15,when: 'Day ' + days},
+   {act: text('claim', { fitted: usd(v.fitted), high: usd(v.cap_high) }),usd: 2*tx,min: 15,when: 'At launch'}
   ];
  }
  function total(st, min = reviewMinutes) {
@@ -76,7 +72,7 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  var quoteUsd = Number(quote.slice(1).replaceAll(',', '').replace(/[KMB]$/, unit => 'e' + {K: 3, M: 6, B: 9}[unit]));
  var limit = quoteUsd < tripCents ? 'at most $' + tripCents.toFixed(2) + ' (the estimated round trip)' :
   'below ' + quote + ' (10% of the modeled drop)';
- st[0].act = `Kill test. Confirm ${fill(preflight,stake,side)}. Quote entry, upkeep and exit ${limit}. If any check fails, stop with $0 spent`;
+ st[0].act = text('preflight', { checks: fill(preflight,stake,side), limit });
  var verdictAt = (c, d = drop) => !caution && d >= target*c ? 'farm' : d >= c ? 'marginal' : 'skip';
  var verdict = verdictAt(all), ratio = drop/all;
  var need = share*target*all/max(drop, 1e-9);
@@ -84,17 +80,23 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  for (var c = 25000, lo = 0; !pay && c <= 1000000; lo = c, c = round(c*1.25)) if (at(c) >= target) {
   for (pay = floor(lo/1000)*1000 + 1000; at(pay) < target;) pay += 1000;
  }
- var extra = pay ? `it would pay ×${target} at ${amt(pay)} of capital` : `no deposit up to $1M pays ×${target} because its fees grow with the deposit`;
- var beforeTime = caution || verdict === 'farm' ? '' : `; before your time it nets ${drop >= cost?'+' : '−'}${usd(abs(drop-cost))}, and ${extra}`;
- var next = caution ? 'verify depositor eligibility before committing' : verdict === 'farm' ? 'farm it, and re-check if the team announces a smaller user allocation' : verdict === 'skip' ? 'skip it unless a larger user allocation is announced' : 'farm it only with funds already on ' + chain;
- st.unshift({when: 'Before you start',usd: 0,min: reviewMinutes,act: `Decide: ${caution?`${verdict} — ${caution}. ` : ''}${round(score*100)}% of peers like it record a token, so the score-weighted drop is ${usd(drop*score)} (×${(drop*score/all).toFixed(2)} the costs); if it launches, at ${amt(capital)} the modeled drop of ${usd(drop)} covers the plan's ${usd(all)}` +
-  ` of gas, fees and time ×${ratio.toFixed(2)}; with no reward it loses ${usd(all)}${beforeTime}; it pays ×${target} if at least ${(need*100).toFixed(1)}% of the token goes to depositors (assumed ${share*100}%; at ${share*50}% it pays ×${(ratio/2).toFixed(2)}, at ${share*200}% ×${(ratio*2).toFixed(2)}), so ${next}`});
+ var extra = pay ? text('pay', { target, capital: amt(pay) }) : text('capped', { target });
+ var beforeTime = caution || verdict === 'farm' ? '' : text('beforeTime', { net: (drop >= cost ? '+' : '−') + usd(abs(drop-cost)), extra });
+ var next = text(caution ? 'caution' : verdict, { chain });
+ st.unshift({when: 'Before you start',usd: 0,min: reviewMinutes,act: text('decide', {
+  caution: caution ? `${verdict} — ${caution}. ` : '', score: round(score*100),
+  weighted: usd(drop*score), weightedCover: (drop*score/all).toFixed(2), capital: amt(capital),
+  drop: usd(drop), all: usd(all), ratio: ratio.toFixed(2), beforeTime, target, need: (need*100).toFixed(1),
+  share: share*100, halfShare: share*50, halfCover: (ratio/2).toFixed(2), doubleShare: share*200, doubleCover: (ratio*2).toFixed(2), next
+ })});
  if (verdict === 'skip') {
   st = [st[0],
-   {when: day0,usd: 0,min: 15,act: `Research only, no deposit: check whether ${fill(preflight,stake,side)}`},
-   {when: day0,usd: 0,min: 15,act: `Read ${name}'s docs and announcements for a stated user or depositor allocation; note the share, if any`},
-   {when: day0,usd: 0,min: 5,act: `Write down the trigger that flips this plan: an announced allocation of at least ${(need*100).toFixed(0)}% to depositors, ${pay?`capital of ${amt(pay)} to commit, ` : ''}or TVL below ${usd(tvl*pow(target*all/drop,1/v.slope))} (a deposit's drop grows as TVL^${v.slope.toFixed(2)}, other figures fixed)`},
-   {when: 'Day 30',usd: 0,min: 10,act: `Look again on a new snapshot; if the plan now pays ×${target}${caution?' and rewards are confirmed' : ''}, follow the full plan (${usd(capital)} capital, about ${usd(cost)} in fees, ${mins(round(minutes))} hands-on)`}];
+   {when: day0,usd: 0,min: 15,act: text('research', { checks: fill(preflight,stake,side) })},
+   {when: day0,usd: 0,min: 15,act: text('allocation', { name })},
+   {when: day0,usd: 0,min: 5,act: text('trigger', { need: (need*100).toFixed(0),
+    payment: pay ? `capital of ${amt(pay)} to commit, ` : '', threshold: usd(tvl*pow(target*all/drop,1/v.slope)), slope: v.slope.toFixed(2) })},
+   {when: 'Day 30',usd: 0,min: 10,act: text('revisit', { target, confirmation: caution ? ' and rewards are confirmed' : '',
+    capital: usd(capital), fees: usd(cost), time: mins(round(minutes)) })}];
  }
  var carry = capital*M.carry_rate*days/365, [stress, , base] = act[4];
  var tr = tranches(stake);

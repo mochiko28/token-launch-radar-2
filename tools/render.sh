@@ -4,9 +4,9 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 input="${1:-/input/snapshot.json}"
 if [[ $# -eq 0 && ! -f "$input" ]]; then input=/work/kit/input/snapshot.json; fi
-build="${MAKEFUN_OUTPUT_DIR:-/work/.tmp/out-rw17}"
+build="${MAKEFUN_OUTPUT_DIR:-/work/.tmp/out-rw18}"
 mkdir -p /work/.tmp
-captures="$(mktemp -d /work/.tmp/rw17-captures.XXXXXX)"
+captures="$(mktemp -d /work/.tmp/rw18-captures.XXXXXX)"
 trap 'rm -rf -- "$captures"' EXIT
 
 MAKEFUN_OUTPUT_DIR="$build" node main.ts --input "$input"

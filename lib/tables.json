@@ -129,6 +129,44 @@
  "gas_default": 0.3,
  "hour_usd": 25,
  "drop_share": 0.1,
+ "weekly": {
+  "dex": [0.0005, 1],
+  "deriv": [0.001, 2],
+  "predict": [0.01, 2],
+  "infra": [0, 2]
+ },
+ "mechanisms": {
+  "vault": ["VAULT", "Bad debt / exit haircut"],
+  "lend": ["LEND", "Liquidation"],
+  "dex": ["LP", "Impermanent loss"],
+  "deriv": ["DERIV", "Funding / liquidation"],
+  "predict": ["PREDICT", "Adverse outcome"],
+  "stable": ["MINT", "Depeg"],
+  "rwa": ["RWA", "Redemption delay"],
+  "stake": ["STAKE", "Slashing / exit discount"],
+  "restake": ["RESTAKE", "Operator slashing"],
+  "infra": ["ROUTE", "Route interruption"]
+ },
+ "plan_text": {
+  "fund": "Withdraw {capital} of {asset} from an exchange straight to a fresh wallet on {chain}{chainNote}; keep only farm funds in it",
+  "cheaper": " (cheaper than {main}, where it also runs)",
+  "weekly": "Once a week for {weeks} weeks, open the points or rewards page, re-check the position and re-deposit any claimed rewards in one transaction (no new principal)",
+  "unwind": "Unwind: {action}; do it early if TVL falls below {threshold} (25% under today's {tvl}) or the team reports an incident",
+  "claim": "At launch claim only through the protocol's own app; the model prices it near {fitted} if launched, so sell the claim if its market cap opens above {high} (top of its 50% band; the model fits market cap, not FDV)",
+  "preflight": "Kill test. Confirm {checks}. Quote entry, upkeep and exit {limit}. If any check fails, stop with $0 spent",
+  "research": "Research only, no deposit: check whether {checks}",
+  "allocation": "Read {name}'s docs and announcements for a stated user or depositor allocation; note the share, if any",
+  "pay": "it would pay ×{target} at {capital} of capital",
+  "capped": "no deposit up to $1M pays ×{target} because its fees grow with the deposit",
+  "beforeTime": "; before your time it nets {net}, and {extra}",
+  "caution": "verify depositor eligibility before committing",
+  "farm": "farm it, and re-check if the team announces a smaller user allocation",
+  "skip": "skip it unless a larger user allocation is announced",
+  "marginal": "farm it only with funds already on {chain}",
+  "decide": "Decide: {caution}{score}% of peers like it record a token, so the score-weighted drop is {weighted} (×{weightedCover} the costs); if it launches, at {capital} the modeled drop of {drop} covers the plan's {all} of gas, fees and time ×{ratio}; with no reward it loses {all}{beforeTime}; it pays ×{target} if at least {need}% of the token goes to depositors (assumed {share}%; at {halfShare}% it pays ×{halfCover}, at {doubleShare}% ×{doubleCover}), so {next}",
+  "trigger": "Write down the trigger that flips this plan: an announced allocation of at least {need}% to depositors, {payment}or TVL below {threshold} (a deposit's drop grows as TVL^{slope}, other figures fixed)",
+  "revisit": "Look again on a new snapshot; if the plan now pays ×{target}{confirmation}, follow the full plan ({capital} capital, about {fees} in fees, {time} hands-on)"
+ },
  "act": {
   "vault": [
    "Deposit {S} of USDC into the largest USDC vault {N} curates on {C}, straight from the vault page",

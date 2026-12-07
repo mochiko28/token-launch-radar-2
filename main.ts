@@ -87,8 +87,8 @@ function csvColumns() {
 }
 
 function boardColumns() {
-  return [['rank', 'Rank'], ['name', 'Protocol'], ['family', 'Family'], ['tvl', 'TVL'], ['growth', 'TVL 7d change'],
-    ['age', 'Time tracked'], ['value', 'Implied value'], ['score', 'Token score'], ['apr', 'Launch drop APR'], ['net', 'Plan · net if rewarded']];
+  return [['rank', 'Rank', 53], ['name', 'Protocol', 160], ['family', 'Family', 89], ['tvl', 'TVL', 73], ['growth', 'TVL 7d change', 56],
+    ['age', 'Time tracked', 55], ['value', 'Implied value', 125], ['score', 'Token score', 53], ['apr', 'Launch drop APR', 55], ['net', 'Plan · net if rewarded']];
 }
 
 function boardFilters(rows) {
@@ -132,7 +132,7 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
   }
   function frame({ right, bottom, axisX, axisY, xTicks, yTicks }, parity = false, width = right + 26) {
     const label = (text, x, y, anchor = 'middle') => `<text x="${x}" y="${y}" text-anchor=${anchor}>${text}</text>`;
-    const vertical = xTicks.map(([x, text]) => `<path d="M${x} 14V${bottom}"/>${label(text, x, bottom + 15)}`);
+    const vertical = xTicks.map(([x, text]) => `<path d="M${x} 14V${bottom}"/>${label(text, x, bottom + (text === '3y' ? 29 : 15))}`);
     const horizontal = yTicks.map(([y, text]) => `<path d="M${left} ${y}H${right}"/>${label(text, left - 8, y + 3, 'end')}`);
     return `<svg class=scatter viewBox="0 0 ${width} ${bottom + 40}" role=img aria-label="${axisY} by ${axisX} (log)">
       <g class=grid>${vertical.join('')}${horizontal.join('')}</g>
@@ -140,7 +140,7 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
       ${label(axisX + ' · log', (right + left) / 2, bottom + 34)}
       <g transform="translate(12 ${bottom / 2}) rotate(-90)">${label(axisY + ' · log', 0, 0)}</g>`;
   }
-  const radar = plot(470, 323, [1, ...time.keys(), 2100], [.001, .003, .01, .03, .1, .3, 1],
+  const radar = plot(340, 223, [1, ...time.keys(), 2100], [.001, .003, .01, .03, .1, .3, 1],
     'Time tracked', 'Drop APR if launched', days => time.get(days) || `${days} days`, percent);
   radar.axes.xTicks = radar.axes.xTicks.slice(1, -1);
   function labelOptions({ cx, cy, name }) {
