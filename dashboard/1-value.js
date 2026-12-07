@@ -2,12 +2,8 @@ var RadarValue = (() => {
 'use strict';
 
 var inputs = typeof module === 'object' ? require('./4-value-inputs.js') : RadarInputs;
-var { M, family, sevenDayGrowth, hasToken, snapshotTokenStatus, tokenKey, bySlug, trackedDays, productFlag, productOf } = inputs;
+var { M, family, hasToken, bySlug, trackedDays, productFlag, productOf } = inputs;
 var { exp, log, max, min, pow, round } = Math;
-function rankedProtocols(protocols, watch) {
- return protocols.filter(p => snapshotTokenStatus(p) === 'pre-token' && p.tvl_usd > 0 &&
-  (watch.has(p.slug) || !productOf(p, true)));
-}
 function coverageLedger({ protocols }, { rows }) {
  const ranked = new Set(rows.map(r => r.p));
  const watchRanked = rows.filter(r => r.watch).length;
@@ -39,36 +35,34 @@ function impliedValue(p, fit, asOf, medianAge, haircut) {
  var score = fit.score.F(p, ageUsed);
  var rankScale = fit.rankScale(fam.key, p);
  if (fit.dropped.includes('haircut')) haircut = 1;
- var implied = max(1, round(fitted*score*rankScale*haircut));
+ var raw = fitted*score*rankScale*haircut;
+ var anchor = fit.tvlRidge?.(p, haircut);
+ var implied = max(1, round(anchor == null ? raw : blendValue(raw, anchor, fit.blendWeight)));
 
  var apr = fitted*M.drop_share/(tvl*(min(ageUsed, M.season_days) + M.farm_days))*365;
  return {slope: fit.slope,family: fam.key,growth,drift,growth_imputed: p.change_7d == null,fam_multiple: fam.multiple,size_mult: size,
-  fitted: round(fitted), age, age_used: ageUsed, score, rankScale, implied, haircut,
+  fitted: round(fitted), age, age_used: ageUsed, score, rankScale, raw, anchor, implied, haircut,
   ...valueRange(implied, fit.valueBand),cap_high: round(fitted*fit.band_high),multiple: implied/p.tvl_usd,apr};
+}
+
+function blendValue(value, anchor, weight) {
+ return exp((1 - weight)*log(value) + weight*log(anchor));
 }
 
 function valueRange(implied, [lo, hi] = [1, 1]) {
  return { low: round(implied*lo), high: round(implied*hi) };
 }
 
-function modelCheck(snap, { calibrate, quantile, medianMiss, valueMetrics }, medianAge, dropped = [], bands = true) {
- const tokens = snap.protocols.filter(hasToken);
- const key = p => (p.symbol || tokenKey(p)).toLowerCase();
- const groups = new Map([...new Set(tokens.map(key))].map((ticker, i) => [ticker, i % 5]));
- const foldOf = p => hasToken(p) ? groups.get(key(p)) : -1;
- const folds = Array.from({ length: 5 }, (_, i) => tokens.filter(p => foldOf(p) === i && p.mcap_usd > 0));
+function modelCheck(snap, { calibrate, valueMetrics, tickerFolds, residualBand }, medianAge, dropped, bands = true) {
+ const { folds, foldOf } = tickerFolds(snap.protocols);
  const score = (outer, test = outer) => {
   const protocols = snap.protocols.filter(p => ![outer, test].includes(foldOf(p)));
   const fit = calibrate({ ...snap, protocols }, medianAge, dropped, false);
   return folds[test].map(p => ({ actual: p.mcap_usd,
    implied: impliedValue(p, fit, snap.as_of, medianAge, productFlag(p) ? M.product_haircut : 1).implied }));
  };
- if (!bands) return { miss: medianMiss(folds.flatMap((_, i) => score(i))) };
- const tail = (1 - M.value_coverage)/2;
- const band = points => {
-  const errors = points.map(p => log(p.actual/p.implied)).sort((a, b) => a - b);
-  return [tail, 1 - tail].map(q => errors.length ? exp(quantile(errors, q)) : 1);
- };
+ if (!bands) return valueMetrics(folds.flatMap((_, i) => score(i)));
+ const band = points => residualBand(points.map(p => log(p.actual/p.implied)));
  // Inner validation excludes the outer test fold from every fit.
  let hits = 0;
  const tests = folds.flatMap((_, i) => {
@@ -79,10 +73,10 @@ function modelCheck(snap, { calibrate, quantile, medianMiss, valueMetrics }, med
    return p;
   });
  });
- return { ...valueMetrics(tests, hits), total: tokens.length, band: band(tests), folds };
+ return { ...valueMetrics(tests, hits), total: snap.protocols.filter(hasToken).length, band: band(tests), folds };
 }
 
-var api = { ...inputs, coverageLedger, watchlistChecklist, modelCheck, impliedValue, valueRange, rankedProtocols, rankByValue };
+var api = { ...inputs, coverageLedger, watchlistChecklist, modelCheck, impliedValue, blendValue, valueRange, rankByValue };
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarValue;

@@ -4,7 +4,7 @@ var RadarInputs = (() => {
 var DAY = 86400000;
 var { abs, exp, floor, log, max, min } = Math;
 var M = {
- version: 'radar-fit-8',
+ version: 'radar-fit-9',
  ref_tvl: 1e8,
  ratio_floor: 0.02,
  ratio_cap: 20,
@@ -109,7 +109,7 @@ function fitTokenScore(snap, dropped) {
  var features = ['intercept', 'scoreTvl', 'age', 'scoreGrowth', ...fams.map(() => 'scoreFamily')];
  var active = features.map(term => !dropped.includes(term) && !dropped.includes('score'));
  var X = (p, a) => scoreInputs(p, a, fams).map((x, i) => active[i] ? x : 0);
- var ridge = dropped.includes('scoreRidge') ? 0 : M.score_ridge;
+ var ridge = M.score_ridge;
  var pts = peers.map(p => {var a = trackedDays(snap.as_of,p.listed_at); return {x: X(p,a ?? mid),y: hasToken(p) ? 1 : 0};});
  var predict = w => (p, a) => active[0] ? sig(dot(w, X(p, a))) : 1;
  var w = fitLogit(pts, null, 25, ridge), F = predict(w);

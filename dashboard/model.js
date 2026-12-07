@@ -5,7 +5,7 @@ var value = typeof module === 'object' ? require('./1-value.js') : RadarValue;
 var farm = typeof module === 'object' ? require('./2-farm.js') : RadarFarm;
 var odds = typeof module === 'object' ? require('./1-launch.js') : RadarLaunch;
 var { modelCheck, fitTokenScore, M, useFamilies, family, clamp, sevenDayGrowth, trackedDays, impliedValue, solve, dot,
- tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID, valueRange } = value;
+ hasToken, snapshotTokenStatus, tokenKey, bySlug, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID, valueRange, blendValue } = value;
 var { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars } = farm;
 var { abs, exp, floor, imul, log, max, min, round } = Math;
 var FAMILIES = [], asc = (a, b) => a - b;
@@ -19,7 +19,7 @@ function byDate({ p: a }, { p: b }) {
  return a.listed_at < b.listed_at ? -1 : a.listed_at > b.listed_at ? 1 : bySlug(a, b);
 }
 
-function calibrate(snap, medianAge = 365, dropped = [], diagnostics = true) {
+function calibrateBase(snap, medianAge, dropped, diagnostics) {
  var growth = dropped.includes('drift') ? () => 0 : sevenDayGrowth;
  var slope = !dropped.includes('slope');
  var eligible = snap.protocols.filter(p => p.mcap_usd > 0 && p.tvl_usd > 0 && !productOf(p));
@@ -42,6 +42,61 @@ function calibrate(snap, medianAge = 365, dropped = [], diagnostics = true) {
  return {dropped,growth,k,slope: full.b,elasticity: 1 + full.b,base: exp(full.all),families: full.fams,n: pts.length,points: pts,score,
   rankScale: fitRankScale(pts, full, score.F, snap.as_of, medianAge, dropped),
   band_low: exp(quantile(sorted, tail)), band_high: exp(quantile(sorted, 1 - tail)) };
+}
+
+function fitTvlRidge(points, asOf, medianAge) {
+ const features = (p, tvl = p.tvl_usd) => [1, log(tvl/M.ref_tvl), ...FAMILIES.map(([f]) => Number(family(p) === f)),
+  3*Math.log1p(sevenDayGrowth(p)/100), Number(p.chains.length > 1), log(1 + (trackedDays(asOf, p.listed_at) ?? medianAge)/365)];
+ const rows = points.map(q => features(q.p, q.tvl));
+ const y = points.map(q => clamp(log(q.mcap/(.25*q.tvl)), -3, 3));
+ const penalties = [0, points.length, ...FAMILIES.map(() => 20), 40, 40, 40];
+ const columns = penalties.map((_, i) => rows.map(r => r[i]));
+ const w = solve(columns.map((x, i) => columns.map((z, j) => dot(x, z) + (i === j ? penalties[i] : 0))),
+  columns.map(x => dot(x, y)));
+ return (p, haircut) => .25*p.tvl_usd*exp(dot(w, features(p)))*haircut;
+}
+
+function calibrate(snap, medianAge = 365, dropped = [], diagnostics = true, chronological = false) {
+ const fit = calibrateBase(snap, medianAge, dropped, diagnostics);
+ fit.blendWeight = 0;
+ if (dropped.includes('tvlBlend')) return fit;
+ const { protocols, as_of } = snap;
+ const splits = chronological ? datedFolds(protocols) : groupedTrainingFolds(protocols);
+ const inner = splits.flatMap(([test, train]) => {
+  if (!train.some(p => p.mcap_usd > 0 && p.tvl_usd > 0 && !productOf(p))) return [];
+  const base = calibrateBase({ ...snap, protocols: train }, medianAge, dropped, false);
+  const ridge = fitTvlRidge(base.points, as_of, medianAge);
+  return test.filter(p => p.tvl_usd > 0).map(p => {
+   const haircut = productFlag(p) && !dropped.includes('haircut') ? M.product_haircut : 1;
+   return { actual: p.mcap_usd, base: impliedValue(p, base, as_of, medianAge, haircut).raw, anchor: ridge(p, haircut) };
+  });
+ });
+ let best = Infinity;
+ for (const weight of [0, .25, .5, .75, 1]) {
+  const { miss, rho } = valueMetrics(inner.map(({ actual, base, anchor }) =>
+   ({ actual, implied: max(1, round(blendValue(base, anchor, weight))) })));
+  const loss = log(miss) - (rho ?? 0);
+  if (miss != null && loss < best) { best = loss; fit.blendWeight = weight; }
+ }
+ if (fit.blendWeight) fit.tvlRidge = fitTvlRidge(fit.points, as_of, medianAge);
+ return fit;
+}
+
+function tickerFolds(protocols) {
+ const key = p => (p.symbol || tokenKey(p)).toLowerCase();
+ const groups = new Map([...new Set(protocols.filter(hasToken).map(key))].map((ticker, i) => [ticker, i % 5]));
+ const foldOf = p => hasToken(p) ? groups.get(key(p)) : -1;
+ const folds = Array.from({ length: 5 }, (_, i) => protocols.filter(p => foldOf(p) === i && p.mcap_usd > 0));
+ return { folds, foldOf };
+}
+
+function rankedProtocols(protocols, watch) {
+ return protocols.filter(p => snapshotTokenStatus(p) === 'pre-token' && p.tvl_usd > 0 &&
+  (watch.has(p.slug) || !productOf(p, true)));
+}
+function groupedTrainingFolds(protocols) {
+ const { folds, foldOf } = tickerFolds(protocols);
+ return folds.map((test, i) => [test, protocols.filter(p => foldOf(p) !== i)]);
 }
 
 function useFamilyMultiples(pts, slope) {
@@ -79,13 +134,11 @@ function fitRankScale(pts, curve, score, asOf, medianAge, dropped) {
  const features = (key, p) => [1, ...keys.map(k => Number(k === key)),
   Number(multichain && p?.chains.length > 1), trend ? 3*Math.log1p(clamp(p?.change_7d ?? 0, -25, 40)/100) : 0];
  const inputs = pts.map(q => features(q.f, q.p));
- const ridge = !dropped.includes('rankRidge');
  const penalty = [0, ...keys.map(() => M.rank_ridge), M.rank_feature_ridge, M.rank_feature_ridge];
  const columns = penalty.map((_, i) => inputs.map(row => row[i]));
  const y = pts.map(q => log(q.mcap/(predict(curve, q)*score(q.p, trackedDays(asOf, q.p.listed_at) ?? medianAge))));
- const gram = columns.map((x, i) => columns.map((z, j) => dot(x, z) + (ridge && i === j ? penalty[i] : 0)));
- // Without ridge, the intercept and family indicators have a redundant column.
- const weights = solve(gram, columns.map(x => dot(x, y)), 1e-10);
+ const gram = columns.map((x, i) => columns.map((z, j) => dot(x, z) + (i === j ? penalty[i] : 0)));
+ const weights = solve(gram, columns.map(x => dot(x, y)));
  return (key, p) => exp(dot(weights, features(key, p)));
 }
 
@@ -115,7 +168,7 @@ function medianMiss(tests) {
  return tests.length ? median(tests.map(({ actual, implied }) => max(implied/actual, actual/implied))) : null;
 }
 
-function valueMetrics(tests, hits) {
+function valueMetrics(tests, hits = 0) {
  // Twice the centered midranks.
  const ranks = a => a.map(x => a.reduce((r, y) => r + Math.sign(x - y), 0));
  const x = ranks(tests.map(p => p.implied)), y = ranks(tests.map(p => p.actual));
@@ -123,14 +176,18 @@ function valueMetrics(tests, hits) {
  return { n, miss: medianMiss(tests), inside: n ? hits / n : null, rho: scale ? dot(x, y) / scale : null };
 }
 
+function residualBand(errors) {
+ const tail = (1 - M.value_coverage) / 2;
+ errors.sort(asc);
+ return [tail, 1 - tail].map(q => errors.length ? exp(quantile(errors, q)) : 1);
+}
+
 function checkPredictions(windows, predictValue = p => max(1, round(.25 * p.tvl_usd))) {
  const tests = [];
- const tail = (1 - M.value_coverage) / 2;
  let hits = 0;
  for (const [test, earlier] of windows) {
-  const errors = earlier.map(p => log(p.mcap_usd / predictValue(p))).sort(asc);
-  if (!errors.length) continue;
-  const band = [tail, 1 - tail].map(q => exp(quantile(errors, q)));
+  if (!earlier.length) continue;
+  const band = residualBand(earlier.map(p => log(p.mcap_usd / predictValue(p))));
   for (const p of test) {
    const implied = predictValue(p), { low, high } = valueRange(implied, band);
    hits += low <= p.mcap_usd && p.mcap_usd <= high;
@@ -140,35 +197,47 @@ function checkPredictions(windows, predictValue = p => max(1, round(.25 * p.tvl_
  return valueMetrics(tests, hits);
 }
 
-function walkForwardCheck(snap, dropped) {
- const dated = snap.protocols.filter(p => p.listed_at);
+const tokenIds = p => [tokenKey(p), p.symbol?.toLowerCase()].filter(Boolean);
+function datedFolds(protocols) {
+ const dated = protocols.filter(p => p.listed_at);
  const priced = dated.filter(p => p.mcap_usd > 0 && p.tvl_usd > 0);
  const dates = priced.map(p => p.listed_at).sort();
  const cuts = [.25, .5, 2/3, 5/6].map(q => dates[floor(q * dates.length)]);
- const windows = [], history = [], predictions = new Map();
- const keys = p => [tokenKey(p), p.symbol?.toLowerCase()].filter(Boolean);
- for (const [i, start] of cuts.entries()) {
+ return cuts.flatMap((start, i) => {
   const end = cuts[i + 1];
   const test = priced.filter(p => start <= p.listed_at && (!end || p.listed_at < end));
-  if (!test.length) continue;
-  const ids = new Set(test.flatMap(keys));
-  const independent = p => !keys(p).some(key => ids.has(key));
-  const protocols = dated.filter(p => p.listed_at < start && independent(p));
-  if (!protocols.some(p => p.mcap_usd > 0 && p.tvl_usd > 0 && !productOf(p))) continue;
-  const fit = calibrate({ ...snap, protocols }, 365, dropped, false);
-  for (const p of test) predictions.set(p, impliedValue(p, fit, snap.as_of, 365, productFlag(p) ? M.product_haircut : 1).implied);
-  if (i) windows.push([test, history.filter(independent)]);
-  history.push(...test);
- }
- return { ...checkPredictions(windows, p => predictions.get(p)), baseline: checkPredictions(windows) };
+  const ids = new Set(test.flatMap(tokenIds));
+  const train = dated.filter(p => p.listed_at < start && !tokenIds(p).some(key => ids.has(key)));
+  return test.length && train.some(p => p.mcap_usd > 0 && p.tvl_usd > 0 && !productOf(p)) ? [[test, train]] : [];
+ });
+}
+
+function walkForwardCheck(snap, dropped) {
+ const score = (test, protocols) => {
+  const fit = calibrate({ ...snap, protocols }, 365, dropped, false, true);
+  return test.map(p => ({ ...p, implied: impliedValue(p, fit, snap.as_of, 365, productFlag(p) ? M.product_haircut : 1).implied }));
+ };
+ const folds = datedFolds(snap.protocols);
+ const points = folds.map(([test, train]) => score(test, train));
+ const windows = points.slice(1).map((test, i) => {
+  const ids = new Set(test.flatMap(tokenIds));
+  const independent = p => !tokenIds(p).some(key => ids.has(key));
+  const prior = folds.slice(0, i + 1).flatMap(([held, train], j) => {
+   const earlier = train.filter(independent);
+   return earlier.length === train.length ? points[j].filter(independent) :
+    earlier.some(p => p.mcap_usd > 0 && p.tvl_usd > 0 && !productOf(p)) ? score(held.filter(independent), earlier) : [];
+  });
+  return [test, prior];
+ });
+ return { ...checkPredictions(windows, p => p.implied), baseline: checkPredictions(windows) };
 }
 
 const valueTerms = [
  ['slope', 'Cap TVL slope'], ['drift', 'Cap 7d TVL drift'], ['capFamily', 'Cap family shrinkage'],
  ['score', 'Token-record score'], ['scoreTvl', 'Score TVL'], ['age', 'Score tracked age'],
- ['scoreGrowth', 'Score 7d growth'], ['scoreFamily', 'Score family'], ['scoreRidge', 'Score ridge'],
+ ['scoreGrowth', 'Score 7d growth'], ['scoreFamily', 'Score family'],
  ['rank', 'Rank calibration'], ['rankFamily', 'Rank family'], ['multichain', 'Rank multichain'],
- ['rankGrowth', 'Rank 7d growth'], ['rankRidge', 'Rank ridge'], ['haircut', 'Product haircut']
+ ['rankGrowth', 'Rank 7d growth'], ['haircut', 'Product haircut'], ['tvlBlend', 'TVL ridge blend']
 ];
 
 function termCheck(snap, medianAge) {
@@ -176,27 +245,14 @@ function termCheck(snap, medianAge) {
   grouped: modelCheck(snap, api, medianAge, dropped, bands),
   forward: walkForwardCheck(snap, dropped)
  });
- const dropped = [], results = new Map(), before = measure(dropped, true);
- let current = before;
- for (let round = 1; ; round++) {
-  const remove = [];
-  for (const [id, label] of valueTerms) {
-   if (dropped.includes(id)) continue;
-   const omitted = measure([...dropped, id], false);
-   const deltas = ['grouped', 'forward'].map(split => {
-    const base = current[split].miss, miss = omitted[split].miss;
-    return Number.isFinite(base) && Number.isFinite(miss) ? miss - base : null;
-   });
-   const wins = deltas.filter(delta => delta > 1e-12).length;
-   const removed = deltas.every(Number.isFinite) && !wins;
-   if (removed) remove.push(id);
-   results.set(id, { id, label, deltas, wins, removed, round });
-  }
-  if (!remove.length) break;
-  dropped.push(...remove);
-  current = measure(dropped, false);
- }
- return { dropped, terms: [...results.values()], before, after: dropped.length ? measure(dropped, true) : before };
+ const after = measure([], true);
+ const terms = valueTerms.map(([id, label]) => {
+  const without = measure([id], false);
+  const deltas = ['grouped', 'forward'].map(split => ['miss', 'rho'].map(metric =>
+   without[split][metric] == null || after[split][metric] == null ? null : without[split][metric] - after[split][metric]));
+  return { id, label, deltas };
+ });
+ return { terms, after };
 }
 
 function build(snap) {
@@ -205,8 +261,7 @@ function build(snap) {
  var pre = rankedProtocols(snap.protocols, watch);
  var ages = pre.filter(p => watch.has(p.slug) || !productOf(p)).map(p => trackedDays(snap.as_of,p.listed_at)).filter(a => a != null).sort(asc);
  var medianAge = ages.length ? ages[ages.length >> 1] : 365;
- var audit = termCheck(snap, medianAge), dropped = audit.dropped;
- var fit = calibrate(snap, medianAge, dropped);
+ var audit = termCheck(snap, medianAge), fit = calibrate(snap, medianAge);
  const launch = odds.launchOddsModel(snap, FAMILIES);
  var { folds, ...valueCheck } = audit.after.grouped;
  valueCheck.baseline = checkPredictions(folds.map(fold => [fold, folds.filter(other => other !== fold).flat()]));
@@ -223,11 +278,12 @@ function build(snap) {
  var seed = 7, rnd = () => { seed = (seed*16807) % 2147483647; return seed/2147483647; };
  rows.forEach(r => { r.draws = []; });
  for (var d = 0; d < M.rank_refits; d++) {
-  var bs = fit.points.map(() => fit.points[floor(rnd()*fit.points.length)]),bf = fitCurve(bs,fit.k,!dropped.includes('slope')),Fb = fit.score.boot(rnd);
-  var scale = fitRankScale(bs, bf, Fb, snap.as_of, medianAge, dropped);
+  var bs = fit.points.map(() => fit.points[floor(rnd()*fit.points.length)]),bf = fitCurve(bs,fit.k,true),Fb = fit.score.boot(rnd);
+  var scale = fitRankScale(bs, bf, Fb, snap.as_of, medianAge, []), ridge = fit.blendWeight && fitTvlRidge(bs, snap.as_of, medianAge);
   rows.map(r => {
    var { family: f, drift, age_used, haircut } = r.v, tc = r.p.tvl_usd*drift;
-   return {r,s: predict(bf, { f, tc, x: log(tc/M.ref_tvl) })*Fb(r.p, age_used)*scale(f,r.p)*haircut};
+   const base = predict(bf, { f, tc, x: log(tc/M.ref_tvl) })*Fb(r.p, age_used)*scale(f,r.p)*haircut;
+   return {r,s: ridge ? blendValue(base, ridge(r.p, haircut), fit.blendWeight) : base};
   })
    .sort((a,b) => b.s - a.s || bySlug(a.r.p,b.r.p)).forEach((o,i) => {o.r.draws.push(i + 1);});
  }
@@ -286,7 +342,7 @@ function closestPeers(priced, { p, v }) {
 		distance(a) - distance(b)).slice(0, 4);
 }
 
-var api = { closestPeers, use, digest, FAMILIES, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, cents, dollars, quantile, median, medianMiss, valueMetrics, termCheck };
+var api = { closestPeers, use, digest, FAMILIES, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, cents, dollars, quantile, median, valueMetrics, tickerFolds, residualBand, termCheck };
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarModel;

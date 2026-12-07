@@ -3,7 +3,7 @@
 
 const data = radarData, model = RadarModel, page = data.page;
 const view = document.querySelector('#view');
-const { dollars, median, mins, usd } = model;
+const { dollars, median, mins } = model;
 const { esc, fixed, pct, capital, small, markup, populate, badge, radarLabels, sortRows, boardHeaders } = page;
 model.use(data.tables);
 const { snapshot, board: { rows: shipped }, evidence, defaults, filters } = data,
@@ -117,14 +117,7 @@ function boardView() {
 		.sort((a, b) => net(b) - net(a) || a.rank - b.rank);
 	const kpiFarms = rows.filter(r => (!chain || r.p.chains.includes(chain)) && isFarm(r)).map(r => planFor(r));
 	const typicalFarm = kpiFarms.length && `Median ${capital(median(kpiFarms.map(p => p.stake)))} capital<br>${mins(median(kpiFarms.map(p => p.minutes)))} hands-on`;
-	let remaining = +state.budget;
-	const basket = farms.filter(r => {
-		const { stake } = planFor(r);
-		if (stake > remaining || net(r) <= 0) return false;
-		remaining -= stake;
-		return true;
-	});
-	const sum = get => basket.reduce((n, r) => n + get(r), 0);
+	const basket = page.farmBasket(farms, +state.budget, planFor, protocol, model);
 	const plot = plots.radar;
 	const dots = [...filtered].sort((a, b) => a.rank - b.rank).map(({ p }) => plot.dots[p.slug]);
 
@@ -139,7 +132,6 @@ function boardView() {
 		count: mismatches.length, items: markup(mismatches, row => `<li>${esc(row)}</li>`)
 	}) : '';
 	const first = rows[0];
-	const basketNames = basket.map(r => protocol(r, `${esc(r.p.name)} ${capital(planFor(r).stake)}`)).join(' · ');
 	const featured = farms[0], plan = featured && planFor(featured);
 	const controls = keys => markup(keys, key => select(key));
 	return populate(evidence.boardLayout, {
@@ -159,8 +151,7 @@ function boardView() {
 			fees: dollars(plan.cost), steps: planSteps(plan, plan.steps, 4),
 			more: plan.steps.length > 4 ? protocol(featured, `+${plan.steps.length - 4} more steps`, 'steps') : ''
 		}) : '',
-		basket: basketNames || 'No FARM fits.',
-		basketTotals: basket.length ? `<b>${capital(sum(r => planFor(r).stake))}</b> capital · ${mins(sum(r => planFor(r).minutes))} hands-on<br><b>${dollars(sum(net))} expected net</b>` : '',
+		...basket,
 		chart: chart({ frame: plot.frame, dots }, radarLabels(dots)), summary, headers: boardHeaders(data.columns, sort, dir, link),
 		checklist: unfiltered ? '' : populate(evidence.checklistLayout, {
 			covered, watch, items: markup(checklist, ({ slug, name, rank }) => populate(evidence.checklistItem, {
@@ -181,42 +172,14 @@ function modelView() {
 	return populate(report.layout, {
 		holdoutCheck: `${status(holdoutOK)} · ${holdoutParity}`, browser, checkCount, checkLine, walkLine, launchLine,
 		...page.modelTables(diagnostics, report.splits, evidence.descriptions, bands, reportTable),
-		termEvidence: page.termEvidence(radar.termCheck, table)
+		termEvidence: page.termEvidence(radar.termCheck, valueCheck, table)
 	});
 }
 
-function detail(r) {
-	const { p, v, rank } = r, plan = planFor(r);
-	const { caution } = v;
-	const facts = details[p.slug], { cost, labor, carry, net_per_hour } = plan;
-	const peers = model.closestPeers(priced, r);
-	const peerRows = peers.map(({ p, tvl, actual }) =>
-		[esc(p.name), esc(p.category), usd(tvl), usd(actual), '×' + (actual / tvl).toPrecision(2)]);
-	const other = bySlug.get(state.compare);
-	const compare = other && other !== r ? table(['', esc(p.name), esc(other.p.name)], [
-		['Rank', rank, other.rank], ['Implied rank value', usd(v.implied), usd(other.v.implied)],
-		['Token-record score', pct(v.score, 1), pct(other.v.score, 1)], ['Expected net', dollars(net(r)), dollars(net(other))]
-	]) : '';
-	const farm = farmFigures(plan);
-	return populate(evidence.detailLayout, {
-		...facts,
-		back: link('← Back to board', { selected: '', compare: '', section: '' }),
-		comparePicker: select('compare', 'Compare with', evidence.compare.filter(([slug]) => slug !== p.slug)),
-		checkLine, compare, peers: table('Peer|Category|TVL|Mkt cap|Cap/TVL', peerRows),
-		score: pct(v.score, 1), route: esc(plan.chain), planBadge: badge(plan.verdict),
-		oddsLabel: launchLabel,
-		oddsInput: oddsInput(100 * plan.launch_odds), risk: esc(plan.risk), loss: signedUsd(-plan.stress_usd), mechanism: badge(plan.mechanism),
-		stressNote: esc(plan.stress), sunkCost: signedUsd(-plan.all_in), caution: small(caution && esc(caution)),
-		planHeader: planHeader(plan), steps: planSteps(plan), research: plan.research ? planSteps(plan, plan.steps) : '',
-		chart: plots.curveFrames[v.family] + facts.curve, stressTable: page.farmStressTable(table, planFor, config, signedUsd, r, plan),
-		gas: dollars(plan.gas), hour: plan.hour, fees: dollars(plan.round_trip), days: plan.days,
-		needed: pct(plan.need_share, 1), breakEvenLine: plan.research ? small(`Break-even at ${plan.days}d · ${farm.breakEven} reward for $0.00 net`) : '',
-		...farm, planCapital: dollars(plan.stake), planFees: dollars(-cost), labor: dollars(-labor),
-		carry: dollars(-carry), netHour: signedUsd(net_per_hour),
-		netApr: pct(plan.conditional_apr, 1),
-		dropFormula: `${facts.poolValue} × ${(100 * config.drop_share).toFixed(0)}% × (${Math.round(plan.eligibleDays)} ÷ ${Math.round(plan.tvlDays + plan.eligibleDays)}) ≈ ${farm.drop}`
-	});
-}
+const detail = r => page.detail(r, {
+ evidence, model, config, planFor, planHeader, planSteps, farmFigures, oddsInput,
+ checkLine, launchLabel, priced, other: bySlug.get(state.compare), table, link, select
+});
 
 const evidenceView = () => page.evidenceView(state.tab, evidence, table, slug => protocol(bySlug.get(slug)));
 const tabs = { board: boardView, model: modelView, audit: evidenceView, aside: evidenceView, trading: evidenceView };

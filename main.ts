@@ -40,10 +40,7 @@ checkDestination(out);
 const snapshot = JSON.parse(readFileSync(input, 'utf8'));
 model.use(tables);
 const radar = model.build(snapshot);
-const rankInputs = [['rankFamily', 'family'], ['multichain', 'multichain status'], ['rankGrowth', 'clipped 7d trend']]
-  .filter(([term]) => !radar.fit.dropped.includes(term)).map(([, label]) => label);
-const calibrationLabel = radar.fit.dropped.includes('rank') ? 'No rank calibration' :
-  (rankInputs.length ? rankInputs.join(' + ') : 'intercept') + ' calibration';
+const calibrationLabel = 'TVL ridge weight fitted per fold';
 const rows = model.boardRows(radar);
 const columns = boardColumns();
 const evidence = { ...evaluate(radar, snapshot), ...boardEvidence(radar) };
@@ -397,6 +394,9 @@ function boardEvidence(radar) {
     });
     const equation = waterfall.map(([label, input], i) => `<div><small>${label}</small><b>${i === 4 ? '×' : ''}${input}</b></div>`).join('');
     waterfall[3][2] += '<small>Conditional market cap</small>';
+    if (v.anchor != null) {
+      waterfall.push(['TVL ridge estimate', (100 * fit.blendWeight) + '% log weight', model.usd(v.anchor)]);
+    }
     waterfall.push(['Implied rank value', 'Round, then floor at $1', '$' + v.implied.toLocaleString('en-US')]);
     const valueTable = tableMarkup('Factor|Input|Running value', waterfall, 'waterfall');
     return [p.slug, { search, scoreDrivers, poolValue, metrics, equation, valueTable, peerBasis, boardRow }];
@@ -453,9 +453,11 @@ function boardEvidence(radar) {
     clipped: 'growth clips', outlier: 'ratio outliers' }).map(([key, label]) => `${auditFlags.filter(f => f[key]).length} ${label}`).join(' · ');
   const peerFactor = fit.k === Infinity ? fit.base.toFixed(3) : 'family multiple';
   const ref = model.usd(config.ref_tvl);
-  const carryTerm = fit.dropped.includes('drift') ? '' : ' × clipped 7d drift';
-  const equation = `Implied value = max($1, round(C × ${peerFactor} × (C / ${ref})<sup>${fit.slope.toFixed(3)}</sup> × token-record score × rank calibration × haircut))
-    <span class=wide><br>C = snapshot TVL${carryTerm}. ${calibrationLabel}.</span>`;
+  const base = `C × ${peerFactor} × (C / ${ref})<sup>${fit.slope.toFixed(3)}</sup> × token-record score × rank calibration × haircut`;
+  const weight = fit.blendWeight;
+  const equation = weight
+    ? `Implied value = max($1, round(Base<sup>${1 - weight}</sup> × TVL ridge<sup>${weight}</sup>))<span class=wide><br>Base = ${base}. C = snapshot TVL × clipped 7d drift.</span>`
+    : `Implied value = max($1, round(${base}))<span class=wide><br>C = snapshot TVL × clipped 7d drift. All-data TVL ridge weight 0%.</span>`;
   const { p: first, v: value } = rows[0];
   const worked = `${model.usd(first.tvl_usd)} snapshot TVL · ${value.growth.toFixed(1)}% 7d change used · ` +
     `${value.age_used}d tracked${value.age == null ? ' (imputed)' : ''} → <b>${model.usd(value.implied)}</b> implied`;
@@ -609,14 +611,12 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
     holdoutNote: 'Browser checks recompute the saved diagnostic metrics.',
     fitNotes: [
       `${fit.k === Infinity ? 'Pooled ×' + three(fit.base) : 'Family multiples'} at ${model.usd(config.ref_tvl)} · exponent ${three(fit.slope)} · elasticity ${three(fit.elasticity)}.`,
-      `Cap/TVL fit clips to ${config.ratio_floor}×…${config.ratio_cap}×.` + (fit.dropped.includes('capFamily') ? '' :
-        ` Family pooling uses ${config.family_prior}/(peers + ${config.family_prior}) prior weight after three internal checks.`),
+      `Cap/TVL fit clips to ${config.ratio_floor}×…${config.ratio_cap}×. Family pooling uses ${config.family_prior}/(peers + ${config.family_prior}) prior weight after three internal checks.`,
       `Conditional-cap LOO multipliers · ${bandMultipliers.join(' · ')}.`,
       `Shrinkage τ ${pooling.tau ?? '∞'} · unseen families get zero adjustment.`,
-      `Rank calibration fits log(actual cap ÷ (conditional cap × token-record score)). ${calibrationLabel}.` +
-        (fit.dropped.includes('rankRidge') || fit.dropped.includes('rank') ? '' :
-          ` Ridge penalties are ${config.rank_ridge} for family and ${config.rank_feature_ridge} for the other inputs.`),
-      `Refit ranks: central 80% of ${config.rank_refits} seeded bootstrap refits of the cap curve, token-record score and rank calibration.`
+      `Rank calibration fits log(actual cap ÷ (conditional cap × token-record score)). Ridge is ${config.rank_ridge} for family and ${config.rank_feature_ridge} for multichain status and clipped 7d trend.`,
+      `The TVL ridge estimates log(cap ÷ (0.25 × TVL)) using size, family, growth, multichain status and age. It shares the product haircut. The inner folds select its log-blend weight by minimizing log(median miss) − Spearman. The all-data weight is ${100 * fit.blendWeight}%.`,
+      `Refit ranks use the central 80% of ${config.rank_refits} seeded refits with the all-data blend weight fixed.`
     ],
     rules: `Haircut ${multiple(config.product_haircut)} for Liquid Staking, Liquid Restaking or version-suffixed names, ${multiple(1)} otherwise. Receipt tokens can obscure governance token status, and versions can share a token. The dollar output is rounded and floored at $1.`,
     scoreNote: `7d drift = 1 + TVL change ÷ 100. Change is clipped to ${config.growth_floor}%…${config.growth_cap}% with 0% for missing values. Score coefficients are rounded.`,
@@ -655,7 +655,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
   const layout = `<h1>Model &amp; checks</h1><small>${svgText(report.cohorts)}</small>
     <div class=panel>${equation}<small>${svgText(report.scoreNote)}</small>
       <p class=proof>{holdoutCheck}<small>${svgText(report.holdoutNote)}</small>{checkLine}{walkLine}{launchLine}
-      <small>Walk-forward groups same-day rows by DefiLlama first-tracked date. The second quarter seeds the bands, then three expanding windows test the later half. Fits and residual bands use earlier rows and exclude test IDs and tickers. The 0.25× snapshot TVL baseline is rounded and floored at $1. Its grouped bands use the other four folds.</small></div>
+      <small>Walk-forward groups rows by first-tracked date and uses strictly earlier rows for fitting, blend selection and bands. The second quarter seeds residuals for the later half. The values and TVL come from one snapshot. The fixed 0.25× TVL baseline has its own residual bands.</small></div>
     {termEvidence}<div class="evidence model-grid"><div>${termsPanel}
       ${panelMarkup('Token-record score · {verdict}', '<p>' + svgText(report.oddsTest) + '{odds}')}</div>
       <div>${calibration}${panelMarkup('Cap miss and band coverage', '{capTests}<p>' + svgText(report.coverageNote))}${rulesPanel}</div>
