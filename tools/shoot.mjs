@@ -100,7 +100,7 @@ function reportLayout(name, width, height, { elements, ...layout }) {
   const grid = layout.sensitivity;
   const strip = layout.alertStrip;
   if (layout.overflows.length || !fontSizes.length || Math.min(...fontSizes) < 13 ||
-      (name === '1-board' && (layout.boardRows < 15 || layout.boardControls !== 4 ||
+      (name === '1-board' && (layout.boardRows < 15 || layout.boardDecisions !== layout.boardRows || layout.boardControls !== 4 ||
         (checkWraps && (!strip?.total || strip.visible !== strip.total || strip.lines !== 1)))) ||
       (name === '2-detail' && (layout.farmSteps !== 8 || !grid || grid.top < grid.stepsBottom ||
         grid.bottom > height || grid.rows !== 3 || layout.detailAlerts !== 1)) ||
@@ -116,6 +116,11 @@ function checkLineCounts(name, elements) {
     const actual = elements[key];
     if (!actual || actual.lines.length > lines || actual.orphans.length > orphans) {
       regressions.push({ element: key, expected: { lines, orphans }, actual: actual ?? null });
+    }
+  }
+  for (const [key, actual] of Object.entries(elements)) {
+    if (key.endsWith(':decision') && actual.lines.length !== 1) {
+      regressions.push({ element: key, expected: { lines: 1, orphans: 0 }, actual });
     }
   }
 

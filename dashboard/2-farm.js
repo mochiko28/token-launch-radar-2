@@ -144,6 +144,14 @@ function alertAction({ row, rule, plan }) {
  if (cutoff != null && cutoff <= 1) return { kind: 'watch', gap: cutoff - launch_odds };
  return { kind: 'watch', cover: M.target_cover };
 }
+function rowDecision(row, plan) {
+ const { kind, caution, gap } = alertAction({ row, plan });
+ if (kind === 'farm') return `Farm · ${dollars(plan.capital)} at ${+(100 * plan.launch_odds).toFixed(2)}%`;
+ if (caution) return 'Watch · verify token status';
+ const hurdle = plan.net < 0 ? '$0 net' : 'FARM';
+ if (gap != null) return `Watch · +${(Math.ceil(gap * 1e4) / 100).toFixed(2)} pp to ${hurdle}`;
+ return `${plan.net < 0 ? 'Skip' : 'Watch'} · ${dollars(plan.drop)} if rewarded`;
+}
 function planText(template, name, chain, stake, side) {
  const asset = /^(Bitcoin|Lightning)/.test(chain) ? 'BTC' : 'USDC';
  const fields = { S: dollars(stake), s: dollars(side), N: name, C: chain };
@@ -180,7 +188,7 @@ function usd(n) {
 const cents = n => +n.toFixed(2) || 0;
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format;
 const dollars = n => currency(cents(n));
-var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction };
+var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction, rowDecision };
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarFarm;

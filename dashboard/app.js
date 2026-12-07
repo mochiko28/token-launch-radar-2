@@ -131,7 +131,8 @@ function boardView() {
 		const plan = planFor(r);
 		return populate(details[r.p.slug].boardRow, {
 			protocol: protocol(r), verdict: badge(plan.verdict), net: signedUsd(plan.net),
-			risk: esc(plan.risk), trip: planCost(plan), breakEvenOdds: page.thresholdOdds(plan.break_even_odds)
+			risk: esc(plan.risk), trip: planCost(plan), breakEvenOdds: page.thresholdOdds(plan.break_even_odds),
+			decision: esc(RadarFarm.rowDecision(r, plan))
 		});
 	});
 	const parityDetail = mismatches.length ? populate(evidence.mismatchLayout, {
@@ -153,7 +154,7 @@ function boardView() {
 		assumptions: page.planAssumptions(evidence.assumptionsLayout, filtered.map(r => planFor(r)), settings,
 			disclosures.has('assumptions') ? ' open' : '', select('deposit') + oddsInput(100 * (settings.odds ?? .5)), model),
 		auditLinks: link('Model fit &amp; holdout checks', { tab: 'model' }) + ' ' + link(evidence.auditLink, { tab: 'audit' }),
-		csv: page.csvLink(data, model, planFor, filtered, radarSettings), open: wideBoard?.matches || highlightsOpen ? ' open' : '',
+		csv: page.csvLink(data, model, planFor, filtered, radarSettings, RadarFarm.rowDecision), open: wideBoard?.matches || highlightsOpen ? ' open' : '',
 		featured: plan ? populate(evidence.featuredLayout, {
 			name: protocol(featured), header: planHeader(plan), capital: capital(plan.stake), chain: esc(plan.chain),
 			fees: dollars(plan.cost), steps: planSteps(plan, plan.steps, 4), insights,

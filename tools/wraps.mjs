@@ -15,7 +15,7 @@ export function measureWraps() {
     const row = element.closest('.board tr[data-row]');
     if (row) {
       const slug = new URLSearchParams(row.querySelector('.name a').hash.slice(1)).get('selected');
-      return 'board:' + slug + ':' + (element.cellIndex + 1);
+      return 'board:' + slug + ':' + (element.matches('.decision') ? 'decision' : element.cellIndex + 1);
     }
     const prefix = element.matches('th,td') && element.closest('table');
     if (prefix) {
@@ -58,7 +58,7 @@ export function measureWraps() {
     if (getComputedStyle(parent).visibility !== 'visible') continue;
     let flow = parent.closest(blocks) || parent;
     if (flow.matches('small,strong') && getComputedStyle(flow).display === 'inline') flow = flow.parentElement.closest(blocks) || flow;
-    const element = parent.closest(cells) || (flow.matches('strong') ? flow.parentElement : flow);
+    const element = parent.closest('.decision,' + cells) || (flow.matches('strong') ? flow.parentElement : flow);
     if (!groups.has(element)) groups.set(element, { lines: [], flows: new Map(), last: null });
     const group = groups.get(element);
     if (!group.flows.has(flow) || node.localName === 'br') group.flows.set(flow, { svg: flow.matches('text,tspan') });

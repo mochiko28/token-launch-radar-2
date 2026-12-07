@@ -109,7 +109,7 @@ export function measureLayout() {
   const noteBox = boxes.get(note);
   return {
     viewport: [innerWidth, innerHeight], fonts, overflows,
-    boardRows: count('.board tr[data-row]'), farmSteps: count('#steps tbody tr'),
+    boardRows: count('.board tr[data-row]'), boardDecisions: singleLine('.board .decision'), farmSteps: count('#steps tbody tr'),
     checklist: count('.checklist li'),
     alerts: { total: alerts.length, visible: count('.alerts li'), singleLineActions: singleLine('.next-action') },
     ...(noteBox && {

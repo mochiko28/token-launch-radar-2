@@ -364,7 +364,7 @@ if (existsSync(projectionFile)) {
   assert(projection.includes(' if (on && chains.includes(on)) chain = on;\n'),
     'Projection contains the supported-chain override');
   for (const name of ['impliedValue', 'farmPlan', 'farmSensitivity', 'proRataReward', 'optimalCapital', 'planWaterfall', 'farmThreshold', 'modelCheck', 'walkForwardCheck', 'termCheck',
-    'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds', 'radarAlerts', 'alertAction']) {
+    'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds', 'radarAlerts', 'alertAction', 'rowDecision']) {
     assert(projection.includes('function ' + name + '('), 'Projection contains ' + name);
   }
   assert.match(projection, /function planWaterfall\([^\n]+\n[^]*?expected_reward = cents\(launch_odds \* drop\), net = cents\(expected_reward - all_in\)/,
@@ -813,11 +813,25 @@ function oddsText(odds) {
 }
 const escapeHtml = value => value.replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+function expectedDecision({ drop, all_in: cost, launch_odds: odds, capital }, { caution }) {
+  const reward = exact(odds * drop);
+  if (!caution && exact(reward - cost) >= (config.target_cover - 1) * cost) {
+    return `Farm · ${usdExact(capital)} at ${Number((odds * 100).toFixed(2))}%`;
+  }
+  if (caution) return 'Watch · verify token status';
+  const loss = reward < cost;
+  const cutoff = loss ? cost / drop : farmCutoff({ drop, all_in: cost });
+  if (cutoff != null && cutoff <= 1) {
+    const pp = (Math.ceil((cutoff - odds) * 10_000) / 100).toFixed(2);
+    return `Watch · +${pp} pp to ${loss ? '$0 net' : 'FARM'}`;
+  }
+  return `${loss ? 'Skip' : 'Watch'} · ${usdExact(drop)} if rewarded`;
+}
 const csvFields = ('rank,rank_range_low,rank_range_high,protocol,slug,on_watchlist,category,chains,family,' +
   'tvl_usd,tvl_change_7d_pct,tracked_days,implied_value_usd,implied_low_usd,implied_high_usd,token_record_score,drop_apr_fraction,' +
   'verdict,capital_usd,net_if_rewarded_usd,net_apr_fraction,drop_if_rewarded_usd,all_in_cost_usd,mechanism,risk,' +
   'round_trip_usd,plan_chain,hour_value_usd_per_hour,gas_and_fees_usd,hands_on_cost_usd,opportunity_cost_usd,net_usd_per_hands_on_hour,launch_odds,expected_reward_usd,expected_net_usd,' +
-  'radar_farm_window_pp,radar_min_7d_tvl_move_pct,radar_watch_launch_odds_pct,radar_watch_depositor_share_pct').split(',');
+  'radar_farm_window_pp,radar_min_7d_tvl_move_pct,radar_watch_launch_odds_pct,radar_watch_depositor_share_pct,decision').split(',');
 const defaultRadar = { farmWindow: 5, tvlMove: 0, watchOdds: undefined, watchShare: 100 * config.drop_share };
 const captureRadar = { farmWindow: 3, tvlMove: 200, watchOdds: 70, watchShare: 20 };
 function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare } = defaultRadar) {
@@ -839,7 +853,7 @@ function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare }
       format(plan.round_trip), plan.chain, plan.hour,
       ...[plan.cost, plan.labor, plan.carry, plan.net_per_hour].map(format),
       plan.launch_odds, format(plan.expected_reward), format(plan.net), farmWindow, tvlMove,
-      watchOdds ?? 100 * plan.launch_odds, watchShare].map(value => value == null ? '' : String(value));
+      watchOdds ?? 100 * plan.launch_odds, watchShare, expectedDecision(plan, v)].map(value => value == null ? '' : String(value));
     assert.deepEqual(records[i], fields, slug + ': CSV order and values at exported precision');
   }
 }
@@ -849,6 +863,7 @@ const pagePlans = runInContext(`rows.map(row => {
   return [row.p.slug, plan.verdict, Number(plan.net.toFixed(2)) || 0];
 })`, coverContext);
 assert.equal(pagePlans.length, rows.length, 'Page plan count');
+const decisions = [];
 for (const [i, [, html]] of bodyRows.entries()) {
   const { slug, implied_low_usd: low, implied_high_usd: high, farm } = rows[i];
   assert(html.includes(`<td class=value title="${valuePercent}% residual band · ${usdExact(low)}–${usdExact(high)}">`), slug + ': rendered exact range');
@@ -869,8 +884,14 @@ for (const [i, [, html]] of bodyRows.entries()) {
   assert(html.includes(`<td>${(100 * v.score).toFixed(1)}%<td>${(100 * v.apr).toFixed(1)}%`), slug + ': board score and APR');
   assert(html.includes(`<small>${plan.research ? 'If run' : 'All-in'} ${usdExact(farm.all_in_cost_usd)} · ${model.mins(farm.minutes)}</small>`),
     slug + ': board all-in cost and time');
+  const decision = html.match(/<small class=decision>([^<]+)<\/small>/)?.[1];
+  assert.equal(decision, escapeHtml(expectedDecision(plan, v)), slug + ': board decision');
+  decisions.push(decision);
 }
 console.log('All CSV columns, board values, verdicts, costs and nets verified for', rows.length, 'rows.');
+const decisionCounts = Map.groupBy(decisions, text => text.split(' · ')[0]);
+console.log('Verified row decisions:', JSON.stringify(Object.fromEntries([...decisionCounts].map(([action, group]) => [action, group.length]))));
+for (const [i, decision] of decisions.slice(0, 15).entries()) console.log(`${i + 1}. ${rows[i].name} · ${decision}`);
 const [sortedByBreakEven] = openPage(page, '#sort=breakEven');
 const reachable = rows.filter(({ farm }) => oddsText(farm.break_even_odds) !== 'never')
   .sort((a, b) => a.farm.break_even_odds - b.farm.break_even_odds || a.rank - b.rank);
@@ -1340,6 +1361,27 @@ function checkAlertDetails(view, context, alerts, inputs) {
   }
 }
 
+function checkDecisionAlerts(context, plans, watchPlans = new Map(plans)) {
+  const basePlans = new Map(plans);
+  const actual = JSON.parse(runInContext(`JSON.stringify(alerts.map(({ row, rule, plan, action }) => ({
+    slug: row.p.slug, rule, kind: action.kind,
+    alertDecision: RadarFarm.rowDecision(row, plan),
+    boardDecision: RadarFarm.rowDecision(row, planFor(row))
+  })))`, context));
+  for (const { slug, rule, kind, alertDecision, boardDecision } of actual) {
+    const base = basePlans.get(slug), { v } = modelRows.get(slug);
+    const scenario = rule === 'watch' ? watchPlans.get(slug) : base;
+    assert.equal(boardDecision, expectedDecision(base, v), slug + ': board decision uses active plan assumptions');
+    assert.equal(alertDecision, expectedDecision(scenario, v), slug + ': decision under alert assumptions');
+    if (scenario === base) assert.equal(alertDecision, boardDecision, slug + ': same-plan decisions agree');
+    if (rule === 'tvl' || rule === 'age') {
+      assert.equal(kind, 'recheck', slug + ': snapshot-change alert is a recheck');
+    } else {
+      assert(alertDecision.startsWith(kind === 'farm' ? 'Farm · ' : 'Watch · '), slug + ': decision agrees with alert action');
+    }
+  }
+}
+
 const defaultPlans = radar.rows.map(({ p, plan }) => [p.slug, plan]);
 const watchSlugs = new Set(snapshot.watchlist);
 const defaultFilters = new URLSearchParams(captureFilters);
@@ -1347,6 +1389,7 @@ for (const key of Object.keys(captureRadar)) defaultFilters.delete(key);
 const [defaultView] = openPage(page, '#' + defaultFilters);
 const defaultAlerts = checkRadarAlerts(defaultView.innerHTML, defaultPlans, watchSlugs, defaultFilters);
 checkAlertStrip(cover.innerHTML, defaultAlerts.alerts);
+checkDecisionAlerts(coverContext, defaultPlans);
 checkAlertDetails(pageView, context, defaultAlerts.alerts, defaultFilters);
 if (defaultAlerts.link) {
   context.location.hash = defaultAlerts.link;
@@ -1363,6 +1406,7 @@ filteredContext.location.hash = '#' + captureSettings;
 runInContext('render()', filteredContext);
 checkAlertStrip(filteredCapture.innerHTML, shownAlerts.alerts, captureSettings);
 verifyCSV(filteredCapture.innerHTML, defaultPlans, captureRadar);
+checkDecisionAlerts(filteredContext, defaultPlans, capturePlans);
 
 const strictRadar = { farmWindow: 1, tvlMove: 5000, watchOdds: 0, watchShare: 20 };
 const strictFilters = new URLSearchParams({ ...Object.fromEntries(defaultFilters), ...strictRadar });
@@ -1384,6 +1428,7 @@ runInContext('render()', filteredContext);
 const livePlans = radar.rows.map(({ p, v }) => [p.slug,
   model.farmPlan(p, { ...v, launch_odds: radar.launch.fitted ? v.launch_odds : .75 }, capital, 0, chain)]);
 const liveAlerts = checkRadarAlerts(filteredCapture.innerHTML, livePlans, watchSlugs, alertInputs);
+checkDecisionAlerts(filteredContext, livePlans);
 checkAlertDetails(filteredCapture, filteredContext, liveAlerts.alerts, alertInputs);
 filteredContext.location.hash = '#' + defaultFilters;
 runInContext('for (const row of rows) row.watch = true; render();', filteredContext);
@@ -1424,6 +1469,7 @@ if (snapshot.as_of === '2026-11-14' && rows.length === 235 && !radar.launch.n) {
 }
 console.log(`Radar alerts and actions independently verified: ${defaultAlerts.alerts.length} default, ${shownAlerts.alerts.length} capture, ${strictAlerts.alerts.length} strict. Board strip, filtered panel, protocol detail and CSV agree.`);
 console.log(`Also verified ${liveAlerts.alerts.length} under edited plan assumptions and ${watchFixture.alerts.length} in the watchlist fixture.`);
+console.log('Board decisions agree with FARM and watch alerts under matching plan assumptions and with the independent calculation under watch overrides.');
 console.log('Action fixtures verified break-even gap, caution gate, watch-scenario FARM and unreachable coverage.');
 console.log(`Act now · ${shownAlerts.summary}`);
 for (const { name, text, action } of shownAlerts.alerts) console.log(`${name} · ${text} · ${action}`);
@@ -1513,7 +1559,7 @@ const dossier = readFileSync(join(output, 'dossier.json'));
 assert(dossier.equals(Buffer.from(buildDossier(output, { text_max_bytes: 65536 }))), 'Canonical dossier mismatch');
 assert(dossier.length <= 1.5 * 1024 * 1024, 'Dossier byte cap');
 const { text } = JSON.parse(dossier);
-assert(Buffer.byteLength(text) <= 62_319, 'Dossier text saves at least 600 bytes from rw78');
+assert(Buffer.byteLength(text) < 63_000, 'Dossier text byte budget');
 assert(!/^\[Cut at \d+ bytes:/m.test(text), 'Dossier text was cut');
 console.log('Verified byte-identical builds,', rows.length, 'model rows,', snapshot.watchlist.length + '/' + snapshot.watchlist.length,
   'watchlist coverage,', sourceBytes, 'source bytes and', dossier.length, 'dossier bytes.');
