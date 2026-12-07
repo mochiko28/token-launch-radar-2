@@ -8,13 +8,9 @@
 <script defer src=model.js></script>
 <script defer src=accounting.js></script>
 <script defer src=app.js></script>
-<header class=masthead>
-	<div class="shell topbar">
-		<a class=brand href="#tab=board">Launch Radar</a>
-		<nav aria-label=Views id=tabs></nav>
-		<div class=stamp id=stamp></div>
-	</div>
+<header class="shell masthead topbar">
+	<a class=brand href="#tab=board">Launch Radar</a>
+	<nav aria-label=Views id=tabs></nav>
+	<div class=stamp id=stamp></div>
 </header>
-<main class=shell>
-	<div id=view aria-live=polite>Recomputing the board…</div>
-</main>
+<main class=shell id=view aria-live=polite>Recomputing the board…</main>

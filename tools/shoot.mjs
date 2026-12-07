@@ -13,7 +13,7 @@ if (!chrome && !firefox) throw new Error('Set CHROME or install the Playwright C
 const width = 1440;
 const shots = [
   ['1-board', 'tab=board', 1440, 'Board = board.json'],
-  ['2-detail', detailHash(), 1440, 'Running value'],
+  ['2-detail', detailHash(), 1440, 'Median miss for these peers'],
   ['3-filtered', 'scope=outside&verdict=profitable&chain=Solana&sort=net&dir=desc', 1216, 'full board = board.json'],
   ['4-model', 'tab=model', 1294, 'terms added in order']
 ];

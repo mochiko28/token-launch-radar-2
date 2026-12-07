@@ -1,105 +1,101 @@
-:root{
-  --ink: #192b3a;
-  --muted: #55616a;
-  --card: #fffdf7;
-  --line: #ded9cd;
-  --wash: #f3f0e8;
-  --green: #176247;
-}
-*{ box-sizing:border-box}
-body{ margin:0; background:#f7f4ed; color:var(--ink); font:14px/1.3 "Adwaita Sans", sans-serif; font-variant-numeric:tabular-nums}
-h1,h2,h3,p,figure,dl,dd,ol{ margin:0}
-h1,h2,.brand{ font:bold 22px/1.1 Georgia, FreeSerif, serif}
-h1{ font-size:36px}
-.metrics strong{ display:block; font-size:22px}
-h3{ font-size:inherit; margin-top:10px}
-small,label,th,.badge,.lead,.metrics,.scatter,figcaption{ font-size:12px}
-small{ display:block; color:var(--muted)}
-a{ color:inherit; text-decoration:none}
-a:hover{ text-decoration:underline}
-.shell{ padding-inline:24px}
-.masthead,.metrics{ background:#17283b; color:var(--card)}
-.masthead small,.metrics small{ color:inherit}
+:root{--ink:#192b3a; --muted:#55616a; --card:#fffdf7; --line:#ded9cd; --wash:#f3f0e8; --green:#176247}
+*{box-sizing:border-box}
+body{margin:0; background:#f7f4ed; color:var(--ink); font:14px/1.3 "Adwaita Sans",sans-serif; font-variant-numeric:tabular-nums}
+h1,h2,h3,p,figure,dl,dd,ol{margin:0}
+h1,h2,.brand{font:bold 22px/1.1 Georgia,FreeSerif,serif}
+h1{font-size:36px}
+.metrics strong{display:block; font-size:22px}
+h3{font-size:inherit; margin-top:10px}
+small,label,th,.badge,.lead,.metrics,.scatter,figcaption{font-size:12px}
+small{display:block}
+a{color:inherit; text-decoration:none}
+a:hover{text-decoration:underline}
+.shell{padding-inline:24px}
+.masthead,.metrics{background:#17283b; color:var(--card)}
+.masthead small,.metrics small{color:inherit}
 .topbar,nav,.split,.toolbar,.detail-head,.equation,.inputs,.flow li{
   display: flex; align-items: center; justify-content: space-between; gap: 8px
 }
-.topbar{ min-height:56px}
-nav a{ padding:8px}
-nav [aria-current],button[aria-pressed=true]{ background:#31485f; color:white}
-.stamp,.detail-value{ text-align:right}
-.metrics,.farms,.controls,.detail,.evidence,.cover,.legend{ display:grid; gap:8px}
-.metrics,.farms{ grid-template-columns:repeat(6, 1fr)}
-.farms a,.panel,.filters{ background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px}
-.metrics > div,.farms a{ padding:4px 8px}
-.cover{ grid-template-columns:minmax(0, 64fr) minmax(0, 36fr)}
-.metrics,.cover,.evidence,.heading,.filters,.equation,.farms{ margin-block:8px}
-.lead p,.stack,.controls,.chips{ margin-block:4px}
-.proof,.account,.basket,.callout{ padding:4px 8px; background:var(--wash); border-radius:6px}
-.chips,.segments{ display:flex; gap:4px; flex-wrap:wrap}
-.stack{ display:flex; height:6px; gap:1px}
-.legend{ grid-template-columns:repeat(7, auto); gap:2px 4px; color:var(--muted)}
-.legend span{ white-space:nowrap}
-.legend i,.chips i,figcaption p i{ display:inline-block; padding:3px; margin-right:4px; background:currentColor; border-radius:50%}
-.segments{ align-items:center}
-.segments > b{ width:38px}
-.segments > div{ display:flex; flex-wrap:wrap}
-button,input,select{ color:inherit; background:var(--card); border:1px solid var(--line); font:inherit; padding:4px 6px}
-button + button{ border-left:0}
-.controls{ grid-template-columns:1.2fr 1.35fr .67fr 1fr .65fr}
-input,select{ display:block; width:100%; min-height:28px; border-radius:4px}
-.basket{ background:#e8efe7}
-.chips a,.badge{ display:inline-block; padding:0 6px; border:1px solid var(--line); border-radius:12px}
-.chips [aria-current]{ background:#e5ebf0}
-.export{ margin-left:auto}
-.farm,.positive,.value,.detail-value strong{ color:var(--green)}
-.skip,.negative{ color:#96352f}
-.badge{ text-transform:uppercase}
-.watch{ color:#754d08}
-.badge:is(.farm,.skip,.watch,.marginal){ background:color-mix(in srgb, currentColor 13%, var(--card)); border-color:transparent}
-figcaption{ text-align:center}
-figcaption p i:nth-child(2){ padding:5px}
-.radar .legend{ grid-template-columns:repeat(3, auto); margin-top:8px}
-.scatter{ display:block; width:100%; fill:var(--muted)}
-.grid path{ stroke:#e9e5db}
-.diagonal,.leader{ stroke:#839098}
-.scroll{ overflow-x:auto}
-table{ width:100%; border-collapse:collapse}
-th,td{ padding:5px 6px; text-align:left; border-bottom:1px solid var(--line)}
-th{ color:var(--muted); background:#eeeae1}
-.board td{ padding:7px}
-.board th,.plan,.value,.evidence td+td{ white-space:nowrap}
-.protocol{ width:18%; max-width:0}
-.protocol small{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-.board tr > :not(:nth-child(2),:nth-child(3),[colspan]),
-.trading tr > :nth-child(n+3),.aside tr > :nth-child(3),
-.audit tr > :not(:nth-child(2),:nth-child(3),:last-child),
-:is(.detail,.evidence) tr > :not(:first-child){ text-align:right}
-.plan small b:not([class]){ color:var(--ink)}
-tbody tr:nth-child(odd){ background:var(--card)}
-.band{ display:block; position:relative; height:4px; background:#dde8dd; margin:3px 0}
-.band > *{ position:absolute; background:var(--green)}
-.band i{ right:0; height:100%; opacity:.4}
-.band b,.band em{ width:2px; height:7px; top:-1px}
-.band em{ background:#486f90}
-.toolbar,.equation{ padding:8px 0}
-.equation{ text-align:right}
-.detail-head strong{ display:block; font-size:36px}
-.detail-head > :nth-child(2){ flex:1}
-.detail{ grid-template-columns:2fr 3fr; align-items:start; line-height:1.4}
-.evidence{ grid-template-columns:1fr 1fr}
-.evidence-lead{ grid-template-columns:3fr 2fr}
-.detail p,section + section{ margin-top:8px}
-.steps,.risks{ padding-left:20px}
-.flow,.checks{ padding:0}
-.flow li{ margin-left:calc(var(--step) * 6px); padding:5px 8px; border-left:2px solid var(--line); background:var(--wash)}
-.flow li > b,.inputs dd{ text-align:right}
-.flow li:nth-child(5),.waterfall tr:last-child{ background:#e8efe7; font-weight:bold}
-.steps li,.checks li{ border-bottom:1px solid var(--line); padding-block:5px}
-.risks b{ float:right}
-.checks li{ display:flex; align-items:center; gap:8px}
-.checks code{ margin-left:auto}
+.topbar{min-height:56px}
+nav a{padding:8px}
+nav [aria-current],button[aria-pressed=true]{background:#31485f; color:white}
+.stamp,.detail-value,.equation,.flow b,.inputs dd{text-align:right}
+.metrics,.farms,.controls,.detail,.evidence,.cover,.legend,.build{display:grid; gap:8px}
+.metrics,.farms{grid-template-columns:repeat(6,1fr)}
+.farms a,.panel,.filters{background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px}
+.metrics > div,.farms a{padding:4px 8px}
+.cover{grid-template-columns:minmax(0,64fr) minmax(0,36fr)}
+.metrics,.cover,.evidence,.heading,.filters,.equation,.farms{margin-block:8px}
+.lead p,.stack,.controls,.chips{margin-block:4px}
+.proof,.account,.basket,.callout{padding:4px 8px; background:var(--wash); border-radius:6px}
+.chips,.segments{display:flex; gap:4px; flex-wrap:wrap}
+.stack{display:flex; height:6px; gap:1px}
+.legend{grid-template-columns:repeat(7,auto); gap:2px 4px}
+.legend i,.chips i,figcaption p i{display:inline-block; padding:3px; margin-right:4px; background:currentColor; border-radius:50%}
+.segments{align-items:center}
+.segments > b{width:38px}
+.segments>div{display:flex; flex-wrap:wrap}
+button,input,select{color:inherit; background:var(--card); border:1px solid var(--line); font:inherit; padding:4px 6px}
+button + button{border-left:0}
+.controls{grid-template-columns:1.2fr 1.35fr .67fr 1fr .65fr}
+input,select{display:block; width:100%; min-height:28px; border-radius:4px}
+.basket{background:#e8efe7}
+.chips a,.badge{display:inline-block; padding:0 6px; border:1px solid var(--line); border-radius:12px}
+.chips [aria-current]{background:#e5ebf0}
+.export{margin-left:auto}
+.farm,.positive,.value,.detail-value strong{color:var(--green)}
+.skip,.negative{color:#96352f}
+.badge{text-transform:uppercase}
+.watch{color:#754d08}
+.badge:is(.farm,.skip,.watch,.marginal){background:color-mix(in srgb,currentColor 13%,var(--card)); border-color:transparent}
+figcaption{text-align:center}
+figcaption p i:nth-child(2){padding:5px}
+.radar .legend{grid-template-columns:repeat(3,auto); margin-top:8px}
+.scatter{display:block; width:100%; fill:var(--muted)}
+.grid path{stroke:#e9e5db}
+.diagonal,.leader{stroke:#839098}
+.scroll{overflow-x:auto}
+table{width:100%; border-collapse:collapse}
+th,td{padding:5px 6px; text-align:left; border-bottom:1px solid var(--line)}
+small,th,.legend{color:var(--muted)}
+th{background:#eeeae1}
+.board td{padding:7px}
+.legend span,.board th,.plan,.value,.evidence td+td{white-space:nowrap}
+.protocol{width:18%; max-width:0}
+.protocol small{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.board tr>:not(:nth-child(2),:nth-child(3),[colspan]),
+.trading tr>:nth-child(n+3),.aside tr>:nth-child(3),
+.audit tr>:not(:nth-child(2),:nth-child(3),:last-child),
+:is(.detail,.evidence) tr>:not(:first-child){text-align:right}
+.plan small b:not([class]){color:var(--ink)}
+tbody tr:nth-child(odd){background:var(--card)}
+.band{display:block; position:relative; height:4px; background:#dde8dd; margin:3px 0}
+.band > *{position:absolute; background:var(--green)}
+.band i{right:0; height:100%; opacity:.4}
+.band b,.band em{width:2px; height:7px; top:-1px}
+.band em{background:#486f90}
+.toolbar,.equation{padding:8px 0}
+.detail-head strong{display:block; font-size:36px}
+.detail-head>:nth-child(2){flex:1}
+.detail,.evidence{grid-template-columns:1fr 1fr}
+.detail{align-items:start; line-height:1.4}
+.build{grid-template-columns:minmax(250px,2fr) minmax(0,3fr)}
+.build h3{margin:0; text-align:center}
+.waterfall{font-size:12px}
+.evidence-lead{grid-template-columns:3fr 2fr}
+.detail p,section + section{margin-top:8px}
+.steps,.risks{padding-left:20px}
+.flow,.checks{padding:0}
+.flow li{margin-left:calc(var(--step) * 6px); padding:5px 8px; border-left:2px solid var(--line); background:var(--wash)}
+.flow li:nth-child(5),.waterfall tr:last-child{background:#e8efe7; font-weight:bold}
+.steps li,.checks li{border-bottom:1px solid var(--line); padding-block:5px}
+.steps p{margin-top:4px}
+.risks b{float:right}
+.checks li{display:flex; align-items:center; gap:8px}
+.checks code{margin-left:auto}
 @media (max-width: 1100px){
-  .topbar,nav,.equation{ flex-wrap:wrap}
-  .metrics,.controls,.farms,.legend{ grid-template-columns:repeat(3, 1fr)}
-  .detail,.evidence,.cover{ grid-template-columns:1fr}
+  .topbar,nav,.equation{flex-wrap:wrap}
+  .metrics,.controls,.farms,.legend{grid-template-columns:repeat(3,1fr)}
+  .detail,.evidence,.cover{grid-template-columns:1fr}
 }
+@media (max-width: 620px){.build{display:block}}
