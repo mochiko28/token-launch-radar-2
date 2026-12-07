@@ -1,7 +1,7 @@
-(function (root) {
+var RadarFarm = (() => {
 'use strict';
 
-var { M } = typeof module === 'object' ? require('./1-value.js') : root.RadarValue;
+var { M } = typeof module === 'object' ? require('./1-value.js') : RadarValue;
 var { abs, floor, max, min, round, sqrt } = Math;
 var tables;
 function useFarm(t) { tables = t; }
@@ -41,17 +41,17 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  var kind = category === 'Prediction Market' ? 'predict' : /^(Liquid )?Restaking$/.test(category) ? 'restake' : v.family;
  const tvlDays = tvl*v.drift*(min(v.age_used, M.season_days) + days);
  const pool = v.apr*tvlDays/(365*M.drop_share);
+ const selected = dep > 0 && Number.isFinite(dep) ? position(max(.01, cents(dep))) : optimalCapital(tvl, position);
  function position(capital) {
   const side = round(capital*100/5)/100, stake = cents(capital - side);
   const tranches = kind === 'vault' ? [[stake,0],[side,1]] : [[stake,kind === 'rwa' ? 2 : 0]];
   const eligibleDays = tranches.reduce((a, [n, d]) => a + n*(days - d), 0);
   const reward = proRataReward(pool, eligibleDays, tvlDays);
   const st = steps(capital, stake, side), { cost, min: minutes } = total(st, reviewMinutes);
-  return { st, minutes, capital, stake, side, tranches, eligibleDays, reward,
-   ...planWaterfall(share*reward, cost, minutes, hr, capital, days, launch_odds) };
+  return { ...planWaterfall(share*reward, cost, minutes, hr, capital, days, launch_odds),
+   st, minutes, capital, stake, side, tranches, eligibleDays, reward };
  }
- var { st, minutes, capital, stake, side, tranches, eligibleDays, reward, ...waterfall } =
-  dep > 0 && Number.isFinite(dep) ? position(max(.01, cents(dep))) : optimalCapital(tvl, position);
+ var { st, minutes, capital, stake, side, tranches, eligibleDays, reward, ...waterfall } = selected;
  const [tag, risk] = tables.mechanisms[kind], [, , , checks, stressCase] = tables.act[kind];
  const mechanism = category === 'Derivatives' ? 'PERP' : /bridge/i.test(category) ? 'BRIDGE' : tag;
  const preflight = checks + (mechanism === 'PERP' ? ' and the market is perpetual' : '');
@@ -151,5 +151,6 @@ const cents = n => +n.toFixed(2) || 0;
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format;
 const dollars = n => currency(cents(n));
 var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars };
-if (typeof module === 'object') module.exports = api; else root.RadarFarm = api;
-})(globalThis);
+return api;
+})();
+if (typeof module === 'object') module.exports = RadarFarm;

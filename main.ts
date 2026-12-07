@@ -7,7 +7,6 @@ import { buildDossier } from './vendor/makefun-board.ts';
 const root = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const model = require('./dashboard/model.js');
-const { closestPeers } = require('./dashboard/3-detail.js');
 const { LIQUID, productOf } = require('./dashboard/1-value.js');
 const pooling = require('./lib/pooling.js');
 const accounting = require('./lib/accounting.js');
@@ -50,8 +49,9 @@ evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model, evidence.r
 evidence.boardLayout = boardLayout(evidence, rows.length);
 evidence.checkLine = `<small title="Ticker groups. Inner holdouts set test bands. Miss = median of max(implied/cap, cap/implied)."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho} · Multichain + clipped 7d calibration</small>`;
 evidence.walkLine = `<small class=walk-check tabindex=0 title="{n} priced records ordered by DefiLlama first-tracked date"><b>WALK-FORWARD</b> ({n}) · Median miss / ${100 * radar.model.value_coverage}% hit / Spearman · Model {model} · 0.25× TVL {flat} · Holdout TVL {holdout}</small>`;
-evidence.launchLine = `<small class=walk-check tabindex=0 title="Fifths in order (predicted/observed, count), grouped holdout then walk-forward · {title}"><b>${radar.model.farm_days}D LAUNCH ODDS</b> · Grouped {results}{note}</small>`;
-evidence.launchUnavailable = ' · 50% scenario · Brier / AUC / fifths unavailable';
+evidence.launchLine = `<small class=walk-check tabindex=0 title="Fifths in order (predicted/observed, count), grouped holdout then walk-forward · {title}"><b>${radar.model.farm_days}D LAUNCH ODDS</b> · Grouped {results}</small>`;
+evidence.launchUnavailable = `<small class=walk-check><b>${radar.model.farm_days}D LAUNCH ODDS CHECK</b> · unavailable: 0 dated observations</small>`;
+evidence.oddsInput = '<label>Launch odds scenario (%)<input data-field=odds type=number min=0 max=100 step=any value={value}></label>';
 evidence.mismatchLayout = '<details><summary>{count} mismatched rows</summary><ul>{items}</ul></details>';
 evidence.stepLayout = {
   header: '<small><b>{cost} over {days}d · {net} expected net</b></small>',
@@ -121,8 +121,10 @@ try {
       'cost', 'labor', 'carry', 'net_per_hour', 'launch_odds', 'expected_reward', 'net'],
     csvMoney: ['net', 'net_if_rewarded', 'expected_reward', 'drop', 'all_in', 'round_trip', 'cost', 'labor', 'carry', 'net_per_hour'],
     version: radar.model.version };
-  writeFileSync(join(stage, 'data.js'), 'globalThis.radarData = ' + JSON.stringify(data) + ';\n' +
-    'globalThis.radarData.board = ' + boardJson + ';\n' + readFileSync(join(root, 'lib/page.js'), 'utf8'));
+  writeFileSync(join(stage, 'data.js'), 'globalThis.radarData ??= {};\n' +
+    'Object.assign(globalThis.radarData, ' + JSON.stringify(data) + ');\n' +
+    'globalThis.radarData.board = ' + boardJson + ';\n' +
+    'if (typeof document === "object") globalThis.radarData.page = ' + readFileSync(join(root, 'lib/page.js'), 'utf8'));
   writeFileSync(join(stage, 'dossier.json'), buildDossier(stage, { text_max_bytes: 65536 }));
 
   for (const directory of directories) {
@@ -309,7 +311,7 @@ function chartEvidence({ rows, priced, families, fit, model: config }, { capTick
   for (const row of rows) {
     const { p, v, rank, rlo, rhi, watch } = row;
     const detail = details[row.p.slug];
-    const peers = closestPeers(priced, row);
+    const peers = model.closestPeers(priced, row);
     detail.curve = sizeCurve(row, peers);
     const bounds = fit.valueBand.map(multiplier => multiplier.toPrecision(4) + '×').join('–');
     detail.peerBand = `<p title="Rank-value band = round(implied value × residual multiplier). Exact multipliers ${fit.valueBand.join(' and ')}.">${100 * config.value_coverage}% residual band · ${bounds} rank value · blue peer caps clip at upper bound${model.band(v, peers.map(t => t.actual))}`;
@@ -477,7 +479,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         <small>Plan capital <b>{planCapital}</b> · {days} days</small>
         <table class=net-waterfall aria-label="Net waterfall in USD"><tbody>
           <tr><th scope=row>Reward value if received<td>{drop}
-          <tr><th scope=row title="New token record within {days} days. Receipt depends on depositor eligibility.">× Launch odds ({oddsLabel})<td>{launchOdds}
+          <tr><th scope=row title="New token record within {days} days. Receipt depends on depositor eligibility.">× Launch odds · {oddsLabel}<td>{launchOdds}
           <tr><th scope=row>Expected reward<td>{expectedReward}
           <tr><th scope=row>Gas &amp; fees<td>{planFees}
           <tr><th scope=row>Hands-on time<td>{labor}
@@ -494,7 +496,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
     <div class=detail><section class=panel><h2>How rank value is built</h2><div class=eq>{equation}</div>{chart}
       <div class=build>{valueTable}${whatIf}</div>{peerBand}{scoreDrivers}
       <h3>Net if rewarded under stress</h3>{stressTable}
-      <h3>Plan assumptions</h3><p>Gas {gas}/tx · Time \${hour}/h · Fees before claim {fees}</p>
+      <h3>Plan assumptions</h3><p>Gas {gas}/tx · Time \${hour}/h · Fees before claim {fees}</p>{oddsInput}
       <p>Depositor share for ${target_cover}× all-in cost <b>{needed}</b></p>{research}</section>
       <section class=panel><h2>From value to farm decision</h2>
         <p>${(100 * drop_share).toFixed(0)}% depositor share · {planCapital} capital<small>{band}</small></p>

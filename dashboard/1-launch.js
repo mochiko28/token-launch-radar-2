@@ -1,8 +1,8 @@
-(function (root) {
+var RadarLaunch = (() => {
 'use strict';
 
 const { M, hasToken, productOf, firstWord, scoreInputs, trackedDays, fitLogit, dot, sig } =
- typeof module === 'object' ? require('./1-value.js') : root.RadarValue;
+ typeof module === 'object' ? require('./1-value.js') : RadarValue;
 
 function launchSamples(snap, families) {
  const snapshots = [...(snap.history ?? []).filter(s => s.as_of < snap.as_of), snap];
@@ -76,5 +76,6 @@ function launchOddsModel(snap, families) {
   predict: p => fit ? fit.predict(launchInputs(p, snap.as_of, families)) : .5 };
 }
 
-if (typeof module === 'object') module.exports = { launchOddsModel }; else root.launchOddsModel = launchOddsModel;
-})(globalThis);
+return { launchOddsModel };
+})();
+if (typeof module === 'object') module.exports.launchOddsModel = RadarLaunch.launchOddsModel;

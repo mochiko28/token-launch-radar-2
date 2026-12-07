@@ -1,16 +1,18 @@
+(() => {
 'use strict';
 
-const { radarData: data, RadarModel: model, RadarPage } = globalThis, view = document.querySelector('#view');
+const data = radarData, model = RadarModel, page = data.page;
+const view = document.querySelector('#view');
 const { cents, dollars, median, mins, usd } = model;
-const { esc, fixed, pct, capital, small, markup, populate, badge, radarLabels, sortRows, boardHeaders, csvCell } = RadarPage;
+const { esc, fixed, pct, capital, small, markup, populate, badge, radarLabels, sortRows, boardHeaders, csvCell } = page;
 model.use(data.tables);
 const { snapshot, board: { rows: shipped }, evidence, defaults, filters } = data,
 	radar = model.build(snapshot);
 const ledger = RadarValue.coverageLedger(snapshot, radar);
 const { fit, rows, priced, families, model: config, valueCheck } = radar,
 	{ report, heldOut, plots, details, bands } = evidence;
-const table = RadarPage.table.bind(null, evidence.tableLayout);
-const reportTable = RadarPage.reportTable.bind(null, evidence.tableLayout);
+const table = page.table.bind(null, evidence.tableLayout);
+const reportTable = page.reportTable.bind(null, evidence.tableLayout);
 const bySlug = new Map(rows.map(r => [r.p.slug, r])),
 	familyLabels = Object.fromEntries(families), watch = snapshot.watchlist.length;
 const board = model.boardRows(radar), digest = model.digest(board);
@@ -77,15 +79,15 @@ const metrics = ({ miss, inside, rho }) => `${fixed(miss)}×/${pct(inside, 1)}/$
 const walkLine = populate(evidence.walkLine, { n: walk.n, model: metrics(walk),
 	flat: metrics(walk.baseline), holdout: metrics(valueCheck.baseline) });
 const { launch } = radar;
-const launchLabel = launch.fitted ? 'fitted' : 'scenario';
+const scenario = 'scenario (no dated history in snapshot)';
+const launchLabel = launch.fitted ? 'fitted' : snapshot.history?.length ? 'scenario (fit unavailable)' : scenario;
 const splits = Object.values(launch.check);
-const launchLine = populate(evidence.launchLine, {
+const launchLine = !launch.n ? evidence.launchUnavailable : populate(evidence.launchLine, {
  title: esc(splits.map(s => s?.fifths.map(b => b && `${pct(b.predicted, 1)}/${pct(b.observed, 1)} n=${b.n}`).join(', ') || '—').join(' · ')),
- results: splits.map(s => s ? `n=${s.n} ${fixed(s.brier, 3)}/${fixed(s.baseline, 3)} Brier · ${fixed(s.auc, 3)} AUC` : 'n=0').join(' · Walk-forward '),
- note: launch.fitted ? '' : evidence.launchUnavailable
+ results: splits.map(s => s ? `n=${s.n} ${fixed(s.brier, 3)}/${fixed(s.baseline, 3)} Brier · ${fixed(s.auc, 3)} AUC` : 'unavailable').join(' · Walk-forward ')
 });
 const status = ok => ok ? badge('PASS', 'farm') : badge('FAIL', 'skip');
-const signedUsd = n => `<b class="${n > 0 ? 'gain' : n < 0 ? 'loss' : ''}">${dollars(n)}</b>`;
+const signedUsd = page.signedUsd.bind(null, dollars);
 let state, settings, highlightsOpen;
 const disclosures = new Set();
 const wideBoard = window.matchMedia?.('(min-width: 1360px)');
@@ -93,26 +95,23 @@ const cache = new Map();
 const url = changes => '#' + (new URLSearchParams(Object.entries({ ...state, ...changes })
 	.filter(([k, v]) => v && v !== defaults[k])).toString() || 'tab=board');
 const select = (key, label = data.filterLabels[key], options = filters[key]) =>
- RadarPage.selectField(evidence.fieldLayout, key, label, options, state[key]);
+ page.selectField(evidence.fieldLayout, key, label, options, state[key]);
 
+const oddsInput = value => launch.fitted ? '' : populate(evidence.oddsInput, { value });
 function planFor(row, deposit = settings.deposit, share = config.drop_share) {
-	const { p, v } = row, { hour } = settings, { chain } = state;
-	if (!deposit && hour === config.hour_usd && !chain && share === config.drop_share) return row.plan;
+	const { p, v } = row, { hour, odds } = settings, { chain } = state;
+	const launch_odds = odds ?? v.launch_odds;
+	if (!deposit && hour === config.hour_usd && !chain && share === config.drop_share && launch_odds === v.launch_odds) return row.plan;
 	const key = JSON.stringify([p.slug, deposit, hour, chain, share]);
-	if (!cache.has(key)) cache.set(key, model.farmPlan(p, v, deposit, hour, chain, share));
+	if (!cache.has(key)) cache.set(key, model.farmPlan(p, { ...v, launch_odds }, deposit, hour, chain, share));
 	return cache.get(key);
 }
 
 const net = r => planFor(r).net;
-const setupWhatIf = row => RadarPage.bindWhatIf(view, planFor(row).stake, config.drop_share,
+const setupWhatIf = row => page.bindWhatIf(view, planFor(row).stake, config.drop_share,
  report.whatIfResult, (amount, fraction) => farmFigures(planFor(row, amount, fraction)));
 
-function farmFigures(plan) {
-	const { drop, all_in, net, net_if_rewarded, launch_odds } = plan;
-	return { drop: dollars(drop), band: `${dollars(drop * fit.band_low)} – ${dollars(drop * fit.band_high)}${report.dropBand}`, cost: dollars(all_in),
-		net: signedUsd(net), conditionalNet: signedUsd(net_if_rewarded), launchOdds: pct(launch_odds, 2),
-		expectedReward: dollars(plan.expected_reward), breakEven: launch_odds ? dollars(all_in / launch_odds) : 'unreachable' };
-}
+const farmFigures = page.farmFigures.bind(null, dollars, fit, report.dropBand);
 
 function farmStressTable(row, plan) {
 	const alternatives = [10000, 25000, 100000].filter(d => d !== plan.stake).slice(0, 2);
@@ -211,8 +210,8 @@ function boardView() {
 		equality: mismatches.length ? '≠' : '=',
 		noTvl: noTvl ? ` + ${noTvl} without positive TVL` : '',
 		filters: controls(['scope', 'verdict', 'family']), moreFilters: disclosure('filters', 'More filters', controls(['chain', 'budget', 'sort', 'dir'])),
-		assumptions: RadarPage.planAssumptions(evidence.assumptionsLayout, filtered.map(r => planFor(r)), settings,
-			disclosures.has('assumptions') ? ' open' : '', select('deposit'), model), shown: unfiltered ? `<b>${rows.length} of ${rows.length} shown</b>` : '',
+		assumptions: page.planAssumptions(evidence.assumptionsLayout, filtered.map(r => planFor(r)), settings,
+			disclosures.has('assumptions') ? ' open' : '', select('deposit') + oddsInput(100 * (settings.odds ?? .5)), model), shown: unfiltered ? `<b>${rows.length} of ${rows.length} shown</b>` : '',
 		auditLinks: link('Model fit &amp; holdout checks', { tab: 'model' }) + ' ' + link(evidence.auditLink, { tab: 'audit' }),
 		csv: csvLink(filtered), open: wideBoard?.matches || highlightsOpen ? ' open' : '',
 		featured: plan ? populate(evidence.featuredLayout, {
@@ -241,26 +240,61 @@ function modelView() {
 	});
 	return populate(report.layout, {
 		holdoutCheck: `${status(holdoutOK)} · ${holdoutParity}`, browser, checkCount, checkLine, walkLine, launchLine,
-		...RadarPage.modelTables(diagnostics, report.splits, evidence.descriptions, bands, reportTable),
+		...page.modelTables(diagnostics, report.splits, evidence.descriptions, bands, reportTable),
 		verdict: scoreWins >= 2 ? 'KEPT' : 'SHIPPED · MISSED AUDIT'
 	});
 }
 
-const evidenceView = () => RadarPage.evidenceView(state.tab, evidence, table, slug => protocol(bySlug.get(slug)));
-const tabs = { board: boardView, model: modelView, audit: evidenceView, aside: evidenceView, trading: evidenceView };
-document.querySelector('#stamp').innerHTML = RadarPage.pageStamp(snapshot, config.version);
-function render() {
-	state = RadarPage.routeState(defaults, tabs, filters);
-	const hour = state.hour?.trim() ? +state.hour : NaN;
-	settings = { hour: Number.isFinite(hour) && hour >= 0 ? hour : config.hour_usd, deposit: +state.deposit };
-	cache.clear();
-	RadarPage.renderPage({ labels: evidence.tabs, state, views: tabs, view, link,
-		getSelected: slug => bySlug.get(slug), detail, setupWhatIf });
-
+function detail(r) {
+	const { p, v, rank } = r, plan = planFor(r);
+	const { caution } = v;
+	const facts = details[p.slug], { cost, labor, carry, net_per_hour } = plan;
+	const peers = model.closestPeers(priced, r);
+	const peerRows = peers.map(({ p, tvl, actual }) =>
+		[esc(p.name), esc(p.category), usd(tvl), usd(actual), '×' + (actual / tvl).toPrecision(2)]);
+	const other = bySlug.get(state.compare);
+	const compare = other && other !== r ? table(['', esc(p.name), esc(other.p.name)], [
+		['Rank', rank, other.rank], ['Implied rank value', usd(v.implied), usd(other.v.implied)],
+		['Token-record score', pct(v.score, 1), pct(other.v.score, 1)], ['Expected net', dollars(net(r)), dollars(net(other))]
+	]) : '';
+	const farm = farmFigures(plan);
+	return populate(evidence.detailLayout, {
+		...facts,
+		back: link('← Back to board', { selected: '', compare: '', section: '' }),
+		comparePicker: select('compare', 'Compare with', evidence.compare.filter(([slug]) => slug !== p.slug)),
+		checkLine, compare, peers: table('Peer|Category|TVL|Mkt cap|Cap/TVL', peerRows),
+		score: pct(v.score, 1), route: esc(plan.chain), planBadge: badge(plan.verdict),
+		oddsLabel: launchLabel,
+		oddsInput: oddsInput(100 * plan.launch_odds), risk: esc(plan.risk), loss: signedUsd(-plan.stress_usd), mechanism: badge(plan.mechanism),
+		stressNote: esc(plan.stress), sunkCost: signedUsd(-plan.all_in), caution: small(caution && esc(caution)),
+		planHeader: planHeader(plan), steps: planSteps(plan), research: plan.research ? planSteps(plan, plan.steps) : '',
+		chart: plots.curveFrames[v.family] + facts.curve, stressTable: farmStressTable(r, plan),
+		gas: dollars(plan.gas), hour: plan.hour, fees: dollars(plan.round_trip), days: plan.days,
+		needed: pct(plan.need_share, 1), breakEvenLine: plan.research ? small(`Break-even at ${plan.days}d · ${farm.breakEven} reward for $0.00 net`) : '',
+		...farm, planCapital: dollars(plan.stake), planFees: dollars(-cost), labor: dollars(-labor),
+		carry: dollars(-carry), netHour: signedUsd(net_per_hour),
+		netApr: pct(plan.conditional_apr, 1),
+		dropFormula: `${facts.poolValue} × ${(100 * config.drop_share).toFixed(0)}% × (${Math.round(plan.eligibleDays)} ÷ ${Math.round(plan.tvlDays + plan.eligibleDays)}) ≈ ${farm.drop}`
+	});
 }
 
-RadarPage.bindNavigation(view, {
+const evidenceView = () => page.evidenceView(state.tab, evidence, table, slug => protocol(bySlug.get(slug)));
+const tabs = { board: boardView, model: modelView, audit: evidenceView, aside: evidenceView, trading: evidenceView };
+document.querySelector('#stamp').innerHTML = page.pageStamp(snapshot, config.version);
+function render() {
+	state = page.routeState(defaults, tabs, filters);
+	const hour = state.hour?.trim() ? +state.hour : NaN;
+	const odds = state.odds?.trim() ? +state.odds / 100 : NaN;
+	settings = { hour: Number.isFinite(hour) && hour >= 0 ? hour : config.hour_usd,
+		deposit: +state.deposit, odds: !launch.fitted && odds >= 0 && odds <= 1 ? odds : undefined };
+	cache.clear();
+	page.renderPage({ labels: evidence.tabs, state, views: tabs, view, link,
+		getSelected: slug => bySlug.get(slug), detail, setupWhatIf });
+}
+
+page.bindNavigation(view, {
  url, render, wideBoard, disclosures, state: () => state, open: () => highlightsOpen,
  setOpen: open => { highlightsOpen = open; }
 });
 render();
+})();

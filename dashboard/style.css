@@ -111,7 +111,7 @@ th{background:#eeeae1}
 .checks{padding:0}
 .waterfall tr:last-child,.net-waterfall tr:nth-child(8){background:var(--gain);font-weight:bold}
 .checks li{display:flex;gap:8px;padding-block:8px;border-bottom:1px solid var(--line)}
-#steps{margin:8px 0;line-height:1.2}
+#steps{margin:8px 0;padding:8px;line-height:1.2}
 .checks code{margin-left:auto}
 @media (min-width:1360px){
   .board-grid{display:grid;grid-template-columns:minmax(0,1fr) 416px;gap:24px;align-items:start}

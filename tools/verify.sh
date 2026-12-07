@@ -11,12 +11,14 @@ trap 'rm -rf -- "$scratch"' EXIT
 MAKEFUN_OUTPUT_DIR="$scratch/first" node main.ts --input "$input"
 MAKEFUN_OUTPUT_DIR="$scratch/second" node main.ts --input "$input"
 diff -r -- "$scratch/first" "$scratch/second"
-if [[ -n "${VERIFY_PROJECTOR:-}" ]]; then
-  node "$VERIFY_PROJECTOR" "$scratch/first/dossier.json" "$scratch/view"
+projector="${VERIFY_PROJECTOR:-/work/.tmp/judge/project.mjs}"
+if [[ -n "${VERIFY_PROJECTOR:-}" || -f "$projector" ]]; then
+  node "$projector" "$scratch/first/dossier.json" "$scratch/view"
 fi
 node --input-type=module - "$scratch/first" "$input" <<'JS'
 import assert from 'node:assert/strict';
 import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { Session } from 'node:inspector/promises';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
@@ -216,6 +218,59 @@ for (const band of bands) {
 
 const dashboard = join(output, 'dashboard');
 const index = readFileSync(join(dashboard, 'index.html'), 'utf8');
+const scriptTags = html => [...html.matchAll(/^<script defer src=([^ >]+)><\/script>$/gm)];
+const scripts = scriptTags(index).map(([, name]) => [name, readFileSync(join(dashboard, name), 'utf8')]);
+function pageContext(hash, name) {
+  const view = { addEventListener() {} }, stamp = {}, tabs = {};
+  const context = createContext({
+    URLSearchParams, location: { hash },
+    document: { querySelector: selector => ({ '#stamp': stamp, '#tabs': tabs })[selector] || view, documentElement: { dataset: {} } },
+    window: { addEventListener() {} }
+  }, { name });
+  return [view, context, { stamp, tabs }];
+}
+
+async function checkProjectedGlobals(projection) {
+  const sections = new Map(projection.split(/^### /m).slice(1).map(section => {
+    const heading = section.indexOf('\n');
+    return [section.slice(0, heading).split(' ')[0], section.slice(heading + 1)];
+  }));
+  assert.deepEqual(scriptTags(sections.get('index.html') || '').map(([tag]) => tag), scriptTags(index).map(([tag]) => tag),
+    'Projection shows every deferred script in browser order');
+
+  const inspector = new Session();
+  inspector.connect();
+  try {
+    const name = 'projected dashboard';
+    let contextId;
+    inspector.on('Runtime.executionContextCreated', ({ params: { context } }) => {
+      if (context.name === name) contextId = context.id;
+    });
+    await inspector.post('Runtime.enable');
+    const [, context] = pageContext('#tab=board', name);
+    assert(contextId, 'Projection verification VM context');
+    const globals = new Set(Object.keys(context));
+    const definitions = [];
+    for (const [file, source] of scripts) {
+      runInContext(source, context, { filename: file });
+      const { names } = await inspector.post('Runtime.globalLexicalScopeNames', { executionContextId: contextId });
+      for (const identifier of [...Object.keys(context), ...names]) {
+        if (globals.has(identifier)) continue;
+        globals.add(identifier);
+        const escaped = identifier.replaceAll('$', '\\$');
+        const definition = new RegExp('^(?:(?:var|let|const|function|class) ' + escaped +
+          '|globalThis\\.' + escaped + ')(?=[ =({])', 'm');
+        assert.match(sections.get(file) || '', definition, `Projection defines ${identifier} in ${file}`);
+        definitions.push(`${identifier} (${file})`);
+      }
+    }
+    assert.equal(context.document.documentElement.dataset.ready, 'true', 'Projected script order boots the dashboard');
+    console.log('Projected globals:', definitions.join(', '));
+  } finally {
+    inspector.disconnect();
+  }
+}
+
 const level = '(\\d+(?:\\.\\d+)?)\\s*(?:%|percent\\b)';
 const subject = '(?:bands?|ranges?|intervals?|coverage(?: levels?)?)';
 const levelFirst = new RegExp(`\\b${level}\\s+(?!held-out\\b)((?:[\\w-]+\\s+){0,4}?)${subject}\\b`, 'gi');
@@ -264,33 +319,36 @@ if (existsSync(projectionFile)) {
   assert.match(projection, /function optimalCapital\([^]*?plan\.net > best\.net[^]*?return end\.net > best\.net \? end : best;/,
     'Projection includes the capital search and endpoint comparison');
   assert(projection.includes(' : optimalCapital(tvl, position);'), 'Projection shows the farmPlan optimizer call');
+  assert(projection.includes('...planWaterfall(share*reward, cost, minutes, hr, capital, days, launch_odds)'),
+    'Projection shows farmPlan passing launch odds into the waterfall');
   assert(projection.includes('predict: p => fit ? fit.predict(launchInputs(p, snap.as_of, families)) : .5'),
     'Projection shows the fitted odds and the scenario fallback');
   assert(projection.includes('q.end <= date && !held.has(q.group)'), 'Projection shows time and group separation');
   assert(projection.includes('baseline: mean(tests, q => (q.rate - q.y)**2)'), 'Projection shows baseline Brier arithmetic');
+  assert(projection.includes('scenario (no dated history in snapshot)'), 'Projection labels the sealed-snapshot scenario');
+  await checkProjectedGlobals(projection);
   checkCoverage(projection, 'Projection');
   console.log('Projected text:', Buffer.byteLength(projection), 'B; README captions match.');
 }
-const scripts = [...index.matchAll(/<script defer src=([^ >]+)>/g)]
-  .map(([, src]) => src).filter(src => src !== '../data.js');
 function openPage(data, hash) {
-  const view = { addEventListener() {} }, stamp = {}, tabs = {};
-  const context = createContext({
-    radarData: data, URLSearchParams, location: { hash },
-    document: { querySelector: selector => ({ '#stamp': stamp, '#tabs': tabs })[selector] || view, documentElement: { dataset: {} } },
-    window: { addEventListener() {} }
-  });
-  runInContext(readFileSync('lib/page.js', 'utf8'), context, { filename: 'page.js' });
-  for (const name of scripts) {
-    runInContext(readFileSync(join(dashboard, name), 'utf8'), context, { filename: name });
+  const [view, context, masthead] = pageContext(hash);
+  for (const [name, source] of scripts) {
+    if (name === 'app.js') {
+      // Open the app's private scope for the per-row parity checks below.
+      assert(source.startsWith('(() => {\n') && source.endsWith('})();\n'));
+      Object.assign(context.radarData, data, { page: context.radarData.page });
+      runInContext(source.slice('(() => {\n'.length, -'})();\n'.length), context, { filename: name });
+      continue;
+    }
+    runInContext(source, context, { filename: name });
   }
-  return [view, context, { stamp, tabs }];
+  return [view, context, masthead];
 }
 const [pageView, context] = openPage(page, '#tab=model');
 checkMarkupCoverage(pageView.innerHTML, 'Model & checks');
 const modelOdds = JSON.parse(runInContext('JSON.stringify({ n: launch.n, ...launch.check })', context));
 assert.deepEqual(modelOdds, { n: radar.launch.n, ...radar.launch.check }, 'Live launch checks agree with the build');
-if (!radar.launch.fitted) assert(pageView.innerHTML.includes('50% scenario · Brier / AUC / fifths unavailable'));
+if (!radar.launch.n) assert(pageView.innerHTML.includes('LAUNCH ODDS CHECK</b> · unavailable: 0 dated observations</small>'));
 
 const trackingDates = capFit.points.map(({ p }) => p.listed_at).filter(Boolean).sort();
 const testDates = [...new Set(trackingDates.slice(Math.floor(trackingDates.length * .6)))];
@@ -334,6 +392,18 @@ assert.equal(aside.length - recordedScreens, screened + noTvl, 'Board and fit sc
 assert.equal(fit + unused + recordedScreens, recorded, 'Token records reconcile with screen and fit counts');
 assert(tabs.innerHTML.includes(`Screens ${aside.length}`));
 assert(tabs.innerHTML.includes(`Priced tokens ${radar.priced.length}`));
+if (!radar.launch.fitted) {
+  assert.match(cover.innerHTML, /data-field=odds type=number min=0 max=100 step=any value=50/);
+  for (const [odds, expected] of [['0', 0], ['37.5', .375], ['100', 1], ['101', .5], ['invalid', .5]]) {
+    const [board, planContext] = openPage(page, '#odds=' + odds);
+    assert(board.innerHTML.includes(`data-field=odds type=number min=0 max=100 step=any value=${100 * expected}>`));
+    const plan = runInContext('planFor(rows[0])', planContext);
+    assert.equal(plan.launch_odds, expected);
+    assert.equal(plan.expected_reward, exact(expected * plan.drop));
+    assert.equal(plan.net, exact(plan.expected_reward - plan.all_in));
+    assert.equal(plan.verdict, verdictOf(plan, radar.rows[0].v.caution));
+  }
+}
 assert(page.evidence.tables.aside[0].startsWith(`${aside.length} exclusions: ${screened + noTvl} board exclusions and ${recordedScreens} trading-fit exclusions`));
 assert.deepEqual(bands[0].multipliers.map(x => x.toFixed(2)), [capFit.band_low.toFixed(2), capFit.band_high.toFixed(2)],
   'Diagnostic cap band across fit and report');
@@ -728,7 +798,7 @@ for (const { slug, farm, farm_steps } of rows) {
     .map(([, label, amount]) => [label, plain(amount)]);
   assert.deepEqual(waterfallRows, [
     ['Reward value if received', usdExact(farm.drop_usd)],
-    [`× Launch odds (${radar.launch.fitted ? 'fitted' : 'scenario'})`, (100 * farm.launch_odds).toFixed(2) + '%'],
+    [`× Launch odds · ${radar.launch.fitted ? 'fitted' : snapshot.history?.length ? 'scenario (fit unavailable)' : 'scenario (no dated history in snapshot)'}`, (100 * farm.launch_odds).toFixed(2) + '%'],
     ['Expected reward', usdExact(farm.expected_reward_usd)], ['Gas &amp; fees', model.dollars(-plan.cost)],
     ['Hands-on time', model.dollars(-plan.labor)], ['Capital carry · T-bill 4.23%/yr', model.dollars(-plan.carry)],
     ['Net if rewarded', usdExact(farm.net_if_rewarded_usd)], ['Expected net', usdExact(farm.net_usd)], ['Expected net per hands-on hour', usdExact(plan.net_per_hour)]

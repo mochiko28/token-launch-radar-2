@@ -1,4 +1,4 @@
-(function (root) {
+var RadarInputs = (() => {
 'use strict';
 
 var DAY = 86400000;
@@ -108,5 +108,6 @@ function fitTokenScore(snap) {
  return { boot, w, n: pts.length, with_token: pts.filter(q => q.y).length, F };
 }
 var api = { M, useFamilies, family, clamp, sevenDayGrowth, hasToken, snapshotTokenStatus, tokenKey, bySlug, trackedDays, LIQUID, firstWord, tokenWords, productOf, productFlag, scoreInputs, fitTokenScore, fitLogit, solve, sig, dot };
-if (typeof module === 'object') module.exports = api; else root.RadarInputs = api;
-})(globalThis);
+return api;
+})();
+if (typeof module === 'object') module.exports = RadarInputs;

@@ -1,12 +1,12 @@
-(function (root) {
+var RadarModel = (() => {
 'use strict';
 
+var value = typeof module === 'object' ? require('./1-value.js') : RadarValue;
+var farm = typeof module === 'object' ? require('./2-farm.js') : RadarFarm;
+var odds = typeof module === 'object' ? require('./1-launch.js') : RadarLaunch;
 var { modelCheck, fitTokenScore, M, useFamilies, family, clamp, sevenDayGrowth, trackedDays, impliedValue, solve, dot,
- tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID, valueRange } =
- typeof module === 'object' ? require('./1-value.js') : root.RadarValue;
-var { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars } =
- typeof module === 'object' ? require('./2-farm.js') : root.RadarFarm;
-var launchOddsModel = typeof module === 'object' ? require('./1-launch.js').launchOddsModel : root.launchOddsModel;
+ tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID, valueRange } = value;
+var { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars } = farm;
 var { abs, exp, floor, imul, log, max, min, round } = Math;
 var FAMILIES = [], asc = (a, b) => a - b;
 function use(t) {
@@ -157,7 +157,7 @@ function build(snap) {
  var ages = pre.filter(p => watch.has(p.slug) || !productOf(p)).map(p => trackedDays(snap.as_of,p.listed_at)).filter(a => a != null).sort(asc);
  var medianAge = ages.length ? ages[ages.length >> 1] : 365;
  var fit = calibrate(snap, medianAge);
- const launch = launchOddsModel(snap, FAMILIES);
+ const launch = odds.launchOddsModel(snap, FAMILIES);
  var { folds, ...valueCheck } = modelCheck(snap, api, medianAge);
  valueCheck.baseline = checkPredictions(folds.map(fold => [fold, folds.filter(other => other !== fold).flat()]));
  valueCheck.walkForward = walkForwardCheck(snap);
@@ -229,6 +229,13 @@ function filterSummary(rows, planFor) {
  return `${rows.length} matched · Median rank value ${value} · ${farms} FARM<br>${dollars(cost)} all-in cost · ${dollars(expected)} expected net`;
 }
 
-var api = { use, digest, FAMILIES, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, cents, dollars, quantile, median };
-if (typeof module === 'object') module.exports = api; else root.RadarModel = api;
-})(globalThis);
+function closestPeers(priced, { p, v }) {
+	const distance = t => Math.abs(Math.log(t.tvl / p.tvl_usd));
+	return [...priced].sort((a, b) => (a.family !== v.family) - (b.family !== v.family) ||
+		distance(a) - distance(b)).slice(0, 4);
+}
+
+var api = { closestPeers, use, digest, FAMILIES, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, cents, dollars, quantile, median };
+return api;
+})();
+if (typeof module === 'object') module.exports = RadarModel;

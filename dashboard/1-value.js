@@ -1,7 +1,7 @@
-(function (root) {
+var RadarValue = (() => {
 'use strict';
 
-var inputs = typeof module === 'object' ? require('./4-value-inputs.js') : root.RadarInputs;
+var inputs = typeof module === 'object' ? require('./4-value-inputs.js') : RadarInputs;
 var { M, family, sevenDayGrowth, hasToken, snapshotTokenStatus, tokenKey, bySlug, trackedDays, productFlag, productOf, dot } = inputs;
 var { exp, log, max, min, pow, round } = Math;
 function rankedProtocols(protocols, watch) {
@@ -88,5 +88,6 @@ function modelCheck(snap, { calibrate, quantile, median }, medianAge) {
 }
 
 var api = { ...inputs, coverageLedger, watchlistChecklist, modelCheck, impliedValue, valueRange, rankedProtocols, rankByValue };
-if (typeof module === 'object') module.exports = api; else root.RadarValue = api;
-})(globalThis);
+return api;
+})();
+if (typeof module === 'object') module.exports = RadarValue;

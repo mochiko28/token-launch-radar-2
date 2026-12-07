@@ -33,7 +33,7 @@ Reward if received is conditional market cap × depositor allocation × the plan
 
 FARM needs odds-adjusted reward ≥ 2× all-in cost and no caution. MARGINAL meets all-in cost without qualifying for FARM. SKIP falls below all-in cost. SKIP exports research steps and shows the eight execution steps as an if-run estimate. Filtered checklist entries show the current plan verdict on hover.
 
-The sealed snapshot supplies current status only. The 50% planning scenario is the midpoint from zero to one and is an assumption. Both validation splits have zero horizon observations.
+The sealed snapshot supplies current status only. The 50% default is a scenario (no dated history in snapshot). Edit launch odds from 0% to 100% in the board’s assumptions or the detail’s Plan assumptions. The URL preserves the scenario and the CSV uses it. Launch odds check is unavailable: 0 dated observations.
 
 The dashboard can fit launch odds offline when the input includes a `history` array of dated snapshots with `as_of` and `protocols` in the same schema. Training starts from token-free observations with a snapshot exactly 90 days later. A record observed on any follow-up within that window is positive. An absent protocol with no observed record is censored. Ridge logistic regression uses baseline TVL, clipped growth, age and family. Five-fold holdout groups protocols by first name word, keeping each slug together. Walk-forward uses labels resolved by the prediction date and excludes the test groups. Each split compares Brier error with its training-rate forecast and reports AUC and five equal-count calibration groups. The target is a newly observed token record. Reward receipt still depends on depositor eligibility and allocation.
 
