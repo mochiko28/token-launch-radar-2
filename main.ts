@@ -63,7 +63,6 @@ evidence.stepLayout = {
   research: '<small><b>Research only</b> · {cost} fees · {time} · {all} all-in</small>'
 };
 evidence.fieldLayout = '<label>{label}<select data-field={key}>{options}</select></label>';
-evidence.optionsLayout = '<details data-disclosure={key}{open}><summary>{label}</summary><div class=plan-fields>{controls}</div></details>';
 evidence.checksLayout = '<ol class=checks>{checks}</ol>{example}';
 evidence.tableLayout = '<div class=scroll><table class="{className}"><thead><tr><th>{headers}</thead>{rows}</table></div>';
 evidence.summaryLayout = '<div class=scope-summary title="Expected net sums odds-adjusted reward less all-in cost.">{summary}</div>';
@@ -85,7 +84,7 @@ evidence.featuredLayout = `<section class="panel featured"><div><h2>Top FARM by 
 evidence.insightsLayout = `<details class=insights><summary>FARM basket &amp; launch radar</summary><div class=detail>
   <div class=basket><h2>FARM basket by net</h2><p>{basket}</p>{basketTotals}<small>Excludes cautioned rows.</small></div>
   <figure class=radar><h2>Launch radar</h2>{chart}${evidence.plots.radar.legend}</figure></div></details>`;
-evidence.assumptionsLayout = `<details data-disclosure=assumptions{open}><summary>Plan assumptions</summary>
+evidence.assumptionsLayout = `<details name=board-options data-disclosure=assumptions{open}><summary>Plan assumptions</summary>
   <div class=plan-fields><small>Position {position} · FARM cutoff ${radar.model.target_cover}× all-in · Gas {costs} · Time \${hour}/h</small>
     {capital}<label>Time ($/hour)<input data-field=hour type=number min=0 step=any value={hour}></label></div></details>`;
 const filterShot = { scope: 'below', verdict: 'farm', family: 'vault', sort: 'net', dir: 'desc', budget: '100000' };
@@ -152,10 +151,11 @@ function csvColumns() {
 
 function boardColumns() {
   return [
-    ['rank', 'Board rank · central 80% of refit ranks', 6.2, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 12.85], ['tvl', 'Snapshot TVL and time tracked', 7, 'TVL'],
-    ['growth', 'TVL 7d change', 7.6, '7d<br>change'], ['breakEven', 'Break-even launch odds for $0 expected net', 8.05, 'Odds to<br>break even'],
-    ['value', 'Implied rank value', 11.28, 'Rank value'], ['score', 'Fitted token-record score', 5.2, 'Token<br>score'],
-    ['apr', 'Gross drop APR if rewarded', 5.05, 'Drop<br>APR'], ['net', 'Plan · expected net', 16.8, 'Plan · net']
+    ['rank', 'Board rank · central 80% of refit ranks', 6.2, 'Rank', 6.75], ['name', 'Protocol'], ['family', 'Family', 12.85, 'Family', 11.9],
+    ['tvl', 'Snapshot TVL and time tracked', 7, 'TVL', 6.85], ['growth', 'TVL 7d change', 7.6, '7d<br>change', 7.55],
+    ['breakEven', 'Break-even launch odds for $0 expected net', 8.05, 'Odds to<br>break even', 7.8],
+    ['value', 'Implied rank value', 11.28, 'Rank value', 10.55], ['score', 'Fitted token-record score', 5.2, 'Token<br>score', 5.65],
+    ['apr', 'Gross drop APR if rewarded', 5.05, 'Drop<br>APR', 5.65], ['net', 'Plan · expected net', 16.8, 'Plan · net', 15]
   ];
 }
 
@@ -544,9 +544,6 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       <span>Watchlist <b>{covered}/{watch}</b></span><span>Board parity <b>{parity}</b></span>
       <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b> · Walk-forward <b>{forward}</b></span>
       <span title="{launchLabel}">${radar.model.farm_days}-day launch odds · <b>{oddsBasis}</b></span>
-    </div>
-    </header>
-    <div class="toolbar fields"><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}{assumptions}
       <details class=context><summary>Coverage &amp; audits</summary><section class=plan-fields>
         <p>{status} · rebuilt rows {equality} embedded board.json rows · {parity} rows matched · {checksLink} · digest <code>{digest}</code></p>
         {parityDetail}<p>{holdoutCheck}</p>
@@ -556,12 +553,55 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
         <p>{outside} outside watchlist · ${below} with TVL below ${model.usd(snapshot.floor_usd)}</p>
         <p><strong>{farmCount} FARM</strong>{typicalFarm}</p><div class=audits>{auditLinks}</div>
         <details><summary>Model &amp; sensitivity</summary><p>${svgText(report.boardAssumptions)}</p></details>
-      </section></details>{csv}
+      </section></details>
+    </div>
+    </header>
+    <div class=fields><label>Search<input data-field=q type=search value="{search}"></label>{filters}
+      <div class=field-actions>
+        <details name=board-options data-disclosure=filters{moreOpen}><summary>More filters</summary><div class=plan-fields>{moreFilters}</div></details>
+        {assumptions}{csv}
+      </div>
     </div>
     <div class=board-grid>
       <details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>{featured}</details>
       {summary}{checklist}<div class=scroll><table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div>
-    </div>`;
+    </div>
+    <style>
+      .board-proof,.fields,.field-actions{display:flex;flex-wrap:wrap;gap:4px 12px}
+      .board-proof,.fields,.highlights{position:relative}
+      .board-proof{margin-top:4px;color:var(--muted)}
+      .fields{align-items:end;margin-block:4px}
+      .fields>label{flex:1 120px}
+      .field-actions{align-items:center;min-height:32px;font-size:var(--small,13px)}
+      .plan-fields{position:absolute;top:100%;right:0;z-index:2;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;width:min(100%,640px);padding:16px}
+      .plan-fields>small,.context .plan-fields>*{grid-column:1/-1}
+      .context .plan-fields{width:min(100%,840px);gap:8px;color:var(--ink)}
+      .context summary{color:var(--green)}
+      .highlights{margin-bottom:4px}
+      .featured{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.1fr);gap:24px;align-items:start;padding:8px 16px;background:var(--wash)}
+      .preview{font-size:14px}
+      .preview .steps{margin:0}
+      .preview .steps :is(th,td){padding:2px 16px}
+      @media (min-width:1360px){
+        body{--small:14px;font-size:15px}
+        .shell{padding-inline:16px}
+        main{padding-block:4px}
+        .topbar,nav{gap:4px}
+        .topbar{min-height:48px}
+        nav a{padding-inline:6px}
+        .field-actions,.fields :is(input,select){min-height:36px}
+        .highlights>summary{display:none}
+        .fields>label{display:flex;align-items:center;gap:8px}
+        .fields>label>*{margin:0}
+      }
+      @media (min-width:1440px){
+        .board :is(th,td){padding-inline:16px}
+        .board th{width:var(--wide)}
+        .board :is(.name,.value,td:nth-child(10)){font-size:15px}
+      }
+      @media (max-width:1100px){.field-actions{width:100%}}
+      @media (max-width:800px){.featured{grid-template-columns:minmax(0,1fr)}}
+    </style>`;
 }
 
 function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plots, equation }, { families, fit, priced, model: config }) {

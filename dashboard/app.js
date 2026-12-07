@@ -100,16 +100,13 @@ const planSteps = page.planSteps.bind(null, evidence.stepLayout, config, model);
 const planCost = plan => `${plan.research ? 'If run' : 'All-in'} ${dollars(plan.all_in)} · ${mins(plan.minutes)}`;
 const planHeader = plan => populate(evidence.stepLayout.header, { cost: planCost(plan), days: plan.days, net: signedUsd(plan.net) });
 
-const disclosure = page.disclosure.bind(null, evidence.optionsLayout, disclosures);
-
 function boardView() {
 	const { q = '', scope, chain, verdict, sort, dir, family } = state;
 	const scoped = model.boardScope(rows, state, details, planFor);
 	const filtered = scoped.filter(r => !family || r.v.family === family);
 	const unfiltered = scope === 'all' && verdict === 'any' && !family && !chain && !q.trim();
 	const summary = unfiltered ? '' : populate(evidence.summaryLayout, { summary: model.filterSummary(filtered, planFor) });
-	const get = sorters[sort];
-	sortRows(filtered, get, dir);
+	sortRows(filtered, sorters[sort], dir);
 	const isFarm = r => planFor(r).verdict === 'farm';
 	const farms = filtered.filter(isFarm)
 		.sort((a, b) => net(b) - net(a) || a.rank - b.rank);
@@ -142,7 +139,8 @@ function boardView() {
 		digest, holdoutCheck: `${status(holdoutOK)} ${holdoutParity}`, parityDetail, checkLine, walkLine, launchLine, ...ledger, search: esc(q),
 		equality: mismatches.length ? '≠' : '=',
 		noTvl: noTvl ? ` + ${noTvl} without positive TVL` : '',
-		filters: controls(['scope', 'verdict', 'family']), moreFilters: disclosure('filters', 'More filters', controls(['chain', 'budget', 'sort', 'dir'])),
+		filters: controls(['scope', 'verdict', 'family']), moreOpen: disclosures.has('filters') ? ' open' : '',
+		moreFilters: controls(['chain', 'budget', 'sort', 'dir']),
 		assumptions: page.planAssumptions(evidence.assumptionsLayout, filtered.map(r => planFor(r)), settings,
 			disclosures.has('assumptions') ? ' open' : '', select('deposit') + oddsInput(100 * (settings.odds ?? .5)), model),
 		auditLinks: link('Model fit &amp; holdout checks', { tab: 'model' }) + ' ' + link(evidence.auditLink, { tab: 'audit' }),
