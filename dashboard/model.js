@@ -51,7 +51,11 @@ function calibrate(snap) {
   band_low: exp(q25), band_high: exp(q75), odds: launchOdds(snap) };
 }
 
-// Test the family adjustment against the pooled curve on the same three splits.
+function refitPeer(train, point) {
+ return predict(fitCurve(train, useFamilyMultiples(train) ? 0 : Infinity), point);
+}
+
+// Compare the family adjustment with the pooled curve across three splits.
 function useFamilyMultiples(pts) {
  var dated = pts.filter(q => q.p.listed_at).sort(byDate);
  var cut = floor(dated.length*0.6);
@@ -111,7 +115,7 @@ function fitCurve(pts, k) {
   var a = pts.filter(q => q.f === fd[0]), s = 0;
   a.forEach(q => { s += q.y - b*q.x; });
   var raw = a.length ? s/a.length : all;
-  var shrunk = one ? all : (a.length*raw + k*all)/(a.length + k);
+  var shrunk = one || !a.length ? all : (a.length*raw + k*all)/(a.length + k);
   fams[fd[0]] = { key: fd[0], label: fd[1], peers: a.length, raw: exp(raw), multiple: exp(shrunk), ln: shrunk };
  });
  return { b, all, fams };
@@ -165,6 +169,6 @@ function boardRows(radar) {
  });
 }
 
-var api = { use, digest, FAMILIES, farmPlan, stressRate, build, boardRows, usd, mins };
+var api = { use, digest, FAMILIES, farmPlan, stressRate, build, boardRows, refitPeer, usd, mins };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.RadarModel = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

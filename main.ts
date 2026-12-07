@@ -45,7 +45,10 @@ const rows = model.boardRows(radar);
 const columns = boardColumns();
 const evidence = { ...evaluate(radar, snapshot), ...boardEvidence(radar) };
 evidence.report = modelReport(evidence, radar);
-evidence.plots = chartEvidence(radar, evidence);
+const { calibration, ...plots } = chartEvidence(radar, evidence);
+evidence.plots = plots;
+const backtest = backtestReport(evidence.backtest, calibration, radar.model);
+evidence.backtest.panel = backtest.panel;
 
 const stage = mkdtempSync(join(out, '.radar-'));
 try {
@@ -57,6 +60,7 @@ try {
       cpSync(join(source, entry), join(target, entry), { recursive: true });
     }
   }
+  writeFileSync(join(stage, 'dashboard', '0-backtest.md'), backtest.markdown);
   const boardJson = JSON.stringify({ rows });
   writeFileSync(join(stage, 'board.json'), boardJson + '\n');
   // Classic script data works when index.html is opened directly from disk.
@@ -116,7 +120,7 @@ function svgText(value) {
   return String(value ?? '—').replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
 }
 
-function chartEvidence({ rows, live, families, fit, model: config }, { capTicks, details }) {
+function chartEvidence({ rows, families, fit, model: config }, { backtest, details }) {
   const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact' });
   const time = new Map([[30, '1m'], [180, '6m'], [365, '1y'], [730, '2y'], [1095, '3y'], [1825, '5y']]);
   const palette = ['#1b7561', '#3b65a7', '#ad5b26', '#8e4179', '#7c6719', '#5b5995', '#9e3f41', '#417580'];
@@ -137,13 +141,13 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
     };
     return { axes, dot };
   }
-  function frame({ right, bottom, axisX, axisY, xTicks, yTicks }, parity = false, width = right + 26) {
+  function frame({ right, bottom, axisX, axisY, xTicks, yTicks }, band = '', width = right + 26) {
     const label = (text, x, y, anchor = 'middle') => `<text x="${x}" y="${y}" text-anchor=${anchor}>${text}</text>`;
     const vertical = xTicks.map(([x, text]) => `<path d="M${x} 14V${bottom}"/>${label(text, x, bottom + (text === '3y' ? 29 : 15))}`);
     const horizontal = yTicks.map(([y, text]) => `<path d="M${left} ${y}H${right}"/>${label(text, left - 8, y + 3, 'end')}`);
     return `<svg class=scatter viewBox="0 0 ${width} ${bottom + 40}" role=img aria-label="${axisY} by ${axisX} (log)">
-      <g class=grid>${vertical.join('')}${horizontal.join('')}</g>
-      ${parity ? `<path class=diagonal d="M${left} ${bottom}L${right} 14"/>` : ''}
+      ${band}<g class=grid>${vertical.join('')}${horizontal.join('')}</g>
+      ${band ? `<path class=diagonal stroke-dasharray="4 3" d="M${left} ${bottom}L${right} 14"/>` : ''}
       ${label(axisX + ' · log', (right + left) / 2, bottom + 34)}
       <g transform="translate(12 ${bottom / 2}) rotate(-90)">${label(axisY + ' · log', 0, 0)}</g>`;
   }
@@ -159,7 +163,14 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
       return { x, y, w, h, mark: `<path class=leader d="M${cx} ${cy}L${end} ${y + 8}"/><text ${text} y="${y + 12}">${svgText(name)}</text>` };
     }).filter(({ x, y }) => x >= left && x + w <= radar.axes.right && y >= 12 && y + h <= radar.axes.bottom);
   }
-  const calibration = plot(590, 137, capTicks, capTicks, 'Actual market cap', 'LOO prediction', dollars.format, dollars.format);
+  const capTicks = decades(backtest.tests.flatMap(({ actual, peer }) => [actual, peer]));
+  const calibration = plot(350, 198, capTicks, capTicks, 'Observed cap', 'LOO predicted cap', dollars.format, dollars.format);
+  const { right, bottom } = calibration.axes;
+  const [lower, upper] = backtest.band.map(error =>
+    -error * (bottom - 14) / Math.log(capTicks.at(-1) / capTicks[0]));
+  const band = `<clipPath id=loo-plot><rect x="${left}" y="14" width="${right - left}" height="${bottom - 14}"/></clipPath>
+    <polygon clip-path="url(#loo-plot)" fill="#dbe7ef"
+      points="${left},${bottom + lower} ${right},${14 + lower} ${right},${14 + upper} ${left},${bottom + upper}"/>`;
   const familyLegend = families.map(([key, label]) =>
     `<span><i style="color:${colors[key]}"></i>${svgText(label)}</span>`).join('');
   const legend = `<figcaption><p><i></i><i></i>Implied value by bubble size</p>
@@ -190,7 +201,7 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
     const right = axes.right;
     const [lowStart, lowEnd, highStart, highEnd] = [start * fit.band_low, end * fit.band_low,
       start * fit.band_high, end * fit.band_high].map(y);
-    return [key, `<figure><h3>Size curve</h3>${frame(axes, false, 650)}
+    return [key, `<figure><h3>Size curve</h3>${frame(axes, '', 650)}
       <path fill="${ink}" fill-opacity=".14" d="M${left} ${lowStart}L${right} ${lowEnd}V${highEnd}L${left} ${highStart}Z"/>
       <path stroke="${ink}" stroke-width="2" d="M${left} ${y(start)}L${right} ${y(end)}"/>${grayDots}`];
   }));
@@ -257,7 +268,10 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
         return [p.slug, { mark, box, labels: labelOptions(dot) }];
       }))
     },
-    calibration: { frame: frame(calibration.axes, true), dots: live.map(t => calibration.dot(t.p.name, t.actual, t.loo, 3)) }
+    calibration: { frame: frame(calibration.axes, band), dots: backtest.tests.map(t => {
+      const outlier = backtest.worst.includes(t);
+      return calibration.dot(t.name, t.actual, t.peer, outlier ? 5 : 3, outlier ? '#9b421e' : '#176549');
+    }) }
   };
 }
 
@@ -280,9 +294,21 @@ function boardEvidence(radar) {
     const search = [p.name, p.slug, p.category, labels[v.family], ...p.chains].join(' ').toLowerCase();
     const poolDays = p.tvl_usd * v.drift * (Math.min(v.age_used, config.season_days) + config.farm_days);
     const dropFormula = `Drop ≈ $${v.fitted.toLocaleString('en-US')} × ${100 * config.drop_share}% × ({days} ÷ ${Math.round(poolDays)})`;
+    const factors = [
+      ['Snapshot TVL', p.tvl_usd], ['7d drift', v.drift], ['Peer multiple', v.fam_multiple],
+      ['Size curve', v.size_mult], ['Token-record score', v.time_factor], ['Haircut', v.haircut]
+    ];
+    let running = 1;
+    const waterfall = factors.map(([label, factor], i) =>
+      [label, i ? '×' + factor.toFixed(3) : model.usd(factor), model.usd(running *= factor)]);
+    const equation = waterfall.map(([label, value]) => `<div><small>${label}</small><b>${value.replace(/^×/, '')}</b></div>`).join('×');
+    const launchValue = waterfall[3][2], weighted = waterfall[4][2];
+    waterfall[3][2] += '<small>Value if launched</small>';
+    waterfall.push(['Implied value', 'Round ≥ $1', '$' + v.implied.toLocaleString('en-US')]);
     // The recommendation screen also recognizes attached version suffixes such as CommunityV3.
     const caution = v.caution || (/[Vv]\d+(?:\.\d+)?$/.test(p.name) ? 'This version may share a token.' : '');
-    return [p.slug, { search, drivers, caution, dropFormula, peerSlugs: peers.map(t => t.p.slug), peerCaps: peers.map(t => t.actual), peerRows: peers.map(t =>
+    return [p.slug, { search, drivers, caution, dropFormula, equation, launchValue, weighted, waterfall,
+      peerSlugs: peers.map(t => t.p.slug), peerCaps: peers.map(t => t.actual), peerRows: peers.map(t =>
       [t.p.name, model.usd(t.tvl), model.usd(t.actual), '×' + (t.actual / t.tvl).toPrecision(2)]) }];
   }));
   const auditFlags = audit.map(({ r: { p, v }, exclusion, p95, ratio }) => ({
@@ -407,7 +433,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress }, {
     ['Rules, not fitted', [rules]],
     ['Value fit', fitNotes, familyTable],
     ['Token-record coefficients', [oddsNote], weights]
-  ] };
+  ].map(([heading, notes, rows]) => [heading, '<p>' + notes.map(svgText).join('<p>'), rows]) };
 }
 
 function quantile(values, fraction) {
@@ -415,6 +441,79 @@ function quantile(values, fraction) {
   const index = (sorted.length - 1) * fraction;
   const lower = Math.floor(index), upper = Math.ceil(index);
   return sorted[lower] + (sorted[upper] - sorted[lower]) * (index - lower);
+}
+
+function peerBacktest(folds, flat) {
+  const tests = folds.map(({ train, test: [point] }) => {
+    const { p, mcap: actual, tc } = point;
+    const peer = model.refitPeer(train, point);
+    return { slug: p.slug, name: p.name, actual, peer, flat: Math.exp(flat(train)(point)),
+      capToCarried: actual / tc, error: Math.log(peer / actual) };
+  });
+  const midpoint = (tests.length - 1) / 2;
+  function ranks(key) {
+    const sorted = tests.toSorted((a, b) => a[key] - b[key]);
+    const result = new Map();
+    for (let i = 0; i < sorted.length;) {
+      let end = i + 1;
+      while (end < sorted.length && sorted[end][key] === sorted[i][key]) end++;
+      for (const point of sorted.slice(i, end)) result.set(point, (i + end - 1) / 2 - midpoint);
+      i = end;
+    }
+    return tests.map(point => result.get(point));
+  }
+  const observed = ranks('actual');
+  const dot = (a, b) => a.reduce((sum, rank, i) => sum + rank * b[i], 0);
+  const metrics = ['peer', 'flat'].map(key => {
+    const predicted = ranks(key);
+    const abs = tests.map(t => Math.abs(Math.log(t[key] / t.actual)));
+    return { median: quantile(abs, .5), within: abs.filter(error => error <= Math.LN2).length,
+      spearman: dot(observed, predicted) / Math.sqrt(dot(observed, observed) * dot(predicted, predicted)) };
+  });
+  const errors = tests.map(t => t.error);
+  const band = [.1, .9].map(q => quantile(errors, q));
+  const worst = tests.toSorted((a, b) => Math.abs(b.error) - Math.abs(a.error)).slice(0, 2);
+  return { tests, metrics, band, worst };
+}
+
+function backtestReport({ tests, metrics, worst }, { frame, dots }, { ratio_floor: floor, ratio_cap: cap }) {
+  const heading = 'BACKTEST · Predicting traded market caps';
+  const n = tests.length;
+  const cohort = `${n} traded peers with positive caps, screened and grouped by token. The pre-token board is separate.`;
+  const method = 'Snapshot LOO holds one token out for each refit. Baseline = TVL × training median cap/TVL (log scale).';
+  const legend = 'y = x · shaded central 80% of LOO errors (descriptive)';
+  const columns = ['Measure', 'Peer model', 'Fixed × TVL'];
+  const figures = [
+    ['Median absolute ln error', ...metrics.map(m => m.median.toFixed(3))],
+    ['Within 2×', ...metrics.map(m => `${(100 * m.within / n).toFixed(1)}% (${m.within}/${n})`)],
+    ['Spearman ρ', ...metrics.map(m => m.spearman.toFixed(3))]
+  ];
+  const multiple = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 });
+  const misses = worst.map(({ name, peer, actual, error, capToCarried }) => {
+    const factor = multiple.format(Math.exp(Math.abs(error)));
+    const ratio = multiple.format(capToCarried) + '×';
+    const reason = capToCarried > cap ? `above the ${cap}× training clip` :
+      capToCarried < floor ? `below the ${floor}× training floor` :
+        `vs ${multiple.format(capToCarried * peer / actual)}× modeled`;
+    return [name, `${factor}× ${error < 0 ? 'low' : 'high'}. Cap/carried TVL ${ratio}, ${reason}.`];
+  });
+  const markdown = [
+    '# ' + heading, cohort, method,
+    `Order: ${columns[1]} / ${columns[2]}`,
+    ...figures.map(([name, peer, flat]) => `- ${name} · ${peer} / ${flat}`),
+    ...misses.map(([name, reason]) => `- ${name} · ${reason}`),
+    'Log–log scatter · ' + legend
+  ].join('\n') + '\n';
+  const panel = `<section class="panel backtest"><h2>${heading}</h2><p>${cohort}</p>
+    <div><figure class=scroll>${frame}${dots.map(p => p.mark).join('')}</svg>
+    <figcaption>${legend}</figcaption></figure>
+    <section><table><thead><tr>${columns.map(s => '<th scope=col>' + s).join('')}</thead>
+    <tbody>${figures.map(([name, ...values]) =>
+      `<tr><th scope=row>${name}${values.map(s => '<td>' + s).join('')}`).join('')}</tbody></table>
+    <p><b>Largest misses by absolute log error</b></p>
+    ${misses.map(([name, reason]) => `<p><b>${svgText(name)}</b> · ${reason}</p>`).join('')}
+    </section></div><small>${method}</small></section>`;
+  return { markdown, panel };
 }
 
 function leastSquares(points, features, target) {
@@ -639,9 +738,6 @@ function evaluate({ fit, model: config, families }, snap) {
   const shrinkage = add('Family pooling (shrunk)', pooled, current);
   const valueTerms = [size, momentum, family];
   const valueEvidence = `Value terms kept ${valueTerms.filter(r => r.kept).length}/${valueTerms.length} · placebo ${placebo.kept ? 'kept' : 'rejected'}`;
-  const caps = points.flatMap(q => [q.loo, q.mcap]).map(Math.log10);
-  const low = Math.floor(Math.min(...caps)), high = Math.ceil(Math.max(...caps));
-  const capTicks = Array.from({ length: high - low + 1 }, (_, i) => 10 ** (low + i));
   // A held-out family always receives a zero intercept and ties the base curve.
   const descriptions = [
     `Hold out one observation at a time (${scores[0].n} score records, ${points.length} trading tokens).`,
@@ -654,7 +750,8 @@ function evaluate({ fit, model: config, families }, snap) {
     expected: [scores[i].auc, scores[i].brier, scores[i].flatBrier, current.values[i], baseline.values[i],
       ...bands.map(band => band.counts[i].inside), scores[i].n, bands[0].counts[i].n]
   }));
-  return { ablation: rows, baseline: baseline.values, conditional: current.values, bands, scores, capTicks, valueEvidence, descriptions, heldOut,
+  return { ablation: rows, baseline: baseline.values, conditional: current.values, bands, scores,
+    backtest: peerBacktest(splits[0], flat), valueEvidence, descriptions, heldOut,
     pooling: { tau: Number.isFinite(fullPooling.tau) ? fullPooling.tau : null,
       families: fullPooling.families, kept: shrinkage.kept, adopt: shrinkage.wins === 3 },
     dates: { first: splits[1][0]?.date, last: splits[1].at(-1)?.date, folds: splits[1].length } };

@@ -67,6 +67,17 @@ assert.equal(watch + outside, rows.length, 'Accounting ranked count');
 assert.equal(fit, radar.live.reduce((sum, token) => sum + token.members, 0), 'Calibration protocol count');
 assert.equal(watch + outside + fit + unused + aside.length, snapshot.protocols.length, 'Exclusion count');
 const { ablation, bands, pooling, scores } = page.evidence;
+const { tests, metrics, worst } = page.evidence.backtest;
+assert.equal(tests.length, radar.fit.points.length, 'Backtest covers the fitting cohort');
+assert.equal(new Set(tests.map(t => t.slug)).size, tests.length, 'One held-out prediction per token');
+for (const [i, point] of radar.fit.points.entries()) {
+  const { slug, actual, peer, flat } = tests[i];
+  assert.equal(slug, point.p.slug);
+  assert.equal(actual, point.mcap);
+  assert(peer > 0 && Number.isFinite(peer), 'Finite held-out value');
+  assert(Math.abs(Math.log(flat) - page.evidence.heldOut[0].cap[i].test[0][2]) < 1e-12, 'Flat fold parity');
+}
+assert.deepEqual(worst, tests.toSorted((a, b) => Math.abs(b.error) - Math.abs(a.error)).slice(0, 2));
 for (const term of ablation.slice(1)) {
   assert(term.values.every(Number.isFinite), 'Finite miss factors');
   assert.equal(term.wins, term.change.filter(delta => delta < 0).length, term.name);
@@ -103,6 +114,15 @@ function openPage(data, hash) {
   return [view, context];
 }
 const [pageView, context] = openPage(page, '#tab=model');
+const backtestText = readFileSync(join(dashboard, '0-backtest.md'), 'utf8');
+const backtestPanel = pageView.innerHTML.match(/<section class="panel backtest">.*?<\/section><\/div>/s)?.[0];
+assert(backtestPanel, 'Backtest panel rendered');
+assert.equal((backtestPanel.match(/<circle\b/g) || []).length, tests.length, 'One mark per trading token');
+for (const { median, within, spearman } of metrics) {
+  for (const value of [median.toFixed(3), `${(100 * within / tests.length).toFixed(1)}% (${within}/${tests.length})`, spearman.toFixed(3)]) {
+    assert(backtestText.includes(value) && backtestPanel.includes(value), 'Backtest report parity');
+  }
+}
 const evidenceChecks = page.evidence.heldOut.reduce((n, fold) => n + fold.expected.length, 0);
 assert(evidenceChecks >= 15 && pageView.innerHTML.includes(
   `recomputed in this page = build: match (${evidenceChecks}/${evidenceChecks})`), 'Live model evidence');
@@ -257,7 +277,7 @@ function dimensions(bytes) {
 
 const screenshots = join(output, 'screenshots');
 const pictures = readdirSync(screenshots).filter(name => !name.startsWith('.')).sort();
-assert.deepEqual(pictures, ['1-board.jpg', '2-detail.jpg', '3-filtered.jpg'], 'Screenshot names and count');
+assert.deepEqual(pictures, ['1-board.jpg', '2-detail.jpg', '3-model.jpg'], 'Screenshot names and count');
 for (const picture of pictures) {
   const path = join(screenshots, picture);
   assert(lstatSync(path).isFile() && PLAIN_NAME.test(picture) && /\.(jpe?g|png)$/i.test(picture), 'Screenshot file');

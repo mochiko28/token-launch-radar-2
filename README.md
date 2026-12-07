@@ -19,6 +19,8 @@ The token-record score comes from cross-sectional snapshot labels. The drop esti
 
 The build evaluates miss factors against a flat median cap/TVL baseline with leave-one-out, expanding listing-date and whole-family folds. The listing-date test compares cohorts within one snapshot. Inner training-fold residuals set both the 50% and 80% intervals used in the coverage audit. A nested leave-one-out search tunes the family intercepts. A held-out family receives zero adjustment.
 
+The model view opens with a snapshot backtest on the screened trading tokens. Each fold holds out one token and refits both the peer model and the fixed TVL multiplier. The scatter's shaded region describes the central 80% of observed log errors. It is separate from the coverage audit and the pre-token board.
+
 ## Capture and verify
 
 ```sh
@@ -26,6 +28,6 @@ tools/render.sh /input/snapshot.json
 tools/verify.sh /input/snapshot.json
 ```
 
-Set `CHROME` to the Chromium executable if it is outside the Playwright cache. Render captures the square board and two portrait views, then rebuilds the dossier. Verify compares two independent builds and checks the board, dashboard, images and dossier against the output contract.
+Set `CHROME` to the Chromium executable if it is outside the Playwright cache. Render captures the square board and portrait detail and model views, then rebuilds the dossier. Verify compares two independent builds and checks the board, dashboard, images and dossier against the output contract.
 
 For local rendering on a host without Chromium, set `FIREFOX` to a Firefox executable and install FFmpeg and `cjpeg`. Chromium uses the DevTools pipe and the Node standard library for capture.

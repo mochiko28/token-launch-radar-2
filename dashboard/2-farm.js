@@ -62,7 +62,6 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  // Tranches: [amount, entry day].
  function tranches(stake) {return kind === 'vault' ? [[stake,0],[round(stake/4),1]] : [[stake,kind === 'rwa' ? 2 : 0]];}
  function earn(stake) { return tranches(stake).reduce((a, [n, d]) => a + n*(days - d), 0)*apr/365; }
- // Pick the first stake that clears the cutoff.
  var cov = k => earn(k)/total(steps(k)).all;
  var stake = dep ? round(dep/1.25) : 20000;
  for (var k = 400; !dep && k <= 20000; k += 400) if (cov(k) >= target) {stake = k; break;}
@@ -106,7 +105,6 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
   days, drop, net, net_apr: net/capital*(365/days), need_share: need, pay_cap: pay, verdict, research: verdict === 'skip' ? total(st, 0) : null };
 }
 function stepText(s) {
- // Keep the cost and time suffix.
  var tail = `. Cost: about ${usd(s.usd)}. Time: ${mins(s.min)}.`, head = s.when + ': ' + s.act;
  var room = 600 - tail.length;
  return (head.length > room ? head.slice(0, room - 3) + '...' : head) + tail;

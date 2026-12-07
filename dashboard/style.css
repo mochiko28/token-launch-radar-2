@@ -71,6 +71,13 @@ figcaption p i:nth-child(2){padding:5px}
 .scatter{width:100%;fill:var(--muted)}
 .grid path{stroke:#e9e5db}
 .diagonal,.leader{stroke:#839098}
+.backtest{margin-block:16px}
+.backtest>div{display:grid;grid-template-columns:376px 1fr;gap:12px;margin-block:8px;align-items:center}
+.backtest :is(p,td){font-size:13px}
+.backtest .scatter{width:376px}
+.backtest :is(th,td){padding:5px}
+.backtest td{white-space:nowrap;font-weight:bold}
+@media(max-width:730px){.backtest>div{grid-template-columns:minmax(0,1fr)}}
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{padding:8px;text-align:left;border-bottom:1px solid var(--line)}
