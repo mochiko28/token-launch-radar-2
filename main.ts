@@ -111,7 +111,6 @@ function boardColumns() {
   return [
     ['rank', 'Rank', 7], ['name', 'Protocol'], ['family', 'Family', 10], ['tvl', 'TVL', 7],
     ['growth', 'TVL 7d change', 7, '7d growth'], ['age', 'Time tracked', 6, 'Tracked'],
-    ['peer', 'Fitted cap/TVL on growth-adjusted TVL, before score and haircut', 7.5, 'Cap/TVL'],
     ['value', 'Implied value', 12.5, 'Implied'], ['score', 'Launch odds · token-record probability', 6, 'Score'],
     ['apr', 'Launch drop APR', 6, 'Drop APR'], ['net', 'Plan · net if rewarded', 17, 'Plan · net']
   ];
@@ -128,7 +127,7 @@ function boardFilters(rows) {
       ['25000', '$25K'], ['100000', '$100K']],
     chain: [['', 'Any · auto plan chain'], ...chains],
     family: [['', 'All families'], ...radar.families],
-    sort: columns.map(([key, label]) => [key, key === 'peer' ? 'Fitted cap/TVL' : label]),
+    sort: columns.map(([key, label]) => [key, label]),
     dir: [['asc', 'Ascending'], ['desc', 'Descending']],
     budget: [['10000', '$10K'], ['25000', '$25K'], ['50000', '$50K'], ['100000', '$100K']]
   };

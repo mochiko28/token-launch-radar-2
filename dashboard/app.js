@@ -157,7 +157,7 @@ function radarLabels(dots) {
 const sorters = {
 	rank: r => r.rank, name: r => r.p.name, family: r => familyLabels[r.v.family],
 	tvl: r => r.p.tvl_usd, growth: r => r.p.change_7d, age: r => r.v.age,
-	peer: r => r.v.fam_multiple * r.v.size_mult, value: r => r.v.implied,
+	value: r => r.v.implied,
 	score: r => r.v.time_factor, apr: r => r.v.apr, net
 };
 
@@ -255,7 +255,6 @@ function boardView() {
 				<small>${r.watch ? badge('watch') + ' ' : ''}${esc(p.category)} · ${chainList(p, 1)}</small>
 			<td>${esc(familyLabels[v.family])}<td>${usd(p.tvl_usd)}
 			<td>${growth(p.change_7d)}<td>${tracked(v.age)}
-			<td>×${fixed(sorters.peer(r))}
 			<td class=value><b>${usd(v.implied)}</b>${model.band(v)}${small(usd(v.low) + '–' + usd(v.high).slice(1))}
 			<td>${pct(v.time_factor)}<td>${pct(v.apr, 1)}
 			<td title="${planCost(plan)}">${caution ? `<b class=watch title="${esc(caution)}" aria-label=Caution>⚠</b> ` : ''}${badge(plan.verdict)} ${signedUsd(net(r))}

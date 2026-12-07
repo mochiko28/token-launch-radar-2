@@ -116,13 +116,10 @@ const [cover] = openPage(page, '#tab=board');
 assert.match(cover.innerHTML, /Mismatched rows: none/);
 assert(cover.innerHTML.includes(`<b>$${rows[0].implied_value_usd.toLocaleString('en-US')}</b> implied`), 'Cover valuation matches rank 1');
 assert(!page.evidence.farmTrap || !cover.innerHTML.includes(page.evidence.farmTrap.note), 'Traced case stays in checks');
-assert.match(cover.innerHTML, />Cap\/TVL<\/a>/, 'Fitted multiple has its own board column');
-const multiples = html => [...html.matchAll(/<td>×([\d.]+)/g)].map(match => match[1]);
-const capMultiple = ({ v }) => v.fam_multiple * v.size_mult;
-assert.deepEqual(multiples(cover.innerHTML), radar.rows.map(row => capMultiple(row).toFixed(2)), 'Board multiples match the valuation fit');
-const [byMultiple] = openPage(page, '#sort=peer&dir=desc');
-assert.deepEqual(multiples(byMultiple.innerHTML), radar.rows.map(capMultiple).sort((a, b) => b - a).map(n => n.toFixed(2)),
-  'Board sorts by the fitted multiple');
+assert.deepEqual(page.columns.map(([key]) => key), ['rank', 'name', 'family', 'tvl', 'growth', 'age', 'value', 'score', 'apr', 'net'], 'Board columns');
+const bodyRows = [...cover.innerHTML.matchAll(/<tr data-row>([\s\S]*?)(?=<tr|<\/tbody>)/g)];
+assert(bodyRows.length === rows.length && bodyRows.every(([, row]) => [...row.matchAll(/<td[ >]/g)].length === page.columns.length),
+  'Every board row matches the column count');
 const changed = structuredClone(page);
 changed.board.rows[0].farm.cost_usd++;
 const removed = changed.board.rows.pop();
