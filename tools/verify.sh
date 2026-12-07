@@ -158,6 +158,8 @@ if (existsSync(projectionFile)) {
   const projection = readFileSync(projectionFile, 'utf8');
   assert(Buffer.byteLength(projection) <= 24_800, 'Projection byte budget');
   assert(projection.includes(guide), 'Projection contains the README captions');
+  assert(projection.includes(' if (on && chains.includes(on)) chain = on;\n'),
+    'Projection contains the supported-chain override');
   checkCoverage(projection, 'Projection');
   console.log('Projected text:', Buffer.byteLength(projection), 'B; README captions match.');
 }

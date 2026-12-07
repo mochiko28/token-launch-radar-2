@@ -473,7 +473,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share }, whatIf) {
 
 function boardLayout({ equation, accountingBar, below, report, plots }, count) {
   return `<div class=cover><section>
-      <h1>${count} without token records, by implied value</h1><small>${equation}</small>{worked}
+      <h1>${count} without token records, by implied value</h1><small class=formula>${equation}</small>{worked}
     </section><section class=kpis>
       <div>Watchlist on board<strong>{covered}/{watch}</strong><small>{outside} outside watchlist<br>${below} with TVL below ${model.usd(snapshot.floor_usd)}</small></div>
       <div title="All ranked rows on the selected chain, or all ranked rows without a chain filter.">FARM verdicts<strong>{farmCount} FARM</strong>{typicalFarm}</div>
@@ -491,7 +491,7 @@ function boardLayout({ equation, accountingBar, below, report, plots }, count) {
     </details>
     {csv}<details><summary>Model &amp; sensitivity</summary><p>${svgText(report.boardAssumptions)}</details></div>
     <div class=board-grid><details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>
-      {featured}<div class=basket><h2>FARM basket by net</h2>
+      {featured}<div class=basket style="padding:16px"><h2>FARM basket by net</h2>
         <p>{basket}</p>{basketTotals}<small>Excludes cautioned rows.</small></div>
       <figure class="panel radar" style="max-width:560px"><h2>Launch radar</h2>{chart}${plots.radar.legend}</figure>
     </details>
