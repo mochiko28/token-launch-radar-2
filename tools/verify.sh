@@ -361,8 +361,8 @@ if (existsSync(projectionFile)) {
   assert(projection.includes(guide), 'Projection contains the README captions');
   assert(projection.includes(' if (on && chains.includes(on)) chain = on;\n'),
     'Projection contains the supported-chain override');
-  assert(projection.includes('function walkForwardCheck(snap) {'), 'Projection contains the walk-forward check');
-  for (const name of ['impliedValue', 'farmPlan', 'farmThreshold', 'modelCheck', 'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds']) {
+  for (const name of ['impliedValue', 'farmPlan', 'farmThreshold', 'modelCheck', 'walkForwardCheck', 'termCheck',
+    'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds']) {
     assert(projection.includes('function ' + name + '('), 'Projection contains ' + name);
   }
   assert.match(projection, /function planWaterfall\([^\n]+\n[^]*?expected_reward = cents\(launch_odds \* drop\), net = cents\(expected_reward - all_in\)/,
@@ -480,9 +480,10 @@ const ages = radar.rows.filter(({ p, watch }) => watch || !value.productOf(p)).m
 const medianAge = ages[Math.floor(ages.length / 2)] ?? 365;
 const familyByCategory = new Map(page.tables.families.flatMap(([key, , categories]) => categories.map(c => [c, key])));
 const scoreFamilies = page.tables.families.slice(0, -1).map(([key]) => key);
+const droppedTerms = radar.termCheck.dropped;
 function refit(outer, inner = new Set()) {
   const protocols = snapshot.protocols.filter(p => !outer.has(p) && !inner.has(p));
-  const fit = model.calibrate({ ...snapshot, protocols }, medianAge);
+  const fit = model.calibrate({ ...snapshot, protocols }, medianAge, droppedTerms);
   assert(fit.k === Infinity || fit.k === 4, 'Family intercepts use shrinkage');
   const families = page.tables.families.map(([key]) => key);
   const penalty = [0, ...families.map(() => 5), 64, 64];
@@ -514,7 +515,8 @@ function refit(outer, inner = new Set()) {
 }
 function rankFeatures(p) {
   const growth = Math.max(-25, Math.min(40, p.change_7d ?? 0));
-  return [Number(p.chains.length >= 2), 3 * Math.log1p(growth * .01)];
+  return [Number(!droppedTerms.includes('multichain') && p.chains.length >= 2),
+    droppedTerms.includes('rankGrowth') ? 0 : 3 * Math.log1p(growth * .01)];
 }
 function factors(p, fit, carried) {
   const family = familyByCategory.get(p.category) || 'infra';
@@ -602,7 +604,7 @@ for (const row of rows) {
 }
 assert(cover.innerHTML.includes('token-record score × rank calibration × haircut'), 'Board formula includes rank calibration');
 const expectedModelCheck = `<b>HOLDOUT CHECK</b> · 5 folds · ${n} priced / ${recorded} token records · ${medianMiss?.toFixed(1) ?? '—'}× median miss · ` +
-  `${share == null ? '—' : (100 * share).toFixed(1) + '%'} hit (${valuePercent}% band) · Spearman ${rho?.toFixed(2) ?? '—'} · Multichain + clipped 7d calibration`;
+  `${share == null ? '—' : (100 * share).toFixed(1) + '%'} hit (${valuePercent}% band) · Spearman ${rho?.toFixed(2) ?? '—'} · family + multichain status calibration`;
 const renderedModelCheck = html => html.match(/<small[^>]*>(<b>HOLDOUT CHECK<\/b>[^<]*)<\/small>/)?.[1];
 assert.equal(renderedModelCheck(cover.innerHTML), expectedModelCheck, 'Board model check display');
 console.log('Model check verified:', expectedModelCheck.replace(/<\/?b>/g, ''));
@@ -628,18 +630,24 @@ const datedPrices = snapshot.protocols.filter(p => p.listed_at && p.mcap_usd > 0
   .sort((a, b) => Date.parse(a.listed_at) - Date.parse(b.listed_at));
 const cutAt = fraction => Date.parse(datedPrices[Math.floor(datedPrices.length * fraction)].listed_at);
 const cutoffs = [cutAt(1/4), cutAt(1/2), cutAt(2/3), cutAt(5/6), Infinity];
-const forward = [], past = [];
-for (let i = 0; i < cutoffs.length - 1; i++) {
-  const start = cutoffs[i];
+const datedFolds = cutoffs.slice(0, -1).map((start, i) => {
   const group = datedPrices.filter(p => Date.parse(p.listed_at) >= start && Date.parse(p.listed_at) < cutoffs[i + 1]);
   const sharesToken = p => group.some(q => (q.gecko_id || q.symbol || q.slug) === (p.gecko_id || p.symbol || p.slug) ||
     (p.symbol && q.symbol?.toLowerCase() === p.symbol.toLowerCase()));
   const excluded = new Set(snapshot.protocols.filter(p => !(Date.parse(p.listed_at) < start) || sharesToken(p)));
-  const fit = refit(excluded);
-  const test = group.map(p => ({ ...flatPoint(p), model: predict(p, fit) }));
-  if (i) forward.push({ test, prior: past.filter(({ p }) => !sharesToken(p)).map(({ point }) => point) });
-  past.push(...group.map((p, j) => ({ p, point: test[j] })));
+  return { group, excluded, sharesToken };
+});
+function forwardWindows(predictFold) {
+  const forward = [], past = [];
+  for (const [i, { group, excluded, sharesToken }] of datedFolds.entries()) {
+    const predict = predictFold(excluded);
+    const test = group.map(p => ({ ...flatPoint(p), model: predict(p) }));
+    if (i) forward.push({ test, prior: past.filter(({ p }) => !sharesToken(p)).map(({ point }) => point) });
+    past.push(...group.map((p, j) => ({ p, point: test[j] })));
+  }
+  return forward;
 }
+const forward = forwardWindows(excluded => { const fit = refit(excluded); return p => predict(p, fit); });
 const forwardModel = scoreWindows(forward, 'model'), forwardBaseline = scoreWindows(forward, 'flat');
 for (const [label, actual, expected] of [
   ['Grouped baseline', computed.baseline, foldBaseline],
@@ -660,6 +668,78 @@ runInContext('render()', context);
 assert.equal(renderedModelCheck(pageView.innerHTML), expectedModelCheck, 'Model section grouped check display');
 assert.equal(shownWalk(pageView.innerHTML), walkDisplay, 'Model section walk-forward and baseline display');
 console.log('Walk-forward and baselines verified:', walkDisplay.replace(/<\/?b>/g, ''));
+
+const audit = JSON.parse(runInContext('JSON.stringify(radar.termCheck)', context));
+assert.deepEqual(audit, JSON.parse(JSON.stringify(radar.termCheck)), 'Browser and build agree on all term checks');
+assert(!cover.innerHTML.includes('held-out term checks'), 'Term audit stays off the board');
+const predictOmission = (excluded, dropped, age = medianAge) => {
+  const protocols = snapshot.protocols.filter(p => !excluded.has(p));
+  const fit = model.calibrate({ ...snapshot, protocols }, age, dropped, false);
+  return p => value.impliedValue(p, fit, snapshot.as_of, age, value.productFlag(p) ? config.product_haircut : 1).implied;
+};
+const medianRatio = points => {
+  const sorted = points.map(([actual, implied]) => Math.max(actual / implied, implied / actual)).sort((a, b) => a - b);
+  return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2;
+};
+const omissionScores = dropped => {
+  const grouped = partitions.flatMap((excluded, i) => {
+    const fit = predictOmission(excluded, dropped);
+    return priced[i].map(p => [p.mcap_usd, fit(p)]);
+  });
+  const windows = forwardWindows(excluded => predictOmission(excluded, dropped, 365));
+  return [medianRatio(grouped), scoreWindows(windows, 'model').miss];
+};
+assert.deepEqual(audit.terms.map(t => t.id), [
+  'slope', 'drift', 'capFamily', 'score', 'scoreTvl', 'age', 'scoreGrowth', 'scoreFamily', 'scoreRidge',
+  'rank', 'rankFamily', 'multichain', 'rankGrowth', 'rankRidge', 'haircut'
+]);
+const priorDrops = [];
+const terminal = Math.max(...audit.terms.map(t => t.round));
+const assertNear = (actual, expected, label) => assert(Math.abs(actual - expected) < 1e-12, label);
+const displayDelta = n => (n > 0 ? '+' : '') + n.toFixed(3) + '×';
+const originalFolds = partitions.map((outer, i) => {
+  const points = (excluded, records) => {
+    const predict = predictOmission(excluded, []);
+    return records.map(p => ({ cap: p.mcap_usd, model: predict(p) }));
+  };
+  return { test: points(outer, priced[i]), prior: partitions.flatMap((inner, j) =>
+    j === i ? [] : points(new Set([...outer, ...inner]), priced[j])) };
+});
+const originalForward = forwardWindows(excluded => predictOmission(excluded, [], 365));
+for (const [split, windows] of [['grouped', originalFolds], ['forward', originalForward]]) {
+  const metrics = scoreWindows(windows, 'model');
+  for (const [metric, expected] of Object.entries(metrics)) {
+    assertNear(audit.before[split][metric], expected, 'Original ' + split + ' ' + metric);
+  }
+}
+for (let pass = 1; pass <= terminal; pass++) {
+  const base = omissionScores(priorDrops);
+  if (pass === terminal) {
+    assertNear(base[0], medianMiss, 'Refitted grouped miss');
+    assertNear(base[1], forwardModel.miss, 'Refitted walk-forward miss');
+  }
+  const removed = [];
+  for (const term of audit.terms.filter(t => t.round === pass)) {
+    const change = omissionScores([...priorDrops, term.id]).map((miss, i) => miss - base[i]);
+    term.deltas.forEach((delta, i) => assertNear(delta, change[i], term.id + ' ablation split ' + i));
+    assert.equal(term.wins, change.filter(delta => delta > 1e-12).length, term.id + ' wins');
+    assert.equal(term.removed, term.wins === 0, term.id + ' decision');
+    const decision = term.removed ? 'Removed · pass ' + pass : term.wins === 2 ? 'Kept · both' : 'Kept · mixed';
+    assert(pageView.innerHTML.includes('<td>' + [term.label, ...change.map(displayDelta), decision].join('<td>')),
+      term.id + ' live term table row');
+    if (term.removed) removed.push(term.id);
+  }
+  priorDrops.push(...removed);
+}
+assert.deepEqual(priorDrops, droppedTerms, 'Removed terms are absent from the shipped refits');
+assert.equal(audit.after.grouped.miss, computed.miss);
+assert.deepEqual(audit.after.forward, JSON.parse(JSON.stringify(computed.walkForward)));
+assert.match(pageView.innerHTML, /Before → after \(miss \/ hit \/ Spearman\)/);
+if (forwardModel.rho < forwardBaseline.rho) {
+  assert.match(pageView.innerHTML, /Versus 0.25× TVL, walk-forward has .* median miss .* band coverage .* and lower rank correlation/);
+}
+console.log('Term check agreement:', audit.terms.length, 'browser/build rows and independently scored refits;',
+  droppedTerms.length, 'removed:', droppedTerms.join(', '));
 
 assert.match(cover.innerHTML, /rebuilt rows = embedded board.json rows/);
 assert.deepEqual([model.usd(9_700_000), model.usd(50_000_000), model.usd(1_300_000_000), model.usd(999_990)],
@@ -913,6 +993,7 @@ if (page.captures.detail) {
     'Detail capture uses the top watchlist FARM, top FARM overall, or Keyrock fallback');
   context.location.hash = '#' + page.captures.detail;
   runInContext('render()', context);
+  assert(!pageView.innerHTML.includes('held-out term checks'), 'Term audit stays off the detail capture');
   assert.equal(renderedModelCheck(pageView.innerHTML), expectedModelCheck, 'Detail model check display');
   assert.equal(stepRows(pageView.innerHTML.match(/<section class=panel id=steps>(.*?)<\/section>/s)[1]).length, 8, 'Detail capture step count');
   const detailRange = pageView.innerHTML.match(/([\d.]+)% residual band<small>[^<]+<\/small><\/div><\/div><div class=quote><small[^>]*><b>HOLDOUT CHECK<\/b>/)?.[1];
@@ -936,6 +1017,7 @@ if (page.captures.detail) {
   assert.match(changedPeers, /<b>Token-record score<\/b> 12\.5%/, 'Detail recomputes peer table and score');
 }
 const [filteredCapture, filteredContext] = openPage(page, '#' + page.captures.filtered);
+assert(!filteredCapture.innerHTML.includes('held-out term checks'), 'Term audit stays off the filtered capture');
 checkMarkupCoverage(filteredCapture.innerHTML, 'Filtered board');
 assert.equal(renderedModelCheck(filteredCapture.innerHTML), expectedModelCheck, 'Filtered model check display');
 assert.equal(shownWalk(filteredCapture.innerHTML), walkDisplay, 'Filtered walk-forward and baseline display');

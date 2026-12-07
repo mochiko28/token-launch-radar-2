@@ -2,7 +2,7 @@ var RadarValue = (() => {
 'use strict';
 
 var inputs = typeof module === 'object' ? require('./4-value-inputs.js') : RadarInputs;
-var { M, family, sevenDayGrowth, hasToken, snapshotTokenStatus, tokenKey, bySlug, trackedDays, productFlag, productOf, dot } = inputs;
+var { M, family, sevenDayGrowth, hasToken, snapshotTokenStatus, tokenKey, bySlug, trackedDays, productFlag, productOf } = inputs;
 var { exp, log, max, min, pow, round } = Math;
 function rankedProtocols(protocols, watch) {
  return protocols.filter(p => snapshotTokenStatus(p) === 'pre-token' && p.tvl_usd > 0 &&
@@ -31,13 +31,14 @@ function rankByValue(rows) {
 }
 function impliedValue(p, fit, asOf, medianAge, haircut) {
  var fam = fit.families[family(p)];
- var growth = sevenDayGrowth(p);
+ var growth = fit.growth(p);
  var drift = 1 + growth/100, tvl = p.tvl_usd*drift;
  var size = pow(tvl/M.ref_tvl, fit.slope);
  var fitted = tvl*fam.multiple*size;
  var age = trackedDays(asOf, p.listed_at), ageUsed = age ?? medianAge;
  var score = fit.score.F(p, ageUsed);
- var rankScale = fit.rankScale(fam.key, p); // Family, multichain and clipped 7d trend.
+ var rankScale = fit.rankScale(fam.key, p);
+ if (fit.dropped.includes('haircut')) haircut = 1;
  var implied = max(1, round(fitted*score*rankScale*haircut));
 
  var apr = fitted*M.drop_share/(tvl*(min(ageUsed, M.season_days) + M.farm_days))*365;
@@ -50,7 +51,7 @@ function valueRange(implied, [lo, hi] = [1, 1]) {
  return { low: round(implied*lo), high: round(implied*hi) };
 }
 
-function modelCheck(snap, { calibrate, quantile, median }, medianAge) {
+function modelCheck(snap, { calibrate, quantile, medianMiss, valueMetrics }, medianAge, dropped = [], bands = true) {
  const tokens = snap.protocols.filter(hasToken);
  const key = p => (p.symbol || tokenKey(p)).toLowerCase();
  const groups = new Map([...new Set(tokens.map(key))].map((ticker, i) => [ticker, i % 5]));
@@ -58,10 +59,11 @@ function modelCheck(snap, { calibrate, quantile, median }, medianAge) {
  const folds = Array.from({ length: 5 }, (_, i) => tokens.filter(p => foldOf(p) === i && p.mcap_usd > 0));
  const score = (outer, test = outer) => {
   const protocols = snap.protocols.filter(p => ![outer, test].includes(foldOf(p)));
-  const fit = calibrate({ ...snap, protocols }, medianAge);
+  const fit = calibrate({ ...snap, protocols }, medianAge, dropped, false);
   return folds[test].map(p => ({ actual: p.mcap_usd,
    implied: impliedValue(p, fit, snap.as_of, medianAge, productFlag(p) ? M.product_haircut : 1).implied }));
  };
+ if (!bands) return { miss: medianMiss(folds.flatMap((_, i) => score(i))) };
  const tail = (1 - M.value_coverage)/2;
  const band = points => {
   const errors = points.map(p => log(p.actual/p.implied)).sort((a, b) => a - b);
@@ -77,14 +79,7 @@ function modelCheck(snap, { calibrate, quantile, median }, medianAge) {
    return p;
   });
  });
- // Twice the centered midranks.
- const ranks = a => a.map(x => a.reduce((r, y) => r + Math.sign(x - y), 0));
- const x = ranks(tests.map(p => p.implied)), y = ranks(tests.map(p => p.actual));
- const n = tests.length, scale = Math.sqrt(dot(x, x) * dot(y, y));
- return { n, total: tokens.length, band: band(tests),
-  folds,
-  miss: n ? median(tests.map(({ actual, implied }) => max(implied/actual, actual/implied))) : null,
-  inside: n ? hits / n : null, rho: scale ? dot(x, y) / scale : null };
+ return { ...valueMetrics(tests, hits), total: tokens.length, band: band(tests), folds };
 }
 
 var api = { ...inputs, coverageLedger, watchlistChecklist, modelCheck, impliedValue, valueRange, rankedProtocols, rankByValue };

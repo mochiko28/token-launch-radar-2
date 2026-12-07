@@ -2,9 +2,9 @@ var RadarInputs = (() => {
 'use strict';
 
 var DAY = 86400000;
-var { exp, floor, log, max, min } = Math;
+var { abs, exp, floor, log, max, min } = Math;
 var M = {
- version: 'radar-fit-7',
+ version: 'radar-fit-8',
  ref_tvl: 1e8,
  ratio_floor: 0.02,
  ratio_cap: 20,
@@ -73,39 +73,49 @@ function scoreInputs(p, age, families) {
   .concat(families.map(([key]) => family(p) === key ? 1 : 0));
 }
 
-function solve(A, v) {
+function solve(A, v, tolerance = 0) {
  var n = v.length;
- for (var i = 0; i < n; i++) for (var r = 0; r < n; r++) if (r !== i) {
-  var t = A[r][i]/A[i][i];
-  for (var j = 0; j < n; j++) A[r][j] -= t*A[i][j];
-  v[r] -= t*v[i];
+ for (var i = 0; i < n; i++) {
+  if (abs(A[i][i]) <= tolerance) continue;
+  for (var r = 0; r < n; r++) if (r !== i) {
+   var t = A[r][i]/A[i][i];
+   for (var j = 0; j < n; j++) A[r][j] -= t*A[i][j];
+   v[r] -= t*v[i];
+  }
  }
- return v.map((x, i) => x/A[i][i]);
+ return v.map((x, i) => abs(A[i][i]) > tolerance ? x/A[i][i] : 0);
 }
-function fitLogit(T, w0, steps) {
+function fitLogit(T, w0, steps = 25, ridge = M.score_ridge) {
  var n = T[0].x.length, w = [], it, i, j, g, H;
  for (i = 0; i < n; i++) w.push(w0 ? w0[i] : 0);
- for (it = 0; it < (steps || 25); it++) {
-  g = w.map((v, i) => i ? -M.score_ridge*v : 0);
-  H = w.map((v, i) => w.map((u, j) => i === j ? (i ? M.score_ridge : 1e-6) : 0));
+ for (it = 0; it < steps; it++) {
+  g = w.map((v, i) => i ? -ridge*v : 0);
+  // Dampen Newton steps even when the objective has no ridge penalty.
+  H = w.map((v, i) => w.map((u, j) => i === j ? (i && ridge ? ridge : 1e-6) : 0));
   T.forEach(q => {var pr = sig(dot(w,q.x)); for (i = 0; i < n; i++) {g[i] += (q.y - pr)*q.x[i]; for (j = 0; j < n; j++) H[i][j] += pr*(1 - pr)*q.x[i]*q.x[j];}});
-  solve(H, g).forEach((x, i) => { w[i] += x; });
+  const update = solve(H, g);
+  update.forEach((x, i) => { w[i] += x; });
+  if (update.every(x => Math.abs(x) < 1e-10)) break;
  }
  return w;
 }
 function sig(z) { return 1/(1 + exp(-z)); }
 function dot(w, x) { return x.reduce((s, v, i) => s + v*w[i], 0); }
 
-function fitTokenScore(snap) {
+function fitTokenScore(snap, dropped) {
  var peers = snap.protocols.filter(p => p.tvl_usd > 0 && !productOf(p));
  var known = peers.map(p => trackedDays(snap.as_of, p.listed_at)).filter(a => a != null).sort((a, b) => a - b);
- var mid = known[known.length >> 1], fams = FAMILIES.slice(0, -1);
- var X = (p, a) => scoreInputs(p, a, fams);
+ var mid = known[known.length >> 1] ?? 365, fams = FAMILIES.slice(0, -1);
+ var features = ['intercept', 'scoreTvl', 'age', 'scoreGrowth', ...fams.map(() => 'scoreFamily')];
+ var active = features.map(term => !dropped.includes(term) && !dropped.includes('score'));
+ var X = (p, a) => scoreInputs(p, a, fams).map((x, i) => active[i] ? x : 0);
+ var ridge = dropped.includes('scoreRidge') ? 0 : M.score_ridge;
  var pts = peers.map(p => {var a = trackedDays(snap.as_of,p.listed_at); return {x: X(p,a ?? mid),y: hasToken(p) ? 1 : 0};});
- var w = fitLogit(pts), F = (p, a) => sig(dot(w, X(p, a)));
- var boot = rnd => {var wb = fitLogit(pts.map(() => pts[floor(rnd()*pts.length)]),w,4); return (p,a) => sig(dot(wb,X(p,a)));};
+ var predict = w => (p, a) => active[0] ? sig(dot(w, X(p, a))) : 1;
+ var w = fitLogit(pts, null, 25, ridge), F = predict(w);
+ var boot = rnd => predict(fitLogit(pts.map(() => pts[floor(rnd()*pts.length)]), w, 4, ridge));
 
- return { boot, w, n: pts.length, with_token: pts.filter(q => q.y).length, F };
+ return { boot, w, active, ridge, n: pts.length, with_token: pts.filter(q => q.y).length, F };
 }
 var api = { M, useFamilies, family, clamp, sevenDayGrowth, hasToken, snapshotTokenStatus, tokenKey, bySlug, trackedDays, LIQUID, firstWord, tokenWords, productOf, productFlag, scoreInputs, fitTokenScore, fitLogit, solve, sig, dot };
 return api;

@@ -3,8 +3,8 @@
 
 const data = radarData, model = RadarModel, page = data.page;
 const view = document.querySelector('#view');
-const { cents, dollars, median, mins, usd } = model;
-const { esc, fixed, pct, capital, small, markup, populate, badge, radarLabels, sortRows, boardHeaders, csvCell } = page;
+const { dollars, median, mins, usd } = model;
+const { esc, fixed, pct, capital, small, markup, populate, badge, radarLabels, sortRows, boardHeaders } = page;
 model.use(data.tables);
 const { snapshot, board: { rows: shipped }, evidence, defaults, filters } = data,
 	radar = model.build(snapshot);
@@ -26,25 +26,9 @@ const accountingOK = total === ranked + tokens + products + noTvl &&
 const values = shipped.map(r => r.implied_value_usd);
 function count(items, match) { return items.filter(match).length; }
 function inside(n, lo, hi) { return lo <= n && n <= hi; }
-const diagnostics = heldOut.map(({ score, cap, expected }) => {
-	const tests = score.flatMap(({ rate, test }) => test.map(([y, s]) => ({ y, s, rate })));
-	const positive = tests.filter(t => t.y), negative = tests.filter(t => !t.y);
-	let wins = 0;
-	for (const a of positive) for (const b of negative) wins += a.s > b.s ? 1 : a.s === b.s ? .5 : 0;
-	const brier = key => tests.reduce((sum, t) => sum + (t[key] - t.y) ** 2, 0) / tests.length;
-	const auc = wins / (positive.length * negative.length);
-	const caps = cap.flatMap(({ bounds, test }) => test.map(([actual, prediction, flat]) =>
-		[actual - prediction, actual - flat, bounds]));
-	const miss = column => Math.exp(median(caps.map(t => Math.abs(t[column]))));
-	const counts = bands.map((_, j) => count(caps, ([error, , bounds]) => inside(error, ...bounds[j])));
-	const stats = [auc, brier('s'), brier('rate'), miss(0), miss(1), ...counts, tests.length, caps.length];
-	const matches = count(stats, (value, j) => Math.abs(value - expected[j]) < 1e-12);
-	return { stats, matches, n: caps.length };
-});
-const matches = diagnostics.reduce((n, r) => n + r.matches, 0),
-	metricCount = diagnostics.reduce((n, r) => n + r.stats.length, 0), holdoutOK = matches === metricCount;
+const { diagnostics, matches, metricCount } = page.holdoutMetrics(heldOut, bands, median);
+const holdoutOK = matches === metricCount;
 const holdoutParity = `Holdout metric matches: ${matches}/${metricCount}`;
-const scoreWins = count(diagnostics, ({ stats: [auc, brier, flat] }) => auc > .5 && brier < flat);
 const checks = [
 	[holdoutOK],
 	[accountingOK && inside(board.length, 100, 4000), ranked + '/' + shipped.length],
@@ -101,15 +85,6 @@ const setupWhatIf = row => page.bindWhatIf(view, planFor(row).stake, config.drop
 
 const farmFigures = page.farmFigures.bind(null, model, fit, report.dropBand);
 
-function farmStressTable(row, plan) {
-	const alternatives = [10000, 25000, 100000].filter(d => d !== plan.stake).slice(0, 2);
-	const scenarios = [plan, ...alternatives.map(d => planFor(row, d))];
-	const stress = [1, .5].flatMap(share => [1, 2].map(cost => [share, cost]));
-	return table(['Capital', ...stress.map(([share, cost]) => `${pct(share * config.drop_share)} · ${cost}× cost`)],
-		scenarios.map(({ stake, drop, all_in }, i) => [capital(stake) + (i ? '' : ' (plan)'),
-			...stress.map(([share, cost]) => signedUsd(drop * share - all_in * cost))]), 'stress');
-}
-
 const chart = ({ frame, dots }, labels = '') => frame + markup(dots, p => p.mark) + labels + '</svg>';
 
 const sorters = {
@@ -123,36 +98,11 @@ const sorters = {
 const link = (text, changes, active = false) =>
 	`<a href="${esc(url(changes))}"${active ? ' aria-current=true' : ''}>${text}</a>`;
 const protocol = (r, text = esc(r.p.name), section = '') => link(text, { tab: 'board', selected: r.p.slug, compare: '', section });
-function planSteps(plan, steps = plan.execution, limit) {
-	const { stepLayout } = evidence, { research } = plan;
-	const totals = steps !== plan.execution ? populate(stepLayout.research, {
-		cost: dollars(research.cost), time: mins(research.min), all: dollars(research.all)
-	}) : populate(stepLayout.totals, { deposit: capital(plan.eligible), cutoff: dollars(config.target_cover * plan.all_in) });
-	const rows = markup(steps.slice(0, limit), step => {
-		const { preview, usd, min, when } = step, condition = esc(step.condition);
-		const timing = esc(when) + (limit ? `<br>${min} minutes` : ` · ${mins(min)}`);
-		return populate(stepLayout.row, { ...step, timing, fee: dollars(usd),
-			condition: limit && preview ? populate(stepLayout.folded, { preview, condition }) : condition });
-	});
-	return totals + populate(stepLayout.table, { rows });
-}
-
+const planSteps = page.planSteps.bind(null, evidence.stepLayout, config, model);
 const planCost = plan => `${plan.research ? 'If run' : 'All-in'} ${dollars(plan.all_in)} · ${mins(plan.minutes)}`;
 const planHeader = plan => populate(evidence.stepLayout.header, { cost: planCost(plan), days: plan.days, net: signedUsd(plan.net) });
 
-const disclosure = (key, label, controls) => populate(evidence.optionsLayout, {
-	key, label, controls, open: disclosures.has(key) ? ' open' : ''
-});
-
-function csvLink(rows) {
-	const records = rows.map(r => {
-		const plan = planFor(r);
-		return evidence.csv[r.p.slug].map(csvCell).concat(data.farmColumns.map(key =>
-			data.csvMoney.includes(key) ? cents(plan[key]).toFixed(2) : csvCell(plan[key]))).join(',');
-	});
-	const csv = encodeURIComponent([data.csvHeader, ...records, ''].join('\r\n'));
-	return populate(evidence.exportLink, { csv });
-}
+const disclosure = page.disclosure.bind(null, evidence.optionsLayout, disclosures);
 
 function boardView() {
 	const { q = '', scope, chain, verdict, sort, dir, family } = state;
@@ -203,7 +153,7 @@ function boardView() {
 		assumptions: page.planAssumptions(evidence.assumptionsLayout, filtered.map(r => planFor(r)), settings,
 			disclosures.has('assumptions') ? ' open' : '', select('deposit') + oddsInput(100 * (settings.odds ?? .5)), model), shown: unfiltered ? `<b>${rows.length} of ${rows.length} shown</b>` : '',
 		auditLinks: link('Model fit &amp; holdout checks', { tab: 'model' }) + ' ' + link(evidence.auditLink, { tab: 'audit' }),
-		csv: csvLink(filtered), open: wideBoard?.matches || highlightsOpen ? ' open' : '',
+		csv: page.csvLink(data, model, planFor, filtered), open: wideBoard?.matches || highlightsOpen ? ' open' : '',
 		featured: plan ? populate(evidence.featuredLayout, {
 			name: protocol(featured), header: planHeader(plan), capital: capital(plan.stake), chain: esc(plan.chain),
 			fees: dollars(plan.cost), steps: planSteps(plan, plan.steps, 4),
@@ -231,7 +181,7 @@ function modelView() {
 	return populate(report.layout, {
 		holdoutCheck: `${status(holdoutOK)} · ${holdoutParity}`, browser, checkCount, checkLine, walkLine, launchLine,
 		...page.modelTables(diagnostics, report.splits, evidence.descriptions, bands, reportTable),
-		verdict: scoreWins >= 2 ? 'KEPT' : 'SHIPPED · MISSED AUDIT'
+		termEvidence: page.termEvidence(radar.termCheck, table)
 	});
 }
 
@@ -258,7 +208,7 @@ function detail(r) {
 		oddsInput: oddsInput(100 * plan.launch_odds), risk: esc(plan.risk), loss: signedUsd(-plan.stress_usd), mechanism: badge(plan.mechanism),
 		stressNote: esc(plan.stress), sunkCost: signedUsd(-plan.all_in), caution: small(caution && esc(caution)),
 		planHeader: planHeader(plan), steps: planSteps(plan), research: plan.research ? planSteps(plan, plan.steps) : '',
-		chart: plots.curveFrames[v.family] + facts.curve, stressTable: farmStressTable(r, plan),
+		chart: plots.curveFrames[v.family] + facts.curve, stressTable: page.farmStressTable(table, planFor, config, signedUsd, r, plan),
 		gas: dollars(plan.gas), hour: plan.hour, fees: dollars(plan.round_trip), days: plan.days,
 		needed: pct(plan.need_share, 1), breakEvenLine: plan.research ? small(`Break-even at ${plan.days}d · ${farm.breakEven} reward for $0.00 net`) : '',
 		...farm, planCapital: dollars(plan.stake), planFees: dollars(-cost), labor: dollars(-labor),

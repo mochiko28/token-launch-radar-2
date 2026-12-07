@@ -19,32 +19,32 @@ function byDate({ p: a }, { p: b }) {
  return a.listed_at < b.listed_at ? -1 : a.listed_at > b.listed_at ? 1 : bySlug(a, b);
 }
 
-function calibrate(snap, medianAge = 365) {
+function calibrate(snap, medianAge = 365, dropped = [], diagnostics = true) {
+ var growth = dropped.includes('drift') ? () => 0 : sevenDayGrowth;
+ var slope = !dropped.includes('slope');
  var eligible = snap.protocols.filter(p => p.mcap_usd > 0 && p.tvl_usd > 0 && !productOf(p));
  var pts = Array.from(Map.groupBy(eligible, tokenKey).values(), peers => {
   var p = peers.reduce((a, b) => b.tvl_usd > a.tvl_usd ? b : a);
   var tvl = peers.reduce((s, q) => s + q.tvl_usd, 0), mcap = max(...peers.map(q => q.mcap_usd));
-  var tc = tvl*(1 + sevenDayGrowth(p)/100);
+  var tc = tvl*(1 + growth(p)/100);
   return {p,tvl,tc,mcap,members: peers.length,f: family(p),x: log(tc/M.ref_tvl),y: log(clamp(mcap/tc,M.ratio_floor,M.ratio_cap)),
    sx: log(tvl/M.ref_tvl), sy: log(clamp(mcap/tvl, M.ratio_floor, M.ratio_cap)) };
  });
- var k = useFamilyMultiples(pts) ? M.family_prior : Infinity;
- var full = fitCurve(pts, k);
- var sorted = pts.map((q, i) => {
+ var k = !dropped.includes('capFamily') && useFamilyMultiples(pts, slope) ? M.family_prior : Infinity;
+ var full = fitCurve(pts, k, slope);
+ var sorted = diagnostics ? pts.map((q, i) => {
   q.fit = round(predict(full, q));
-  q.loo = predict(fitCurve(pts.filter((_, j) => j !== i), k), q);
-  var miss = log(q.mcap/q.loo);
-  q.err = abs(miss);
-  return miss;
- }).sort(asc);
+  q.loo = predict(fitCurve(pts.filter((_, j) => j !== i), k, slope), q);
+  return log(q.mcap/q.loo);
+ }).sort(asc) : [0];
  var tail = (1 - M.cap_coverage)/2;
- var score = fitTokenScore(snap);
- return {k,slope: full.b,elasticity: 1 + full.b,base: exp(full.all),families: full.fams,n: pts.length,points: pts,score,
-  rankScale: fitRankScale(pts, full, score.F, snap.as_of, medianAge),
+ var score = fitTokenScore(snap, dropped);
+ return {dropped,growth,k,slope: full.b,elasticity: 1 + full.b,base: exp(full.all),families: full.fams,n: pts.length,points: pts,score,
+  rankScale: fitRankScale(pts, full, score.F, snap.as_of, medianAge, dropped),
   band_low: exp(quantile(sorted, tail)), band_high: exp(quantile(sorted, 1 - tail)) };
 }
 
-function useFamilyMultiples(pts) {
+function useFamilyMultiples(pts, slope) {
  var dated = pts.filter(q => q.p.listed_at).sort(byDate);
  var cut = floor(dated.length*0.6);
  function score(make) {
@@ -56,7 +56,7 @@ function useFamilyMultiples(pts) {
   return [med(loo), med(wf), med(lofo)];
  }
  var curve = k => train => {
-  var f = fitCurve(train, k);
+  var f = fitCurve(train, k, slope);
   return q => f.fams[q.f].ln + f.b*q.x;
  };
  var pooled = score(curve(Infinity));
@@ -72,20 +72,24 @@ function quantile(a,t) {var i = (a.length - 1)*t,lo = floor(i); return a[lo] + (
 function median(values) { return quantile(values.sort(asc), .5); }
 function predict(f, q) { return q.tc*exp(f.fams[q.f].ln + f.b*q.x); }
 
-function fitRankScale(pts, curve, score, asOf, medianAge) {
- const keys = FAMILIES.map(([key]) => key);
- const rankInputs = p => [Number(p.chains.length > 1), 3*Math.log1p(clamp(p.change_7d ?? 0, -25, 40)/100)];
- const inputs = pts.map(q => [1, ...keys.map(key => Number(q.f === key)), ...rankInputs(q.p)]);
+function fitRankScale(pts, curve, score, asOf, medianAge, dropped) {
+ if (dropped.includes('rank')) return () => 1;
+ const keys = dropped.includes('rankFamily') ? [] : FAMILIES.map(([key]) => key);
+ const multichain = !dropped.includes('multichain'), trend = !dropped.includes('rankGrowth');
+ const features = (key, p) => [1, ...keys.map(k => Number(k === key)),
+  Number(multichain && p?.chains.length > 1), trend ? 3*Math.log1p(clamp(p?.change_7d ?? 0, -25, 40)/100) : 0];
+ const inputs = pts.map(q => features(q.f, q.p));
+ const ridge = !dropped.includes('rankRidge');
  const penalty = [0, ...keys.map(() => M.rank_ridge), M.rank_feature_ridge, M.rank_feature_ridge];
  const columns = penalty.map((_, i) => inputs.map(row => row[i]));
  const y = pts.map(q => log(q.mcap/(predict(curve, q)*score(q.p, trackedDays(asOf, q.p.listed_at) ?? medianAge))));
- const gram = columns.map((x, i) => columns.map((z, j) => dot(x, z) + (i === j ? penalty[i] : 0)));
- const [base, ...weights] = solve(gram, columns.map(x => dot(x, y)));
- const terms = weights.slice(keys.length);
- return (key, p) => exp(base + weights[keys.indexOf(key)] + (p ? dot(terms, rankInputs(p)) : 0));
+ const gram = columns.map((x, i) => columns.map((z, j) => dot(x, z) + (ridge && i === j ? penalty[i] : 0)));
+ // Without ridge, the intercept and family indicators have a redundant column.
+ const weights = solve(gram, columns.map(x => dot(x, y)), 1e-10);
+ return (key, p) => exp(dot(weights, features(key, p)));
 }
 
-function fitCurve(pts, k) {
+function fitCurve(pts, k, slope) {
  var groups = Map.groupBy(pts, q => q.f);
  var sxy = 0, sxx = 0;
  for (var a of k === Infinity ? [pts] : groups.values()) {
@@ -93,7 +97,7 @@ function fitCurve(pts, k) {
   var my = a.reduce((s, q) => s + q.y, 0)/a.length;
   a.forEach(q => { sxy += (q.x - mx)*(q.y - my); sxx += (q.x - mx)**2; });
  }
- var b = clamp(sxx > 0 ? sxy/sxx : 0, -0.9, 0.2);
+ var b = slope ? clamp(sxx > 0 ? sxy/sxx : 0, -0.9, 0.2) : 0;
  var all = 0;
  pts.forEach(q => { all += q.y - b*q.x; });
  all /= pts.length;
@@ -107,8 +111,20 @@ function fitCurve(pts, k) {
  return { b, all, fams };
 }
 
+function medianMiss(tests) {
+ return tests.length ? median(tests.map(({ actual, implied }) => max(implied/actual, actual/implied))) : null;
+}
+
+function valueMetrics(tests, hits) {
+ // Twice the centered midranks.
+ const ranks = a => a.map(x => a.reduce((r, y) => r + Math.sign(x - y), 0));
+ const x = ranks(tests.map(p => p.implied)), y = ranks(tests.map(p => p.actual));
+ const n = tests.length, scale = Math.sqrt(dot(x, x) * dot(y, y));
+ return { n, miss: medianMiss(tests), inside: n ? hits / n : null, rho: scale ? dot(x, y) / scale : null };
+}
+
 function checkPredictions(windows, predictValue = p => max(1, round(.25 * p.tvl_usd))) {
- const tests = [], ranks = a => a.map(x => a.reduce((r, y) => r + Math.sign(x - y), 0));
+ const tests = [];
  const tail = (1 - M.value_coverage) / 2;
  let hits = 0;
  for (const [test, earlier] of windows) {
@@ -116,18 +132,15 @@ function checkPredictions(windows, predictValue = p => max(1, round(.25 * p.tvl_
   if (!errors.length) continue;
   const band = [tail, 1 - tail].map(q => exp(quantile(errors, q)));
   for (const p of test) {
-   const { low, high } = valueRange(predictValue(p), band);
+   const implied = predictValue(p), { low, high } = valueRange(implied, band);
    hits += low <= p.mcap_usd && p.mcap_usd <= high;
-   tests.push(p);
+   tests.push({ actual: p.mcap_usd, implied });
   }
  }
- const n = tests.length, x = ranks(tests.map(predictValue)), y = ranks(tests.map(p => p.mcap_usd));
- const scale = Math.sqrt(dot(x, x) * dot(y, y));
- return { n, miss: n ? median(tests.map(p => max(predictValue(p) / p.mcap_usd, p.mcap_usd / predictValue(p)))) : null,
-  inside: n ? hits / n : null, rho: scale ? dot(x, y) / scale : null };
+ return valueMetrics(tests, hits);
 }
 
-function walkForwardCheck(snap) {
+function walkForwardCheck(snap, dropped) {
  const dated = snap.protocols.filter(p => p.listed_at);
  const priced = dated.filter(p => p.mcap_usd > 0 && p.tvl_usd > 0);
  const dates = priced.map(p => p.listed_at).sort();
@@ -142,12 +155,48 @@ function walkForwardCheck(snap) {
   const independent = p => !keys(p).some(key => ids.has(key));
   const protocols = dated.filter(p => p.listed_at < start && independent(p));
   if (!protocols.some(p => p.mcap_usd > 0 && p.tvl_usd > 0 && !productOf(p))) continue;
-  const fit = calibrate({ ...snap, protocols });
+  const fit = calibrate({ ...snap, protocols }, 365, dropped, false);
   for (const p of test) predictions.set(p, impliedValue(p, fit, snap.as_of, 365, productFlag(p) ? M.product_haircut : 1).implied);
   if (i) windows.push([test, history.filter(independent)]);
   history.push(...test);
  }
  return { ...checkPredictions(windows, p => predictions.get(p)), baseline: checkPredictions(windows) };
+}
+
+const valueTerms = [
+ ['slope', 'Cap TVL slope'], ['drift', 'Cap 7d TVL drift'], ['capFamily', 'Cap family shrinkage'],
+ ['score', 'Token-record score'], ['scoreTvl', 'Score TVL'], ['age', 'Score tracked age'],
+ ['scoreGrowth', 'Score 7d growth'], ['scoreFamily', 'Score family'], ['scoreRidge', 'Score ridge'],
+ ['rank', 'Rank calibration'], ['rankFamily', 'Rank family'], ['multichain', 'Rank multichain'],
+ ['rankGrowth', 'Rank 7d growth'], ['rankRidge', 'Rank ridge'], ['haircut', 'Product haircut']
+];
+
+function termCheck(snap, medianAge) {
+ const measure = (dropped, bands) => ({
+  grouped: modelCheck(snap, api, medianAge, dropped, bands),
+  forward: walkForwardCheck(snap, dropped)
+ });
+ const dropped = [], results = new Map(), before = measure(dropped, true);
+ let current = before;
+ for (let round = 1; ; round++) {
+  const remove = [];
+  for (const [id, label] of valueTerms) {
+   if (dropped.includes(id)) continue;
+   const omitted = measure([...dropped, id], false);
+   const deltas = ['grouped', 'forward'].map(split => {
+    const base = current[split].miss, miss = omitted[split].miss;
+    return Number.isFinite(base) && Number.isFinite(miss) ? miss - base : null;
+   });
+   const wins = deltas.filter(delta => delta > 1e-12).length;
+   const removed = deltas.every(Number.isFinite) && !wins;
+   if (removed) remove.push(id);
+   results.set(id, { id, label, deltas, wins, removed, round });
+  }
+  if (!remove.length) break;
+  dropped.push(...remove);
+  current = measure(dropped, false);
+ }
+ return { dropped, terms: [...results.values()], before, after: dropped.length ? measure(dropped, true) : before };
 }
 
 function build(snap) {
@@ -156,11 +205,12 @@ function build(snap) {
  var pre = rankedProtocols(snap.protocols, watch);
  var ages = pre.filter(p => watch.has(p.slug) || !productOf(p)).map(p => trackedDays(snap.as_of,p.listed_at)).filter(a => a != null).sort(asc);
  var medianAge = ages.length ? ages[ages.length >> 1] : 365;
- var fit = calibrate(snap, medianAge);
+ var audit = termCheck(snap, medianAge), dropped = audit.dropped;
+ var fit = calibrate(snap, medianAge, dropped);
  const launch = odds.launchOddsModel(snap, FAMILIES);
- var { folds, ...valueCheck } = modelCheck(snap, api, medianAge);
+ var { folds, ...valueCheck } = audit.after.grouped;
  valueCheck.baseline = checkPredictions(folds.map(fold => [fold, folds.filter(other => other !== fold).flat()]));
- valueCheck.walkForward = walkForwardCheck(snap);
+ valueCheck.walkForward = audit.after.forward;
  fit.valueBand = valueCheck.band;
  var rows = pre.map(p => {
   var flag = productFlag(p),wordMatch = words[firstWord(p.name)],v = impliedValue(p,fit,snap.as_of,medianAge,flag ? M.product_haircut : 1);
@@ -173,8 +223,8 @@ function build(snap) {
  var seed = 7, rnd = () => { seed = (seed*16807) % 2147483647; return seed/2147483647; };
  rows.forEach(r => { r.draws = []; });
  for (var d = 0; d < M.rank_refits; d++) {
-  var bs = fit.points.map(() => fit.points[floor(rnd()*fit.points.length)]),bf = fitCurve(bs,fit.k),Fb = fit.score.boot(rnd);
-  var scale = fitRankScale(bs, bf, Fb, snap.as_of, medianAge);
+  var bs = fit.points.map(() => fit.points[floor(rnd()*fit.points.length)]),bf = fitCurve(bs,fit.k,!dropped.includes('slope')),Fb = fit.score.boot(rnd);
+  var scale = fitRankScale(bs, bf, Fb, snap.as_of, medianAge, dropped);
   rows.map(r => {
    var { family: f, drift, age_used, haircut } = r.v, tc = r.p.tvl_usd*drift;
    return {r,s: predict(bf, { f, tc, x: log(tc/M.ref_tvl) })*Fb(r.p, age_used)*scale(f,r.p)*haircut};
@@ -184,7 +234,7 @@ function build(snap) {
  rows.forEach(r => { var d = r.draws.sort(asc); r.rlo = d[4]; r.rhi = d[35]; delete r.draws; });
  var priced = fit.points.map(q => ({p: q.p,tvl: q.tvl,members: q.members,family: q.f,fit: q.fit,loo: round(q.loo),actual: q.mcap}))
   .sort((a, b) => b.actual - a.actual || bySlug(a.p, b.p));
- return { model: M, fit, rows, priced, families: FAMILIES, medianAge, valueCheck, launch };
+ return { model: M, fit, rows, priced, families: FAMILIES, medianAge, valueCheck, termCheck: audit, launch };
 }
 
 function boardRows(radar) {
@@ -236,7 +286,7 @@ function closestPeers(priced, { p, v }) {
 		distance(a) - distance(b)).slice(0, 4);
 }
 
-var api = { closestPeers, use, digest, FAMILIES, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, cents, dollars, quantile, median };
+var api = { closestPeers, use, digest, FAMILIES, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, cents, dollars, quantile, median, medianMiss, valueMetrics, termCheck };
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarModel;
