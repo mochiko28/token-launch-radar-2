@@ -957,7 +957,7 @@ function verifySteps(html, farm, steps, prefix, exportedSteps, limit) {
 }
 const exported = new Map(rows.map(row => [row.slug, row]));
 function verifyFeatured(html, top) {
-  const featured = html.match(/<section class="panel featured">(.*?)<\/section>/s)?.[1];
+  const featured = html.match(/<section class="[^"]*\bfeatured\b[^"]*">(.*?)<\/section>/s)?.[1];
   assert(featured, 'Featured farm plan');
   assert(featured.includes(escapeHtml(top.p.name)));
   const { farm, farm_steps } = exported.get(top.p.slug);
@@ -1162,7 +1162,7 @@ const editedPlans = radar.rows.filter(({ p }) => p.chains.includes(chain))
   .sort((a, b) => exact(b[1].net) - exact(a[1].net) || modelRows.get(a[0]).rank - modelRows.get(b[0]).rank);
 verifyCSV(edited.innerHTML, editedPlans);
 console.log(`Coverage wording verified across dashboard views, tooltips, farm steps and documentation (${valuePercent}% value range).`);
-const captureSummary = filteredCapture.innerHTML.match(/<div class=scope-summary[^>]*>(.*?)<\/div>/)?.[1];
+const captureSummary = filteredCapture.innerHTML.match(/<div class="[^"]*\bscope-summary\b[^"]*"[^>]*>(.*?)<\/div>/s)?.[1];
 const expected = runInContext(`rows.filter(row => row.below && row.v.family === state.family && (state.verdict === 'any' || planFor(row).verdict === state.verdict))
   .reduce((sum, row) => {
     return sum + planFor(row).net;
@@ -1211,22 +1211,27 @@ const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD
 const amount = n => '$' + (n >= 1000 && n % 250 === 0 ? n / 1000 + 'K' : n.toLocaleString('en-US'));
 function expectedAlertAction(rule, plan, { implied, caution }, growth) {
   const { capital, drop, all_in: cost, launch_odds: odds } = plan;
-  if (rule === 'age') return ['re-check', `Re-check · verify eligibility for ${money.format(capital)} plan`];
+  if (rule === 'age') return ['re-check', `Re-check · verify eligibility for ${money.format(capital)} capital plan`];
   if (rule === 'tvl') {
     const move = (growth > 0 ? '+' : '−') + Math.abs(growth).toFixed(1);
     return ['re-check', `Re-check · TVL ${move}% in 7 days · ${amount(implied)} implied value`];
   }
   const net = exact(exact(odds * drop) - cost);
-  const expectedNet = `${net > 0 ? '+' : ''}${money.format(net)} expected net at ${(100 * odds).toFixed(2)}% odds`;
+  const basis = rule === 'watch' ? 'watch odds' : 'launch odds';
+  const shownOdds = (100 * odds).toFixed(2);
+  const percent = rule === 'watch' ? Number(shownOdds) : shownOdds;
+  const expectedNet = `${net > 0 ? '+' : ''}${money.format(net)} expected net at ${percent}% ${basis}`;
   if (!caution && net >= (config.target_cover - 1) * cost) {
     return ['farm', `Farm · ${money.format(capital)} capital · ${expectedNet}`, capital];
   }
+  if (caution) return ['watch', `Watch · caution blocks FARM · ${expectedNet}`];
   const threshold = net < 0 ? cost / drop : farmCutoff(plan, caution);
-  if (threshold != null) {
+  if (threshold != null && threshold <= 1) {
     const gap = (Math.ceil((threshold - odds) * 10_000) / 100).toFixed(2);
-    return ['watch', `Watch · needs ${gap} pp more odds to ${net < 0 ? 'break even' : 'qualify for FARM'}`];
+    return ['watch', `Watch · needs ${gap} pp more ${basis} for ${net < 0 ? 'break-even' : 'FARM'} at this capital`];
   }
-  return ['watch', `Watch · ${caution ? 'verify rewards' : 'review plan costs'} · ${expectedNet}`];
+  assert(exact(drop - cost) < (config.target_cover - 1) * cost, 'Maximum-odds net misses FARM coverage');
+  return ['watch', `Watch · ${expectedNet} · reward <${config.target_cover}× cost at 100% odds`];
 }
 
 function checkRadarAlerts(html, plans, watchSlugs, expectedInputs, parameters = defaultRadar, watchPlans = new Map(plans)) {
@@ -1275,8 +1280,16 @@ function checkRadarAlerts(html, plans, watchSlugs, expectedInputs, parameters = 
   assert.deepEqual(alerts, expected.map(({ rule, slug, name, text, action }) => ({ rule, slug, name: escapeHtml(name), text, action })),
     'Alert rules, order, links and actions agree with independent snapshot and plan calculations');
   const counts = ['farm', 'watch', 're-check'].map(kind => `${expected.filter(a => a.kind === kind).length} ${kind}`);
-  const summary = `${counts.join(' · ')} · ${money.format(expected.reduce((sum, a) => sum + a.capital, 0))} farm capital`;
+  const farmCents = expected.reduce((sum, a) => sum + Math.round(a.capital * 100), 0);
+  const summary = `${counts.join(' / ')} alerts · ${money.format(farmCents / 100)} total farm capital`;
   assert(panel.includes(`<small id=act-now><b>Act now</b> · ${summary}</small>`), 'Act now counts and funding agree with independent plans');
+  const farmRows = alerts.filter(({ action }) => action.startsWith('Farm · '));
+  assert.equal(farmRows.length, expected.filter(a => a.kind === 'farm').length, 'Act now farm count matches rendered rows');
+  assert.equal(farmRows.reduce((sum, { action }) => {
+    const usd = action.match(/^Farm · \$([\d,]+\.\d{2}) capital · /)?.[1];
+    assert(usd, 'Farm action shows its capital in USD');
+    return sum + Number(usd.replace(/[,.]/g, ''));
+  }, 0), farmCents, 'Act now funding sums the rendered USD capital amounts');
   return { alerts, summary, link: matches[0]?.[2]?.replaceAll('&amp;', '&') };
 }
 
@@ -1367,6 +1380,27 @@ filteredContext.location.hash = '#tab=board';
 runInContext('render()', filteredContext);
 checkAlertStrip(filteredCapture.innerHTML, watchFixture.alerts);
 checkAlertDetails(filteredCapture, filteredContext, watchFixture.alerts, defaultFilters);
+
+// Exercise action branches that may be absent from a snapshot's top two alerts.
+const actionCases = [
+  { rule: 'farm', drop: 100, cost: 50, odds: .25, verdict: 'skip' },
+  { rule: 'watch', drop: 100, cost: 30, odds: .8, verdict: 'marginal', caution: 'Check token status' },
+  { rule: 'watch', drop: 100, cost: 30, odds: .8, verdict: 'farm' },
+  { rule: 'watch', drop: 100, cost: 65, odds: .8, verdict: 'marginal' }
+].map(({ rule, drop, cost, odds, verdict, caution }) => {
+  const v = { caution }, basis = { capital: 1200, drop, all_in: cost, launch_odds: odds };
+  const breakEven = cost / drop, cutoff = farmCutoff(basis, caution);
+  return {
+    expected: escapeHtml(expectedAlertAction(rule, basis, v)[1]),
+    alert: { row: { v }, rule, value: rule === 'watch' ? breakEven : odds - cutoff,
+      plan: { ...basis, verdict, net: exact(exact(odds * drop) - cost),
+        break_even_odds: breakEven, farm_odds: cutoff } }
+  };
+});
+filteredContext.actionCases = actionCases.map(({ alert }) => alert);
+const actionPanel = runInContext('page.alertPanel(actionCases.map(a => ({ ...a, action: RadarFarm.alertAction(a) })), () => "Fixture", radarSettings, dollars)', filteredContext);
+assert.deepEqual([...actionPanel.matchAll(/<small class=next-action>([^<]+)<\/small>/g)].map(([, action]) => action),
+  actionCases.map(({ expected }) => expected), 'Fixtures render the break-even gap, caution, watch-scenario FARM and unreachable coverage actions');
 if (snapshot.as_of === '2026-11-14' && rows.length === 235 && !radar.launch.n) {
   assert.equal(defaultAlerts.alerts.length, 6);
   assert.deepEqual([...new Set(shownAlerts.alerts.map(({ rule }) => rule))], ['farm', 'watch', 'tvl', 'age'],
@@ -1378,6 +1412,7 @@ if (snapshot.as_of === '2026-11-14' && rows.length === 235 && !radar.launch.n) {
 }
 console.log(`Radar alerts and actions independently verified: ${defaultAlerts.alerts.length} default, ${shownAlerts.alerts.length} capture, ${strictAlerts.alerts.length} strict. Board strip, filtered panel, protocol detail and CSV agree.`);
 console.log(`Also verified ${liveAlerts.alerts.length} under edited plan assumptions and ${watchFixture.alerts.length} in the watchlist fixture.`);
+console.log('Action fixtures verified break-even gap, caution gate, watch-scenario FARM and unreachable coverage.');
 console.log(`Act now · ${shownAlerts.summary}`);
 for (const { name, text, action } of shownAlerts.alerts) console.log(`${name} · ${text} · ${action}`);
 console.log('Default board alert titles:');
@@ -1464,7 +1499,7 @@ const dossier = readFileSync(join(output, 'dossier.json'));
 assert(dossier.equals(Buffer.from(buildDossier(output, { text_max_bytes: 65536 }))), 'Canonical dossier mismatch');
 assert(dossier.length <= 1.5 * 1024 * 1024, 'Dossier byte cap');
 const { text } = JSON.parse(dossier);
-assert(Buffer.byteLength(text) < 63_000, 'Dossier text byte budget');
+assert(Buffer.byteLength(text) <= 62_319, 'Dossier text saves at least 600 bytes from rw78');
 assert(!/^\[Cut at \d+ bytes:/m.test(text), 'Dossier text was cut');
 console.log('Verified byte-identical builds,', rows.length, 'model rows,', snapshot.watchlist.length + '/' + snapshot.watchlist.length,
   'watchlist coverage,', sourceBytes, 'source bytes and', dossier.length, 'dossier bytes.');

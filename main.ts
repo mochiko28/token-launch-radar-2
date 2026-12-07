@@ -63,10 +63,10 @@ evidence.stepLayout = {
   research: '<small><b>Research only</b> · {cost} fees · {time} · {all} all-in</small>'
 };
 evidence.fieldLayout = '<label>{label}<select data-field={key}>{options}</select></label>';
-evidence.optionsLayout = '<details data-disclosure={key}{open}><summary>{label}</summary><div class=plan-fields>{controls}</div></details>';
+evidence.optionsLayout = '<details data-disclosure={key}{open}><summary>{label}</summary><div class="plan-fields panel columns">{controls}</div></details>';
 evidence.checksLayout = '<ol class=checks>{checks}</ol>{example}';
 evidence.tableLayout = '<div class=scroll><table class="{className}"><thead><tr><th>{headers}</thead>{rows}</table></div>';
-evidence.summaryLayout = '<div class=scope-summary title="Expected net sums odds-adjusted reward less all-in cost.">{summary}</div>';
+evidence.summaryLayout = '<div class="scope-summary wash inset" title="Expected net sums odds-adjusted reward less all-in cost.">{summary}</div>';
 evidence.checkLabels = ['Holdout metric parity', 'Accounting counts', 'Board digest', 'Watchlist slugs present', 'Consecutive ranks',
   'Positive whole dollars', 'Nonincreasing values', 'Unique ranked snapshot slugs', 'No populated token fields in ranks', 'Farm step count and length', 'Row and model version parity'];
 evidence.tabLabels = { board: 'Ranked board', model: 'Model & checks', audit: 'Rank audit', aside: 'Screens', trading: 'Priced tokens' };
@@ -88,10 +88,10 @@ evidence.checklistLayout = `<section class=checklist><h2>WATCHLIST CHECKLIST · 
   </style>`;
 evidence.checklistItem = `<li data-watch="{slug}" title="{verdict}"><b class=gain>{rank}</b> {name}</li>`;
 evidence.exportLink = `<a class=export download=radar.csv href="data:text/csv;charset=utf-8,{csv}">Export shown rows (CSV)</a>`;
-evidence.featuredLayout = `<section class="panel featured"><div><h2>Top FARM by net · {name}</h2>
+evidence.featuredLayout = `<section class="panel wash inset featured"><div><h2>Top FARM by net · {name}</h2>
   <small>{capital} capital · {chain} · {fees} fees</small>{header}{more}{insights}</div><div class=preview>{steps}</div></section>`;
-evidence.insightsLayout = `<details class=insights><summary>FARM basket &amp; launch radar</summary><div class=detail>
-  <div class=basket><h2>FARM basket by net</h2><p>{basket}</p>{basketTotals}<small>Excludes cautioned rows.</small></div>
+evidence.insightsLayout = `<details class=insights><summary>FARM basket &amp; launch radar</summary><div class="detail columns">
+  <div class="basket panel wash"><h2>FARM basket by net</h2><p>{basket}</p>{basketTotals}<small>Excludes cautioned rows.</small></div>
   <figure class=radar><h2>Launch radar</h2>{chart}${evidence.plots.radar.legend}</figure></div></details>
   <style>
     .insights{margin-top:8px;font-size:13px}
@@ -101,7 +101,7 @@ evidence.insightsLayout = `<details class=insights><summary>FARM basket &amp; la
     .radar .legend{justify-content:center;margin-top:8px}
   </style>`;
 evidence.assumptionsLayout = `<details data-disclosure=assumptions{open}><summary>Plan assumptions</summary>
-  <div class=plan-fields><small>Position {position} · FARM cutoff ${radar.model.target_cover}× all-in · Gas {costs} · Time \${hour}/h</small>
+  <div class="plan-fields panel columns"><small>Position {position} · FARM cutoff ${radar.model.target_cover}× all-in · Gas {costs} · Time \${hour}/h</small>
     {capital}<label>Time ($/hour)<input data-field=hour type=number min=0 step=any value={hour}></label></div></details>`;
 const filterShot = { scope: 'below', verdict: 'farm', family: 'vault', sort: 'net', dir: 'desc', budget: '100000',
   farmWindow: '3', tvlMove: '200', watchOdds: '70', watchShare: '20' };
@@ -260,7 +260,7 @@ function chartEvidence({ rows, priced, families, fit, model: config }, { capTick
   const familyLegend = families.map(([key, label]) =>
     `<span><i style="color:${colors[key]}"></i>${svgText(label)}</span>`).join('');
   const legend = `<figcaption><p><i></i><i></i>Bubble size · implied rank value</p>
-    <div class=legend>${familyLegend}</div></figcaption>`;
+    <div class="legend caption">${familyLegend}</div></figcaption>`;
   const trading = new Map(fit.points.map(point => [point.p.slug, point]));
   function decades(values) {
     const low = Math.floor(Math.log10(Math.min(...values)));
@@ -452,10 +452,10 @@ function boardEvidence(radar) {
   const accounted = segments.reduce((sum, [, count]) => sum + count, 0);
   const colors = segments.map((_, i) =>
     ['#a77322', '#207456', '#486f90', '#aaa792'][i] || `hsl(${25 + (i - 4) * 32} 18% 52%)`);
-  const accountingBar = `<div class=account><b>${accounted} of ${snapshot.protocols.length} protocols accounted for</b>
+  const accountingBar = `<div class="account callout wash inset"><b>${accounted} of ${snapshot.protocols.length} protocols accounted for</b>
     <div>${watch + outside} ranked · ${fitted} trading fit · ${other} other unscreened token records · ${aside.length} board or fit screens</div>
     <div class=stack>${segments.map(([, n], i) => `<i style="background:${colors[i]};flex:${n}"></i>`).join('')}</div>
-    <div class=legend>${segments.map(([label, n], i) =>
+    <div class="legend caption">${segments.map(([label, n], i) =>
       `<span><i style="color:${colors[i]}"></i>${svgText(label)} <b>${n}</b></span>`).join('')}</div></div>`;
   const tables = {
     audit: ['Conditional cap ÷ spot TVL compared with the 95th-percentile trading ratio in its spot-TVL bucket.',
@@ -499,10 +499,10 @@ function boardEvidence(radar) {
 function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatIf) {
   const billRate = (100 * carry_rate).toFixed(2) + '%';
   return `<div class=toolbar>{back}<small id=detail-alerts><b>Radar alerts</b> · {alerts}</small>{comparePicker}</div>{radarNote}{header}<div class=quote>{checkLine}</div>{compare}
-    <div class="detail plan">
+    <div class="detail columns plan">
       <section class=closest><h3>Closest priced peers</h3>{peers}
         <small>{peerBasis}</small><small><b>Token-record score</b> {score} · ${oddsBasis}</small>
-        <div id=farm-risk class="callout farm-risk"><b>{risk}</b> {mechanism}<br>Modeled stress loss {loss}
+        <div id=farm-risk class="callout wash inset farm-risk"><b>{risk}</b> {mechanism}<br>Modeled stress loss {loss}
           <small>{stressNote}</small><small>No-reward net {sunkCost}</small>{caution}</div>
       </section>
       <section class=panel>
@@ -528,8 +528,8 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
     <section class=panel id=steps><h2>Farm steps</h2>{planHeader}{steps}</section>
     <section class="panel plan" id=sensitivity><h3 title="Auto uses the selected launch odds, chain and hourly rate">Expected net by total capital</h3>
       {sensitivityTable}</section>
-    <div class=detail><section class=panel><h2>How rank value is built</h2><div class=eq>{equation}</div>{chart}
-      <div class=build>{valueTable}${whatIf}</div>{peerBand}{scoreDrivers}
+    <div class="detail columns"><section class=panel><h2>How rank value is built</h2><div class=eq>{equation}</div>{chart}
+      <div class="build columns">{valueTable}${whatIf}</div>{peerBand}{scoreDrivers}
       <h3>Net if rewarded under stress</h3>{stressTable}
       <h3>Plan assumptions</h3><p>Gas {gas}/tx · Time \${hour}/h · Fees before claim {fees}</p>{oddsInput}
       <p>Depositor share for ${target_cover}× all-in cost <b>{needed}</b></p>{research}</section>
@@ -557,7 +557,6 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .plan{line-height:1.1}
       .plan h3,.what-if h3{margin:0 0 4px}
       .plan :is(th,td){padding:1px 4px}
-      .build{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
       .what-if{background:var(--wash)}
       .what-if input{accent-color:var(--green);margin:0}
       .what-if output{display:block}
@@ -566,7 +565,6 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       #steps{margin:8px 0 4px;padding:8px 16px}
       #steps :is(th,td){padding:3px 4px}
       #steps tr>:nth-child(-n+4){width:1%}
-      @media (max-width:1100px){.build{grid-template-columns:minmax(0,1fr)}}
       @media (max-width:800px){
         .intro{display:grid;grid-template-columns:1fr auto}
         .intro>:nth-child(2){grid-area:1/1}
@@ -591,31 +589,33 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
 function boardLayout({ equation, accountingBar, below, report }, count) {
   return `<header class=cover>
     <h1>${count} without token records, by implied value</h1><small class=formula>${equation}</small>{worked}
-    <div class=board-proof>
+    <div class="board-proof caption">
       <span>Watchlist <b>{covered}/{watch}</b></span><span>Board parity <b>{parity}</b></span>
       <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b> · Walk-forward <b>{forward}</b></span>
       <span title="{launchLabel}">${radar.model.farm_days}-day launch odds · <b>{oddsBasis}</b></span>
     </div>{alertStrip}
     </header>
     <div class="toolbar fields"><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}{assumptions}
-      <details class=context><summary>Coverage &amp; audits</summary><section class=plan-fields>
+      <details class=context><summary>Coverage &amp; audits</summary><section class="plan-fields panel columns">
         <p>{status} · rebuilt rows {equality} embedded board.json rows · {parity} rows matched · {checksLink} · digest <code>{digest}</code></p>
         {parityDetail}<p>{holdoutCheck}</p>
         <small id=coverage-ledger><b>COVERAGE LEDGER</b> · {total} protocols = {ranked} ranked ({watchRanked} watchlist + {outside} others)
         + {tokens} token records + {products} product screens (CEX {cex} · bridge {bridge} · staked/wrapped {wrapped} · Restaked BTC {restaked} · exchange product {exchange}){noTvl}</small>
         {checkLine}{walkLine}{launchLine}${accountingBar}
         <p>{outside} outside watchlist · ${below} with TVL below ${model.usd(snapshot.floor_usd)}</p>
-        <p><strong>{farmCount} FARM</strong>{typicalFarm}</p><div class=audits>{auditLinks}</div>
+        <p><strong>{farmCount} FARM</strong>{typicalFarm}</p><div class="audits legend">{auditLinks}</div>
         <details><summary>Model &amp; sensitivity</summary><p>${svgText(report.boardAssumptions)}</p></details>
       </section></details>{csv}
     </div>
     <div class=board-grid>
       <details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>{featured}</details>
-      {summary}{checklist}{alerts}<div class=scroll><table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div>
+      {summary}{checklist}{alerts}<div class=scroll style="border-radius:8px"><table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div>
     </div>
     <style>
-      #alert-strip{display:flex;flex-wrap:wrap;gap:0 12px;overflow-wrap:anywhere;font-size:13px}
-      #alert-strip a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
+      #alert-strip,.board-proof{display:flex;flex-wrap:wrap}
+      #alert-strip{gap:0 12px;overflow-wrap:anywhere;font-size:13px}
+      #alert-strip a,.alerts a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
+      .board-proof{gap:8px 24px;margin-top:16px}
       .cover:has(#alert-strip) .board-proof{margin-top:8px}
       .cover:has(#alert-strip)+.fields{margin-top:6px}
       .radar-fields,.radar-fields label{display:flex;align-items:center;gap:6px}
@@ -623,8 +623,20 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       .radar-fields input{width:64px;height:26px;margin:0}
       .alerts ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:4px 16px;padding:8px 0 0;list-style:none}
       .alerts li{border-top:1px solid var(--line);padding-top:4px;overflow-wrap:anywhere}
-      .alerts a{color:var(--green);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+      .alerts a{font-weight:700}
       #act-now,.next-action{color:var(--ink)}
+      @media (min-width:980px){.alerts ol{grid-template-columns:1.18fr 1fr}}
+      .featured{
+        display:grid;grid-template-columns:minmax(0,3fr) minmax(0,7fr);gap:24px;align-items:start;
+        a[href*="section"]{display:inline-block;margin-top:8px}
+      }
+      .preview .steps{
+        margin:0;line-height:16px;
+        :is(th,td){padding-block:2px}
+        tbody tr:last-child>*{border:0}
+      }
+      @media (min-width:1360px){.highlights>summary{display:none}}
+      @media (max-width:800px){.featured{grid-template-columns:minmax(0,1fr)}}
     </style>`;
 }
 
@@ -698,12 +710,12 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
   const calibration = panelMarkup('Held-out fits vs snapshot market cap', '<p>Leave one token out · parity line' + frame + dots.map(dot => dot.mark).join('') + '</svg>');
   const layout = `<h1>Model &amp; checks</h1><small>${svgText(report.cohorts)}</small>
     <div class=panel>${equation}<small>${svgText(report.scoreNote)}</small>
-      <p class=proof>{holdoutCheck}<small>${svgText(report.holdoutNote)}</small>{checkLine}{walkLine}{launchLine}
+      <p class="proof callout wash inset">{holdoutCheck}<small>${svgText(report.holdoutNote)}</small>{checkLine}{walkLine}{launchLine}
       <small>Walk-forward orders first-tracked dates and uses strictly earlier rows for fitting, blend selection and median-centered bands. The second quarter seeds the residuals. Cap and TVL come from one snapshot. The 0.25× TVL baseline uses its own residuals.</small></div>
-    {termEvidence}<div class="evidence model-grid"><div>${termsPanel}
+    {termEvidence}<div class="evidence columns model-grid"><div>${termsPanel}
       ${panelMarkup('Token-record score · {verdict}', '<p>' + svgText(report.oddsTest) + '{odds}')}</div>
       <div>${calibration}${panelMarkup('Cap miss and band coverage', '{capTests}<p>' + svgText(report.coverageNote))}${rulesPanel}</div>
-    </div><div class=evidence>${fitPanel}<section class=panel id=checks><h2>In-browser self-checks · {checkCount}</h2>{browser}</section></div>${weightsPanel}
+    </div><div class="evidence columns">${fitPanel}<section class=panel id=checks><h2>In-browser self-checks · {checkCount}</h2>{browser}</section></div>${weightsPanel}
     <style>
       .term-check :is(th,td){padding-inline:4px}
       .checks{padding:0}

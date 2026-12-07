@@ -135,12 +135,14 @@ function farmThreshold(drop, cost, caution) {
  }
  return high;
 }
-function alertAction({ rule, plan }) {
+function alertAction({ row, rule, plan }) {
  if (rule === 'tvl' || rule === 'age') return { kind: 'recheck' };
  const { verdict, net, launch_odds, break_even_odds, farm_odds } = plan;
  if (verdict === 'farm') return { kind: 'farm' };
+ if (row.v.caution) return { kind: 'watch', caution: true };
  const cutoff = net < 0 ? break_even_odds : farm_odds;
- return { kind: 'watch', gap: cutoff == null ? null : cutoff - launch_odds };
+ if (cutoff != null && cutoff <= 1) return { kind: 'watch', gap: cutoff - launch_odds };
+ return { kind: 'watch', cover: M.target_cover };
 }
 function planText(template, name, chain, stake, side) {
  const asset = /^(Bitcoin|Lightning)/.test(chain) ? 'BTC' : 'USDC';
