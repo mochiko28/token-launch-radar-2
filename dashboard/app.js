@@ -88,14 +88,12 @@ const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'U
 const three = n => fixed(n, 3), missFactor = n => three(n) + '×',
 	coverage = (inside, n) => pct(inside / n, 1);
 
-let state, settings;
+let state, settings, farmSettingsOpen;
 const cache = new Map();
 const url = changes => '#' + (new URLSearchParams(Object.entries({ ...state, ...changes })
 	.filter(([k, v]) => v && v !== defaults[k])).toString() || 'tab=board');
 const select = (key, label, options = filters[key]) => `<label>${label}<select data-field=${key}>${markup(options, ([value, text]) =>
 	`<option value="${esc(value)}"${value === (state[key] || '') ? ' selected' : ''}>${esc(text)}`)}</select></label>`;
-const segmentsFor = (key, label) => `<div class=seg><b>${label}</b><div role=group aria-label=${label}>${
-	markup(filters[key], ([value, text]) => `<button name=${key} value=${value} aria-pressed=${value === state[key]}>${esc(text)}</button>`)}</div></div>`;
 
 function planFor(row, deposit = settings.deposit, share = config.drop_share) {
 	const { p, v } = row, { hour } = settings, { chain } = state;
@@ -253,7 +251,7 @@ function boardView() {
 		const active = sort === key, down = dir === 'desc';
 		const desc = active ? !down : !['rank', 'name', 'family'].includes(key);
 		return `<th${active ? ` aria-sort=${dir}ending` : ''}>${link(label + (active ? down ? ' ↓' : ' ↑' : ''),
-			{ sort: key, dir: desc ? 'desc' : 'asc' })}${key === 'name' ? ' · ' + shown : ''}`;
+			{ sort: key, dir: desc ? 'desc' : 'asc' })}`;
 	});
 	const body = markup(filtered, r => {
 		const { p, v } = r, plan = planFor(r), threshold = breakEven(r, plan);
@@ -284,37 +282,42 @@ function boardView() {
 	const first = rows[0];
 	const basketNames = basket.map(r => protocol(r, `${esc(r.p.name)} · ${capital(planFor(r).stake)}`));
 	const featured = farms[0], plan = featured && planFor(featured);
-	return `<section class=kpis>
-		<div>Watchlist covered<strong>${covered}/${watch}</strong><small>${outside} ranked beyond the watchlist · ${evidence.below} below ${usd(snapshot.floor_usd)}</small></div>
-		<div>Plan verdict<strong>${kpiFarms.length} FARM</strong>${small(typicalFarm)}</div>
-		<div>Exact match to board.json<strong>${parity}</strong><small>${passed}/${checks.length} checks passed</small></div>
-		</section><div class=cover><section class=lead>
+	return `<div class=cover><section>
 		${title(rows.length + ' pre-token protocols, by implied value', evidence.equation)}
 		${scope === 'all' && verdict === 'any' && !family && !chain && !search ?
 			`<p><b>${protocol(first, '#1 ' + esc(first.p.name))}</b> · ${evidence.worked}</p>` : ''}
-		<div class=proof>${proof}<span class=wide> · digest <code>${digest}</code> · ${status(liveOK)} ${liveProof}</span>${parityDetail}</div>${evidence.accountingBar}
-		<div class="wide split audits">${link('Model fit &amp; holdout checks', { tab: 'model' })}
-		${link('Top ' + audit.length + ' rank audit', { tab: 'audit' })}</div>
-		<div class=tools>
-		<div class=filters>${segmentsFor('scope', 'Scope')}${segmentsFor('verdict', 'Plan')}
-			<div class=fields><label>Search<input data-field=q type=search value="${esc(q)}"></label>
-				${select('deposit', 'Capital')}<label>Time ($/hour)<input data-field=hour type=number min=0 step=any value=${settings.hour}></label>
-				${select('chain', 'Filter &amp; plan chain')}${select('budget', 'Basket cap')}
-				<div class=narrow>${select('family', 'Family', [['', 'All families'], ...families])}</div></div>
+		</section><section class=kpis>
+		<div>Watchlist covered<strong>${covered}/${watch}</strong><small>${outside} ranked beyond the watchlist · ${evidence.below} below ${usd(snapshot.floor_usd)}</small></div>
+		<div>Plan verdict<strong>${kpiFarms.length} FARM</strong>${small(typicalFarm)}</div>
+		<div>Exact match to board.json<strong>${parity}</strong><small>${passed}/${checks.length} checks passed</small></div>
+		</section></div>
+		<div class=proof>${proof}<span class=wide> · digest <code>${digest}</code> · ${status(liveOK)} ${liveProof}</span>${parityDetail}</div>
+		<div class=fields><label>Search<input data-field=q type=search value="${esc(q)}"></label>
+			${select('scope', 'Scope')}${select('verdict', 'Plan')}
+			${select('family', 'Family', [['', 'All families'], ...families])}
+			<details class=farm-settings${farmSettingsOpen ? ' open' : ''}><summary>Farm settings</summary><div class=plan-fields>
+			${select('deposit', 'Capital')}<label>Time ($/hour)<input data-field=hour type=number min=0 step=any value=${settings.hour}></label>
+			${select('chain', 'Filter &amp; plan chain')}${select('budget', 'Basket cap')}</div></details></div>
+		<div class=board-links><b>${shown}</b>
+		<details class=context><summary>Radar, coverage &amp; farms</summary>
+			${evidence.accountingBar}
+			<div class=audits>${link('Model fit &amp; holdout checks', { tab: 'model' })}
+			${link('Top ' + audit.length + ' rank audit', { tab: 'audit' })}</div>
+			<div class=chips>${chips}</div>
 			<div class=basket><b>FARM basket</b> · ${basketNames.join(' + ') || 'No FARM fits.'}
 				${basket.length ? `<br><b>${capital(sum(r => planFor(r).stake))}</b> capital · ${model.mins(sum(r => planFor(r).minutes))} hands-on · <b>${dollars(sum(net))} net if rewarded</b>` : ''}
 				${small('Excludes cautioned rows.')}</div>
-			<div class=chips>${chips}</div><div class=split><b>${shown}</b>${csvLink(filtered)}
-			${drawer(report.boardAssumptions + ' ' + evidence.stress)}</div></div>
-		<figure class="panel radar"><h2>Launch radar</h2>${chart({ frame: plot.frame, dots }, radarLabels(dots))}
+			<section class=farms><h2>Best farms now${small('Net if rewarded · APR · capital · time')}</h2>${best || 'No matches'}</section>
+			<figure class=radar><h2>Launch radar</h2>${chart({ frame: plot.frame, dots }, radarLabels(dots))}
 			${plot.legend}
-		</figure></div></section>
+			</figure>
+		</details>
+		${csvLink(filtered)}${drawer(report.boardAssumptions + ' ' + evidence.stress)}</div>
+		<div class=scroll><table class=board><thead><tr>${headers}</thead>
+			<tbody>${body || '<tr><td colspan=10>No matches.'}</tbody></table></div>
 		${plan ? `<section class="panel featured"><h2>Top farm · ${protocol(featured)}</h2>
 			<div class=callout>${planResult(plan)}<small>${capital(plan.stake)} capital · ${planCost(plan)} · ${esc(plan.chain)}</small></div>
-			${planSteps(plan)}</section>` : ''}
-		</div><section class=farms><h2>Best farms now${small('Net if rewarded · APR · capital · time')}</h2>${best || 'No matches'}</section>
-		<div class=scroll><table class=board><thead><tr>${headers}</thead>
-			<tbody>${body || '<tr><td colspan=10>No matches.'}</tbody></table></div>`;
+			${planSteps(plan)}</section>` : ''}`;
 }
 
 function detail(r) {
@@ -366,7 +369,7 @@ function detail(r) {
 			<h3>Net if rewarded under stress</h3>
 			${table(['Capital', ...stress.map(([share, cost]) => `${pct(share * config.drop_share)} · ${cost}× cost`)],
 				scenarios.map(({ stake, drop, all_in }, i) => [capital(stake) + (i ? '' : ' (plan)'),
-					...stress.map(([share, cost]) => signedUsd(drop * share - all_in * cost))]))}
+					...stress.map(([share, cost]) => signedUsd(drop * share - all_in * cost))]), 'stress')}
 			<h3>Plan assumptions</h3><dl class=inputs>${markup([
 				['Gas per tx', usd(plan.gas)], ['Hour value', usd(plan.hour)],
 				['Round-trip fees', usd(plan.round_trip)]
@@ -377,7 +380,7 @@ function detail(r) {
 		<section class="panel decision"><div class=narrow>${planResult(plan)}
 			<small>${esc(plan.chain)} · ${planCost(plan)} · ${esc(plan.risk)}</small>${small(esc(caution))}</div>
 			<div class=wide-title><h2>From value to farm decision</h2>${badge(plan.chain)}</div>
-			<ol class=flow>${markup(flow, ([label, value], i) => `<li style="--step:${i}"><span>${label}</span><b>${value}</b></li>`)}</ol>
+			<ol class=flow>${markup(flow, ([label, value]) => `<li><span>${label}</span><b>${value}</b></li>`)}</ol>
 			${small(`Score-weighted drop ${usd(plan.drop * v.time_factor)}.`)}
 			${small(esc(caution))}
 			<h3>Nearest trading peers</h3>${small('Family, then nearest TVL')}
@@ -458,18 +461,20 @@ function render() {
 view.addEventListener('change', ({ target }) => {
 	if (target.dataset.field && target.validity.valid) location.hash = url({ [target.dataset.field]: target.value });
 });
+view.addEventListener('toggle', ({ target }) => {
+	if (target.matches('.farm-settings')) farmSettingsOpen = target.open;
+}, true);
 view.addEventListener('keydown', ({ target, key }) => {
 	if (key === 'Enter' && target.dataset.field === 'q') target.blur();
 });
 view.onclick = ({ target }) => {
-	if (target.matches('button')) location.hash = url({ [target.name]: target.value });
-	else if (!target.closest('a')) target.closest('[data-row]')?.querySelector('a').click();
+	if (!target.closest('a')) target.closest('[data-row]')?.querySelector('a').click();
 };
 window.addEventListener('hashchange', () => {
 	const { tab, selected } = state;
-	const group = document.activeElement.closest('.seg button')?.name;
+	const field = document.activeElement.dataset.field;
 	render();
-	if (group) view.querySelector(`[name=${group}][aria-pressed=true]`)?.focus({ preventScroll: true });
+	if (field) view.querySelector(`[data-field=${field}]`)?.focus({ preventScroll: true });
 	if (!state.section && (tab !== state.tab || selected !== state.selected)) scrollTo(0, 0);
 });
 render();
