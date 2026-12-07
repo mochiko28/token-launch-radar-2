@@ -79,10 +79,10 @@ evidence.tabs = Object.entries(evidence.tabLabels).map(([tab, label]) => [
 evidence.auditLink = `Top ${auditCount} rank audit`;
 evidence.checklistLayout = `<section class=checklist><h2>WATCHLIST CHECKLIST · {covered}/{watch} on board · TVL ↓</h2><ul>{items}</ul></section>
   <style>
-    .checklist{margin-block:8px;padding:8px 16px;line-height:1.25}
-    .checklist h2{margin-bottom:8px}
+    .checklist{margin-block:4px;padding:5px 16px;line-height:16px}
+    .checklist h2{margin-bottom:4px;line-height:1.25}
     .checklist ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,164px),1fr));column-gap:8px;padding:0;list-style:none}
-    .checklist li{padding:3px 0;border-bottom:1px solid var(--line)}
+    .checklist li{padding:1px 0;border-bottom:1px solid var(--line)}
     .checklist b{display:inline-flex;justify-content:space-between;width:5.5ch}
     @media (min-width:980px){.checklist ul{grid-template-columns:1.44fr 1.04fr 1.16fr .98fr .98fr}}
   </style>`;
@@ -142,7 +142,9 @@ try {
   writeFileSync(join(stage, 'data.js'), 'globalThis.radarData ??= {};\n' +
     'Object.assign(globalThis.radarData, ' + JSON.stringify(data) + ');\n' +
     'globalThis.radarData.board = ' + boardJson + ';\n' +
-    'if (typeof document === "object") globalThis.radarData.page = ' + readFileSync(join(root, 'lib/page.js'), 'utf8'));
+    'if (typeof document === "object") {\n' +
+    `document.querySelector('style[data-base]').textContent = ${JSON.stringify(readFileSync(join(root, 'lib/base.css'), 'utf8'))};\n` +
+    'globalThis.radarData.page = ' + readFileSync(join(root, 'lib/page.js'), 'utf8') + '\n}\n');
   writeFileSync(join(stage, 'dossier.json'), buildDossier(stage, { text_max_bytes: 65536 }));
 
   for (const directory of directories) {
@@ -628,7 +630,7 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       .scope-summary{color:var(--muted);line-height:24px;column-gap:24px}
       .scope-summary b,#act-now b:last-child{font-size:16px}
       main:has(.cover){padding-top:16px}
-      main:has(#portfolio){padding-bottom:16px}
+      main:has(#portfolio){padding:9px 10px}
       .fields{display:grid;align-items:end;position:relative;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:8px}
       .fields>details>summary,.export{line-height:30px;padding-inline:8px;border:1px solid var(--line);border-radius:4px;white-space:nowrap}
       .fields>.export{text-align:center}
@@ -649,18 +651,18 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
         .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
         .fields>details>summary,.export{line-height:18px;padding-block:6px;white-space:normal}
       }
-      .radar-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,174px),1fr));gap:8px 16px;margin-block:8px}
-      .radar-fields input{margin-top:4px}
-      #act-now{margin-top:4px;line-height:24px}
-      .alerts{padding-block:8px}
-      .alerts ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:4px 16px;padding:8px 0 0;list-style:none}
-      .alerts li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:0 8px;border-top:1px solid var(--line);padding-top:4px;overflow-wrap:anywhere}
+      .radar-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,174px),1fr));gap:8px 16px;margin-block:4px}
+      .radar-fields input{margin-top:2px;height:26px}
+      #act-now{margin-top:4px;line-height:18px}
+      .alerts{padding-block:6px}
+      .alerts ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:2px 16px;padding:4px 0 0;list-style:none}
+      .alerts li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:0 8px;border-top:1px solid var(--line);padding-top:2px;overflow-wrap:anywhere}
       .alerts a{font-weight:700}
       .alert-trigger{display:flex;flex-direction:row-reverse;gap:8px;text-align:right}
       .alert-trigger b{min-width:7ch;color:var(--ink);white-space:nowrap}
       .next-action{grid-column:1/-1;color:var(--ink)}
       @media (min-width:980px){.alerts ol{grid-template-columns:1.18fr 1fr}}
-      #portfolio{padding-block:6px;margin-bottom:8px}
+      #portfolio{padding-block:4px;margin-bottom:8px}
       #portfolio header{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
       #portfolio header a{margin-left:auto;color:var(--green);text-decoration:underline;text-underline-offset:3px}
       #portfolio :is(th,td){padding:2px 6px;white-space:nowrap}
@@ -671,6 +673,10 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       .budget-controls input{width:112px;height:24px;margin:0}
       #budget-result{overflow-wrap:anywhere}
       #budget-result>small{font-weight:700;color:var(--ink)}
+      #schedule-result{margin-top:4px;padding-top:2px;border-top:1px solid var(--line);font-size:13px;line-height:16px;overflow-wrap:anywhere}
+      #schedule-result small{font-size:inherit}
+      #schedule-result b{color:var(--ink)}
+      .schedule-positions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:4px 16px}
       .featured{
         display:grid;grid-template-columns:minmax(0,32fr) minmax(0,68fr);gap:24px;align-items:start;
         small{line-height:16px}

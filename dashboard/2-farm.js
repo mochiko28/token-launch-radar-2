@@ -236,7 +236,7 @@ function allocateBudget(rows, budget, settings) {
    const plan = capital <= unfunded ? position : price(row, unfunded);
    const odds = group === farm ? settings.odds ?? row.v.launch_odds : settings.scenarioOdds;
    if (plan.net <= 0 || farmVerdict(cents(cents(odds * plan.drop) - plan.all_in), plan.all_in, row.v.caution) !== 'farm') continue;
-   funded.push({ protocol: row.p.name, capital: plan.capital, expectedNet: plan.net });
+   funded.push({ protocol: row.p.name, capital: plan.capital, expectedNet: plan.net, row });
    unfunded = cents(unfunded - plan.capital);
    expectedNet += plan.net;
    noDropLoss += plan.all_in;
@@ -247,7 +247,34 @@ function allocateBudget(rows, budget, settings) {
   return farmPlan(p, v, capital, settings.hour, settings.chain);
  }
 }
-var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction, rowDecision, thresholdOdds, portfolioPlan, allocateBudget };
+function budgetSchedule(funded, settings) {
+ const byDay = (a, b) => (a.day ?? Infinity) - (b.day ?? Infinity);
+ const actions = funded.flatMap(schedulePosition).sort(byDay);
+ const weeks = Array.from(Map.groupBy(actions, a => a.week), ([week, entries]) => ({
+  week, cost: cents(entries.reduce((sum, a) => sum + a.cost, 0)),
+  hours: entries.reduce((sum, a) => sum + a.minutes, 0) / 60
+ }));
+ return { actions, weeks };
+ function schedulePosition(position) {
+  const { protocol, capital, row: { p, v } } = position;
+  const plan = farmPlan(p, v, capital, settings.hour, settings.chain);
+  return plan.execution.flatMap(({ action, amount, when, usd, min }) => {
+   const recurring = /^Weeks 1-(\d+)$/.exec(when);
+   const count = recurring ? +recurring[1] : 1;
+   const costCents = round(cents(usd) * 100);
+   let checkpoint = '';
+   if (action === 'Review') checkpoint = `Fund at ≥${thresholdOdds(plan.farm_odds)} launch odds`;
+   if (action === 'Monitor') checkpoint = `Exit review below ${thresholdOdds(plan.break_even_odds)} odds`;
+   return Array.from({ length: count }, (_, i) => {
+    const day = recurring ? Math.min(7 * i + 6, plan.days) : when === 'If rewarded' ? null : +(when.match(/\d+/)?.[0] ?? 0);
+    const cost = (floor(costCents / count) + Number(i < costCents % count)) / 100;
+    return { protocol, slug: p.slug, action, amount, when, day, week: day == null ? null : floor(day / 7) + 1,
+     cost, minutes: min / count, checkpoint };
+   });
+  });
+ }
+}
+var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction, rowDecision, thresholdOdds, portfolioPlan, allocateBudget, budgetSchedule };
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarFarm;

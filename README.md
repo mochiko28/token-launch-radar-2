@@ -5,9 +5,9 @@ Launch Radar ranks eligible protocols with no token record in the sealed DefiLla
 
 ## Dashboard guide
 
-- Ranks, age, break-even odds, coverage, parity, alerts.
-- Peers, FARM odds, alerts, eight steps, capital × odds grid.
-- Below-floor FARM vaults, 40 watchlist entries, alerts.
+- Ranks.
+- Farm plans.
+- Schedule.
 
 ## Build
 
@@ -44,6 +44,8 @@ The radar takes up to two alerts per rule, ordered by nearest reachable FARM thr
 **Portfolio plan** appears below the filtered board’s alerts with its own CSV. It includes every ranked Farm decision and separately shows Watch decisions that would become Farm at the Watch launch odds, with a 75% portfolio scenario when that field is blank. The portfolio keeps the active time value, chain preference and model depositor share. Auto maximizes expected net at each group’s decision odds within the per-protocol cap. Manual capital is clamped to that cap for the portfolio totals. Both groups report expected net at model odds using their allocated capital. No-airdrop loss is total all-in cost and assumes principal comes back.
 
 **Capital budget** starts at $100,000. Within each group, it ranks positions by expected net per dollar at model odds, using the per-protocol cap or a lower manual capital amount. It funds Farm first and then Watch → Farm, rechecking expected net and the Farm threshold at the funded amount. The budget and Portfolio CSV update on input. The CSV includes every funded protocol and the budget totals.
+
+**Funded schedule** starts on Day 0. Week 1 covers Days 0–6. Recurring steps land at each week's end or at the plan's exit day. The monitoring step includes a fixed-capital break-even review. Schedule CSV includes all actions, weekly step costs and hours, and conditional claim totals. Step costs cover gas and fees. The schedule updates with the capital budget.
 
 The sealed snapshot supplies current status only. The 50% default is a scenario (no dated history in snapshot). Edit launch odds from 0% to 100% in the board’s assumptions or the detail’s Plan assumptions. The URL preserves the scenario and the CSV uses it. Launch odds check is unavailable: 0 dated observations.
 

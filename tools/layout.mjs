@@ -113,6 +113,8 @@ export function measureLayout() {
   const steps = boxes.get(document.querySelector('#steps'));
   const sensitivity = boxes.get(document.querySelector('#sensitivity'));
   const portfolio = boxes.get(document.querySelector('#portfolio'));
+  const schedule = boxes.get(document.querySelector('#schedule-result'));
+  const budget = boxes.get(document.querySelector('#budget-result'));
   const radar = boxes.get(document.querySelector('.alerts'));
   const alerts = [...document.querySelectorAll('.alerts li')];
   const singleLine = selector => [...document.querySelectorAll(selector)].filter(element => {
@@ -149,9 +151,16 @@ export function measureLayout() {
       portfolio: {
         top: round(portfolio.rect.top), bottom: round(portfolio.rect.bottom), alertsBottom: round(radar.rect.bottom),
         cells: count('#portfolio :is(th,td)'), singleLineCells: singleLine('#portfolio :is(th,td)'),
-        exports: count('#portfolio a[download]'),
+        exports: count('#portfolio a[download="portfolio.csv"]'),
         budgetInputs: count('#capital-budget'), budgetTotals: singleLine('#budget-result>small'),
         budgetLines: singleLine('#budget-result>div small')
+      }
+    }),
+    ...(schedule && budget && {
+      schedule: {
+        top: round(schedule.rect.top), bottom: round(schedule.rect.bottom), budgetBottom: round(budget.rect.bottom),
+        exports: count('#schedule-result a[download="schedule.csv"]'),
+        lines: count('#schedule-result small'), singleLines: singleLine('#schedule-result small')
       }
     }),
     ...(steps && sensitivity && {
