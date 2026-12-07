@@ -144,7 +144,7 @@ function boardView() {
 		filters: controls(['scope', 'verdict', 'family']), moreOpen: disclosures.has('filters') ? ' open' : '',
 		moreFilters: controls(['chain', 'budget', 'sort', 'dir']),
 		assumptions: page.planAssumptions(evidence.assumptionsLayout, filtered.map(r => planFor(r)), settings,
-			select('deposit') + oddsInput(100 * (settings.odds ?? .5)), model),
+			disclosures.has('assumptions') ? ' open' : '', select('deposit') + oddsInput(100 * (settings.odds ?? .5)), model),
 		shown: unfiltered ? `<b>${rows.length} of ${rows.length} shown</b>` : '',
 		auditLinks: link('Model fit &amp; holdout checks', { tab: 'model' }) + ' ' + link(evidence.auditLink, { tab: 'audit' }),
 		csv: page.csvLink(data, model, planFor, filtered), open: wideBoard?.matches || highlightsOpen ? ' open' : '',

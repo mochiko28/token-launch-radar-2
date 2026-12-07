@@ -84,8 +84,9 @@ evidence.featuredLayout = `<section class="panel featured"><div><h2>Top FARM by 
 evidence.insightsLayout = `<details class=insights><summary>FARM basket &amp; launch radar</summary><div class=detail>
   <div class=basket><h2>FARM basket by net</h2><p>{basket}</p>{basketTotals}<small>Excludes cautioned rows.</small></div>
   <figure class=radar><h2>Launch radar</h2>{chart}${evidence.plots.radar.legend}</figure></div></details>`;
-evidence.assumptionsLayout = `<small><b>Plan assumptions</b> · Position {position} · FARM cutoff ${radar.model.target_cover}× all-in · Gas {costs} · Time \${hour}/h</small>
-    {capital}<label>Time ($/hour)<input data-field=hour type=number min=0 step=any value={hour}></label>`;
+evidence.assumptionsLayout = `<details name=board-options data-disclosure=assumptions{open}><summary>Plan assumptions</summary><div class=plan-fields>
+    <small>Position {position} · FARM cutoff ${radar.model.target_cover}× all-in · Gas {costs} · Time \${hour}/h</small>
+    {capital}<label>Time ($/hour)<input data-field=hour type=number min=0 step=any value={hour}></label></div></details>`;
 const filterShot = { scope: 'below', verdict: 'farm', family: 'vault', sort: 'net', dir: 'desc', budget: '100000' };
 if (!radar.rows.some(({ below, v, plan }) => below && v.family === 'vault' && plan.verdict === 'farm')) {
   filterShot.verdict = 'any';
@@ -114,7 +115,7 @@ try {
   writeFileSync(join(stage, 'board.json'), boardJson + '\n');
   // Classic script data works when index.html is opened directly from disk.
   const defaults = { tab: 'board', scope: 'all', verdict: 'any', deposit: '0', budget: '50000', sort: 'rank', dir: 'asc' };
-  const filterLabels = { scope: 'Scope', verdict: 'Verdict', family: 'Family', chain: 'Filter &amp; plan chain',
+  const filterLabels = { scope: 'Scope', verdict: 'Plan', family: 'Family', chain: 'Filter &amp; plan chain',
     budget: 'Basket cap', sort: 'Sort by', dir: 'Order', deposit: 'Capital' };
   const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), filterLabels, csvHeader: csvColumns(), digest: model.digest(rows),
     columns, captures, farmColumns: ['verdict', 'stake', 'net_if_rewarded', 'conditional_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour',
@@ -521,6 +522,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
     <style>
       .net-waterfall th{text-wrap:balance}
       #steps td:last-child{text-wrap:balance}
+      @media (max-width:980px){#steps tbody tr:is(:nth-child(2),:nth-child(4)) td:last-child{font-size:13px}}
       @media (min-width:801px){#steps+.detail{grid-template-columns:1.12fr 1fr}}
       .waterfall td{text-wrap:balance}
       .detail .band>em[style="left:100%"]{margin-left:-2px}
@@ -530,7 +532,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
 
 function boardLayout({ equation, accountingBar, below, report }, count) {
   return `<header class=cover>
-    <h1>${count} without token records, by implied value</h1>{worked}
+    <h1>${count} without token records, by implied value</h1><small class=formula>${equation}</small>{worked}
     <div class=board-proof>
       <span>Watchlist <b>{covered}/{watch}</b></span><span>Board parity <b>{parity}</b></span>
       <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b> · Walk-forward <b>{forward}</b></span>
@@ -543,12 +545,15 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
         {checkLine}{walkLine}{launchLine}${accountingBar}
         <p>{shown} · {outside} outside watchlist · ${below} with TVL below ${model.usd(snapshot.floor_usd)}</p>
         <p><strong>{farmCount} FARM</strong>{typicalFarm}</p><div class=audits>{auditLinks}</div>
-        <details><summary>Model &amp; sensitivity</summary><p>${equation}</p><p>${svgText(report.boardAssumptions)}</p></details>
+        <details><summary>Model &amp; sensitivity</summary><p>${svgText(report.boardAssumptions)}</p></details>
       </section></details>
     </div>
     </header>
     <div class=fields><label>Search<input data-field=q type=search value="{search}"></label>{filters}
-      <details data-disclosure=filters{moreOpen}><summary>More filters</summary><div class=plan-fields>{moreFilters}{assumptions}{csv}</div></details>
+      <div class=field-actions>
+        <details name=board-options data-disclosure=filters{moreOpen}><summary>More filters</summary><div class=plan-fields>{moreFilters}</div></details>
+        {assumptions}{csv}
+      </div>
     </div>
     <div class=board-grid>
       <details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>{featured}</details>
