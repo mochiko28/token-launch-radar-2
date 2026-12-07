@@ -130,12 +130,11 @@ function farmFigures(row, plan, share) {
 	const gain = (more.net - plan.net) / 1000;
 	const { drop, all_in, net } = plan;
 	const threshold = gain > 0 ? capital(Math.max(5, 5 * Math.ceil((plan.stake - net / gain) / 5))) : 'No deposit pays';
-	return { drop: usd(drop), band: range(drop * fit.band_low, drop * fit.band_high) + ' (50% drop band)', cost: usd(all_in),
+	return { drop: usd(drop), band: `${usd(drop * fit.band_low)} – ${usd(drop * fit.band_high)}${report.dropBand}`, cost: usd(all_in),
 		net: signedUsd(cents(net), dollars), threshold };
 }
 
 const badge = (text, tone = text.toLowerCase()) => `<span class="badge ${esc(tone)}">${esc(text)}</span>`;
-const range = (lo, hi) => `${usd(lo)} – ${usd(hi)}`;
 const title = (heading, text) => `<h1>${heading}</h1>${small(text)}`;
 
 const chart = ({ frame, dots }, labels = '') => frame + markup(dots, p => p.mark) + labels + '</svg>';
@@ -309,7 +308,7 @@ function modelView() {
 		[[report.splits[i], evidence.descriptions[i]], three(auc) + ' / 0.500', three(brier) + ' / ' + three(flat)]);
 	const capTests = reportTable([['Measured', ...report.splits], [
 		['Cap miss / flat', ...diagnostics.map(({ stats }) => `${missFactor(stats[3])} / ${missFactor(stats[4])}`)],
-		...bands.map(({ level }, i) => [pct(level) + ' band', ...diagnostics.map(({ stats, n }) =>
+		...bands.map(({ label }, i) => [label, ...diagnostics.map(({ stats, n }) =>
 			[coverage(stats[i + 5], n), `${stats[i + 5]}/${n}`])])
 	]]);
 	const browser = '<ol class=checks>' + markup(checks, ([label, ok, info]) =>

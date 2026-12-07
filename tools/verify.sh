@@ -68,6 +68,8 @@ assert.equal(watch + outside, rows.length, 'Accounting ranked count');
 assert.equal(fit, radar.live.reduce((sum, token) => sum + token.members, 0), 'Calibration protocol count');
 assert.equal(watch + outside + fit + unused + aside.length, snapshot.protocols.length, 'Exclusion count');
 const { ablation, bands, pooling, scores } = page.evidence;
+const { value_coverage: valueCoverage, cap_coverage: capCoverage } = radar.model;
+const valuePercent = 100 * valueCoverage;
 for (const term of ablation.slice(1)) {
   assert(term.values.every(Number.isFinite), 'Finite miss factors');
   assert.equal(term.wins, term.change.filter(delta => delta < 0).length, term.name);
@@ -82,7 +84,7 @@ for (const score of scores) {
   assert(score.n > 0 && Number.isFinite(score.auc) && Number.isFinite(score.brier), 'Odds metrics');
   assert.equal(score.win, score.auc > score.flatAuc && score.brier < score.flatBrier, 'Odds baseline comparison');
 }
-assert.deepEqual(bands.map(band => band.level), [.5, .8], 'Band levels');
+assert.deepEqual(bands.map(band => band.level), [...new Set([capCoverage, valueCoverage])], 'Band levels');
 for (const band of bands) {
   assert(band.counts.every(({ inside, n }) => n > 0 && inside >= 0 && inside <= n), 'Coverage counts');
   assert.equal(band.counts[0].n, radar.live.length, 'LOO coverage sample');
@@ -91,6 +93,32 @@ for (const band of bands) {
 
 const dashboard = join(output, 'dashboard');
 const index = readFileSync(join(dashboard, 'index.html'), 'utf8');
+const level = '(\\d+(?:\\.\\d+)?)\\s*(?:%|percent\\b)';
+const subject = '(?:bands?|ranges?|intervals?|coverage(?: levels?)?)';
+const levelFirst = new RegExp(`\\b${level}\\s+(?!held-out\\b)((?:[\\w-]+\\s+){0,4}?)${subject}\\b`, 'gi');
+const subjectFirst = new RegExp(`\\b((?:diagnostic\\s+)?${subject})\\s*(?:[:(]\\s*|(?:of|at|level)\\s+)${level}(?!\\s+held-out\\b)`, 'gi');
+function checkCoverage(text, source) {
+  text = text.replace(/&nbsp;|&#160;/gi, ' ').replace(/&#37;/g, '%');
+  for (const line of text.split('\n')) {
+    const labels = [...Array.from(line.matchAll(levelFirst), ([label, percent, qualifier]) => [label, percent, qualifier]),
+      ...Array.from(line.matchAll(subjectFirst), ([label, qualifier, percent]) => [label, percent, qualifier])];
+    for (const [label, percent, qualifier] of labels) {
+      assert(Number(percent) === valuePercent || /(?:^|\s)diagnostic(?:\s|$)/i.test(qualifier),
+        `${source}: ${JSON.stringify(label)} must use ${valuePercent}% coverage or be labelled diagnostic`);
+    }
+  }
+}
+function checkMarkupCoverage(html, source) {
+  const text = html.replace(/\s+/g, ' ').replace(/<(?:(?:"[^"]*"|'[^']*')|[^'">])*>/g, tag => {
+    for (const [, doubleQuoted, singleQuoted, bare] of tag.matchAll(/\s(?:title|aria-label|alt)=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
+      checkCoverage(doubleQuoted ?? singleQuoted ?? bare, source + ' tooltip or label');
+    }
+    return /^<\/?(?:td|th|p|li|div|section|br|h[1-6]|option|title)\b/i.test(tag) ? '\n' : '';
+  });
+  checkCoverage(text, source);
+}
+checkMarkupCoverage(index, 'Dashboard index');
+checkCoverage(readFileSync('README.md', 'utf8'), 'README');
 const scripts = [...index.matchAll(/<script defer src=([^ >]+)>/g)]
   .map(([, src]) => src).filter(src => src !== '../data.js');
 function openPage(data, hash) {
@@ -106,14 +134,21 @@ function openPage(data, hash) {
   return [view, context];
 }
 const [pageView, context] = openPage(page, '#tab=model');
+checkMarkupCoverage(pageView.innerHTML, 'Model & checks');
 const evidenceChecks = page.evidence.heldOut.reduce((n, fold) => n + fold.expected.length, 0);
 assert(evidenceChecks >= 15 && pageView.innerHTML.includes(
   `recomputed in this page = build: match (${evidenceChecks}/${evidenceChecks})`), 'Live model evidence');
 assert.match(pageView.innerHTML, /In-browser self-checks · 11\/11/, 'Page self-checks');
 if (page.evidence.farmTrap) assert.equal(pageView.innerHTML.split(page.evidence.farmTrap.note).length, 2, 'Single traced case in checks');
 console.log('Live model evidence matches', evidenceChecks + '/' + evidenceChecks, 'build values.');
+for (const tab of ['audit', 'aside', 'trading']) {
+  context.location.hash = '#tab=' + tab;
+  runInContext('render()', context);
+  checkMarkupCoverage(pageView.innerHTML, tab);
+}
 
 const [cover] = openPage(page, '#tab=board');
+checkMarkupCoverage(cover.innerHTML, 'Board');
 const ledger = cover.innerHTML.match(/<small id=coverage-ledger><b>COVERAGE LEDGER<\/b> · (.*?)<\/small>/s)?.[1]
   .replace(/\s+/g, ' ');
 const parts = ledger?.match(/^(\d+) snapshot protocols = (\d+) ranked \((\d+) watchlist \+ (\d+) more\) \+ (\d+) with token records \+ (\d+) product screens \((.+)\)(?: \+ (\d+) without positive TVL)?$/);
@@ -168,8 +203,9 @@ const priced = partitions.map(fold => [...fold].filter(p => p.mcap_usd > 0));
 const logError = (p, fit) => Math.log(p.mcap_usd) - Math.log(predict(p, fit));
 function multipliers(errors) {
   const sorted = [...errors].sort((a, b) => a - b);
-  return [.1, .9].map(tail => {
-    const pos = tail * (sorted.length - 1), i = Math.floor(pos);
+  const tail = (1 - valueCoverage) / 2;
+  return [tail, 1 - tail].map(quantile => {
+    const pos = quantile * (sorted.length - 1), i = Math.floor(pos);
     const part = pos - i;
     return Math.exp((1 - part) * sorted[i] + part * sorted[Math.ceil(pos)]);
   });
@@ -228,7 +264,7 @@ for (const row of rows) {
   assert.equal(row.implied_high_usd, Math.round(point * bounds[1]), row.slug + ': range high');
 }
 const expectedModelCheck = `<b>MODEL CHECK</b> · 5-fold · n=${n}/${recorded} priced · median miss ${medianMiss?.toFixed(1) ?? '—'}× · ` +
-  `80% range: ${share == null ? '—' : (100 * share).toFixed(1) + '%'} held-out in range · Spearman ${rho?.toFixed(2) ?? '—'}`;
+  `${valuePercent}% range: ${share == null ? '—' : (100 * share).toFixed(1) + '%'} held-out in range · Spearman ${rho?.toFixed(2) ?? '—'}`;
 const renderedModelCheck = html => html.match(/<small[^>]*>(<b>MODEL CHECK<\/b>[^<]*)<\/small>/)?.[1];
 assert.equal(renderedModelCheck(cover.innerHTML), expectedModelCheck, 'Board model check display');
 console.log('Model check verified:', expectedModelCheck.replace(/<\/?b>/g, ''));
@@ -300,10 +336,13 @@ pageView.querySelector = selector => {
   return whatIf;
 };
 const plain = html => html.replace(/<[^>]+>/g, '').trim();
-for (const { slug } of rows) {
+for (const { slug, farm_steps } of rows) {
   context.location.hash = '#' + new URLSearchParams({ selected: slug });
   runInContext('render()', context);
   const [deposit, share, result] = whatIf.elements;
+  checkMarkupCoverage(pageView.innerHTML, slug + ' detail');
+  checkMarkupCoverage(result.innerHTML, slug + ' what-if');
+  for (const step of farm_steps) checkCoverage(step, slug + ' exported farm step');
   const flow = pageView.innerHTML.match(/<ol class=flow>(.*?)<\/ol>/s)?.[1];
   assert(flow, 'Missing farm decision for ' + slug);
   const entries = [...flow.matchAll(/<li[^>]*><span>(.*?)<\/span><b>(.*?)<\/b><\/li>/gs)];
@@ -331,8 +370,8 @@ if (page.captures.detail) {
   context.location.hash = '#' + page.captures.detail;
   runInContext('render()', context);
   assert.equal(renderedModelCheck(pageView.innerHTML), expectedModelCheck, 'Detail model check display');
-  assert.match(pageView.innerHTML, /80% range<small>[^<]+<\/small><\/div><\/div><div class=quote><small[^>]*><b>MODEL CHECK<\/b>/,
-    'Model check follows the detail value range');
+  const detailRange = pageView.innerHTML.match(/([\d.]+)% range<small>[^<]+<\/small><\/div><\/div><div class=quote><small[^>]*><b>MODEL CHECK<\/b>/)?.[1];
+  assert.equal(Number(detailRange), valuePercent, 'Model check follows the detail value range');
   const peerSection = pageView.innerHTML.match(/<section class=closest>(.*?)<\/section>/s)?.[1];
   assert(peerSection, 'Closest traded peers section');
   const peerRows = peerSection.match(/<tr><td>[^<]+(?:<td>[^<]+){4}/g) || [];
@@ -352,6 +391,8 @@ if (page.captures.detail) {
   assert.match(changedPeers, /<b>Launch odds<\/b> 12\.5%/, 'Detail recomputes peer table and odds');
 }
 const [filteredCapture, filteredContext] = openPage(page, '#' + page.captures.filtered);
+checkMarkupCoverage(filteredCapture.innerHTML, 'Filtered board');
+console.log(`Coverage wording verified across dashboard views, tooltips, farm steps and documentation (${valuePercent}% value range).`);
 const captureSummary = filteredCapture.innerHTML.match(/<div class=scope-summary>(.*?)<\/div>/)?.[1];
 const expected = runInContext(`rows.filter(row => row.below && row.v.family === state.family && planFor(row).verdict === 'farm')
   .reduce((sum, row) => {

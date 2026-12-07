@@ -267,7 +267,7 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
     const miss = Math.exp(quantile(comparisons.map(q => q.err), .5));
     return `${marks.join('')}</svg>
       <figcaption><small><span style="color:#747d83">●</span> Fit set (${fit.points.length}) ·
-      <span style="color:${ink}">▬</span> Cap curve + 50% band · <span style="color:${blue}">● ━</span> Peers (actual, held-out tick) ·
+      <span style="color:${ink}">▬</span> Cap curve + ${100 * config.cap_coverage}% diagnostic band · <span style="color:${blue}">● ━</span> Peers (actual, held-out tick) ·
       <span style="color:${ink}">◯</span> Implied value + ${100 * config.value_coverage}% range</small>
       Median miss for these peers is ${miss.toFixed(2)}× when each is held out.</figcaption></figure>`;
   }
@@ -474,7 +474,9 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
   const header = first => [first, ...splits];
   const labels = Object.fromEntries(families);
   const multiple = value => '×' + value.toFixed(2);
-  const bandMultipliers = bands.map(b => 100 * b.level + '% ' + b.multipliers.map(multiple).join('–'));
+  const bandMultipliers = bands.map(b => `${b.label} ${b.multipliers.map(multiple).join('–')}`);
+  const tail = (1 - config.value_coverage) * 50;
+  const percentiles = [tail, 100 - tail].map(p => Number(p.toFixed(8)));
   const farmNote = `Auto checks $500–$25K in $500 steps for ${config.target_cover}× cost cover and defaults to $25K. All-in cost includes gas, fees and time. FARM requires ${config.target_cover}× cover and no caution flag. MARGINAL covers cost. SKIP falls below cost.`;
   const controlsNote = 'Search covers name, slug, category, family and chains. The chain filter also sets plan costs. Auto uses the cheapest gas among the first three listed chains. The basket takes shown FARM plans with positive net, highest first, within budget. Best farms and the basket exclude cautions such as CommunityV3. Sorting uses underlying values, missing last and ties by rank. Plan net rounds to cents.';
   const aprNote = `Drop APR uses the conditional cap, ${config.drop_share * 100}% depositor share, carried TVL and tracked days capped at ${config.season_days}, plus the ${config.farm_days}-day plan.`;
@@ -483,7 +485,8 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
     splits,
     cohorts: `${live.length} trading tokens · ${dates.folds} cohorts · ${dates.first} to ${dates.last}`,
     termsNote: 'Miss = exp(median absolute log cap error). Keep on lower miss in ≥2 of 3 splits. Δ is vs the named reference. Shrunk pooling needs 3 wins to ship.',
-    coverageNote: `Inner LOO sets bands for conditional caps. The ${100 * config.value_coverage}% implied-value range uses the 10th and 90th percentiles of five-fold log(actual cap ÷ implied value) errors. Each test fold uses quantiles from inner holdouts of its training folds.`,
+    dropBand: ` (${100 * config.cap_coverage}% diagnostic drop band)`,
+    coverageNote: `Inner LOO sets diagnostic bands for conditional caps. The ${100 * config.value_coverage}% implied-value range uses percentiles ${percentiles.join(' and ')} of five-fold log(actual cap ÷ implied value) errors. Each test fold uses quantiles from inner holdouts of its training folds.`,
     oddsTest: 'Keep on higher AUC and lower Brier in ≥2 splits. Flat AUC is 0.5 and flat Brier uses each fold’s training rate.',
     liveNote: 'Browser checks recompute AUC, Brier, cap miss and coverage from build-time holdouts. The score audit refits each listing-date cohort within the snapshot.',
     fitNotes: [
@@ -491,7 +494,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
       `Fit clips cap/TVL to ${config.ratio_floor}×…${config.ratio_cap}×. Family intercepts shrink toward the pooled intercept with weight ${config.family_prior}/(peers + ${config.family_prior}). They must improve all three internal tests.`,
       `Conditional-cap LOO multipliers · ${bandMultipliers.join(' · ')}.`,
       `Shrinkage τ ${pooling.tau ?? '∞'} · unseen families get zero adjustment.`,
-      `Rank range: central 80% across ${rankRefits} seeded bootstrap refits of the size curve and token-record score.`
+      `Rank range: central 80% bootstrap diagnostic interval across ${rankRefits} seeded bootstrap refits of the size curve and token-record score.`
     ],
     rules: `Haircut ${multiple(config.product_haircut)} for Liquid Staking, Liquid Restaking or version-suffixed names, ${multiple(1)} otherwise. Receipt tokens can obscure governance token status, and versions can share a token. The dollar output is rounded and floored at $1.`,
     scoreNote: `7d drift = 1 + TVL change ÷ 100. Change is clipped to ${config.growth_floor}%…${config.growth_cap}% with 0% for missing values. Score coefficients are rounded.`,
@@ -723,7 +726,7 @@ function evaluate({ fit, model: config, families }, snap) {
     });
   }
 
-  const bandLevels = [.5, .8];
+  const bandLevels = [...new Set([config.cap_coverage, config.value_coverage])];
   const bounds = (errors, level) => [quantile(errors, (1 - level) / 2), quantile(errors, (1 + level) / 2)];
   const capFolds = splits.map(folds => folds.map(({ train, test }) => {
     const inner = innerFolds(train);
@@ -741,6 +744,7 @@ function evaluate({ fit, model: config, families }, snap) {
   const fullInner = innerFolds(points);
   const bands = bandLevels.map((level, i) => ({
     level,
+    label: `${100 * level}% diagnostic band`,
     multipliers: bounds(fullInner.map(fold => fold.error), level).map(Math.exp),
     counts: capFolds.map(folds => ({
       n: folds.reduce((n, fold) => n + fold.test.length, 0),

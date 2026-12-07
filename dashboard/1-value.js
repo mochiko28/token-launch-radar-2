@@ -13,6 +13,7 @@ var M = {
  odds_ridge: 1,
  family_prior: 4,
  value_coverage: .8,
+ cap_coverage: .5,
  farm_days: 90,
  carry_rate: 0.04,
  target_cover: 2,

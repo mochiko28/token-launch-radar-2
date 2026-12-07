@@ -51,7 +51,7 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
    {act: fill(act[1],stake,side),usd: w ? weeks*(side*w[0] + w[1]*tx) : kind === 'restake' ? 0 : 2*tx,min: w ? weeks*10 : 10,when: w ? week : 'Day 1'},
    {act: text('weekly', { weeks }),usd: weeks*tx,min: weeks*5,when: week},
    {act: text('unwind', { action: act[2], threshold: usd(tvl*0.75), tvl: usd(tvl) }),usd: 2*tx,min: 15,when: 'Day ' + days},
-   {act: text('claim', { fitted: usd(v.fitted), high: usd(v.cap_high) }),usd: 2*tx,min: 15,when: 'At launch'}
+   {act: text('claim', { fitted: usd(v.fitted), high: usd(v.cap_high), coverage: 100*M.cap_coverage }),usd: 2*tx,min: 15,when: 'At launch'}
   ];
  }
  function total(st, min = reviewMinutes) {

@@ -15,7 +15,7 @@ const { detail, filtered } = globalThis.radarData.captures;
 if (!detail) throw new Error('No watchlist protocol with a full farm plan');
 const shots = [
   ['1-board', 'tab=board', 1440, 1440, 1, 'full board = board.json'],
-  ['2-detail', detail, 768, 960, 1.5, 'Closest traded peers'],
+  ['2-detail', detail, 800, 1000, 1.44, 'Closest traded peers'],
   ['3-filtered', filtered, 1024, 1280, 1.125, 'watchlist protocols on the board']
 ];
 const scratch = mkdtempSync(join(tmpdir(), 'radar-browser-'));

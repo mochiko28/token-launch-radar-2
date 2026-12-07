@@ -40,7 +40,7 @@ function calibrate(snap) {
  var full = fitCurve(pts, k);
  pts.forEach((q, i) => { q.fit = round(predict(full, q)); q.loo = q.mcap/exp(miss[i]); q.err = abs(miss[i]); });
  var sorted = miss.slice().sort(asc);
- var q25 = quantile(sorted, 0.25), q75 = quantile(sorted, 0.75);
+ var tail = (1 - M.cap_coverage)/2;
  var cuts = [0, 1e7, 3e7, 1e8, 1e15], bands = cuts.slice(0, -1).map((lo, b) => {
   var hi = cuts[b + 1], peers = pts.filter(q => q.tvl >= lo && q.tvl < hi);
   var m = peers.map(q => q.err).sort(asc);
@@ -48,7 +48,7 @@ function calibrate(snap) {
   return { lo, hi, n: m.length, miss: exp(quantile(m, 0.5)), p95: ratios.length ? quantile(ratios, 0.95) : null };
  });
  return {bands,k,slope: full.b,elasticity: 1 + full.b,base: exp(full.all),families: full.fams,n: pts.length,points: pts,
-  band_low: exp(q25), band_high: exp(q75), odds: launchOdds(snap) };
+  band_low: exp(quantile(sorted, tail)), band_high: exp(quantile(sorted, 1 - tail)), odds: launchOdds(snap) };
 }
 
 function useFamilyMultiples(pts) {
