@@ -358,7 +358,8 @@ if (existsSync(projectionFile)) {
   assert(projection.includes(' if (on && chains.includes(on)) chain = on;\n'),
     'Projection contains the supported-chain override');
   assert(projection.includes('function walkForwardCheck(snap) {'), 'Projection contains the walk-forward check');
-  for (const name of ['impliedValue', 'farmPlan', 'farmThreshold', 'modelCheck', 'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds']) {
+  for (const name of ['impliedValue', 'farmPlan', 'planWaterfall', 'proRataReward', 'optimalCapital', 'farmThreshold', 'modelCheck',
+    'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds']) {
     assert(projection.includes('function ' + name + '('), 'Projection contains ' + name);
   }
   assert.match(projection, /function planWaterfall\([^\n]+\n[^]*?expected_reward = cents\(launch_odds \* drop\), net = cents\(expected_reward - all_in\)/,
@@ -670,8 +671,10 @@ assert(cover.innerHTML.includes(`${radar.rows.filter(({ p }) => p.tvl_usd < snap
 assert.equal(cover.innerHTML.match(/<option value="below">([^<]+)/)?.[1], floorLabel, 'Filter and KPI use the same TVL floor');
 assert(!page.evidence.farmTrap || !cover.innerHTML.includes(page.evidence.farmTrap.note), 'Traced case stays in checks');
 assert.deepEqual(page.columns.map(([key]) => key), ['rank', 'name', 'family', 'tvl', 'growth', 'breakEven', 'value', 'score', 'apr', 'net'], 'Board columns');
-assert(cover.innerHTML.includes('>Break-even<br>odds</a>'), 'Board labels the zero-net odds column');
-assert(cover.innerHTML.includes('>TVL<small>Tracked</small></a>'), 'Board labels tracked age');
+for (const header of ['Break-even<br>odds %', 'TVL ($)<small>Tracked</small>', '7d TVL<br>Δ (%)',
+  'Rank value ($)', 'Token<br>score %', 'Drop<br>APR %']) {
+  assert(cover.innerHTML.includes('>' + header + '</a>'), 'Board header includes unit: ' + header);
+}
 const bodyRows = [...cover.innerHTML.matchAll(/<tr data-row>([\s\S]*?)(?=<tr|<\/tbody>)/g)];
 assert(bodyRows.length === rows.length && bodyRows.every(([, row]) => [...row.matchAll(/<td[ >]/g)].length === page.columns.length),
   'Every board row matches the column count');
@@ -726,14 +729,16 @@ for (const [i, [, html]] of bodyRows.entries()) {
   const { p, plan, v } = modelRows.get(slug);
   const chain = escapeHtml(p.chains[0] || 'Chain unreported') + (p.chains.length > 1 ? ` +${p.chains.length - 1}` : '');
   assert(html.includes(`· ${chain}</span>`), slug + ': board chain summary');
-  const compact = html.replace(/<span class=unit>([BMK])<\/span>/g, '$1');
+  const compactMoney = n => model.usd(n).slice(1);
   const days = v.age == null ? '—' : `${v.age}d`;
   const age = v.age >= 365 ? `${(v.age / 365).toFixed(1)}y` : days;
-  assert(compact.includes(`<td class=tvl>${model.usd(p.tvl_usd)}<small title="Time tracked: ${days}">${age}</small><td>`),
+  assert(html.includes(`<td class=tvl>${compactMoney(p.tvl_usd)}<small title="Time tracked: ${days}">${age}</small><td>`),
     slug + ': compact board TVL and tracked age');
-  assert(html.includes(`<td>${oddsText(farm.break_even_odds)}\n  <td class=value`), slug + ': board break-even odds');
-  assert(compact.includes(`>${model.usd(v.implied)}</b>`) && compact.includes(`>${model.usd(low)}–${model.usd(high)}</small>`));
-  assert(html.includes(`<td>${(100 * v.score).toFixed(1)}%<td>${(100 * v.apr).toFixed(1)}%`), slug + ': board score and APR');
+  const growth = p.change_7d == null ? '—' : (p.change_7d >= .05 ? '+' : '') + p.change_7d.toFixed(1);
+  assert(html.includes(`<td>${growth}<td>${oddsText(farm.break_even_odds).replace(/%$/, '')}\n  <td class=value`),
+    slug + ': board growth and break-even odds');
+  assert(html.includes(`>${compactMoney(v.implied)}</b>`) && html.includes(`>${compactMoney(low)}–${compactMoney(high)}</small>`));
+  assert(html.includes(`<td>${(100 * v.score).toFixed(1)}<td>${(100 * v.apr).toFixed(1)}`), slug + ': board score and APR');
   assert(html.includes(`<small>${plan.research ? 'If run' : 'All-in'} ${usdExact(farm.all_in_cost_usd)} · ${model.mins(farm.minutes)}</small>`),
     slug + ': board all-in cost and time');
 }
@@ -750,7 +755,7 @@ changed.board.rows[1].implied_high_usd++;
 assert.notEqual(model.digest(changed.board.rows), digestBeforeRangeChange, 'Board digest covers the exact range');
 const removed = changed.board.rows.pop();
 const [broken] = openPage(changed, '#tab=board');
-assert(broken.innerHTML.includes(`rebuilt rows ≠ embedded board.json rows · ${rows.length - 3}/${rows.length} rows matched`), 'Parity reports all mismatches');
+assert(broken.innerHTML.includes(`rebuilt rows ≠ embedded board.json rows · ${rows.length - 3}/${rows.length} ·`), 'Parity reports all mismatches');
 assert(broken.innerHTML.includes(`Row 1 (${rows[0].slug}): farm.cost_usd`), 'Parity names a changed field');
 assert(broken.innerHTML.includes(`Row ${removed.rank} (${removed.slug}): missing from board.json`), 'Parity identifies a missing row');
 
@@ -854,7 +859,7 @@ for (const { slug, farm, farm_steps } of rows) {
   assert(pageView.innerHTML.includes(`<b>Token-record score</b> ${(100 * v.score).toFixed(1)}%`));
   assert(pageView.innerHTML.includes(`Fees before claim ${usdExact(farm.round_trip_usd)}`));
   assert(pageView.innerHTML.includes(`No-reward net <b class="loss">${usdExact(-farm.all_in_cost_usd)}</b>`));
-  assert(pageView.innerHTML.includes(`NET WATERFALL <span class="badge ${farm.verdict}">${farm.verdict}</span> · ${escapeHtml(plan.chain)}`),
+  assert(pageView.innerHTML.includes(`Net waterfall <small><span class="badge ${farm.verdict}">${farm.verdict}</span> · ${escapeHtml(plan.chain)}</small>`),
     slug + ': waterfall verdict and chain match the board');
   assert(pageView.innerHTML.includes(`Plan capital <b>${usdExact(plan.stake)}</b> · ${plan.days} days`), slug + ': visible plan capital');
   assert.equal(pageView.innerHTML.includes(`Break-even at ${plan.days}d · ${usdExact(all_in_cost_usd / farm.launch_odds)} reward for $0.00 net`),
