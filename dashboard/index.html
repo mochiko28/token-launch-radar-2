@@ -50,6 +50,19 @@ label :is(input,select){margin-top:4px}
 </style>
 <link rel=stylesheet href=style.css>
 <style>
+.badge{display:inline-block;padding:0 4px;border-radius:16px;text-transform:uppercase}
+.board{
+  th small{font-weight:400}
+  td:not(.name,:nth-child(3)){white-space:nowrap}
+  td:nth-child(3){text-wrap:balance}
+}
+@media (max-width:1100px){
+  .board{
+    :is(th,td){padding-inline:2px}
+    .name{padding-inline:1px}
+    td:nth-child(5){padding-inline:0}
+  }
+}
 .farm,.gain,.value,.steps summary,.featured a:is(:hover,[href*="section"]){color:var(--green)}
 .skip,.loss{color:#96352f}
 .watch,.risk{color:#754d08}
@@ -73,32 +86,6 @@ th,td{padding:8px;text-align:left}
 .steps tr>:is(:nth-child(2),:nth-child(4)),
 .board tr>:not(:nth-child(2),:nth-child(3),[colspan]),
 :is(.detail,.evidence) tr>:not(:first-child){text-align:right}
-.band{
-  position:relative;height:4px;background:var(--gain);margin:4px 0;
-  >*{position:absolute;background:var(--green)}
-  i{right:0;height:100%;opacity:.4}
-  b,em{width:2px;height:8px;top:-2px}
-  em{background:var(--muted)}
-}
-.columns{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
-.detail,.evidence,.build{align-items:start}
-.steps{line-height:1.2}
-.steps :is(th,td){vertical-align:top}
-.steps tbody th{background:none}
-@media (max-width:1100px){
-  .shell{padding-inline:16px}
-  nav,.stamp{font-size:13px}
-  .evidence,.build{grid-template-columns:minmax(0,1fr)}
-}
-@media (max-width:800px){
-  main{padding-block:16px}
-  .topbar,nav{flex-wrap:wrap}
-  .topbar{padding-block:8px}
-  nav{order:1;width:100%;justify-content:flex-start}
-  .detail>*{padding:8px}
-}
-@media (max-width:640px){.detail{grid-template-columns:1fr}}
-@media (min-width:641px){.steps tr>:nth-child(-n+4){white-space:nowrap}}
 </style>
 <script defer src=0-runtime.js></script>
 <script defer src=../data.js></script>

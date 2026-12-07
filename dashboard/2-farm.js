@@ -217,7 +217,37 @@ function usd(n) {
 const cents = n => +n.toFixed(2) || 0;
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format;
 const dollars = n => currency(cents(n));
-var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction, rowDecision, thresholdOdds, portfolioPlan };
+function allocateBudget(rows, budget, settings) {
+ let unfunded = Number.isFinite(budget) ? max(0, cents(budget)) : 0;
+ const funded = [];
+ let expectedNet = 0, noDropLoss = 0;
+ if (!unfunded) return { funded, unfunded, expectedNet, noDropLoss };
+
+ const { farm, watch } = portfolioPlan(rows, settings);
+ const byYield = (a, b) => b.net / b.capital - a.net / a.capital;
+ for (const group of [farm, watch]) {
+  const ranked = rows.filter(row => group.slugs.includes(row.p.slug)).map(row => {
+   const capital = min(settings.deposit || row.plan.autoCap, row.plan.autoCap);
+   return { row, ...price(row, capital) };
+  }).sort(byYield);
+  for (const position of ranked) {
+   if (!unfunded) break;
+   const { row, capital } = position;
+   const plan = capital <= unfunded ? position : price(row, unfunded);
+   const odds = group === farm ? settings.odds ?? row.v.launch_odds : settings.scenarioOdds;
+   if (plan.net <= 0 || farmVerdict(cents(cents(odds * plan.drop) - plan.all_in), plan.all_in, row.v.caution) !== 'farm') continue;
+   funded.push({ protocol: row.p.name, capital: plan.capital, expectedNet: plan.net });
+   unfunded = cents(unfunded - plan.capital);
+   expectedNet += plan.net;
+   noDropLoss += plan.all_in;
+  }
+ }
+ return { funded, unfunded, expectedNet: cents(expectedNet), noDropLoss: cents(noDropLoss) };
+ function price({ p, v }, capital) {
+  return farmPlan(p, v, capital, settings.hour, settings.chain);
+ }
+}
+var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction, rowDecision, thresholdOdds, portfolioPlan, allocateBudget };
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarFarm;

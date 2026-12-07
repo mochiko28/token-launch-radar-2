@@ -108,7 +108,7 @@ function reportLayout(name, width, height, { elements, ...layout }) {
         layout.actNow !== 1 || (checkWraps && !layout.alerts.total) || layout.alerts.visible !== layout.alerts.total ||
         layout.alerts.singleLineActions !== layout.alerts.total || !portfolio || portfolio.top < portfolio.alertsBottom ||
         portfolio.bottom > height || portfolio.cells !== 18 || portfolio.singleLineCells !== 18 ||
-        portfolio.exports !== 1))) process.exitCode = 1;
+        portfolio.exports !== 1 || portfolio.budgetInputs !== 1 || portfolio.budgetTotals !== 1))) process.exitCode = 1;
 }
 
 function checkLineCounts(name, elements) {

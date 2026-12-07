@@ -277,7 +277,8 @@ const index = readFileSync(join(dashboard, 'index.html'), 'utf8');
 const scriptTags = html => [...html.matchAll(/^<script defer src=([^ >]+)><\/script>$/gm)];
 const scripts = scriptTags(index).map(([, name]) => [name, readFileSync(join(dashboard, name), 'utf8')]);
 function pageContext(hash, name) {
-  const view = { addEventListener() {} }, stamp = {}, tabs = {};
+  const view = { events: new Map(), addEventListener(type, listener) { this.events.set(type, listener); } };
+  const stamp = {}, tabs = {};
   const context = createContext({
     URLSearchParams, location: { hash },
     document: { querySelector: selector => ({ '#stamp': stamp, '#tabs': tabs })[selector] || view, documentElement: { dataset: {} } },
@@ -369,11 +370,13 @@ if (existsSync(projectionFile)) {
   assert.match(projection, /function rowDecision\(row, plan\) \{\n[^]*?thresholdOdds\(plan\.break_even_odds\)[^]*?return `\$\{verb\} · \$\{threshold\} · \$\{cue\}`;\n\}/,
     'Projection contains the complete row decision and its fixed-capital break-even input');
   for (const name of ['impliedValue', 'farmPlan', 'farmSensitivity', 'proRataReward', 'optimalCapital', 'planWaterfall', 'farmThreshold', 'modelCheck', 'walkForwardCheck', 'termCheck',
-    'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan']) {
+    'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget']) {
     assert(projection.includes('function ' + name + '('), 'Projection contains ' + name);
   }
   const portfolioSource = readFileSync(join(dashboard, '2-farm.js'), 'utf8').match(/^function portfolioPlan\(rows, settings\) \{[^]*?^\}/m);
   assert(portfolioSource && projection.includes(portfolioSource[0]), 'Projection contains the complete portfolio plan');
+  assert(projection.includes('const byYield = (a, b) => b.net / b.capital - a.net / a.capital;'),
+    'Projection shows the capital budget ranking');
   assert.match(projection, /function planWaterfall\([^\n]+\n[^]*?expected_reward = cents\(launch_odds \* drop\), net = cents\(expected_reward - all_in\)/,
     'Projection includes all waterfall calculations');
   assert(projection.includes('const break_even_odds = drop > 0 ? all_in / drop : null;'),
@@ -879,7 +882,56 @@ function recomputePortfolio({ hour = config.hour_usd, deposit = 0, chain, odds, 
       modelNet: exact(sum(plans, 'net')), hours: sum(plans, 'minutes') / 60, noDropLoss: allIn }];
   }));
 }
-function checkPortfolio(html, settings, expected) {
+function recomputeBudget(budget, settings, groups) {
+  const positions = [];
+  let remaining = Math.max(0, Math.round(budget * 100));
+  const price = (p, v, amount) => {
+    const plan = model.farmPlan(p, v, amount, settings.hour, settings.chain);
+    const { cost, net } = verifyWaterfall(plan);
+    return { cost, net };
+  };
+  for (const group of ['farm', 'watch']) {
+    const candidates = radar.rows.filter(({ p }) => groups[group].slugs.includes(p.slug)).map(({ p, v }) => {
+      const cap = Math.max(1, Math.min(10_000_000, Math.floor(p.tvl_usd)));
+      const amount = Math.min(settings.deposit ? Math.round(settings.deposit * 100) : cap, cap);
+      return { p, v, amount, score: price(p, v, amount / 100).net / (amount / 100) };
+    });
+    candidates.sort((a, b) => b.score - a.score);
+    for (const { p, v, amount } of candidates) {
+      if (!remaining) break;
+      const allocated = Math.min(remaining, amount);
+      const capital = allocated / 100;
+      const decisionOdds = group === 'farm' ? settings.odds ?? v.launch_odds : settings.scenarioPercent / 100;
+      const decision = model.farmPlan(p, { ...v, launch_odds: decisionOdds }, capital, settings.hour, settings.chain);
+      const { cost, net } = price(p, v, capital);
+      if (net <= 0 || verdictOf(decision, v.caution) !== 'farm') continue;
+      positions.push({ protocol: p.name, capital, expectedNet: net, cost });
+      remaining -= allocated;
+    }
+  }
+  const sum = field => exact(positions.reduce((total, position) => total + position[field], 0));
+  return { funded: positions.map(({ protocol, capital, expectedNet }) => ({ protocol, capital, expectedNet })),
+    unfunded: remaining / 100, expectedNet: sum('expectedNet'), noDropLoss: sum('cost') };
+}
+function verifyBudgetBlock(html, budget, { funded, unfunded, expectedNet, noDropLoss }) {
+  const amounts = [budget - unfunded, unfunded, expectedNet, noDropLoss].map(usdExact);
+  const more = funded.length > 2 ? ` · ${funded.length - 2} more protocols in CSV` : '';
+  const totals = `Funded ${amounts[0]} · Unfunded ${amounts[1]} · Expected net at model odds ${amounts[2]} · No-airdrop loss ${amounts[3]}${more}`;
+  const names = funded.slice(0, 2).map(({ protocol, capital, expectedNet }) =>
+    `${escapeHtml(protocol)} · ${usdExact(capital)} capital · ${usdExact(expectedNet)} expected net`);
+  assert.deepEqual([...html.matchAll(/<small>([^<]*)<\/small>/g)].map(match => match[1]), [totals, ...names]);
+}
+function budgetCSV(budget, { funded, unfunded, expectedNet, noDropLoss }) {
+  const money = amount => amount.toFixed(2);
+  return [
+    ['budget_total', funded.length, '', money(budget - unfunded), '', '', money(expectedNet), money(noDropLoss), '', money(budget), money(unfunded)].join(','),
+    ...funded.map(({ protocol, capital, expectedNet }) => {
+      const safeName = /^[\s]*[=+@-]|^[\t\r\n]/.test(protocol) ? "'" + protocol : protocol;
+      return ['budget_funded', '', '', money(capital), '', '', money(expectedNet), '', '"' + safeName.replaceAll('"', '""') + '"', '', ''].join(',');
+    })
+  ];
+}
+function checkPortfolio(html, settings, expected, allocation) {
   const panel = html.match(/<aside class="panel" id=portfolio[^>]*>(.*?)<\/aside>/s)?.[1];
   assert(panel && html.indexOf('id=portfolio ') > html.indexOf('aria-labelledby=radar-alerts'), 'Portfolio below radar alerts');
   const trs = [...panel.matchAll(/<tr>(.*?)<\/tr>/gs)].map(([, tr]) =>
@@ -893,11 +945,15 @@ function checkPortfolio(html, settings, expected) {
       usdExact(capital), usdExact(allIn), hours.toFixed(2) + ' h', usdExact(modelNet), usdExact(noDropLoss)]));
   const encoded = panel.match(/download=portfolio.csv href="data:text\/csv;charset=utf-8,([^"]+)"/)?.[1];
   assert(encoded, 'Portfolio has a separate CSV export');
+  assert(panel.includes('Capital budget (USD)<input id=capital-budget type=number min=0 step=.01 value=100000>'),
+    'Portfolio capital budget defaults to $100,000 USD');
+  verifyBudgetBlock(panel.split('<div id=budget-result>')[1], 100_000, allocation);
   assert.deepEqual(decodeURIComponent(encoded).trimEnd().split('\r\n'), [
-    'group,protocols,scenario_launch_odds_pct,capital_usd,all_in_cost_usd,hands_on_hours,expected_net_at_model_odds_usd,no_airdrop_loss_usd',
+    'group,protocols,scenario_launch_odds_pct,capital_usd,all_in_cost_usd,hands_on_hours,expected_net_at_model_odds_usd,no_airdrop_loss_usd,protocol,budget_usd,unfunded_usd',
     ...groups.map(({ slugs, capital, allIn, hours, modelNet, noDropLoss }, i) =>
       [i ? 'watch_to_farm' : 'farm', slugs.length, i ? settings.scenarioPercent : '', capital.toFixed(2), allIn.toFixed(2),
-        hours.toFixed(6), modelNet.toFixed(2), noDropLoss.toFixed(2)].join(','))
+        hours.toFixed(6), modelNet.toFixed(2), noDropLoss.toFixed(2), '', '', ''].join(',')),
+    ...budgetCSV(100_000, allocation)
   ], 'Portfolio CSV and rendered numbers agree with the independent sums');
   return trs;
 }
@@ -1488,17 +1544,28 @@ const portfolioCases = [
 const portfolioRows = structuredClone(radar.rows);
 for (const [i, { settings, view }] of portfolioCases.entries()) {
   const expected = recomputePortfolio(settings);
-  assert.deepEqual(farmModel.portfolioPlan(portfolioRows, { ...settings, scenarioOdds: settings.scenarioPercent / 100 }),
-    expected, 'Independent portfolio totals and membership');
-  const rendered = checkPortfolio(view.innerHTML, settings, expected);
+  const actualSettings = { ...settings, scenarioOdds: settings.scenarioPercent / 100 };
+  assert.deepEqual(farmModel.portfolioPlan(portfolioRows, actualSettings), expected, 'Independent portfolio totals and membership');
+  const allocation = recomputeBudget(100_000, settings, expected);
+  assert.deepEqual(farmModel.allocateBudget(portfolioRows, 100_000, actualSettings), allocation, 'Independent $100,000 capital budget');
+  const rendered = checkPortfolio(view.innerHTML, settings, expected, allocation);
   if (i === 0) {
     console.log('Portfolio capture:', JSON.stringify(rendered));
     console.log('Portfolio members:', JSON.stringify({ farm: expected.farm.slugs, watch: expected.watch.slugs }));
+    console.log('Capital budget capture ($100,000):', JSON.stringify(allocation));
+    const result = {}, csv = { dataset: { base: view.innerHTML.match(/data-base="([^"]+)"/)[1] } };
+    view.querySelector = selector => selector === '#budget-result' ? result : csv;
+    for (const budget of [0, .01, 50_000, 1_000_000, 100_000]) {
+      const edited = recomputeBudget(budget, settings, expected);
+      view.events.get('input')({ target: { id: 'capital-budget', value: String(budget), validity: { valid: true } } });
+      verifyBudgetBlock(result.innerHTML, budget, edited);
+      assert.deepEqual(decodeURIComponent(csv.href.split(',')[1]).trimEnd().split('\r\n').slice(3), budgetCSV(budget, edited));
+    }
   }
 }
 assert.deepEqual(portfolioRows, radar.rows, 'Portfolio leaves inputs intact');
 assert(!cover.innerHTML.includes('id=portfolio'), 'Portfolio leaves the unfiltered cover intact');
-console.log('Portfolio independently verified for capture, default and capped manual assumptions, including UI and CSV.');
+console.log('Portfolio and $100,000 capital budget independently verified for capture, default and capped manual assumptions, including live input and CSV.');
 checkAlertDetails(filteredCapture, filteredContext, shownAlerts.alerts, captureFilters);
 const captureSettings = new URLSearchParams([...captureFilters].filter(([key]) => Object.hasOwn(captureRadar, key)));
 filteredContext.location.hash = '#' + captureSettings;

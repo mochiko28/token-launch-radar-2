@@ -152,8 +152,7 @@ function boardView() {
 		summary, headers: boardHeaders(data.columns, sort, dir, link),
 		alertStrip: unfiltered ? page.alertStrip(alerts, protocol, radarSettings, config.drop_share * 100, dollars) : '',
 		alerts: unfiltered ? '' : page.alertPanel(alerts, protocol, radarSettings, dollars) +
-			page.portfolioBlock(RadarFarm.portfolioPlan(rows, { ...settings, chain,
-				scenarioOdds: scenarioPercent / 100 }), scenarioPercent, dollars, config.target_cover),
+			page.portfolioBlock(rows, { ...settings, chain }, scenarioPercent, dollars, config.target_cover),
 		checklist: unfiltered ? '' : populate(evidence.checklistLayout, {
 			covered, watch, items: markup(checklist, ({ slug, name, rank }) => populate(evidence.checklistItem, {
 				slug: esc(slug), name: esc(name), rank: rank ? '<span>✓</span>#' + rank : '—',
@@ -198,5 +197,7 @@ page.bindNavigation(view, {
  url, render, wideBoard, disclosures, state: () => state, open: () => highlightsOpen,
  setOpen: open => { highlightsOpen = open; }
 });
+page.bindPortfolio(view, rows, () => ({ ...settings, chain: state.chain,
+ scenarioOdds: (radarSettings.watchOdds ?? 75) / 100 }), dollars);
 render();
 })();

@@ -1,14 +1,5 @@
-.badge{display:inline-block;padding:0 4px;border-radius:16px;text-transform:uppercase}
-.board{
-  th small{font-weight:400}
-  td:not(.name,:nth-child(3)){white-space:nowrap}
-  td:nth-child(3){text-wrap:balance}
-}
 @media (max-width:1100px){
   .board{
-    :is(th,td){padding-inline:2px}
-    .name{padding-inline:1px}
     th:nth-child(6) a{white-space:nowrap}
-    td:nth-child(5){padding-inline:0}
   }
 }

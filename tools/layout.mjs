@@ -149,7 +149,9 @@ export function measureLayout() {
       portfolio: {
         top: round(portfolio.rect.top), bottom: round(portfolio.rect.bottom), alertsBottom: round(radar.rect.bottom),
         cells: count('#portfolio :is(th,td)'), singleLineCells: singleLine('#portfolio :is(th,td)'),
-        exports: count('#portfolio a[download]')
+        exports: count('#portfolio a[download]'),
+        budgetInputs: count('#capital-budget'), budgetTotals: singleLine('#budget-result>small'),
+        budgetLines: singleLine('#budget-result>div small')
       }
     }),
     ...(steps && sensitivity && {

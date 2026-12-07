@@ -82,7 +82,7 @@ evidence.checklistLayout = `<section class=checklist><h2>WATCHLIST CHECKLIST · 
     .checklist{margin-block:8px;padding:8px 16px;line-height:1.25}
     .checklist h2{margin-bottom:8px}
     .checklist ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,164px),1fr));column-gap:8px;padding:0;list-style:none}
-    .checklist li{padding:4px 0;border-bottom:1px solid var(--line)}
+    .checklist li{padding:3px 0;border-bottom:1px solid var(--line)}
     .checklist b{display:inline-flex;justify-content:space-between;width:5.5ch}
     @media (min-width:980px){.checklist ul{grid-template-columns:1.44fr 1.04fr 1.16fr .98fr .98fr}}
   </style>`;
@@ -628,6 +628,7 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       .scope-summary{color:var(--muted);line-height:24px;column-gap:24px}
       .scope-summary b,#act-now b:last-child{font-size:16px}
       main:has(.cover){padding-top:16px}
+      main:has(#portfolio){padding-bottom:16px}
       .fields{display:grid;align-items:end;position:relative;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:8px}
       .fields>details>summary,.export{line-height:30px;padding-inline:8px;border:1px solid var(--line);border-radius:4px;white-space:nowrap}
       .fields>.export{text-align:center}
@@ -651,6 +652,7 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       .radar-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,174px),1fr));gap:8px 16px;margin-block:8px}
       .radar-fields input{margin-top:4px}
       #act-now{margin-top:4px;line-height:24px}
+      .alerts{padding-block:8px}
       .alerts ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:4px 16px;padding:8px 0 0;list-style:none}
       .alerts li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:0 8px;border-top:1px solid var(--line);padding-top:4px;overflow-wrap:anywhere}
       .alerts a{font-weight:700}
@@ -664,6 +666,11 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       #portfolio :is(th,td){padding:2px 6px;white-space:nowrap}
       #portfolio tr>:not(:first-child){text-align:right}
       .portfolio-scroll{overflow-x:auto}
+      .budget-controls,.budget-controls label,#budget-result>div{display:flex;align-items:center;flex-wrap:wrap;gap:0 12px}
+      .budget-controls{margin-block:4px}
+      .budget-controls input{width:112px;height:24px;margin:0}
+      #budget-result{overflow-wrap:anywhere}
+      #budget-result>small{font-weight:700;color:var(--ink)}
       .featured{
         display:grid;grid-template-columns:minmax(0,32fr) minmax(0,68fr);gap:24px;align-items:start;
         small{line-height:16px}
