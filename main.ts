@@ -547,8 +547,9 @@ function boardLayout({ equation, accountingBar, below, report, plots }, count) {
       .board td:nth-child(5){padding-left:0;overflow-wrap:anywhere}
       .board .value small .unit{min-width:max-content}
       @media (min-width:1360px){
-        .featured .steps :is(th,td){padding-inline:2px}
-        .featured .steps tr>:nth-child(3){white-space:normal}
+        .featured .steps tr>*{padding-inline:6px;white-space:normal}
+        .featured .steps th:nth-child(3){width:20%}
+        .featured .steps th:last-child{width:24%}
       }
     </style>`;
 }
