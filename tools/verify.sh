@@ -5,7 +5,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 input="${1:-/input/snapshot.json}"
 if [[ $# -eq 0 && ! -f "$input" ]]; then input=/work/kit/input/snapshot.json; fi
 mkdir -p /work/.tmp
-scratch="$(mktemp -d /work/.tmp/rw3-verify.XXXXXX)"
+scratch="$(mktemp -d /work/.tmp/rw6-verify.XXXXXX)"
 trap 'rm -rf -- "$scratch"' EXIT
 
 MAKEFUN_OUTPUT_DIR="$scratch/first" node main.ts --input "$input"
@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createContext, runInContext } from 'node:vm';
 import model from './dashboard/model.js';
 import accounting from './dashboard/accounting.js';
 import { buildDossier, PLAIN_NAME, TEXT_FILE } from './vendor/makefun-board.ts';
@@ -82,6 +83,21 @@ for (const band of bands) {
 }
 
 const dashboard = join(output, 'dashboard');
+const pageView = { addEventListener() {} };
+const context = createContext({
+  radarData: page, URLSearchParams, location: { hash: '#tab=model' },
+  document: { querySelector: () => pageView, documentElement: { dataset: {} } },
+  window: { addEventListener() {} }
+});
+for (const name of ['model.js', 'accounting.js', 'app.js']) {
+  runInContext(readFileSync(join(dashboard, name), 'utf8'), context, { filename: name });
+}
+const evidenceChecks = page.evidence.heldOut.reduce((n, fold) => n + fold.expected.length, 0);
+assert(evidenceChecks >= 15 && pageView.innerHTML.includes(
+  `recomputed in this page = build: match (${evidenceChecks}/${evidenceChecks})`), 'Live model evidence');
+assert.match(pageView.innerHTML, /In-browser self-checks · 11\/11/, 'Page self-checks');
+console.log('Live model evidence matches', evidenceChecks + '/' + evidenceChecks, 'build values.');
+
 const assets = [];
 function walk(directory) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
