@@ -150,8 +150,8 @@ function csvColumns() {
 
 function boardColumns() {
   return [
-    ['rank', 'Board rank · central 80% of refit ranks', 6.75, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 13.05], ['tvl', 'Snapshot TVL and time tracked', 6.1, 'TVL'],
-    ['growth', 'TVL 7d change', 7.72, '7d<br>change'], ['breakEven', 'Break-even launch odds for $0 expected net', 8.05, 'Odds to<br>break even'],
+    ['rank', 'Board rank · central 80% of refit ranks', 7.82, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 13.05], ['tvl', 'Snapshot TVL and time tracked', 6.1, 'TVL'],
+    ['growth', 'TVL 7d change', 6.65, '7d<br>change'], ['breakEven', 'Break-even launch odds for $0 expected net', 8.05, 'Odds to<br>break even'],
     ['value', 'Implied rank value', 11.43, 'Rank value'], ['score', 'Fitted token-record score', 4.75, 'Token<br>score'],
     ['apr', 'Gross drop APR if rewarded', 5.05, 'Drop<br>APR'], ['net', 'Plan · expected net', 15.95, 'Plan · net']
   ];
@@ -547,9 +547,9 @@ function boardLayout({ equation, accountingBar, below, report, plots }, count) {
       .board .tvl,.board .value small,.board td:nth-child(8),
       .board td:last-child small:first-of-type,.steps td:last-child{font-size:13px}
       .board tr>:is(:nth-child(4),:nth-child(8),:nth-child(9)){padding-inline:1px}
-      .board tr>:first-child{padding-inline:1px}
+      .board tr>:first-child{padding-inline:1px 11px}
       .board th:nth-child(6){padding-inline:0}
-      .board td:nth-child(5){padding-inline:0;white-space:nowrap}
+      .board td:nth-child(5){padding-inline:0;white-space:nowrap;font-family:FreeSans,Arial,sans-serif;letter-spacing:-.3px}
       .board td:last-child{padding-right:0}
       .board .value small .unit{min-width:max-content}
       .board td:first-child,.board th:nth-child(6) a{white-space:nowrap}
