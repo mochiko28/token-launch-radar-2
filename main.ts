@@ -48,13 +48,6 @@ evidence.plots = chartEvidence(radar, evidence);
 evidence.report = modelReport(evidence, radar);
 evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model, evidence.report.whatIf);
 evidence.boardLayout = boardLayout(evidence, rows.length);
-evidence.boardRow = `<tr data-row>
-  <td><b>{rank}</b><small>{rankBand}</small>
-  <td class=name title="{name} · {category} · {chains}"><b>{protocol}</b><small style="display:flex;align-items:baseline;gap:4px">{watch}<span>{category} <span style="display:inline-block">· {chain}</span></span></small>
-  <td>{family}<td class=tvl>{tvl}<td>{growth}<td>{age}
-  <td class=value title="${100 * radar.model.value_coverage}% residual band · {exactBounds}"><b>{implied}</b>{band}<small>{bounds}</small>
-  <td>{score}<td>{apr}
-  <td>{caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small>`;
 evidence.checkLine = `<small title="Ticker groups. Inner holdouts set test bands. Miss = median of max(implied/cap, cap/implied)."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho} · Multichain + clipped 7d calibration</small>`;
 evidence.walkLine = `<small class=walk-check tabindex=0 title="{n} priced records ordered by DefiLlama first-tracked date"><b>WALK-FORWARD</b> ({n}) · Median miss / ${100 * radar.model.value_coverage}% hit / Spearman · Model {model} · 0.25× TVL {flat} · Holdout TVL {holdout}</small>`;
 evidence.mismatchLayout = '<details><summary>{count} mismatched rows</summary><ul>{items}</ul></details>';
@@ -74,7 +67,15 @@ evidence.summaryLayout = '<div class=scope-summary title="Score-weighted net sum
 evidence.checkLabels = ['Holdout metric parity', 'Accounting counts', 'Board digest', 'Watchlist slugs present', 'Consecutive ranks',
   'Positive whole dollars', 'Nonincreasing values', 'Unique ranked snapshot slugs', 'No populated token fields in ranks', 'Farm step count and length', 'Row and model version parity'];
 evidence.tabLabels = { board: 'Ranked board', model: 'Model & checks', audit: 'Rank audit', aside: 'Screens', trading: 'Priced tokens' };
+const auditCount = evidence.tables.audit[2].length;
+const tabCounts = { board: rows.length, model: evidence.checkLabels.length, audit: 'top ' + auditCount,
+  aside: evidence.tables.aside[2].length, trading: radar.priced.length };
+evidence.tabs = Object.entries(evidence.tabLabels).map(([tab, label]) => [
+  tab, `${svgText(label)} ${tabCounts[tab]}`
+]);
+evidence.auditLink = `Top ${auditCount} rank audit`;
 evidence.checklistLayout = `<section class=checklist><h2>WATCHLIST CHECKLIST · {covered}/{watch} on board · TVL ↓</h2><ul>{items}</ul></section>`;
+evidence.checklistItem = `<li data-watch="{slug}" title="{verdict}"><b class=gain>{rank}</b> {name}</li>`;
 evidence.exportLink = `<a class=export download=radar.csv href="data:text/csv;charset=utf-8,{csv}">Export shown rows (CSV)</a>`;
 evidence.featuredLayout = `<section class="panel featured"><h2>Top FARM by net · {name}</h2>
   <div class=callout><small>{capital} capital · {chain} · {fees} fees</small>{header}</div>{steps}{more}</section>`;
@@ -83,8 +84,9 @@ evidence.assumptionsLayout = `<div class=assumptions><small><b>Assumptions</b> �
   <details data-disclosure=assumptions{open}><summary>Edit</summary><div class=plan-fields>{capital}
     <label>Time ($/hour)<input data-field=hour type=number min=0 step=any value={hour}></label></div></details>
 </div>`;
-const filterShot = { scope: 'below', verdict: 'farm', family: 'dex', sort: 'net', dir: 'desc' };
-const detailShot = rows.filter(row => row.on_watchlist && row.farm_steps.length === 8)
+const filterShot = { scope: 'below', verdict: 'farm', family: 'vault', sort: 'net', dir: 'desc' };
+const detailShot = rows.find(row => row.slug === 'keyrock' && row.on_watchlist) ??
+  rows.filter(row => row.on_watchlist && row.farm_steps.length === 8)
   .sort((a, b) => Number(b.farm.verdict === 'farm') - Number(a.farm.verdict === 'farm') ||
     Math.abs(a.rank - rows.length / 2) - Math.abs(b.rank - rows.length / 2))[0];
 const captures = {
@@ -111,8 +113,9 @@ try {
   const filterLabels = { scope: 'Scope', verdict: 'Plan', family: 'Family', chain: 'Filter &amp; plan chain',
     budget: 'Basket cap', sort: 'Sort by', dir: 'Order', deposit: 'Capital' };
   const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), filterLabels, csvHeader: csvColumns(), digest: model.digest(rows),
-    columns, captures, farmColumns: ['verdict', 'stake', 'net', 'net_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour'],
-    csvMoney: ['net', 'drop', 'all_in', 'round_trip'],
+    columns, captures, farmColumns: ['verdict', 'stake', 'net', 'net_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour',
+      'cost', 'labor', 'carry', 'net_per_hour'],
+    csvMoney: ['net', 'drop', 'all_in', 'round_trip', 'cost', 'labor', 'carry', 'net_per_hour'],
     version: radar.model.version };
   writeFileSync(join(stage, 'data.js'), 'globalThis.radarData = ' + JSON.stringify(data) + ';\n' +
     'globalThis.radarData.board = ' + boardJson + ';\n');
@@ -133,7 +136,8 @@ function csvColumns() {
     'rank', 'rank_range_low', 'rank_range_high', 'protocol', 'slug', 'on_watchlist', 'category', 'chains', 'family',
     'tvl_usd', 'tvl_change_7d_pct', 'tracked_days', 'implied_value_usd', 'implied_low_usd', 'implied_high_usd',
     'token_record_score', 'drop_apr_fraction', 'verdict', 'capital_usd', 'net_if_rewarded_usd', 'net_apr_fraction',
-    'drop_if_rewarded_usd', 'all_in_cost_usd', 'mechanism', 'risk', 'round_trip_usd', 'plan_chain', 'hour_value_usd_per_hour'
+    'drop_if_rewarded_usd', 'all_in_cost_usd', 'mechanism', 'risk', 'round_trip_usd', 'plan_chain', 'hour_value_usd_per_hour',
+    'gas_and_fees_usd', 'hands_on_cost_usd', 'opportunity_cost_usd', 'net_usd_per_hands_on_hour'
   ].join(',');
 }
 
@@ -336,7 +340,7 @@ function boardEvidence(radar) {
   const scoreInputs = ['Intercept', 'ln(spot TVL / reference TVL)', 'ln(1 + days tracked / 365)', 'ln(7d drift)',
     ...families.slice(0, -1).map(([, label]) => label)];
   const labels = Object.fromEntries(families);
-  const boardText = (value: string) => svgText(value).replaceAll('"', '&quot;');
+  const boardText = (value: string) => svgText(value).replaceAll('"', '&quot;').replaceAll('{', '&#123;');
   const csv = Object.create(null);
   const details = Object.fromEntries(rows.map(({ p, v, rank, rlo, rhi, watch }) => {
     const features = [1, Math.log(p.tvl_usd / config.ref_tvl), Math.log(1 + v.age_used / 365), Math.log(v.drift),
@@ -354,15 +358,19 @@ function boardEvidence(radar) {
     const growthText = p.change_7d == null ? '—' : `${p.change_7d >= .05 ? '+' : ''}${p.change_7d.toFixed(1)}%`;
     const chainList = (limit = p.chains.length) => boardText(p.chains.slice(0, limit).join(', ') || 'Chain unreported') +
       (p.chains.length > limit ? ` +${p.chains.length - limit}` : '');
-    const boardFacts = {
-      name: boardText(p.name), category: boardText(p.category), family: boardText(labels[v.family]),
-      tvl: boardMoney(p.tvl_usd), implied: boardMoney(v.implied),
-      bounds: `${model.usd(v.low)}–${boardMoney(v.high)}`,
-      exactBounds: `${model.dollars(v.low)}–${model.dollars(v.high)}`,
-      chains: chainList(), chain: chainList(1), growth: growthText, age: v.age == null ? '—' : `${v.age}d`
-    };
+    const category = boardText(p.category), age = v.age == null ? '—' : `${v.age}d`;
+    const score = (100 * v.score).toFixed(1) + '%', apr = (100 * v.apr).toFixed(1) + '%';
+    const watchMark = watch ? '<span class="badge watch">watch</span>' : '';
+    const caution = v.caution ? `<b class=watch title="${boardText(v.caution)}" aria-label=Caution>⚠</b> ` : '';
+    const boardRow = `<tr data-row>
+  <td><b>${rank}</b><small>${rlo}–${rhi}</small>
+  <td class=name title="${boardText(p.name)} · ${category} · ${chainList()}"><b>{protocol}</b><small style="display:flex;align-items:baseline;gap:4px">${watchMark}<span>${category} <span style="display:inline-block">· ${chainList(1)}</span></span></small>
+  <td>${boardText(labels[v.family])}<td class=tvl>${boardMoney(p.tvl_usd)}<td>${growthText}<td>${age}
+  <td class=value title="${100 * config.value_coverage}% residual band · ${model.dollars(v.low)}–${model.dollars(v.high)}"><b>${boardMoney(v.implied)}</b>${model.band(v)}<small>${model.usd(v.low)}–${boardMoney(v.high)}</small>
+  <td>${score}<td>${apr}
+  <td>${caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small>`;
     const metrics = `<details><summary>More protocol metrics</summary><p>TVL 7d change ${growthText} · ` +
-      `Time tracked ${v.age == null ? '—' : `${v.age}d`} · Drop APR if rewarded ${(100 * v.apr).toFixed(1)}%</p>`;
+      `Time tracked ${age} · Drop APR if rewarded ${apr}</p>`;
     const fitType = fit.k === Infinity ? 'pooled' : 'family-adjusted';
     const peerBasis = `Same family first, then nearest TVL. ${fitType[0].toUpperCase() + fitType.slice(1)} fit (${fit.n} tokens) sets ${v.fam_multiple.toFixed(3)}× before size, score and haircut.`;
     const factors = [
@@ -378,7 +386,7 @@ function boardEvidence(radar) {
     waterfall[3][2] += '<small>Conditional market cap</small>';
     waterfall.push(['Implied rank value', 'Round, then floor at $1', '$' + v.implied.toLocaleString('en-US')]);
     const valueTable = tableMarkup('Factor|Input|Running value', waterfall, 'waterfall');
-    return [p.slug, { search, scoreDrivers, dropFormula, metrics, equation, valueTable, peerBasis, boardFacts }];
+    return [p.slug, { search, scoreDrivers, dropFormula, metrics, equation, valueTable, peerBasis, boardRow }];
   }));
   const cuts = [0, 1e7, 3e7, 1e8, 1e15];
   const peerBands = cuts.slice(0, -1).map((lo, i) => {
@@ -444,7 +452,7 @@ function boardEvidence(radar) {
   const farmTrap = trap && {
     slug: trap.p.slug,
     note: `At ${model.usd(trap.plan.stake)} capital, ${dollars(trap.plan.drop)} drop if rewarded covers ${dollars(trap.plan.cost)} in fees. ` +
-      `With ${model.mins(trap.plan.minutes)} of work, cost rises to ${dollars(trap.plan.all_in)}. Research only.`
+      `With ${model.mins(trap.plan.minutes)} of work and ${dollars(trap.plan.carry)} in capital carry, cost rises to ${dollars(trap.plan.all_in)}. Research only.`
   };
   const farms = rows.filter(({ plan }) => plan.verdict === 'farm');
   const coverCosts = farms.filter(({ plan }) => plan.drop >= 2 * plan.all_in).length;
@@ -454,13 +462,22 @@ function boardEvidence(radar) {
   return { below, stress, scoreInputs, details, auditLine, tables, equation, worked, csv, compare, farmTrap, accountingBar, fitted, oddsBasis };
 }
 
-function detailLayout(oddsBasis, { target_cover, drop_share }, whatIf) {
+function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatIf) {
+  const billRate = (100 * carry_rate).toFixed(2) + '%';
   return `<div class=toolbar>{back}{comparePicker}</div>{header}<div class=quote>{checkLine}</div>{compare}
     <div class="detail plan" style="align-items:stretch">
       <section class=closest><h3>Closest priced peers</h3>{peers}
         <small>{peerBasis}</small><small><b>Token-record score</b> {score} · ${oddsBasis}</small></section>
       <section class=panel>
-        <div class=basket>{verdict}<small>{route}</small></div>
+        <h3>NET WATERFALL {planBadge} · {route}</h3>
+        <table class=net-waterfall aria-label="Net waterfall in USD"><tbody>
+          <tr><th scope=row>Expected reward value<td>{drop}
+          <tr><th scope=row>Gas &amp; fees<td>{planFees}
+          <tr><th scope=row>Hands-on time<td>{labor}
+          <tr><th scope=row title="{planCapital} × {days} days × ${billRate} ÷ 365">Capital carry · T-bill ${billRate}/yr<td>{carry}
+          <tr><th scope=row>Net if rewarded<td>{net}
+          <tr><th scope=row>Net per hands-on hour<td>{netHour}
+        </tbody></table>
         <div class="callout farm-risk"><b>{risk}</b> {mechanism}<br>Modeled stress loss {loss}
           <small>{stressNote}</small><small>No-reward net {sunkCost}</small>{caution}</div>
       </section>
@@ -470,14 +487,12 @@ function detailLayout(oddsBasis, { target_cover, drop_share }, whatIf) {
       <div class=build>{valueTable}${whatIf}</div>{peerBand}{scoreDrivers}
       <h3>Net if rewarded under stress</h3>{stressTable}
       <h3>Plan assumptions</h3><p>Gas {gas}/tx · Time \${hour}/h · Fees before claim {fees}</p>
-      <p>{days}d · {carry} carry outside net · ${target_cover}× cost at {needed} depositor share if rewarded {pay}.</section>
+      <p>${target_cover}× all-in cost at {needed} depositor share if rewarded {pay}.</p>{research}</section>
       <section class=panel><h2>From value to farm decision</h2>
-        <ol class=flow><li><span>${(100 * drop_share).toFixed(0)}% depositor share · {planCapital} capital<small>{band}</small></span><b>{drop} drop if rewarded</b></li>
-        <li><span>{costBasis} · {planFees} fees + {planTime} time</span><b>{cost}</b></li>
-        <li><span>Net if rewarded · {netApr} net APR</span><b>{planBadge} {net}</b></li>
-        <li><span>Est. break-even capital if rewarded</span><b>{threshold}</b></li></ol>
-        {metrics}<p>{dropFormula}</p><p>Drop / all-in cost <b>×{cover}</b></p></details>
-        <small>Score-weighted drop {weighted}.</small>
+        <p>${(100 * drop_share).toFixed(0)}% depositor share · {planCapital} capital<small>{band}</small></p>
+        <p>Net APR if rewarded <b>{netApr}</b></p>
+        <p>Est. break-even capital if rewarded <b>{threshold}</b></p>
+        {metrics}<p>{dropFormula}</p></details>
       </section>
     </div>`;
 }
@@ -523,7 +538,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
   const bandMultipliers = bands.map(b => `${b.label} ${b.multipliers.map(multiple).join('–')}`);
   const tail = (1 - config.value_coverage) * 50;
   const percentiles = [tail, 100 - tail].map(p => Number(p.toFixed(8)));
-  const farmNote = `Auto checks $500–$25K in $500 steps for ${config.target_cover}× all-in cost if rewarded and falls back to $25K. All-in cost includes gas, fees and time. FARM requires modeled drop ≥ ${config.target_cover}× all-in cost and no caution. MARGINAL meets all-in cost without qualifying for FARM. SKIP falls below all-in cost. USD totals and net are calculated before rounding.`;
+  const farmNote = `Auto checks $500–$25K in $500 steps for ${config.target_cover}× all-in cost if rewarded and falls back to $25K. All-in cost includes gas, fees, time and capital carry. FARM requires modeled drop ≥ ${config.target_cover}× all-in cost and no caution. MARGINAL meets all-in cost without qualifying for FARM. SKIP falls below all-in cost. Net uses cent-rounded reward and cost components.`;
   const controlsNote = 'Search covers name, slug, category, family and chains. The chain filter also sets plan costs. Auto uses the cheapest gas among the first three listed chains. The basket takes shown FARM plans with positive net if rewarded, highest first, within budget. Best farms and the basket exclude cautions such as CommunityV3. Sorting uses underlying values, missing last and ties by rank. Plan net rounds to cents.';
   const aprNote = `Gross drop APR if rewarded uses conditional market cap, ${config.drop_share * 100}% depositor share, carried TVL and tracked days capped at ${config.season_days}, plus the ${config.farm_days}-day plan.`;
   const dropBasis = 'Drop if rewarded = conditional market cap × depositor share × (eligible dollar-days ÷ pool dollar-days).';
@@ -560,7 +575,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
       <label>Plan capital <b></b><input name=deposit type=range min=0 step=5></label>
       <label>Depositor share of supply <b></b><input name=share type=range min=0 max=100 step=.1></label>
       <output></output>
-      <small>${dropBasis} Net = drop − all-in cost (fixed costs plus any deposit-based fees), before rounding. Break-even capital if rewarded extrapolates from a $1K increase and rounds up to $5 steps.</small>
+      <small>${dropBasis} Net = drop − all-in cost. Break-even capital if rewarded extrapolates from a $1K increase and rounds up to $5 steps.</small>
     </form>`,
     whatIfResult: '<b>{drop}</b> drop if rewarded<small>{band}</small><small>{cost} all-in · {net} net if rewarded</small><small>Est. break-even capital if rewarded · <b>{threshold}</b></small>'
   };

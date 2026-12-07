@@ -192,7 +192,7 @@ function boardRows(radar) {
    farm_steps: pl.steps.map(stepText),
    token_status: 'pre-token', on_watchlist: watch, implied_low_usd: v.low, implied_high_usd: v.high,
    farm: { mechanism, risk, round_trip_usd: cents(pl.round_trip), capital_usd: pl.stake,
-    cost_usd: cents(pl.cost),all_in_cost_usd: cents(pl.all_in),minutes,drop_usd: cents(pl.drop),net_usd: cents(pl.net),
+    cost_usd: pl.cost,all_in_cost_usd: pl.all_in,minutes,drop_usd: pl.drop,net_usd: pl.net,
     net_apr_if_launched: pl.net_apr,days: pl.days,stress,stress_usd: cents(pl.stress_usd),verdict}};
  });
 }
@@ -205,7 +205,7 @@ function boardScope(rows, { scope, chain, verdict, q = '' }, details, planFor) {
   if (!inScope || !details[p.slug].search.includes(search) || (chain && !p.chains.includes(chain))) return false;
   if (verdict === 'any') return true;
   const { verdict: result, net } = planFor(row);
-  return verdict === 'profitable' ? result === 'farm' && cents(net) > 0 : result === verdict;
+  return verdict === 'profitable' ? result === 'farm' && net > 0 : result === verdict;
  });
 }
 

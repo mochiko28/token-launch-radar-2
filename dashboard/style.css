@@ -19,11 +19,11 @@ summary{cursor:pointer}
 main{padding-block:24px}
 .mast{background:#17283b;color:var(--card)}
 .mast small{color:inherit}
-.topbar,nav,.split,.toolbar,.intro,.eq,.flow li,.board-links,.assumptions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.topbar,nav,.toolbar,.intro,.eq,.board-links,.assumptions{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .topbar{min-height:64px}
 nav a{padding:8px}
 nav [aria-current]{background:#31485f;color:white;border-radius:4px}
-.stamp,.quote,.eq,.flow b{text-align:right}
+.stamp,.quote,.eq{text-align:right}
 .cover,.kpis,.fields,.detail,.evidence,.build,.plan-fields{display:grid;gap:16px}
 .cover{grid-template-columns:3fr 2fr;align-items:center}
 .kpis{grid-template-columns:1.5fr 1.1fr 1fr;border-left:1px solid var(--line);padding-left:16px}
@@ -31,7 +31,7 @@ nav [aria-current]{background:#31485f;color:white;border-radius:4px}
 .panel,.closest,.checklist,.board{background:var(--card)}
 .panel,.closest{padding:16px;border-radius:8px}
 .evidence,.proof,.fields,.toolbar{margin-block:16px}
-.proof,.account,.basket,.callout,.what-if,.badge,.scope-summary,.checklist li,.board tr:hover td,.flow li{background:var(--wash)}
+.proof,.account,.basket,.callout,.what-if,.badge,.scope-summary,.checklist li,.board tr:hover td{background:var(--wash)}
 .proof,.account,.basket,.callout,.what-if{padding:8px 16px;border-radius:4px}
 .walk-check{white-space:nowrap;overflow-x:auto;scrollbar-width:none}
 .basket,.featured .callout{background:var(--gain)}
@@ -53,11 +53,10 @@ label :is(input,select){margin-top:4px}
 .context>*+*,.highlights>*+*{margin-top:16px}
 .export{margin-left:auto}
 .featured>a{display:inline-block;margin-top:8px;color:var(--green);font-weight:bold}
-.badge{display:inline-block;padding:0 6px;border-radius:16px}
+.badge{display:inline-block;padding:0 6px;border-radius:16px;text-transform:uppercase}
 .farm,.gain,.value,.quote strong{color:var(--green)}
 .skip,.loss{color:#96352f}
 .watch,.risk{color:#754d08}
-.badge{text-transform:uppercase}
 .badge:is(.farm,.skip,.watch,.marginal){background:color-mix(in srgb,currentColor 13%,var(--card))}
 figcaption{text-align:center}
 figcaption p i:nth-child(2){padding:5px}
@@ -74,12 +73,13 @@ th{background:#eeeae1}
 .checklist li{padding:1px 4px;border-radius:4px}
 .checklist b{display:inline-flex;justify-content:space-between;width:5.5ch}
 .plan{line-height:1.15}
-.closest h3,.what-if h3{margin:0}
-.closest :is(th,td){padding:1px 5px}
+.plan h3,.what-if h3{margin:0}
+.plan :is(th,td){padding:1px 5px}
+.net-waterfall th{background:none}
 .fields summary,.assumptions summary,.closest th,.farm-risk .loss,.tvl,.steps tr>:nth-child(4){white-space:nowrap}
 .board{table-layout:fixed;min-width:720px;line-height:1.25}
 .board :is(th,td){padding:4px;border-color:#ede9df}
-.board tr>:last-child{padding-right:8px}
+.board tr>:last-child{padding-inline:0 3px}
 .board th{padding-block:8px}
 .board tr[data-row]{height:64px}
 .board th small{font-weight:400}
@@ -108,9 +108,8 @@ th{background:#eeeae1}
 .steps tbody th{background:none;color:var(--ink)}
 .steps tr>:nth-child(4){text-align:right}
 .steps summary{color:var(--green)}
-.flow,.checks{padding:0}
-.flow li{padding:8px}
-.flow li:nth-child(3),.waterfall tr:last-child{background:var(--gain);font-weight:bold}
+.checks{padding:0}
+.waterfall tr:last-child,.net-waterfall tr:nth-child(n+5){background:var(--gain);font-weight:bold}
 .checks li{display:flex;gap:8px;padding-block:8px;border-bottom:1px solid var(--line)}
 #steps{margin:8px 0;line-height:1.2}
 .checks code{margin-left:auto}

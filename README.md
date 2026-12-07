@@ -5,9 +5,9 @@ Launch Radar ranks eligible protocols with no token record in the sealed DefiLla
 
 ## Dashboard guide
 
-- Implied ranks, ledger and parity with shipped rows.
-- Peer caps, residual band and costed steps.
-- Below-floor DEX/markets FARM plans by net if rewarded and all watchlist ranks.
+- Implied ranks, coverage ledger and shipped-row parity.
+- Peer caps, residual band, net waterfall and eight steps.
+- Below-floor vaults and curators by FARM net, plus all watchlist ranks.
 
 ## Build
 
@@ -21,11 +21,13 @@ Open `./out/dashboard/index.html` from disk with `data.js` beside the dashboard 
 
 The fitted token-record score uses snapshot token fields as labels. Implied value multiplies conditional cap by the score, ridge calibration and any product haircut, then rounds to at least $1. Each split fits log cap-to-value residuals on family, multichain status and clipped 7-day TVL change. The diagnostic cap band uses leave-one-token-out cap residuals. The 80% value band uses grouped five-fold residuals.
 
-**Export shown rows (CSV)** downloads the current table order and plan settings offline. The score and APR fields are fractions, and 7-day TVL change is in percent. Plan dollar amounts round to cents after calculation. In `board.json`, `cost_usd` is fees including claim, `round_trip_usd` excludes the claim fee, and `all_in_cost_usd` includes time. The legacy `net_apr_if_launched` field annualizes modeled net if rewarded over total plan capital.
+**Export shown rows (CSV)** downloads the current table order and plan settings offline, including waterfall components. The score and APR fields are fractions, and 7-day TVL change is in percent. In `board.json`, `cost_usd` is gas and fees including claim, and `round_trip_usd` excludes the claim fee. The legacy `net_apr_if_launched` field annualizes modeled net if rewarded over total plan capital.
 
 See **Model & checks** for the cross-sectional score, conditional market cap and holdout metrics. Walk-forward uses `listed_at`, the first day DefiLlama tracked the protocol, and scores the later half in three expanding windows. The fixed baseline uses 0.25× snapshot TVL. Both methods get their own 80% residual bands.
 
-FARM needs modeled drop ≥ 2× all-in cost and no caution. MARGINAL meets cost and misses FARM. SKIP falls below cost.
+The waterfall starts with expected reward value conditional on receipt. All-in cost adds gas and fees, the value of hands-on time, and capital opportunity cost. Carry is total capital (including reserve) × days ÷ 365 × 4.23%, pinned to the 13-week T-bill coupon-equivalent rate on November 13, 2026. Net subtracts the cent-rounded costs from the cent-rounded reward. Net per hands-on hour divides that net by plan hours. The existing modeled stress loss is a separate adverse scenario. [U.S. Treasury Daily Treasury Bill Rates](https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?field_tdr_date_value_month=202611&type=daily_treasury_bill_rates)
+
+FARM needs modeled drop ≥ 2× all-in cost and no caution. MARGINAL meets all-in cost without qualifying for FARM. SKIP falls below all-in cost. SKIP exports research steps and shows the eight execution steps as an if-run estimate. Filtered checklist entries show the current plan verdict on hover.
 
 ## Capture and verify
 

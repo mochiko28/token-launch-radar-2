@@ -9,7 +9,7 @@ function closestPeers(priced, { p, v }) {
 function detail(r) {
 	const { p, v, rank } = r, plan = planFor(r);
 	const { caution } = v;
-	const facts = details[p.slug];
+	const facts = details[p.slug], { cost, labor, carry, net_per_hour } = plan;
 	const peers = closestPeers(priced, r);
 	const peerRows = peers.map(({ p, tvl, actual }) =>
 		[esc(p.name), esc(p.category), usd(tvl), usd(actual), '×' + (actual / tvl).toPrecision(2)]);
@@ -25,17 +25,17 @@ function detail(r) {
 		back: link('← Back to board', { selected: '', compare: '', section: '' }),
 		comparePicker: select('compare', 'Compare with', evidence.compare.filter(([slug]) => slug !== p.slug)),
 		checkLine, compare, peers: table('Peer|Category|TVL|Mkt cap|Cap/TVL', peerRows),
-		score: pct(v.score, 1), verdict: planResult(plan), route: `${esc(plan.chain)} · ${planCost(plan)}`,
+		score: pct(v.score, 1), route: esc(plan.chain), planBadge: badge(plan.verdict),
 		risk: esc(plan.risk), loss: signedUsd(-plan.stress_usd), mechanism: badge(plan.mechanism),
 		stressNote: esc(plan.stress), sunkCost: signedUsd(-plan.all_in), caution: small(caution && esc(caution)),
-		planHeader: planHeader(plan), steps: planSteps(plan), chart: plots.curveFrames[v.family] + facts.curve,
-		stressTable: farmStressTable(r, plan, farm.net),
+		planHeader: planHeader(plan), steps: planSteps(plan), research: plan.research ? planSteps(plan, plan.steps) : '',
+		chart: plots.curveFrames[v.family] + facts.curve, stressTable: farmStressTable(r, plan),
 		gas: dollars(plan.gas), hour: plan.hour, fees: dollars(plan.round_trip), days: plan.days,
-		carry: dollars(plan.carry), needed: pct(plan.need_share, 1), pay: plan.pay_cap ? `or ${capital(plan.pay_cap)} capital` : '',
-		...farm, planCapital: capital(plan.stake), planFees: dollars(plan.cost), planTime: mins(plan.minutes),
-		costBasis: plan.research ? 'If run' : 'All-in', netApr: pct(plan.net_apr, 1), planBadge: badge(plan.verdict),
-		dropFormula: `${facts.dropFormula.replace('{days}', eligible)} = ${farm.drop}`, cover: fixed(plan.drop / plan.all_in),
-		weighted: dollars(plan.drop * v.score)
+		needed: pct(plan.need_share, 1), pay: plan.pay_cap ? `or ${capital(plan.pay_cap)} capital` : '',
+		...farm, planCapital: capital(plan.stake), planFees: dollars(-cost), labor: dollars(-labor),
+		carry: dollars(-carry), netHour: signedUsd(net_per_hour),
+		netApr: pct(plan.net_apr, 1),
+		dropFormula: `${facts.dropFormula.replace('{days}', eligible)} = ${farm.drop}`
 	});
 }
 

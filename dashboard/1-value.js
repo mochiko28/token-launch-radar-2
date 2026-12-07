@@ -18,7 +18,7 @@ var M = {
  cap_coverage: .5,
  rank_refits: 40,
  farm_days: 90,
- carry_rate: 0.04,
+ carry_rate: 0.0423,
  target_cover: 2,
  season_days: 365,
  product_haircut: 0.65

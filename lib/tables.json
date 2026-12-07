@@ -159,7 +159,7 @@
   "research": "Research only. Check whether {checks}.",
   "allocation": "Record any user or depositor allocation in {name}'s docs and announcements.",
   "pay": "modeled drop reaches ×{target} cost at {capital} capital",
-    "capped": "the tested capital sizes up to $1M stay below the ×{target} target after fees and time",
+  "capped": "tested capital up to $1M stays below ×{target} all-in cost",
   "beforeTime": " If rewarded, net before time {net} and {extra}.",
   "caution": "Verify depositor eligibility before committing.",
   "farm": "Check reward eligibility and review if the team cuts user share.",
