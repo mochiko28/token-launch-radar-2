@@ -130,7 +130,7 @@ function planSteps(plan, steps = plan.execution, limit) {
 	}) : populate(stepLayout.totals, { deposit: capital(plan.eligible), cutoff: dollars(config.target_cover * plan.all_in) });
 	const rows = markup(steps.slice(0, limit), step => {
 		const { preview, usd, min } = step, condition = esc(step.condition);
-		return populate(stepLayout.row, { ...step, fee: dollars(usd), time: mins(min),
+		return populate(stepLayout.row, { ...step, shortWhen: limit && stepLayout.shortWhen[step.when] || step.when, fee: dollars(usd), time: mins(min),
 			condition: limit && preview ? populate(stepLayout.folded, { preview, condition }) : condition });
 	});
 	return totals + populate(stepLayout.table, { rows });

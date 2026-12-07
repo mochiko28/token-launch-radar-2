@@ -118,7 +118,6 @@ th{background:#eeeae1}
 #steps{margin:8px 0;padding:8px;line-height:1.1}
 .checks code{margin-left:auto}
 @media (min-width:1360px){
-  .board-grid{display:grid;grid-template-columns:minmax(0,1fr) 416px;gap:24px;align-items:start}
   .highlights{grid-area:1/2}
   .highlights>summary{display:none}
   .highlights>:nth-child(2){margin-top:0}

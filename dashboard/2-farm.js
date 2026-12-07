@@ -102,7 +102,7 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
   var [entry, position, route, entryRule] = enter, [followUp, followAmount, followRule] = follow;
   var positionAmount = n => `${dollars(n)} ${position.replace('USDC', asset)}`;
   return [
-   step('Preflight', '$0 funded', start, 0, 15, '', 'Fail → stop'),
+   step('Preflight', '$0 funded', start, 0, 15, '', 'Fail: stop'),
    step('Fund', `${dollars(capital)} ${asset}`, start, 1+tx, 15,
     text('fund', { chain, chainNote: tx < gas(main) ? text('cheaper', { main }) : '' }), 'Farm only'),
    step(entry, positionAmount(stake), rwa ? 'Days 0-2' : start, 2*tx, rwa ? 30 : 10, fill(entryRule), route),

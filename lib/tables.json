@@ -169,10 +169,10 @@
  },
  "act": {
   "vault": [
-   ["Deposit", "USDC", "Largest vault", "Use the vault page for the largest USDC vault {N} curates on {C}."],
+   ["Deposit", "USDC", "Top vault", "Use the vault page for the largest USDC vault {N} curates on {C}."],
    ["Diversify", "{s} USD", "Use a second curated {N} vault to hold two positions (ETH or BTC if available)."],
    "Redeem both shares via the vault page. Some vaults queue withdrawals for a day or two",
-   "{N} lists a USDC vault on {C} you can enter without a whitelist, shows its withdrawal terms (instant or queued), and names vault deposits as eligible on the points page",
+   "{N} lists a USDC vault on {C} with no whitelist, states if withdrawals are instant or queued, and lists vault deposits as eligible on its points page",
    [
     "a 2% haircut if the curator takes a bad-debt loss or the withdrawal queue forces a discounted exit",
     0.02,

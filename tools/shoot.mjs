@@ -1,19 +1,29 @@
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { measureLayout } from './layout.mjs';
+import { measureWraps } from './wraps.mjs';
 
 const [output, destination] = process.argv.slice(2);
-if (!output || !destination) throw new Error('Usage: node tools/shoot.mjs BUILD SCREENSHOTS|--check-layout');
+if (!output || !destination) throw new Error('Usage: node tools/shoot.mjs BUILD SCREENSHOTS|--check-layout|--measure-wraps');
+const measureOnly = destination === '--measure-wraps';
 const checkLayout = destination === '--check-layout';
 const chrome = process.env.CHROME || findChrome();
 const firefox = process.env.FIREFOX || (existsSync('/usr/bin/firefox') ? '/usr/bin/firefox' : undefined);
 if (!chrome && !firefox) throw new Error('Install Chromium or Firefox, or set CHROME or FIREFOX');
 await import(pathToFileURL(resolve(output, 'data.js')));
-const { detail, filtered } = globalThis.radarData.captures;
+const { captures: { detail, filtered }, snapshot } = globalThis.radarData;
+const baseline = checkLayout ? JSON.parse(readFileSync(new URL('./wrap-baseline.json', import.meta.url), 'utf8')) : null;
+const snapshotHash = createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+const checkWraps = baseline?.snapshot === snapshotHash;
+if (checkLayout && !checkWraps) console.log('Wrap baseline is for a different snapshot.');
+const probe = measureOnly
+  ? `({ viewport: [innerWidth, innerHeight], elements: (${measureWraps})() })`
+  : checkWraps ? `({ ...(${measureLayout})(), elements: (${measureWraps})() })` : `(${measureLayout})()`;
 if (!detail) throw new Error('No watchlist protocol with a full farm plan');
 const shots = [
   ['1-board', 'tab=board', 1440, 1440, 1, 'rebuilt rows = embedded board.json rows'],
@@ -21,7 +31,7 @@ const shots = [
   ['3-filtered', filtered, 1024, 1280, 1.125, 'watchlist checklist']
 ];
 const scratch = mkdtempSync(join(tmpdir(), 'radar-browser-'));
-if (!checkLayout) mkdirSync(destination, { recursive: true });
+if (!checkLayout && !measureOnly) mkdirSync(destination, { recursive: true });
 
 function findChrome() {
   const cache = join(homedir(), '.cache', 'ms-playwright');
@@ -76,16 +86,44 @@ function pageUrl(hash, root = output) {
   return url.href;
 }
 
-function reportLayout(name, width, height, layout) {
-  console.log(JSON.stringify({ shot: name, ...layout }));
+function reportLayout(name, width, height, { elements, ...layout }) {
   if (layout.viewport[0] !== width || layout.viewport[1] !== height) {
     throw new Error('Unexpected CSS viewport for ' + name);
   }
+  if (measureOnly) {
+    console.log(JSON.stringify({ shot: name, ...layout, elements }));
+    return;
+  }
+  if (checkWraps) layout.wraps = checkLineCounts(name, elements);
+  console.log(JSON.stringify({ shot: name, ...layout }));
   const fontSizes = Object.keys(layout.fonts).map(parseFloat);
   if (layout.overflows.length || !fontSizes.length || Math.min(...fontSizes) < 13 ||
       (name === '1-board' && layout.boardRows < 15) ||
       (name === '2-detail' && layout.farmSteps !== 8) ||
       (name === '3-filtered' && layout.checklist < 40)) process.exitCode = 1;
+}
+
+function checkLineCounts(name, elements) {
+  const expected = baseline.shots[name];
+  const regressions = [];
+  for (const [key, [lines, orphans]] of Object.entries(expected)) {
+    const actual = elements[key];
+    if (!actual || actual.lines.length > lines || actual.orphans.length > orphans) {
+      regressions.push({ element: key, expected: { lines, orphans }, actual: actual ?? null });
+    }
+  }
+
+  const gaps = Array.from({ length: 4 }, (_, i) => {
+    const distances = [];
+    for (let row = 0; elements[`preview:${row}:1`]; row++) {
+      const left = elements[`preview:${row}:${i + 1}`];
+      const right = elements[`preview:${row}:${i + 2}`];
+      distances.push(right.left - left.right);
+    }
+    return distances.length ? Math.round(Math.min(...distances) * 100) / 100 : null;
+  });
+  if (regressions.length || gaps.some(gap => gap !== null && gap < 12)) process.exitCode = 1;
+  return { checked: Object.keys(expected).length, regressions, ...(gaps.some(gap => gap !== null) && { previewGaps: gaps }) };
 }
 
 async function budgeted(capture) {
@@ -136,9 +174,9 @@ async function captureChrome() {
         expression: 'document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))',
         awaitPromise: true
       });
-      if (checkLayout) {
+      if (checkLayout || measureOnly) {
         const { result, exceptionDetails } = await page('Runtime.evaluate', {
-          expression: '(' + measureLayout + ')()', returnByValue: true
+          expression: probe, returnByValue: true
         });
         if (exceptionDetails) throw new Error(result.description || exceptionDetails.text);
         reportLayout(name, width, height, result.value);
@@ -193,7 +231,7 @@ async function checkFirefox() {
               !document.querySelector('#view').innerText.toLowerCase().includes(${JSON.stringify(marker.toLowerCase())})) {
             throw new Error('View did not render');
           }
-          dump('RADAR_LAYOUT ' + JSON.stringify((${measureLayout})()) + '\\n');
+          dump('RADAR_LAYOUT ' + JSON.stringify(${probe}) + '\\n');
         } catch (error) {
           dump('RADAR_LAYOUT ' + JSON.stringify({ error: String(error) }) + '\\n');
         }
@@ -303,7 +341,7 @@ user_pref("layout.css.devPixelsPerPx", "1");\n`);
 }
 
 try {
-  await (chrome ? captureChrome() : checkLayout ? checkFirefox() : captureFirefox());
+  await (chrome ? captureChrome() : (checkLayout || measureOnly) ? checkFirefox() : captureFirefox());
 } finally {
   rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
 }

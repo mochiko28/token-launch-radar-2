@@ -57,7 +57,8 @@ evidence.stepLayout = {
   header: '<small><b>{cost} over {days}d · {net} expected net</b></small>',
   totals: `<small>Eligible deposits {deposit} · FARM cutoff {cutoff} expected reward (${radar.model.target_cover}× cost)</small>`,
   table: '<table class=steps><thead><tr><th>Action<th>Amount<th>When<th>Fee<th>Condition</thead><tbody>{rows}</tbody></table>',
-  row: '<tr><th scope=row>{action}<td>{amount}<td>{when} · {time}<td>{fee}<td>{condition}',
+  row: '<tr><th scope=row>{action}<td>{amount}<td title="{when}">{shortWhen} · {time}<td>{fee}<td>{condition}',
+  shortWhen: { 'Pre-fund': 'Pre', 'Day 0': 'D0', 'Days 0-2': 'D0–2' },
   folded: '<details><summary>{preview}</summary>{condition}</details>',
   research: '<small><b>Research only</b> · {cost} fees · {time} · {all} all-in</small>'
 };
@@ -150,10 +151,10 @@ function csvColumns() {
 
 function boardColumns() {
   return [
-    ['rank', 'Board rank · central 80% of refit ranks', 7, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 9], ['tvl', 'Snapshot TVL and time tracked', 6.5, 'TVL'],
-    ['growth', 'TVL 7d change', 6.5, '7d<br>change'], ['breakEven', 'Launch odds for $0 expected net', 9, 'Break-even<br>odds'],
+    ['rank', 'Board rank · central 80% of refit ranks', 7.5, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 10.75], ['tvl', 'Snapshot TVL and time tracked', 6.5, 'TVL'],
+    ['growth', 'TVL 7d change', 6.5, '7d<br>change'], ['breakEven', 'Break-even launch odds for $0 expected net', 7.5, 'B/E odds'],
     ['value', 'Implied rank value', 12, 'Rank value'], ['score', 'Fitted token-record score', 5.25, 'Token<br>score'],
-    ['apr', 'Gross drop APR if rewarded', 5.25, 'Drop<br>APR'], ['net', 'Plan · expected net', 17, 'Plan · net']
+    ['apr', 'Gross drop APR if rewarded', 5.25, 'Drop<br>APR'], ['net', 'Plan · expected net', 16.5, 'Plan · net']
   ];
 }
 
@@ -347,6 +348,10 @@ function boardEvidence(radar) {
   const scoreInputs = ['Intercept', 'ln(spot TVL / reference TVL)', 'ln(1 + days tracked / 365)', 'ln(7d drift)',
     ...families.slice(0, -1).map(([, label]) => label)];
   const labels = Object.fromEntries(families);
+  const shortFamily = {
+    vault: 'Vault/curator', rwa: 'RWA', infra: 'Chain, bridge & other infra',
+    stable: 'Stables/basis', lend: 'Lending/CDP', dex: 'DEX/markets'
+  };
   const boardText = (value: string) => svgText(value).replaceAll('"', '&quot;').replaceAll('{', '&#123;');
   const csv = Object.create(null);
   const details = Object.fromEntries(rows.map(({ p, v, rank, rlo, rhi, watch }) => {
@@ -371,8 +376,8 @@ function boardEvidence(radar) {
     const caution = v.caution ? `<b class=watch title="${boardText(v.caution)}" aria-label=Caution>⚠</b> ` : '';
     const boardRow = `<tr data-row>
   <td><b>${rank}</b><small>${rlo}–${rhi}</small>
-  <td class=name title="${boardText(p.name)} · ${category} · ${chainList()}"><b>{protocol}</b><small style="display:flex;align-items:baseline;gap:4px">${watchMark}<span>${category} <span style="display:inline-block">· ${chainList(1)}</span></span></small>
-  <td>${boardText(labels[v.family])}<td class=tvl>${boardMoney(p.tvl_usd)}<small title="Time tracked: ${age}">${tracked}</small><td>${growthText}<td>{breakEvenOdds}
+  <td class=name title="${boardText(p.name)} · ${category} · ${chainList()}"><b>{protocol}</b><small style="display:flex;align-items:baseline;gap:3px">${watchMark}<span>${category} <span style="display:inline-block">· ${chainList(1)}</span></span></small>
+  <td title="${boardText(labels[v.family])}">${boardText(shortFamily[v.family] ?? labels[v.family])}<td class=tvl>${boardMoney(p.tvl_usd)}<small title="Time tracked: ${age}">${tracked}</small><td>${growthText}<td>{breakEvenOdds}
   <td class=value title="${100 * config.value_coverage}% residual band · ${model.dollars(v.low)}–${model.dollars(v.high)}"><b>${boardMoney(v.implied)}</b>${model.band(v)}<small>${model.usd(v.low)}–${boardMoney(v.high)}</small>
   <td>${score}<td>${apr}
   <td>${caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small>`;
@@ -510,6 +515,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       </section>
     </div>
     <style>
+      .net-waterfall th{text-wrap:balance}
       #steps tbody tr:is(:nth-child(-n+2),:nth-child(4)) td:last-child{font-size:13px}
       .detail .band>em[style="left:100%"]{margin-left:-2px}
       .detail svg g[transform]{translate:1px}
@@ -520,7 +526,7 @@ function boardLayout({ equation, accountingBar, below, report, plots }, count) {
   return `<div class=cover><section>
       <h1>${count} without token records, by implied value</h1><small class=formula>${equation}</small>{worked}
     </section><section class=kpis>
-      <div>Watchlist on board<strong>{covered}/{watch}</strong><small>{outside} outside watchlist<br>${below} with TVL below ${model.usd(snapshot.floor_usd)}</small></div>
+      <div>Watchlist on board<strong>{covered}/{watch}</strong><small>{outside} outside watchlist<br>${below} below ${model.usd(snapshot.floor_usd)} TVL</small></div>
       <div title="All ranked rows on the selected chain, or all ranked rows without a chain filter.">FARM verdicts<strong>{farmCount} FARM</strong>{typicalFarm}</div>
       <div>Rebuilt rows match<strong>{parity}</strong><small>{checkCount} checks passed</small></div>
     </section></div>
@@ -546,10 +552,20 @@ function boardLayout({ equation, accountingBar, below, report, plots }, count) {
       .board th:nth-child(4){padding-left:3px}
       .board td:nth-child(5){padding-left:0;overflow-wrap:anywhere}
       .board .value small .unit{min-width:max-content}
+      .board td:first-child,.board th:nth-child(6){white-space:nowrap}
+      .board td:first-child,.board td:nth-child(9),.board .name{padding-inline:2px}
+      .board td:nth-child(3){padding-inline:2px;text-wrap:balance}
+      .featured .callout small{text-wrap:balance}
+      .board .name .badge{padding-inline:3px}
+      .featured .steps tr>*{padding-inline:6px}
       @media (min-width:1360px){
-        .featured .steps tr>*{padding-inline:6px;white-space:normal}
-        .featured .steps th:nth-child(3){width:20%}
-        .featured .steps th:last-child{width:24%}
+        .kpis{grid-template-columns:1.2fr 1.35fr 1.08fr;column-gap:8px}
+        .board-grid{display:grid;grid-template-columns:minmax(0,1fr) 436px;gap:12px;align-items:start}
+        .featured{padding-inline:8px}
+        .featured .steps tr>:first-child{padding-left:4px}
+        .featured .steps tr>:last-child{padding-right:4px}
+        .radar svg g[transform]{translate:1px}
+        .featured .steps tr>:is(:first-child,:last-child){white-space:normal}
       }
     </style>`;
 }
