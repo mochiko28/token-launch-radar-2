@@ -63,7 +63,6 @@ evidence.stepLayout = {
   research: '<small><b>Research only</b> · {cost} fees · {time} · {all} all-in</small>'
 };
 evidence.fieldLayout = '<label>{label}<select data-field={key}>{options}</select></label>';
-evidence.optionsLayout = '<details data-disclosure={key}{open}><summary>{label}</summary><div class=plan-fields>{controls}</div></details>';
 evidence.checksLayout = '<ol class=checks>{checks}</ol>{example}';
 evidence.tableLayout = '<div class=scroll><table class="{className}"><thead><tr><th>{headers}</thead>{rows}</table></div>';
 evidence.summaryLayout = '<div class=scope-summary title="Expected net sums odds-adjusted reward less all-in cost.">{summary}</div>';
@@ -85,9 +84,8 @@ evidence.featuredLayout = `<section class="panel featured"><div><h2>Top FARM by 
 evidence.insightsLayout = `<details class=insights><summary>FARM basket &amp; launch radar</summary><div class=detail>
   <div class=basket><h2>FARM basket by net</h2><p>{basket}</p>{basketTotals}<small>Excludes cautioned rows.</small></div>
   <figure class=radar><h2>Launch radar</h2>{chart}${evidence.plots.radar.legend}</figure></div></details>`;
-evidence.assumptionsLayout = `<details data-disclosure=assumptions{open}><summary>Plan assumptions</summary>
-  <div class=plan-fields><small>Position {position} · FARM cutoff ${radar.model.target_cover}× all-in · Gas {costs} · Time \${hour}/h</small>
-    {capital}<label>Time ($/hour)<input data-field=hour type=number min=0 step=any value={hour}></label></div></details>`;
+evidence.assumptionsLayout = `<small><b>Plan assumptions</b> · Position {position} · FARM cutoff ${radar.model.target_cover}× all-in · Gas {costs} · Time \${hour}/h</small>
+    {capital}<label>Time ($/hour)<input data-field=hour type=number min=0 step=any value={hour}></label>`;
 const filterShot = { scope: 'below', verdict: 'farm', family: 'vault', sort: 'net', dir: 'desc', budget: '100000' };
 if (!radar.rows.some(({ below, v, plan }) => below && v.family === 'vault' && plan.verdict === 'farm')) {
   filterShot.verdict = 'any';
@@ -116,7 +114,7 @@ try {
   writeFileSync(join(stage, 'board.json'), boardJson + '\n');
   // Classic script data works when index.html is opened directly from disk.
   const defaults = { tab: 'board', scope: 'all', verdict: 'any', deposit: '0', budget: '50000', sort: 'rank', dir: 'asc' };
-  const filterLabels = { scope: 'Scope', verdict: 'Plan', family: 'Family', chain: 'Filter &amp; plan chain',
+  const filterLabels = { scope: 'Scope', verdict: 'Verdict', family: 'Family', chain: 'Filter &amp; plan chain',
     budget: 'Basket cap', sort: 'Sort by', dir: 'Order', deposit: 'Capital' };
   const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), filterLabels, csvHeader: csvColumns(), digest: model.digest(rows),
     columns, captures, farmColumns: ['verdict', 'stake', 'net_if_rewarded', 'conditional_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour',
@@ -152,10 +150,11 @@ function csvColumns() {
 
 function boardColumns() {
   return [
-    ['rank', 'Board rank · central 80% of refit ranks', 6.2, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 12.85], ['tvl', 'Snapshot TVL and time tracked', 7, 'TVL'],
-    ['growth', 'TVL 7d change', 7.6, '7d<br>change'], ['breakEven', 'Break-even launch odds for $0 expected net', 8.05, 'Odds to<br>break even'],
-    ['value', 'Implied rank value', 11.28, 'Rank value'], ['score', 'Fitted token-record score', 5.2, 'Token<br>score'],
-    ['apr', 'Gross drop APR if rewarded', 5.05, 'Drop<br>APR'], ['net', 'Plan · expected net', 16.8, 'Plan · net']
+    ['rank', 'Board rank · central 80% of refit ranks', 6.75, 'Rank', 6.4], ['name', 'Protocol'], ['family', 'Family', 11.9, 'Family', 12.85],
+    ['tvl', 'Snapshot TVL and time tracked', 6.85, 'TVL', 7], ['growth', 'TVL 7d change', 7.55, '7d<br>change', 7.6],
+    ['breakEven', 'Break-even launch odds for $0 expected net', 7.8, 'Odds to<br>break even', 8.05],
+    ['value', 'Implied rank value', 10.55, 'Rank value', 11.28], ['score', 'Fitted token-record score', 5.65, 'Token<br>score', 5.2],
+    ['apr', 'Gross drop APR if rewarded', 5.65, 'Drop<br>APR', 5.05], ['net', 'Plan · expected net', 15, 'Plan · net', 16.65]
   ];
 }
 
@@ -521,23 +520,21 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
     </div>
     <style>
       .net-waterfall th{text-wrap:balance}
-      #steps tbody tr:nth-child(2) td:last-child{text-wrap:balance}
-      #steps tbody tr:is(:nth-child(-n+2),:nth-child(4)) td:last-child{font-size:13px}
+      #steps td:last-child{text-wrap:balance}
+      @media (min-width:801px){#steps+.detail{grid-template-columns:1.12fr 1fr}}
+      .waterfall td{text-wrap:balance}
       .detail .band>em[style="left:100%"]{margin-left:-2px}
-      .detail svg g[transform]{translate:1px}
+      .detail svg g[transform]{translate:2px}
     </style>`;
 }
 
 function boardLayout({ equation, accountingBar, below, report }, count) {
   return `<header class=cover>
-    <h1>${count} without token records, by implied value</h1><small class=formula>${equation}</small>{worked}
+    <h1>${count} without token records, by implied value</h1>{worked}
     <div class=board-proof>
       <span>Watchlist <b>{covered}/{watch}</b></span><span>Board parity <b>{parity}</b></span>
       <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b> · Walk-forward <b>{forward}</b></span>
       <span title="{launchLabel}">${radar.model.farm_days}-day launch odds · <b>{oddsBasis}</b></span>
-    </div>
-    </header>
-    <div class="toolbar fields"><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}{assumptions}
       <details class=context><summary>Coverage &amp; audits</summary><section class=plan-fields>
         <p>{status} · rebuilt rows {equality} embedded board.json rows · {parity} rows matched · {checksLink} · digest <code>{digest}</code></p>
         {parityDetail}<p>{holdoutCheck}</p>
@@ -546,8 +543,12 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
         {checkLine}{walkLine}{launchLine}${accountingBar}
         <p>{shown} · {outside} outside watchlist · ${below} with TVL below ${model.usd(snapshot.floor_usd)}</p>
         <p><strong>{farmCount} FARM</strong>{typicalFarm}</p><div class=audits>{auditLinks}</div>
-        <details><summary>Model &amp; sensitivity</summary><p>${svgText(report.boardAssumptions)}</p></details>
-      </section></details>{csv}
+        <details><summary>Model &amp; sensitivity</summary><p>${equation}</p><p>${svgText(report.boardAssumptions)}</p></details>
+      </section></details>
+    </div>
+    </header>
+    <div class=fields><label>Search<input data-field=q type=search value="{search}"></label>{filters}
+      <details data-disclosure=filters{moreOpen}><summary>More filters</summary><div class=plan-fields>{moreFilters}{assumptions}{csv}</div></details>
     </div>
     <div class=board-grid>
       <details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>{featured}</details>

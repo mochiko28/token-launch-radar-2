@@ -343,7 +343,7 @@ function checkMarkupCoverage(html, source) {
     for (const [, doubleQuoted, singleQuoted, bare] of tag.matchAll(/\s(?:title|aria-label|alt)=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
       checkCoverage(doubleQuoted ?? singleQuoted ?? bare, source + ' tooltip or label');
     }
-    return /^<\/?(?:td|th|p|li|div|section|br|h[1-6]|option|title)\b/i.test(tag) ? '\n' : '';
+    return /^<\/?(?:td|th|p|li|div|section|summary|br|h[1-6]|option|title)\b/i.test(tag) ? '\n' : '';
   });
   checkCoverage(text, source);
 }
