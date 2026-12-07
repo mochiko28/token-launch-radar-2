@@ -39,6 +39,17 @@ function rankedProtocols(protocols, watch) {
  return protocols.filter(p => tradedOrToCome(p) === 'pre-token' && p.tvl_usd > 0 &&
   (watch.has(p.slug) || !productOf(p, true)));
 }
+function coverageLedger({ protocols }, { rows }) {
+ const ranked = new Set(rows.map(r => r.p));
+ const watchRanked = rows.filter(r => r.watch).length;
+ const tokens = protocols.filter(hasToken).length;
+ const rules = protocols.filter(p => !ranked.has(p) && !hasToken(p)).map(p => productOf(p, true));
+ const count = rule => rules.filter(r => r === rule).length, noTvl = count(null);
+ return { total: protocols.length, ranked: ranked.size, watchRanked, outside: ranked.size - watchRanked,
+  tokens, products: rules.length - noTvl, noTvl, cex: count('exchange'),
+  bridge: rules.filter(r => r?.includes('bridge')).length, wrapped: count('wrapped or staked'),
+  restaked: count('restaked btc'), exchange: count('exchange product') };
+}
 function rankByValue(rows) {
  rows.sort((a, b) => b.v.implied - a.v.implied || bySlug(a.p, b.p));
  rows.forEach((r, i) => { r.rank = i + 1; });
@@ -126,7 +137,7 @@ function impliedValue(p, fit, asOf, medianAge, haircut) {
   low: round(implied*fit.band_low),high: round(implied*fit.band_high),cap_high: round(fitted*fit.band_high),multiple: implied/p.tvl_usd,apr};
 }
 
-var api = { launchOdds, solve, dot, M, useFamilies, family, clamp, sevenDayGrowth, timeWithoutToken, scoreInputs,
+var api = { coverageLedger, launchOdds, solve, dot, M, useFamilies, family, clamp, sevenDayGrowth, timeWithoutToken, scoreInputs,
  impliedValue, hasToken, tradedOrToCome, tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID };
 if (typeof module === 'object') module.exports = api; else root.RadarValue = api;
 })(globalThis);

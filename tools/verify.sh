@@ -113,6 +113,21 @@ if (page.evidence.farmTrap) assert.equal(pageView.innerHTML.split(page.evidence.
 console.log('Live model evidence matches', evidenceChecks + '/' + evidenceChecks, 'build values.');
 
 const [cover] = openPage(page, '#tab=board');
+const ledger = cover.innerHTML.match(/<small id=coverage-ledger><b>COVERAGE LEDGER<\/b> · (.*?)<\/small>/s)?.[1]
+  .replace(/\s+/g, ' ');
+const parts = ledger?.match(/^(\d+) snapshot protocols = (\d+) ranked \((\d+) watchlist \+ (\d+) more\) \+ (\d+) with token records \+ (\d+) product screens \((.+)\)(?: \+ (\d+) without positive TVL)?$/);
+assert(parts, 'Rendered coverage ledger');
+const [total, ranked, listed, more, recorded, screened] = parts.slice(1, 7).map(Number);
+const noTvl = Number(parts[8] || 0);
+const productCounts = parts[7].split(', ').map(label => Number(label.match(/ (\d+)$/)?.[1]));
+assert.equal(total, snapshot.protocols.length, 'Ledger snapshot total');
+assert.equal(ranked, rows.length, 'Ledger ranked count matches board rows');
+assert.equal(listed, watch, 'Ledger ranked watchlist count');
+assert.equal(listed + more, ranked, 'Ledger ranked split');
+assert.equal(recorded, snapshot.protocols.filter(accounting.hasToken).length, 'Ledger token records');
+assert.equal(productCounts.reduce((sum, n) => sum + n, 0), screened, 'Ledger product-screen split');
+assert.equal(ranked + recorded + screened + noTvl, total, 'Ledger sums to snapshot total');
+console.log('Coverage ledger verified:', ledger);
 assert.match(cover.innerHTML, /Mismatched rows: none/);
 assert(cover.innerHTML.includes(`<b>$${rows[0].implied_value_usd.toLocaleString('en-US')}</b> implied`), 'Cover valuation matches rank 1');
 assert(!page.evidence.farmTrap || !cover.innerHTML.includes(page.evidence.farmTrap.note), 'Traced case stays in checks');
@@ -315,7 +330,7 @@ const dossier = readFileSync(join(output, 'dossier.json'));
 assert(dossier.equals(Buffer.from(buildDossier(output, { text_max_bytes: 65536 }))), 'Canonical dossier mismatch');
 assert(dossier.length <= 1.5 * 1024 * 1024, 'Dossier byte cap');
 const { text } = JSON.parse(dossier);
-assert(Buffer.byteLength(text) < 63_000, 'Dossier text byte budget');
+assert(Buffer.byteLength(text) < 60_500, 'Dossier text byte budget');
 assert(!/^\[Cut at \d+ bytes:/m.test(text), 'Dossier text was cut');
 console.log('Verified byte-identical builds,', rows.length, 'model rows,', snapshot.watchlist.length + '/' + snapshot.watchlist.length,
   'watchlist coverage,', sourceBytes, 'source bytes and', dossier.length, 'dossier bytes.');

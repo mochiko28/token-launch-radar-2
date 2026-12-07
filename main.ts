@@ -427,7 +427,9 @@ function boardLayout({ equation, accountingBar, below, report, plots }, count) {
       <div>Exact match to board.json<strong>{parity}</strong><small>{checkCount} checks passed</small></div>
     </section></div>
     <div class=proof>{status} · full board = board.json · {parity} rows matched · {checksLink}
-      <span class=wide> · digest <code>{digest}</code> · {liveCheck}</span>{parityDetail}</div>
+      <span class=wide> · digest <code>{digest}</code> · {liveCheck}</span>{parityDetail}
+      <small id=coverage-ledger><b>COVERAGE LEDGER</b> · {total} snapshot protocols = {ranked} ranked ({watchRanked} watchlist + {outside} more)
+      + {tokens} with token records + {products} product screens (CEX {cex}, bridge {bridge}, staked/wrapped {wrapped}, Restaked BTC {restaked}, exchange product {exchange}){noTvl}</small></div>
     <div class=fields><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}</div>
     {assumptions}
     <div class=board-links>{shown} <details class=context><summary>Coverage &amp; best farms</summary>
@@ -519,7 +521,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
     <div class="evidence model-grid"><div>${termsPanel}
       ${panelMarkup('Token-record score · {verdict}', '<p>' + svgText(report.oddsTest) + '{odds}')}</div>
       <div>${calibration}${panelMarkup('Cap miss and band coverage', '{capTests}<p>' + svgText(report.coverageNote))}${rulesPanel}</div>
-    </div><div class=evidence>${fitPanel}{browser}</div>${weightsPanel}`;
+    </div><div class=evidence>${fitPanel}<section class=panel id=checks><h2>In-browser self-checks · {checkCount}</h2>{browser}</section></div>${weightsPanel}`;
   return { ...page, layout };
 }
 

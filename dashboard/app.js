@@ -12,6 +12,7 @@ if (!data) throw new Error('Open the completed build.');
 model.use(data.tables);
 const { snapshot, board: { rows: shipped }, evidence, defaults, filters } = data,
 	radar = model.build(snapshot);
+const ledger = RadarValue.coverageLedger(snapshot, radar);
 const { fit, rows, live, families, audit, model: config } = radar,
 	{ report, heldOut, plots, details, bands } = evidence;
 const bySlug = new Map(rows.map(r => [r.p.slug, r])),
@@ -29,11 +30,11 @@ const mismatches = Array.from({ length: slots }, (_, i) => {
 	return `Row ${i + 1} (${a.slug}${a.slug === b.slug ? '' : ' / ' + b.slug}): ${fields.join(', ') || 'field order'}`;
 }).filter(Boolean);
 const parity = `${slots - mismatches.length}/${slots}`;
-const { segments, aside } = RadarAccounting.account(snapshot, radar),
-	[[, watchRanked], [, outside], [, fitted]] = segments, total = snapshot.protocols.length,
-	accounted = segments.reduce((sum, [, n]) => sum + n, 0), ranked = watchRanked + outside;
-const accountingOK = accounted === total && ranked === shipped.length && watchRanked === covered &&
-	fitted === live.reduce((n, t) => n + t.members, 0);
+const { segments, aside } = RadarAccounting.account(snapshot, radar);
+const { total, ranked, watchRanked, tokens, products, noTvl } = ledger;
+const accountingOK = total === ranked + tokens + products + noTvl &&
+	ranked === shipped.length && watchRanked === covered &&
+	segments[2][1] === live.reduce((n, t) => n + t.members, 0);
 const values = shipped.map(r => r.implied_value_usd);
 function count(items, match) { return items.filter(match).length; }
 function changedFields(a, b) {
@@ -137,7 +138,6 @@ const chainList = ({ chains }, limit = chains.length) => esc(chains.slice(0, lim
 	(chains.length > limit ? ` +${chains.length - limit}` : '');
 const range = (lo, hi) => `${usd(lo)} – ${usd(hi)}`;
 const title = (heading, text) => `<h1>${heading}</h1>${small(text)}`;
-const panel = (heading, body, attrs = '') => `<section class=panel ${attrs}><h2>${heading}</h2>${body}</section>`;
 
 const chart = ({ frame, dots }, labels = '') => frame + markup(dots, p => p.mark) + labels + '</svg>';
 
@@ -266,16 +266,17 @@ function boardView() {
 		return protocol(r, `<b>${esc(r.p.name)}</b><small>${dollars(net(r))} · ${pct(net_apr, 1)} · ${capital(stake)} · ${model.mins(minutes)}</small>`);
 	});
 	const parityDetail = mismatches.length ? `<details><summary>${mismatches.length} mismatched rows</summary>
-		<ul>${markup(mismatches, row => `<li>${esc(row)}</li>`)}</ul></details>` : small('Mismatched rows: none');
+		<ul>${markup(mismatches, row => `<li>${esc(row)}</li>`)}</ul></details>` : ' · Mismatched rows: none';
 	const first = rows[0];
 	const basketNames = basket.map(r => protocol(r, `${esc(r.p.name)} · ${capital(planFor(r).stake)}`));
 	const featured = farms[0], plan = featured && planFor(featured);
 	const controls = keys => markup(keys, key => select(key));
 	return populate(evidence.boardLayout, {
 		worked: unfiltered ? `<p><b>${protocol(first, '#1 ' + esc(first.p.name))}</b> · ${evidence.worked}</p>` : '',
-		covered, watch, outside, parity, checkCount, typicalFarm: small(typicalFarm), farmCount: kpiFarms.length,
+		covered, watch, parity, checkCount, typicalFarm: small(typicalFarm), farmCount: kpiFarms.length,
 		status: status(passed === checks.length), checksLink: link(checkCount + ' checks', { tab: 'model', section: 'checks' }),
-		digest, liveCheck: `${status(liveOK)} ${liveProof}`, parityDetail, search: esc(q),
+		digest, liveCheck: `${status(liveOK)} ${liveProof}`, parityDetail, ...ledger, search: esc(q),
+		noTvl: noTvl ? ` + ${noTvl} without positive TVL` : '',
 		filters: controls(['scope', 'verdict', 'family']), moreFilters: disclosure('filters', 'More filters', controls(['chain', 'budget', 'sort', 'dir'])),
 		assumptions: assumptions(filtered.map(r => planFor(r))), shown: unfiltered ? `<b>${rows.length} of ${rows.length} shown</b>` : '',
 		auditLinks: link('Model fit &amp; holdout checks', { tab: 'model' }) + ' ' + link(`Top ${audit.length} rank audit`, { tab: 'audit' }),
@@ -311,12 +312,11 @@ function modelView() {
 		...bands.map(({ level }, i) => [pct(level) + ' band', ...diagnostics.map(({ stats, n }) =>
 			[coverage(stats[i + 5], n), `${stats[i + 5]}/${n}`])])
 	]]);
-	const browser = panel('In-browser self-checks · ' + checkCount,
-		'<ol class=checks>' + markup(checks, ([label, ok, info]) =>
-			`<li>${status(ok)} ${label}<code>${esc(info || '')}</code>`) + '</ol>' +
-		(evidence.farmTrap ? `<p>${protocol(bySlug.get(evidence.farmTrap.slug))} ${badge('skip')} · ${esc(evidence.farmTrap.note)}</p>` : ''), 'id=checks');
+	const browser = '<ol class=checks>' + markup(checks, ([label, ok, info]) =>
+		`<li>${status(ok)} ${label}<code>${esc(info || '')}</code>`) + '</ol>' +
+		(evidence.farmTrap ? `<p>${protocol(bySlug.get(evidence.farmTrap.slug))} ${badge('skip')} · ${esc(evidence.farmTrap.note)}</p>` : '');
 	return populate(report.layout, {
-		liveCheck: `${status(liveOK)} · ${liveProof}`, browser, capTests,
+		liveCheck: `${status(liveOK)} · ${liveProof}`, browser, checkCount, capTests,
 		verdict: scoreWins >= 2 ? 'KEPT' : 'SHIPPED · MISSED AUDIT',
 		odds: reportTable(['Split|AUC / flat|Brier / flat', odds])
 	});
