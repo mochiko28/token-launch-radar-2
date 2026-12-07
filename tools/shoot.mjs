@@ -16,7 +16,7 @@ if (!detail) throw new Error('No watchlist protocol with a full farm plan');
 const shots = [
   ['1-board', 'tab=board', 1440, 1440, 1, 'full board = board.json'],
   ['2-detail', detail, 768, 960, 1.5, 'Closest traded peers'],
-  ['3-filtered', filtered, 768, 960, 1.5, 'expected net']
+  ['3-filtered', filtered, 1024, 1280, 1.125, 'watchlist protocols on the board']
 ];
 const scratch = mkdtempSync(join(tmpdir(), 'radar-browser-'));
 mkdirSync(destination, { recursive: true });
@@ -162,11 +162,11 @@ async function captureFirefox() {
     const pixelsWide = width * scale, pixelsHigh = height * scale;
     mkdirSync(profile);
     writeFileSync(join(profile, 'user.js'), `user_pref("toolkit.shutdown.fastShutdownStage", 1);
-user_pref("layout.css.devPixelsPerPx", "${scale}");\n`);
+user_pref("layout.css.devPixelsPerPx", "1");\n`);
     let url = pageUrl(hash);
     if (scale !== 1) {
-      // Firefox's CLI captures at one pixel per outer CSS pixel. Paint the DPR-sized
-      // frame in the outer viewport while the dashboard lays out at its own CSS width.
+      // Use one pixel per outer CSS pixel for exact output dimensions at fractional scales.
+      // The frame scales the dashboard after it lays out at the requested viewport size.
       const frame = join(scratch, name + '.html');
       const src = url.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
       writeFileSync(frame, `<!doctype html><meta charset=utf-8>

@@ -19,7 +19,8 @@ const bySlug = new Map(rows.map(r => [r.p.slug, r])),
 	familyLabels = Object.fromEntries(families), watch = snapshot.watchlist.length;
 const board = model.boardRows(radar), digest = model.digest(board);
 const shippedSlugs = new Set(shipped.map(r => r.slug));
-const covered = count(snapshot.watchlist, slug => shippedSlugs.has(slug));
+const checklist = RadarValue.watchlistChecklist(snapshot, shipped);
+const covered = count(checklist, r => r.rank != null);
 const slots = Math.max(board.length, shipped.length);
 const mismatches = Array.from({ length: slots }, (_, i) => {
 	const a = board[i], b = shipped[i];
@@ -289,6 +290,8 @@ function boardView() {
 		basket: basketNames.join(' + ') || 'No FARM fits.',
 		basketTotals: basket.length ? `<br><b>${capital(sum(r => planFor(r).stake))}</b> capital · ${model.mins(sum(r => planFor(r).minutes))} hands-on · <b>${dollars(sum(net))} net if rewarded</b>` : '',
 		chart: chart({ frame: plot.frame, dots }, radarLabels(dots)), summary, headers,
+		checklist: unfiltered ? '' : `<section class=checklist><h2>WATCHLIST CHECKLIST · ${covered}/${watch} watchlist protocols on the board · TVL ↓</h2>
+			<ul>${markup(checklist, ({ slug, name, rank }) => `<li data-watch="${esc(slug)}"><b class=gain>${rank ? '✓ #' + rank : '—'}</b> ${esc(name)}</li>`)}</ul></section>`,
 		body: body || `<tr><td colspan=${data.columns.length}>No matches.`
 	});
 }

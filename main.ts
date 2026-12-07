@@ -441,7 +441,7 @@ function boardLayout({ equation, accountingBar, below, report, plots }, count) {
       {featured}<div class=basket><h2>FARM basket</h2>{basket}{basketTotals}<small>Excludes cautioned rows.</small></div>
       <figure class="panel radar"><h2>Launch radar</h2>{chart}${plots.radar.legend}</figure>
     </details>
-    <div class=scroll>{summary}<table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div></div>`;
+    <div class=scroll>{summary}{checklist}<table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div></div>`;
 }
 
 function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plots, equation, valueEvidence }, { families, fit, live, model: config }) {

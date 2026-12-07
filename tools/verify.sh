@@ -248,6 +248,19 @@ assert(captureSummary?.replaceAll('&nbsp;', ' ').endsWith(`${model.dollars(expec
   'Filtered expected net and FARM basis');
 const shown = (filteredCapture.innerHTML.match(/<tr data-row>/g) || []).length;
 assert(captureSummary.startsWith(`${shown} matched`) && captureSummary.includes(` · ${shown} FARM · `), 'Capture counts match table');
+const checklist = filteredCapture.innerHTML.match(/<section class=checklist>(.*?)<\/section>/s)?.[1];
+assert(checklist?.includes(`${watch}/${watch} watchlist protocols on the board`), 'Watchlist checklist heading');
+const entries = [...checklist.matchAll(/<li data-watch="([^"]+)"><b class=gain>✓ #(\d+)<\/b> ([^<]+)<\/li>/g)];
+const ranks = new Map(rows.map(({ slug, rank }) => [slug, rank]));
+const escapeHtml = value => value.replace(/[&<>"']/g, char =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+const expectedWatchlist = [...snapshot.watchlist].sort((a, b) => protocols.get(b).tvl_usd - protocols.get(a).tvl_usd || (a < b ? -1 : 1));
+assert.equal((checklist.match(/<li\b/g) || []).length, watch, 'One checklist cell per required protocol');
+assert.deepEqual(entries.map(([, slug, rank, name]) => [slug, +rank, name]),
+  expectedWatchlist.map(slug => [escapeHtml(slug), ranks.get(slug), escapeHtml(protocols.get(slug).name)]),
+  'Checklist slugs, board ranks and names in descending TVL order');
+assert(!cover.innerHTML.includes('class=checklist'), 'Checklist is outside the unfiltered board');
+console.log(`Watchlist checklist verified: ${entries.length}/${watch} entries, board ranks and TVL order.`);
 const [empty] = openPage(page, '#q=___no_matching_protocol___');
 assert.match(empty.innerHTML, /0 matched · Median implied — · 0 FARM · \$0\.00 all-in cost · \$0\.00 expected net/);
 console.log('Live detail peers, launch odds and filtered expected net verified.');
@@ -330,7 +343,7 @@ const dossier = readFileSync(join(output, 'dossier.json'));
 assert(dossier.equals(Buffer.from(buildDossier(output, { text_max_bytes: 65536 }))), 'Canonical dossier mismatch');
 assert(dossier.length <= 1.5 * 1024 * 1024, 'Dossier byte cap');
 const { text } = JSON.parse(dossier);
-assert(Buffer.byteLength(text) < 60_500, 'Dossier text byte budget');
+assert(Buffer.byteLength(text) < 61_500, 'Dossier text byte budget');
 assert(!/^\[Cut at \d+ bytes:/m.test(text), 'Dossier text was cut');
 console.log('Verified byte-identical builds,', rows.length, 'model rows,', snapshot.watchlist.length + '/' + snapshot.watchlist.length,
   'watchlist coverage,', sourceBytes, 'source bytes and', dossier.length, 'dossier bytes.');
