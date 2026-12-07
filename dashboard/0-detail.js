@@ -8,7 +8,7 @@ function closestPeers(live, { p, v }) {
 
 function detail(r) {
 	const { p, v, rank } = r, plan = planFor(r);
-	const { scoreDrivers, curve, caution, header, dropFormula, metrics, equation, valueTable, peerBand, peerBasis } = details[p.slug];
+	const { caution, header, dropFormula, metrics, equation, valueTable, peerBand, scoreDrivers, curve, peerBasis } = details[p.slug];
 	const peers = closestPeers(live, r);
 	const peerRows = peers.map(({ p, tvl, actual }) =>
 		[esc(p.name), esc(p.category), usd(tvl), usd(actual), '×' + (actual / tvl).toPrecision(2)]);
@@ -28,37 +28,23 @@ function detail(r) {
 	const scenarios = [plan, ...[10000, 25000, 100000].filter(d => d !== plan.stake).slice(0, 2)
 		.map(d => planFor(r, d))];
 	const stress = [1, .5].flatMap(share => [1, 2].map(cost => [share, cost]));
-	return `<div class=toolbar>${link('← Back to board', { selected: '', compare: '', section: '' })}
-		${select('compare', 'Compare with', evidence.compare.filter(([slug]) => slug !== p.slug))}</div>
-		${header}${compare}
-		<div class="detail plan">
-		<section class=closest><h3>Closest traded peers</h3>
-			${table('Peer|Category|TVL|Observed cap|Cap/TVL', peerRows)}
-			<small>${peerBasis}</small><small><b>Launch odds</b> ${pct(v.time_factor, 1)} · ${evidence.oddsBasis}</small></section>
-		<section class=panel>
-			<div class=basket>${planResult(plan)}<small>${esc(plan.chain)} · ${planCost(plan)}</small></div>
-			<div class="callout farm-risk"><b>Farm risk · ${esc(plan.risk)}</b> · ${signedUsd(-plan.stress_usd, dollars)} modeled stress loss ${badge(plan.mechanism)}
-			${small(`${esc(plan.stress)} · Net with no reward ${dollars(-plan.all_in)}`)}${small(caution && esc(caution))}</div>
-		</section></div>
-		<section class=panel id=steps><h2>Farm steps · cost and time</h2>${planSteps(plan, caution)}</section>
-		<div class=detail><section class=panel><h2>How the value is built</h2>
-			<div class=eq>${equation}</div>
-			${plots.curveFrames[v.family]}${curve}
-			<div class=build>${valueTable}${report.whatIf}</div>
-			${peerBand}
-			${scoreDrivers}
-			<h3>Net if rewarded under stress</h3>
-			${table(['Capital', ...stress.map(([share, cost]) => `${pct(share * config.drop_share)} · ${cost}× cost`)],
-				scenarios.map(({ stake, drop, all_in }, i) => [capital(stake) + (i ? '' : ' (plan)'),
-					...stress.map(([share, cost]) => signedUsd(drop * share - all_in * cost))]), 'stress')}
-			<h3>Plan assumptions</h3><p>Gas ${dollars(plan.gas)}/tx · Time $${plan.hour}/h · Round-trip fees ${dollars(plan.round_trip)}</p>
-			<p>${plan.days} days · ${usd(plan.carry)} carry outside net · ${config.target_cover}× cover at ${pct(plan.need_share, 1)} share
-			${plan.pay_cap ? `or ${capital(plan.pay_cap)} capital` : ''}.</section>
-		<section class=panel><h2>From value to farm decision</h2>
-			<ol class=flow>${markup(flow, ([label, value]) => `<li><span>${label}</span><b>${value}</b></li>`)}</ol>
-			${metrics}<p>${dropFormula.replace('{days}', eligible)} = ${farm.drop}</p><p>Cost cover <b>×${fixed(plan.drop / plan.all_in)}</b></p></details>
-			${small(`Score-weighted drop ${usd(plan.drop * v.time_factor)}.`)}
-		</section></div>`;
+	const stressTable = table(['Capital', ...stress.map(([share, cost]) => `${pct(share * config.drop_share)} · ${cost}× cost`)],
+		scenarios.map(({ stake, drop, all_in }, i) => [capital(stake) + (i ? '' : ' (plan)'),
+			...stress.map(([share, cost]) => signedUsd(drop * share - all_in * cost))]), 'stress');
+	return populate(evidence.detailLayout, {
+		back: link('← Back to board', { selected: '', compare: '', section: '' }),
+		comparePicker: select('compare', 'Compare with', evidence.compare.filter(([slug]) => slug !== p.slug)),
+		header, compare, peers: table('Peer|Category|TVL|Observed cap|Cap/TVL', peerRows), peerBasis,
+		odds: pct(v.time_factor, 1), verdict: planResult(plan), route: `${esc(plan.chain)} · ${planCost(plan)}`,
+		risk: esc(plan.risk), loss: signedUsd(-plan.stress_usd, dollars), mechanism: badge(plan.mechanism),
+		stressNote: esc(plan.stress), sunkCost: dollars(-plan.all_in), caution: small(caution && esc(caution)),
+		steps: planSteps(plan, caution), equation, chart: plots.curveFrames[v.family] + curve, valueTable, peerBand, scoreDrivers, stressTable,
+		gas: dollars(plan.gas), hour: plan.hour, fees: dollars(plan.round_trip), days: plan.days,
+		carry: usd(plan.carry), needed: pct(plan.need_share, 1), pay: plan.pay_cap ? `or ${capital(plan.pay_cap)} capital` : '',
+		flow: markup(flow, ([label, value]) => `<li><span>${label}</span><b>${value}</b></li>`), metrics,
+		drop: `${dropFormula.replace('{days}', eligible)} = ${farm.drop}`, cover: fixed(plan.drop / plan.all_in),
+		weighted: usd(plan.drop * v.time_factor)
+	});
 }
 
 if (typeof module === 'object') module.exports = { closestPeers };

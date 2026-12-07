@@ -47,6 +47,15 @@ const columns = boardColumns();
 const evidence = { ...evaluate(radar, snapshot), ...boardEvidence(radar) };
 evidence.plots = chartEvidence(radar, evidence);
 evidence.report = modelReport(evidence, radar);
+evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model.target_cover, evidence.report.whatIf);
+evidence.boardLayout = boardLayout(evidence, rows.length);
+evidence.featuredLayout = `<section class="panel featured"><h2>Top farm · {name}</h2>
+  <div class=callout>{verdict}<small>{capital} capital · {chain}<br>{fees} fees · {cost}</small></div>{steps}{more}</section>`;
+evidence.assumptionsLayout = `<div class=assumptions><small><b>Assumptions</b> · Position {position} ·
+  FARM cutoff ${radar.model.target_cover}× all-in · Gas {costs} · Time \${hour}/h</small>
+  <details data-disclosure=assumptions{open}><summary>Edit</summary><div class=plan-fields>{capital}
+    <label>Time ($/hour)<input data-field=hour type=number min=0 step=any value={hour}></label></div></details>
+</div>`;
 const filterShot = { scope: 'below', verdict: 'farm', family: 'dex', sort: 'net', dir: 'desc' };
 const detailShot = rows.filter(row => row.on_watchlist && row.farm_steps.length === 8)
   .sort((a, b) => Number(b.farm.verdict === 'farm') - Number(a.farm.verdict === 'farm') ||
@@ -70,7 +79,9 @@ try {
   writeFileSync(join(stage, 'board.json'), boardJson + '\n');
   // Classic script data works when index.html is opened directly from disk.
   const defaults = { tab: 'board', scope: 'all', verdict: 'any', deposit: '0', budget: '50000', sort: 'rank', dir: 'asc' };
-  const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), csvHeader: csvColumns(), digest: model.digest(rows),
+  const filterLabels = { scope: 'Scope', verdict: 'Plan', family: 'Family', chain: 'Filter &amp; plan chain',
+    budget: 'Basket cap', sort: 'Sort by', dir: 'Order', deposit: 'Capital' };
+  const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), filterLabels, csvHeader: csvColumns(), digest: model.digest(rows),
     columns, captures, farmColumns: ['verdict', 'stake', 'net', 'net_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour'],
     version: radar.model.version };
   writeFileSync(join(stage, 'data.js'), 'globalThis.radarData = ' + JSON.stringify(data) + ';\n' +
@@ -98,10 +109,11 @@ function csvColumns() {
 
 function boardColumns() {
   return [
-    ['rank', 'Rank', 8], ['name', 'Protocol'], ['family', 'Family', 10], ['tvl', 'TVL', 7],
-    ['growth', 'TVL 7d change', 8, '7d growth'], ['age', 'Time tracked', 6.5, 'Tracked'],
-    ['value', 'Implied value', 14, 'Implied'], ['score', 'Token score', 6, 'Score'],
-    ['apr', 'Launch drop APR', 7, 'Drop APR'], ['net', 'Plan · net if rewarded', 19.5, 'Plan · net']
+    ['rank', 'Rank', 7], ['name', 'Protocol'], ['family', 'Family', 10], ['tvl', 'TVL', 7],
+    ['growth', 'TVL 7d change', 7, '7d growth'], ['age', 'Time tracked', 6, 'Tracked'],
+    ['peer', 'Fitted cap/TVL on growth-adjusted TVL, before score and haircut', 7.5, 'Cap/TVL'],
+    ['value', 'Implied value', 12.5, 'Implied'], ['score', 'Launch odds · token-record probability', 6, 'Score'],
+    ['apr', 'Launch drop APR', 6, 'Drop APR'], ['net', 'Plan · net if rewarded', 17, 'Plan · net']
   ];
 }
 
@@ -116,7 +128,8 @@ function boardFilters(rows) {
       ['25000', '$25K'], ['100000', '$100K']],
     chain: [['', 'Any · auto plan chain'], ...chains],
     family: [['', 'All families'], ...radar.families],
-    sort: columns, dir: [['asc', 'Ascending'], ['desc', 'Descending']],
+    sort: columns.map(([key, label]) => [key, key === 'peer' ? 'Fitted cap/TVL' : label]),
+    dir: [['asc', 'Ascending'], ['desc', 'Descending']],
     budget: [['10000', '$10K'], ['25000', '$25K'], ['50000', '$50K'], ['100000', '$100K']]
   };
 }
@@ -382,7 +395,55 @@ function boardEvidence(radar) {
   return { below, stress, scoreInputs, details, auditLine, tables, equation, worked, csv, compare, rankRefits, farmTrap, accountingBar, oddsBasis };
 }
 
-function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plots }, { families, fit, live, model: config }) {
+function detailLayout(oddsBasis, targetCover, whatIf) {
+  return `<div class=toolbar>{back}{comparePicker}</div>{header}{compare}
+    <div class="detail plan">
+      <section class=closest><h3>Closest traded peers</h3>{peers}
+        <small>{peerBasis}</small><small><b>Launch odds</b> {odds} · ${oddsBasis}</small></section>
+      <section class=panel>
+        <div class=basket>{verdict}<small>{route}</small></div>
+        <div class="callout farm-risk"><b>Farm risk · {risk}</b> · {loss} modeled stress loss {mechanism}
+          <small>{stressNote} · Net with no reward {sunkCost}</small>{caution}</div>
+      </section>
+    </div>
+    <section class=panel id=steps><h2>Farm steps · cost and time</h2>{steps}</section>
+    <div class=detail><section class=panel><h2>How the value is built</h2><div class=eq>{equation}</div>{chart}
+      <div class=build>{valueTable}${whatIf}</div>{peerBand}{scoreDrivers}
+      <h3>Net if rewarded under stress</h3>{stressTable}
+      <h3>Plan assumptions</h3><p>Gas {gas}/tx · Time \${hour}/h · Round-trip fees {fees}</p>
+      <p>{days} days · {carry} carry outside net · ${targetCover}× cover at {needed} share {pay}.</section>
+      <section class=panel><h2>From value to farm decision</h2>
+        <ol class=flow>{flow}</ol>{metrics}<p>{drop}</p><p>Cost cover <b>×{cover}</b></p></details>
+        <small>Score-weighted drop {weighted}.</small>
+      </section>
+    </div>`;
+}
+
+function boardLayout({ equation, accountingBar, below, report, plots }, count) {
+  return `<div class=cover><section>
+      <h1>${count} pre-token protocols, by implied value</h1><small>${equation}</small>{worked}
+    </section><section class=kpis>
+      <div>Watchlist covered<strong>{covered}/{watch}</strong><small>{outside} ranked beyond the watchlist · ${below} below ${model.usd(snapshot.floor_usd)}</small></div>
+      <div>Plan verdict<strong>{farmCount} FARM</strong>{typicalFarm}</div>
+      <div>Exact match to board.json<strong>{parity}</strong><small>{checkCount} checks passed</small></div>
+    </section></div>
+    <div class=proof>{status} · full board = board.json · {parity} rows matched · {checksLink}
+      <span class=wide> · digest <code>{digest}</code> · {liveCheck}</span>{parityDetail}</div>
+    <div class=fields><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}</div>
+    {assumptions}
+    <div class=board-links>{shown} <details class=context><summary>Coverage &amp; best farms</summary>
+      ${accountingBar}<div class=audits>{auditLinks}</div><div class=chips>{chips}</div>
+      <section class=farms><h2>Best farms now<small>Net if rewarded · APR · capital · time</small></h2>{best}</section>
+    </details>
+    {csv}<details><summary>Model &amp; sensitivity</summary><p>${svgText(report.boardAssumptions)}</details></div>
+    <div class=board-grid><details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>
+      {featured}<div class=basket><h2>FARM basket</h2>{basket}{basketTotals}<small>Excludes cautioned rows.</small></div>
+      <figure class="panel radar"><h2>Launch radar</h2>{chart}${plots.radar.legend}</figure>
+    </details>
+    <div class=scroll>{summary}<table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div></div>`;
+}
+
+function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plots, equation, valueEvidence }, { families, fit, live, model: config }) {
   const splits = ['LOO', 'Walk-forward', 'Family hold-out'];
   const three = value => value.toFixed(3);
   const signed = value => (value > 0 ? '+' : '') + three(value);
@@ -405,16 +466,16 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
     termsNote: 'Miss = exp(median absolute log cap error). Keep on lower miss in ≥2 of 3 splits. Δ is vs the named reference. Shrunk pooling needs 3 wins to ship.',
     coverageNote: 'Inner LOO residuals set bands for conditional caps. The board applies the full-fit central 50% multipliers to implied value.',
     oddsTest: 'Keep on higher AUC and lower Brier in ≥2 splits. Flat AUC is 0.5 and flat Brier uses each fold’s training rate.',
-    liveNote: 'This page recomputes AUC, Brier, cap miss and coverage from the held-out predictions and band bounds computed at build time. The expanding-date score audit refits each test date. The ranking model’s internal check uses one fixed date split.',
+    liveNote: 'Browser checks recompute AUC, Brier, cap miss and coverage from build-time holdouts. The score audit refits each listing-date cohort within the snapshot.',
     fitNotes: [
       `${fit.k === Infinity ? 'Pooled ' + multiple(fit.base) : 'Family multiples'} at ${model.usd(config.ref_tvl)} · exponent ${three(fit.slope)} · elasticity ${three(fit.elasticity)}.`,
       `Cap/TVL ratios used for fitting are clipped to ${config.ratio_floor}×…${config.ratio_cap}×. The shipped fit selects family multiples only if they improve all three internal tests, which use one fixed listing-date split.`,
       `Full-fit LOO band multipliers · ${bandMultipliers.join(' · ')} (80% audit only).`,
       `Shrinkage τ ${pooling.tau ?? '∞'} · unseen families get zero adjustment.`,
-      `The rank range shows the middle 80% of ranks across ${rankRefits} seeded refits of the size curve and token-record score on samples drawn with replacement.`
+      `Rank range: central 80% across ${rankRefits} seeded bootstrap refits of the size curve and token-record score.`
     ],
     rules: `Haircut ${multiple(config.product_haircut)} for Liquid Staking, Liquid Restaking or version-suffixed names, ${multiple(1)} otherwise. Receipt tokens can obscure governance token status, and versions can share a token. The dollar output is rounded and floored at $1.`,
-    scoreNote: `7d drift = 1 + TVL change ÷ 100. The model clips change to ${config.growth_floor}%…${config.growth_cap}% and uses 0% if missing. Fitted coefficients shown rounded. The score estimates token-record status in this snapshot.`,
+    scoreNote: `7d drift = 1 + TVL change ÷ 100. Change is clipped to ${config.growth_floor}%…${config.growth_cap}% with 0% for missing values. Score coefficients are rounded.`,
     terms: [[...header('Term / reference'), 'Verdict'], ablation.map(term => [
       [term.name, term.reference && 'vs ' + term.reference],
       ...term.values.map((v, i) => [three(v) + '×', term.change && 'Δ ' + signed(term.change[i])]),
@@ -440,7 +501,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
     </form>`
   };
   const { termsNote, terms, rules, fitNotes, pooling: familyTable, oddsNote, weights, ...page } = report;
-  const panels = [
+  const [termsPanel, rulesPanel, fitPanel, weightsPanel] = [
     ['Launch value · terms added in order', [termsNote], terms],
     ['Rules, not fitted', [rules]],
     ['Value fit', fitNotes, familyTable],
@@ -453,7 +514,14 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
   });
   const { frame, dots } = plots.calibration;
   const calibration = panelMarkup('Predicted vs actual market cap', '<p>LOO · parity line' + frame + dots.map(dot => dot.mark).join('') + '</svg>');
-  return { ...page, panels, calibration };
+  const layout = `<h1>Model &amp; checks</h1><small>${svgText(report.cohorts + ' · ' + valueEvidence)}</small>
+    <div class=panel>${equation}<small>${svgText(report.scoreNote)}</small>
+      <p class=proof>{liveCheck}<small>${svgText(report.liveNote)}</small></div>
+    <div class="evidence model-grid"><div>${termsPanel}
+      ${panelMarkup('Token-record score · {verdict}', '<p>' + svgText(report.oddsTest) + '{odds}')}</div>
+      <div>${calibration}${panelMarkup('Cap miss and band coverage', '{capTests}<p>' + svgText(report.coverageNote))}${rulesPanel}</div>
+    </div><div class=evidence>${fitPanel}{browser}</div>${weightsPanel}`;
+  return { ...page, layout };
 }
 
 function quantile(values, fraction) {

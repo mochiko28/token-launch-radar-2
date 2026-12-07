@@ -71,13 +71,11 @@ function productFlag(p) {
  var base = p.name.replace(VERSIONED, '');
  return base !== p.name ? 'a version of ' + base + ': may share its token' : '';
 }
-// The score is fitted on token records. Age is tracked time as of the snapshot.
 function scoreInputs(p, age, families) {
  return [1, log(p.tvl_usd/M.ref_tvl), log(1 + age/365), log(1 + sevenDayGrowth(p)/100)]
   .concat(families.map(([key]) => family(p) === key ? 1 : 0));
 }
 
-// Diagonalize the fit's normal equations in place.
 function solve(A, v) {
  var n = v.length;
  for (var i = 0; i < n; i++) for (var r = 0; r < n; r++) if (r !== i) {

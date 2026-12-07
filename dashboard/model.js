@@ -51,7 +51,6 @@ function calibrate(snap) {
   band_low: exp(q25), band_high: exp(q75), odds: launchOdds(snap) };
 }
 
-// Test the family adjustment against the pooled curve on the same three splits.
 function useFamilyMultiples(pts) {
  var dated = pts.filter(q => q.p.listed_at).sort(byDate);
  var cut = floor(dated.length*0.6);
@@ -92,7 +91,6 @@ function quantile(a,t) {var i = (a.length - 1)*t,lo = floor(i); return a[lo] + (
 function median(values) { return quantile(values.sort(asc), .5); }
 function predict(f, q) { return q.tc*exp(f.fams[q.f].ln + f.b*q.x); }
 
-// Pooled slope, k pseudo-peers per family.
 function fitCurve(pts, k) {
  var g = {}, one = k === Infinity;
  pts.forEach(q => { var f = one ? 'all' : q.f; (g[f] = g[f] || []).push(q); });
