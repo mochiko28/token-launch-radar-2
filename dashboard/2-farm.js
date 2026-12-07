@@ -29,6 +29,29 @@ function planWaterfall(drop, cost, minutes, hour, capital, days, launch_odds) {
  const break_even_odds = drop > 0 ? all_in / drop : null;
  return { drop, launch_odds, expected_reward, cost, labor, carry, all_in, net_if_rewarded, net, break_even_odds, net_per_hour: cents(net / (minutes / 60)) };
 }
+function portfolioPlan(rows, settings) {
+ const { deposit = 0, hour, chain, odds, scenarioOdds } = settings;
+ const farm = [], watch = [];
+ for (const row of rows) {
+  const { p, v, plan: { autoCap } } = row;
+  const run = (launch_odds, capital = min(deposit, autoCap)) => farmPlan(p, { ...v, launch_odds }, capital, hour, chain);
+  const active = odds ?? v.launch_odds;
+  const [decision] = rowDecision(row, run(active, deposit)).split(' ');
+  if (decision === 'Farm') farm.push([row, run(active)]);
+  if (decision === 'Watch' && scenarioOdds !== active) {
+   const scenario = run(scenarioOdds);
+   if (rowDecision(row, scenario).startsWith('Farm ')) watch.push([row, scenario]);
+  }
+ }
+ return { farm: totals(farm), watch: totals(watch) };
+ function totals(positions) {
+  const sum = field => positions.reduce((n, [, plan]) => n + plan[field], 0);
+  const allIn = cents(sum('all_in'));
+  return { slugs: positions.map(([r]) => r.p.slug), capital: cents(sum('capital')), allIn,
+   hours: sum('minutes') / 60, noDropLoss: allIn,
+   modelNet: cents(positions.reduce((n, [r, p]) => n + cents(r.v.launch_odds * p.drop) - p.all_in, 0)) };
+ }
+}
 function proRataReward(pool, eligibleDays, tvlDays) {
  return pool * eligibleDays / (tvlDays + eligibleDays);
 }
@@ -194,7 +217,7 @@ function usd(n) {
 const cents = n => +n.toFixed(2) || 0;
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format;
 const dollars = n => currency(cents(n));
-var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction, rowDecision, thresholdOdds };
+var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction, rowDecision, thresholdOdds, portfolioPlan };
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarFarm;

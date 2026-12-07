@@ -28,6 +28,7 @@ import { pathToFileURL } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
 import model from './dashboard/model.js';
 import value from './dashboard/1-value.js';
+import farmModel from './dashboard/2-farm.js';
 import { launchOddsModel } from './dashboard/1-launch.js';
 import accounting from './lib/accounting.js';
 import { buildDossier, PLAIN_NAME, TEXT_FILE } from './vendor/makefun-board.ts';
@@ -367,9 +368,11 @@ if (existsSync(projectionFile)) {
   assert.match(projection, /function rowDecision\(row, plan\) \{\n[^]*?thresholdOdds\(plan\.break_even_odds\)[^]*?return `\$\{verb\} · \$\{threshold\} · \$\{cue\}`;\n\}/,
     'Projection contains the complete row decision and its fixed-capital break-even input');
   for (const name of ['impliedValue', 'farmPlan', 'farmSensitivity', 'proRataReward', 'optimalCapital', 'planWaterfall', 'farmThreshold', 'modelCheck', 'walkForwardCheck', 'termCheck',
-    'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds', 'radarAlerts', 'alertAction', 'rowDecision']) {
+    'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan']) {
     assert(projection.includes('function ' + name + '('), 'Projection contains ' + name);
   }
+  const portfolioSource = readFileSync(join(dashboard, '2-farm.js'), 'utf8').match(/^function portfolioPlan\(rows, settings\) \{[^]*?^\}/m);
+  assert(portfolioSource && projection.includes(portfolioSource[0]), 'Projection contains the complete portfolio plan');
   assert.match(projection, /function planWaterfall\([^\n]+\n[^]*?expected_reward = cents\(launch_odds \* drop\), net = cents\(expected_reward - all_in\)/,
     'Projection includes all waterfall calculations');
   assert(projection.includes('const break_even_odds = drop > 0 ? all_in / drop : null;'),
@@ -833,6 +836,69 @@ const csvFields = ('rank,rank_range_low,rank_range_high,protocol,slug,on_watchli
   'radar_farm_window_pp,radar_min_7d_tvl_move_pct,radar_watch_launch_odds_pct,radar_watch_depositor_share_pct,decision').split(',');
 const defaultRadar = { farmWindow: 5, tvlMove: 0, watchOdds: undefined, watchShare: 100 * config.drop_share };
 const captureRadar = { farmWindow: 3, tvlMove: 200, watchOdds: 70, watchShare: 20 };
+function recomputePortfolio({ hour = config.hour_usd, deposit = 0, chain, odds, scenarioPercent }) {
+  const selected = { farm: [], watch: [] };
+  for (const { p, v } of radar.rows) {
+    const cap = Math.max(.01, Math.min(100_000, Math.floor(p.tvl_usd) / 100));
+    const capitals = [deposit ? Math.min(deposit, cap) : Math.min(500, cap)];
+    if (!deposit && cap > 500) {
+      for (let candidate = 2500; candidate < cap; candidate += 2500) capitals.push(candidate);
+      capitals.push(cap);
+    }
+    const compute = (launch_odds, grid = capitals) => {
+      const plans = grid.map(capital => model.farmPlan(p, { ...v, launch_odds }, capital, hour, chain));
+      plans.sort((a, b) => {
+        const net = plan => exact(exact(plan.launch_odds * plan.drop) - plan.all_in);
+        return net(b) - net(a) || a.capital - b.capital;
+      });
+      const plan = plans[0];
+      return { plan, decision: expectedDecision(plan, v).split(' · ')[0] };
+    };
+    const active = odds ?? v.launch_odds;
+    const base = compute(active, deposit > cap ? [deposit] : capitals);
+    let group, plan;
+    if (base.decision === 'Farm') {
+      group = selected.farm;
+      plan = deposit > cap ? compute(active).plan : base.plan;
+    } else if (base.decision === 'Watch' && scenarioPercent / 100 !== active) {
+      const scenario = compute(scenarioPercent / 100);
+      if (scenario.decision !== 'Farm') continue;
+      group = selected.watch;
+      plan = scenario.plan;
+    } else continue;
+    assert(plan.capital <= cap, p.slug + ': portfolio allocation stays within the protocol cap');
+    const { cost } = verifyWaterfall(plan);
+    group.push({ slug: p.slug, capital: plan.capital, cost, minutes: plan.minutes,
+      net: exact(exact(v.launch_odds * plan.drop) - cost) });
+  }
+  const sum = (plans, key) => plans.reduce((total, plan) => total + plan[key], 0);
+  return Object.fromEntries(Object.entries(selected).map(([label, plans]) => {
+    const allIn = exact(sum(plans, 'cost'));
+    return [label, { slugs: plans.map(p => p.slug), capital: exact(sum(plans, 'capital')), allIn,
+      modelNet: exact(sum(plans, 'net')), hours: sum(plans, 'minutes') / 60, noDropLoss: allIn }];
+  }));
+}
+function checkPortfolio(html, settings, expected) {
+  const panel = html.match(/<aside class="panel" id=portfolio[^>]*>(.*?)<\/aside>/s)?.[1];
+  assert(panel && html.indexOf('id=portfolio ') > html.indexOf('aria-labelledby=radar-alerts'), 'Portfolio below radar alerts');
+  const trs = [...panel.matchAll(/<tr>(.*?)<\/tr>/gs)].map(([, tr]) =>
+    [...tr.matchAll(/<(?:th|td)(?: [^>]*)?>([^<]+)/g)].map(([, cell]) => cell));
+  assert.deepEqual(trs[0], ['Decision', 'Capital', 'All-in cost', 'Hands-on', 'Net at model odds', 'No-airdrop loss']);
+  const order = ['farm', 'watch'];
+  const groups = order.map(key => expected[key]);
+  assert.deepEqual(trs.slice(1), groups.map(({ slugs, capital, allIn, hours, modelNet, noDropLoss }, i) =>
+    [`${i ? 'Watch → Farm at ' + settings.scenarioPercent + '%' : 'Farm'} · ${slugs.length} ${slugs.length === 1 ? 'protocol' : 'protocols'}`,
+      usdExact(capital), usdExact(allIn), hours.toFixed(2) + ' h', usdExact(modelNet), usdExact(noDropLoss)]));
+  const encoded = panel.match(/download=portfolio.csv href="data:text\/csv;charset=utf-8,([^"]+)"/)?.[1];
+  assert(encoded, 'Portfolio has a separate CSV export');
+  assert.deepEqual(decodeURIComponent(encoded).trimEnd().split('\r\n'), [
+    'group,protocols,scenario_launch_odds_pct,capital_usd,all_in_cost_usd,hands_on_hours,expected_net_at_model_odds_usd,no_airdrop_loss_usd',
+    ...groups.map(({ slugs, capital, allIn, hours, modelNet, noDropLoss }, i) =>
+      [i ? 'watch_to_farm' : 'farm', slugs.length, i ? settings.scenarioPercent : '', capital.toFixed(2), allIn.toFixed(2),
+        hours.toFixed(6), modelNet.toFixed(2), noDropLoss.toFixed(2)].join(','))
+  ], 'Portfolio CSV and rendered numbers agree with the independent sums');
+  return trs;
+}
 function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare } = defaultRadar) {
   const csv = decodeURIComponent(html.match(/href="data:text\/csv;charset=utf-8,([^"]+)"/)?.[1] ?? '');
   const [header, ...records] = (csv.match(/(?:"(?:[^"]|"")*"|[^"\r\n])+/g) ?? []).map(record =>
@@ -1410,6 +1476,27 @@ if (defaultAlerts.link) {
 const capturePlans = new Map(radar.rows.filter(row => row.watch).map(({ p, v }) => [p.slug,
   model.farmPlan(p, { ...v, launch_odds: .7 }, 0, config.hour_usd, undefined, .2)]));
 const shownAlerts = checkRadarAlerts(filteredCapture.innerHTML, defaultPlans, watchSlugs, captureFilters, captureRadar, capturePlans);
+const portfolioCases = [
+  { settings: { hour: config.hour_usd, scenarioPercent: captureRadar.watchOdds }, view: filteredCapture },
+  { settings: { hour: config.hour_usd, scenarioPercent: 75 }, view: openPage(page, '#scope=watch')[0] },
+  { settings: { hour: 0, deposit: 100_000, chain, odds: radar.launch.fitted ? undefined : .75, scenarioPercent: 0 },
+    view: openPage(page, '#' + new URLSearchParams({ chain, hour: 0, deposit: 100_000, watchOdds: 0,
+      ...(!radar.launch.fitted && { odds: 75 }) }))[0] }
+];
+const portfolioRows = structuredClone(radar.rows);
+for (const [i, { settings, view }] of portfolioCases.entries()) {
+  const expected = recomputePortfolio(settings);
+  assert.deepEqual(farmModel.portfolioPlan(portfolioRows, { ...settings, scenarioOdds: settings.scenarioPercent / 100 }),
+    expected, 'Independent portfolio totals and membership');
+  const rendered = checkPortfolio(view.innerHTML, settings, expected);
+  if (i === 0) {
+    console.log('Portfolio capture:', JSON.stringify(rendered));
+    console.log('Portfolio members:', JSON.stringify({ farm: expected.farm.slugs, watch: expected.watch.slugs }));
+  }
+}
+assert.deepEqual(portfolioRows, radar.rows, 'Portfolio leaves inputs intact');
+assert(!cover.innerHTML.includes('id=portfolio'), 'Portfolio leaves the unfiltered cover intact');
+console.log('Portfolio independently verified for capture, default and capped manual assumptions, including UI and CSV.');
 checkAlertDetails(filteredCapture, filteredContext, shownAlerts.alerts, captureFilters);
 const captureSettings = new URLSearchParams([...captureFilters].filter(([key]) => Object.hasOwn(captureRadar, key)));
 filteredContext.location.hash = '#' + captureSettings;

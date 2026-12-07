@@ -112,10 +112,16 @@ export function measureLayout() {
   const table = boxes.get(document.querySelector('.featured .steps'));
   const steps = boxes.get(document.querySelector('#steps'));
   const sensitivity = boxes.get(document.querySelector('#sensitivity'));
+  const portfolio = boxes.get(document.querySelector('#portfolio'));
+  const radar = boxes.get(document.querySelector('.alerts'));
   const alerts = [...document.querySelectorAll('.alerts li')];
   const singleLine = selector => [...document.querySelectorAll(selector)].filter(element => {
     const box = boxes.get(element);
-    return box && visible(box.rect) && box.rect.height <= px(getComputedStyle(element).lineHeight) + tolerance;
+    if (!box || !visible(box.rect)) return false;
+    const style = getComputedStyle(element);
+    const height = box.rect.height - px(style.paddingTop) - px(style.paddingBottom) -
+      px(style.borderTopWidth) - px(style.borderBottomWidth);
+    return height <= px(style.lineHeight) + tolerance;
   }).length;
   const strip = document.querySelector('#alert-strip');
   const stripBox = boxes.get(strip);
@@ -139,6 +145,13 @@ export function measureLayout() {
       }
     }),
     detailAlerts: count('#detail-alerts'),
+    ...(portfolio && radar && {
+      portfolio: {
+        top: round(portfolio.rect.top), bottom: round(portfolio.rect.bottom), alertsBottom: round(radar.rect.bottom),
+        cells: count('#portfolio :is(th,td)'), singleLineCells: singleLine('#portfolio :is(th,td)'),
+        exports: count('#portfolio a[download]')
+      }
+    }),
     ...(steps && sensitivity && {
       sensitivity: {
         stepsBottom: round(steps.rect.bottom), top: round(sensitivity.rect.top),

@@ -98,7 +98,7 @@ function reportLayout(name, width, height, { elements, ...layout }) {
   console.log(JSON.stringify({ shot: name, ...layout }));
   const fontSizes = Object.keys(layout.fonts).map(parseFloat);
   const grid = layout.sensitivity;
-  const strip = layout.alertStrip;
+  const strip = layout.alertStrip, portfolio = layout.portfolio;
   if (layout.overflows.length || !fontSizes.length || Math.min(...fontSizes) < 13 ||
       (name === '1-board' && (layout.boardRows < 15 || layout.boardDecisions !== layout.boardRows || layout.boardControls !== 4 ||
         (checkWraps && (!strip?.total || strip.visible !== strip.total || strip.lines !== 1)))) ||
@@ -106,7 +106,9 @@ function reportLayout(name, width, height, { elements, ...layout }) {
         grid.bottom > height || grid.rows !== 3 || layout.detailAlerts !== 1)) ||
       (name === '3-filtered' && (layout.checklist < 40 || layout.radarControls !== 4 || layout.radarNoteLines !== 1 ||
         layout.actNow !== 1 || (checkWraps && !layout.alerts.total) || layout.alerts.visible !== layout.alerts.total ||
-        layout.alerts.singleLineActions !== layout.alerts.total))) process.exitCode = 1;
+        layout.alerts.singleLineActions !== layout.alerts.total || !portfolio || portfolio.top < portfolio.alertsBottom ||
+        portfolio.bottom > height || portfolio.cells !== 18 || portfolio.singleLineCells !== 18 ||
+        portfolio.exports !== 1))) process.exitCode = 1;
 }
 
 function checkLineCounts(name, elements) {

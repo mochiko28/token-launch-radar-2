@@ -1,1 +1,1 @@
-var radarData = {}; // Filled by ../data.js.
+var radarData = {};

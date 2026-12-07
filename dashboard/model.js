@@ -10,7 +10,7 @@ var { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars } = far
 var { abs, ceil, exp, floor, imul, log, max, min, round } = Math;
 var FAMILIES = [], asc = (a, b) => a - b;
 function use(t) {
- FAMILIES = api.FAMILIES = t.families;
+ FAMILIES = t.families;
  useFamilies(FAMILIES);
  useFarm(t);
  M.hour_usd = t.hour_usd; M.drop_share = t.drop_share;
@@ -19,10 +19,11 @@ function byDate({ p: a }, { p: b }) {
  return a.listed_at < b.listed_at ? -1 : a.listed_at > b.listed_at ? 1 : bySlug(a, b);
 }
 
+const pricedPeer = p => p.mcap_usd > 0 && p.tvl_usd > 0 && !productOf(p);
 function calibrateBase(snap, medianAge, dropped, diagnostics) {
  var growth = dropped.includes('drift') ? () => 0 : sevenDayGrowth;
  var slope = !dropped.includes('slope');
- var eligible = snap.protocols.filter(p => p.mcap_usd > 0 && p.tvl_usd > 0 && !productOf(p));
+ var eligible = snap.protocols.filter(pricedPeer);
  var pts = Array.from(Map.groupBy(eligible, tokenKey).values(), peers => {
   var p = peers.reduce((a, b) => b.tvl_usd > a.tvl_usd ? b : a);
   var tvl = peers.reduce((s, q) => s + q.tvl_usd, 0), mcap = max(...peers.map(q => q.mcap_usd));
@@ -44,15 +45,19 @@ function calibrateBase(snap, medianAge, dropped, diagnostics) {
   band_low: exp(quantile(sorted, tail)), band_high: exp(quantile(sorted, 1 - tail)) };
 }
 
+function ridgeWeights(rows, y, penalty) {
+ const columns = penalty.map((_, i) => rows.map(row => row[i]));
+ const gram = columns.map((x, i) => columns.map((z, j) => dot(x, z) + (i === j ? penalty[i] : 0)));
+ return solve(gram, columns.map(x => dot(x, y)));
+}
+
 function fitTvlRidge(points, asOf, medianAge) {
  const features = (p, tvl = p.tvl_usd) => [1, log(tvl/M.ref_tvl), ...FAMILIES.map(([f]) => Number(family(p) === f)),
   3*Math.log1p(sevenDayGrowth(p)/100), Number(p.chains.length > 1), log(1 + (trackedDays(asOf, p.listed_at) ?? medianAge)/365)];
  const rows = points.map(q => features(q.p, q.tvl));
  const y = points.map(q => clamp(log(q.mcap/(.25*q.tvl)), -3, 3));
  const penalties = [0, points.length, ...FAMILIES.map(() => 20), 40, 40, 40];
- const columns = penalties.map((_, i) => rows.map(r => r[i]));
- const w = solve(columns.map((x, i) => columns.map((z, j) => dot(x, z) + (i === j ? penalties[i] : 0))),
-  columns.map(x => dot(x, y)));
+ const w = ridgeWeights(rows, y, penalties);
  return (p, haircut) => .25*p.tvl_usd*exp(dot(w, features(p)))*haircut;
 }
 
@@ -63,7 +68,7 @@ function calibrate(snap, medianAge = 365, dropped = [], diagnostics = true, chro
  const { protocols, as_of } = snap;
  const splits = chronological ? datedFolds(protocols) : groupedTrainingFolds(protocols);
  const inner = splits.flatMap(([test, train]) => {
-  if (!train.some(p => p.mcap_usd > 0 && p.tvl_usd > 0 && !productOf(p))) return [];
+  if (!train.some(pricedPeer)) return [];
   const base = calibrateBase({ ...snap, protocols: train }, medianAge, dropped, false);
   const ridge = fitTvlRidge(base.points, as_of, medianAge);
   return test.filter(p => p.tvl_usd > 0).map(p => {
@@ -102,20 +107,16 @@ function groupedTrainingFolds(protocols) {
 function useFamilyMultiples(pts, slope) {
  var dated = pts.filter(q => q.p.listed_at).sort(byDate);
  var cut = floor(dated.length*0.6);
- function score(make) {
-  var err = (m, q) => abs(log(q.mcap/q.tc) - m(q));
-  var med = a => exp(quantile(a.sort(asc), 0.5));
-  var loo = pts.map((q, i) => err(make(pts.filter((o, j) => j !== i)), q));
-  var m = make(dated.slice(0, cut)), wf = dated.slice(cut).map(q => err(m, q));
-  var lofo = pts.map(q => err(make(pts.filter(o => o.f !== q.f)), q));
-  return [med(loo), med(wf), med(lofo)];
+ function score(k) {
+  const fit = train => fitCurve(train, k, slope);
+  const error = (f, q) => abs(log(q.mcap/q.tc) - (f.fams[q.f].ln + f.b*q.x));
+  const earlier = fit(dated.slice(0, cut));
+  return [median(pts.map(q => error(fit(pts.filter(o => o !== q)), q))),
+   median(dated.slice(cut).map(q => error(earlier, q))),
+   median(pts.map(q => error(fit(pts.filter(o => o.f !== q.f)), q)))];
  }
- var curve = k => train => {
-  var f = fitCurve(train, k, slope);
-  return q => f.fams[q.f].ln + f.b*q.x;
- };
- var pooled = score(curve(Infinity));
- return score(curve(M.family_prior)).every((miss, i) => miss < pooled[i]);
+ const pooled = score(Infinity);
+ return score(M.family_prior).every((miss, i) => exp(miss) < exp(pooled[i]));
 }
 function digest(rows) {
  var h = 2166136261;
@@ -135,10 +136,8 @@ function fitRankScale(pts, curve, score, asOf, medianAge, dropped) {
   Number(multichain && p?.chains.length > 1), trend ? 3*Math.log1p(clamp(p?.change_7d ?? 0, -25, 40)/100) : 0];
  const inputs = pts.map(q => features(q.f, q.p));
  const penalty = [0, ...keys.map(() => M.rank_ridge), M.rank_feature_ridge, M.rank_feature_ridge];
- const columns = penalty.map((_, i) => inputs.map(row => row[i]));
  const y = pts.map(q => log(q.mcap/(predict(curve, q)*score(q.p, trackedDays(asOf, q.p.listed_at) ?? medianAge))));
- const gram = columns.map((x, i) => columns.map((z, j) => dot(x, z) + (i === j ? penalty[i] : 0)));
- const weights = solve(gram, columns.map(x => dot(x, y)));
+ const weights = ridgeWeights(inputs, y, penalty);
  return (key, p) => exp(dot(weights, features(key, p)));
 }
 
@@ -210,7 +209,7 @@ function datedFolds(protocols) {
   const test = priced.filter(p => start <= p.listed_at && (!end || p.listed_at < end));
   const ids = new Set(test.flatMap(tokenIds));
   const train = dated.filter(p => p.listed_at < start && !tokenIds(p).some(key => ids.has(key)));
-  return test.length && train.some(p => p.mcap_usd > 0 && p.tvl_usd > 0 && !productOf(p)) ? [[test, train]] : [];
+  return test.length && train.some(pricedPeer) ? [[test, train]] : [];
  });
 }
 
@@ -227,7 +226,7 @@ function walkForwardCheck(snap, dropped) {
   const prior = folds.slice(0, i + 1).flatMap(([held, train], j) => {
    const earlier = train.filter(independent);
    return earlier.length === train.length ? points[j].filter(independent) :
-    earlier.some(p => p.mcap_usd > 0 && p.tvl_usd > 0 && !productOf(p)) ? score(held.filter(independent), earlier) : [];
+    earlier.some(pricedPeer) ? score(held.filter(independent), earlier) : [];
   });
   return [test, prior];
  });
@@ -292,7 +291,7 @@ function build(snap) {
  rows.forEach(r => { var d = r.draws.sort(asc); r.rlo = d[4]; r.rhi = d[35]; delete r.draws; });
  var priced = fit.points.map(q => ({p: q.p,tvl: q.tvl,members: q.members,family: q.f,fit: q.fit,loo: round(q.loo),actual: q.mcap}))
   .sort((a, b) => b.actual - a.actual || bySlug(a.p, b.p));
- return { model: M, fit, rows, priced, families: FAMILIES, medianAge, valueCheck, termCheck: audit, launch };
+ return { model: M, fit, rows, priced, families: FAMILIES, valueCheck, termCheck: audit, launch };
 }
 
 function boardRows(radar) {
@@ -346,7 +345,7 @@ function closestPeers(priced, { p, v }) {
 		distance(a) - distance(b)).slice(0, 4);
 }
 
-var api = { closestPeers, use, digest, FAMILIES, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, cents, dollars, quantile, median, valueMetrics, tickerFolds, residualBand, termCheck, farmSensitivity: farm.farmSensitivity };
+var api = { closestPeers, use, digest, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, cents, dollars, quantile, median, valueMetrics, tickerFolds, residualBand, farmSensitivity: farm.farmSensitivity };
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarModel;

@@ -12,19 +12,17 @@ const ledger = RadarValue.coverageLedger(snapshot, radar);
 const { fit, rows, priced, families, model: config, valueCheck } = radar,
 	{ report, heldOut, plots, details, bands } = evidence;
 const table = page.table.bind(null, evidence.tableLayout);
-const reportTable = page.reportTable.bind(null, evidence.tableLayout);
 const bySlug = new Map(rows.map(r => [r.p.slug, r])),
 	familyLabels = Object.fromEntries(families), watch = snapshot.watchlist.length;
 const board = model.boardRows(radar), digest = model.digest(board);
 const checklist = RadarValue.watchlistChecklist(snapshot, shipped);
-const covered = count(checklist, r => r.rank != null);
+const covered = checklist.filter(r => r.rank != null).length;
 const { mismatches, parity } = page.boardParity(board, shipped);
 const { total, ranked, watchRanked, tokens, products, noTvl } = ledger;
 const accountingOK = total === ranked + tokens + products + noTvl &&
 	ranked === shipped.length && watchRanked === covered &&
 	evidence.fitted === priced.reduce((n, t) => n + t.members, 0);
 const values = shipped.map(r => r.implied_value_usd);
-function count(items, match) { return items.filter(match).length; }
 function inside(n, lo, hi) { return lo <= n && n <= hi; }
 const { diagnostics, matches, metricCount } = page.holdoutMetrics(heldOut, bands, median);
 const holdoutOK = matches === metricCount;
@@ -43,7 +41,7 @@ const checks = [
 		inside(steps.length, 3, 12) && steps.every(s => inside(s.trim().length, 20, 600)))],
 	[!mismatches.length && data.version === config.version]
 ];
-const passed = count(checks, ([ok]) => ok), checkCount = `${passed}/${checks.length}`;
+const passed = checks.filter(([ok]) => ok).length, checkCount = `${passed}/${checks.length}`;
 const checkLine = populate(evidence.checkLine, { ...valueCheck, miss: fixed(valueCheck.miss, 1),
 	inside: pct(valueCheck.inside, 1), rho: fixed(valueCheck.rho) });
 const walk = valueCheck.walkForward;
@@ -86,19 +84,10 @@ function alertPlan(row, { watchOdds, watchShare } = {}) {
 	});
 }
 
-const net = r => planFor(r).net;
 const setupWhatIf = row => page.bindWhatIf(view, planFor(row).stake, config.drop_share,
  report.whatIfResult, (deposit, share) => farmFigures(planFor(row, { deposit, share })));
 
 const farmFigures = page.farmFigures.bind(null, model, fit, report.dropBand);
-
-const sorters = {
-	rank: r => r.rank, name: r => r.p.name, family: r => familyLabels[r.v.family],
-	tvl: r => r.p.tvl_usd, growth: r => r.p.change_7d, age: r => r.v.age,
-	value: r => r.v.implied,
-	score: r => r.v.score, apr: r => r.v.apr, net,
-	breakEven: r => page.reachableOdds(planFor(r).break_even_odds)
-};
 
 const link = (text, changes, active = false) =>
 	`<a href="${esc(url(changes))}"${active ? ' aria-current=true' : ''}>${text}</a>`;
@@ -115,11 +104,10 @@ function boardView() {
 	const filtered = scoped.filter(r => !family || r.v.family === family);
 	const unfiltered = scope === 'all' && verdict === 'any' && !family && !chain && !q.trim();
 	const summary = unfiltered ? '' : populate(evidence.summaryLayout, { summary: model.filterSummary(filtered, planFor) });
-	const get = sorters[sort];
-	sortRows(filtered, get, dir);
+	sortRows(filtered, sort, dir, familyLabels, planFor);
 	const isFarm = r => planFor(r).verdict === 'farm';
 	const farms = filtered.filter(isFarm)
-		.sort((a, b) => net(b) - net(a) || a.rank - b.rank);
+		.sort((a, b) => planFor(b).net - planFor(a).net || a.rank - b.rank);
 	const kpiFarms = rows.filter(r => (!chain || r.p.chains.includes(chain)) && isFarm(r)).map(r => planFor(r));
 	const typicalFarm = kpiFarms.length && `Median ${capital(median(kpiFarms.map(p => p.stake)))} capital<br>${mins(median(kpiFarms.map(p => p.minutes)))} hands-on`;
 	const basket = page.farmBasket(farms, +state.budget, planFor, protocol, model);
@@ -163,7 +151,9 @@ function boardView() {
 		}) : insights,
 		summary, headers: boardHeaders(data.columns, sort, dir, link),
 		alertStrip: unfiltered ? page.alertStrip(alerts, protocol, radarSettings, config.drop_share * 100, dollars) : '',
-		alerts: unfiltered ? '' : page.alertPanel(alerts, protocol, radarSettings, dollars),
+		alerts: unfiltered ? '' : page.alertPanel(alerts, protocol, radarSettings, dollars) +
+			page.portfolioBlock(RadarFarm.portfolioPlan(rows, { ...settings, chain,
+				scenarioOdds: (radarSettings.watchOdds ?? 75) / 100 }), radarSettings.watchOdds ?? 75, dollars),
 		checklist: unfiltered ? '' : populate(evidence.checklistLayout, {
 			covered, watch, items: markup(checklist, ({ slug, name, rank }) => populate(evidence.checklistItem, {
 				slug: esc(slug), name: esc(name), rank: rank ? '<span>✓</span>#' + rank : '—',
@@ -175,16 +165,10 @@ function boardView() {
 }
 
 function modelView() {
-	const { farmTrap } = evidence, example = farmTrap && bySlug.get(farmTrap.slug);
-	const browser = populate(evidence.checksLayout, {
-		checks: checks.map(([ok, info], i) => `<li>${status(ok)} ${evidence.checkLabels[i]}<code>${esc(info || '')}</code>`).join(''),
-		example: example && planFor(example) === example.plan ? `<p>${protocol(example)} ${badge(example.plan.verdict)} · ${esc(farmTrap.note)}</p>` : ''
-	});
-	return populate(report.layout, {
-		holdoutCheck: `${status(holdoutOK)} · ${holdoutParity}`, browser, checkCount, checkLine, walkLine, launchLine,
-		...page.modelTables(diagnostics, report.splits, evidence.descriptions, bands, reportTable),
-		termEvidence: page.termEvidence(radar.termCheck, valueCheck, table)
-	});
+ return page.modelView(evidence, bySlug.get(evidence.farmTrap?.slug), planFor, protocol, {
+  status, checks, checkCount, checkLine, walkLine, launchLine, holdoutOK, holdoutParity,
+  diagnostics, table, termCheck: radar.termCheck, valueCheck
+ });
 }
 
 const detail = r => page.detail(r, {
@@ -192,8 +176,7 @@ const detail = r => page.detail(r, {
  checkLine, launchLabel, priced, other: bySlug.get(state.compare), table, link, select, alerts, radarSettings
 });
 
-const evidenceView = () => page.evidenceView(state.tab, evidence, table, slug => protocol(bySlug.get(slug)));
-const tabs = { board: boardView, model: modelView, audit: evidenceView, aside: evidenceView, trading: evidenceView };
+const tabs = page.views(evidence, table, slug => protocol(bySlug.get(slug)), boardView, modelView);
 document.querySelector('#stamp').innerHTML = page.pageStamp(snapshot, config.version);
 function render() {
 	state = page.routeState(defaults, tabs, filters);

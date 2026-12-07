@@ -658,6 +658,12 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       .alert-trigger b{min-width:7ch;color:var(--ink);white-space:nowrap}
       .next-action{grid-column:1/-1;color:var(--ink)}
       @media (min-width:980px){.alerts ol{grid-template-columns:1.18fr 1fr}}
+      #portfolio{padding-block:6px;margin-bottom:8px}
+      #portfolio header{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
+      #portfolio header a{margin-left:auto;color:var(--green);text-decoration:underline;text-underline-offset:3px}
+      #portfolio :is(th,td){padding:2px 6px;white-space:nowrap}
+      #portfolio tr>:not(:first-child){text-align:right}
+      .portfolio-scroll{overflow-x:auto}
       .featured{
         display:grid;grid-template-columns:minmax(0,32fr) minmax(0,68fr);gap:24px;align-items:start;
         small{line-height:16px}

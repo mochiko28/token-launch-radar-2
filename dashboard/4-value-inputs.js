@@ -90,7 +90,6 @@ function fitLogit(T, w0, steps = 25, ridge = M.score_ridge) {
  for (i = 0; i < n; i++) w.push(w0 ? w0[i] : 0);
  for (it = 0; it < steps; it++) {
   g = w.map((v, i) => i ? -ridge*v : 0);
-  // Dampen Newton steps even when the objective has no ridge penalty.
   H = w.map((v, i) => w.map((u, j) => i === j ? (i && ridge ? ridge : 1e-6) : 0));
   T.forEach(q => {var pr = sig(dot(w,q.x)); for (i = 0; i < n; i++) {g[i] += (q.y - pr)*q.x[i]; for (j = 0; j < n; j++) H[i][j] += pr*(1 - pr)*q.x[i]*q.x[j];}});
   const update = solve(H, g);
