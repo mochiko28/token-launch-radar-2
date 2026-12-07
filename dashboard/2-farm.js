@@ -22,8 +22,7 @@ function planWaterfall(drop, cost, minutes, hour, capital, days, launch_odds) {
 function proRataReward(pool, eligibleDays, tvlDays) {
  return pool * eligibleDays / (tvlDays + eligibleDays);
 }
-function optimalCapital(tvl, evaluate) {
- const cap = max(.01, floor(min(10_000_000, tvl))/100);
+function optimalCapital(cap, evaluate) {
  if (cap <= 500) return evaluate(cap);
  let best = evaluate(500);
  for (let capital = 2500; capital < cap; capital += 2500) {
@@ -34,9 +33,9 @@ function optimalCapital(tvl, evaluate) {
  return end.net > best.net ? end : best;
 }
 function farmSensitivity(p, v, hour, chain) {
- const { stake } = farmPlan(p, v, 0, hour, chain);
+ const { capital } = farmPlan(p, v, 0, hour, chain);
  return [.5, 1, 2].map(scale => [.25, .5, .75].map(launch_odds =>
-  farmPlan(p, { ...v, launch_odds }, stake * scale, hour, chain)));
+  farmPlan(p, { ...v, launch_odds }, capital * scale, hour, chain)));
 }
 function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  var hr = hour ?? M.hour_usd, {target_cover: target,farm_days: days} = M, reviewMinutes = 5;
@@ -47,7 +46,8 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  var kind = category === 'Prediction Market' ? 'predict' : /^(Liquid )?Restaking$/.test(category) ? 'restake' : v.family;
  const tvlDays = tvl*v.drift*(min(v.age_used, M.season_days) + days);
  const pool = v.apr*tvlDays/(365*M.drop_share);
- const selected = dep > 0 && Number.isFinite(dep) ? position(max(.01, cents(dep))) : optimalCapital(tvl, position);
+ const autoCap = max(.01, floor(min(10_000_000, tvl))/100);
+ const selected = dep > 0 && Number.isFinite(dep) ? position(max(.01, cents(dep))) : optimalCapital(autoCap, position);
  function position(capital) {
   const side = round(capital*100/5)/100, stake = cents(capital - side);
   const tranches = kind === 'vault' ? [[stake,0],[side,1]] : [[stake,kind === 'rwa' ? 2 : 0]];
@@ -94,7 +94,7 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  }
  var [stress, , base] = stressCase;
  var loss = { capital, side, stake }[base || 'stake']*stressRate(kind);
- return {...waterfall,mechanism,risk,round_trip: trip,stress,stress_usd: loss,hour: hr,chain,gas: gas(chain),stake: capital,
+ return {...waterfall,capital,autoCap,stake: capital,mechanism,risk,round_trip: trip,stress,stress_usd: loss,hour: hr,chain,gas: gas(chain),
   eligible: cents(tranches.reduce((a,t) => a + t[0],0)),eligibleDays,tvlDays,tranches,steps: st,execution,minutes,days,
   conditional_apr: waterfall.net_if_rewarded/capital*(365/days),need_share: need,verdict,research,
   farm_odds: farmThreshold(drop, all, caution)};

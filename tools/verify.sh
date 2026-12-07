@@ -92,6 +92,8 @@ function verifyWaterfall(plan) {
 }
 function verifyCapital({ p, v, plan }) {
   const cap = Math.max(.01, Math.min(100_000, Math.floor(p.tvl_usd) / 100));
+  assert.equal(plan.autoCap, cap, `${p.slug}: Auto search cap`);
+  assert.equal(plan.capital, plan.stake, `${p.slug}: total plan capital matches the legacy stake field`);
   const capitals = [Math.min(500, cap)];
   for (let capital = 2500; capital < cap; capital += 2500) capitals.push(capital);
   if (cap > 500) capitals.push(cap);
@@ -372,11 +374,13 @@ if (existsSync(projectionFile)) {
   assert.match(projection, /function proRataReward\([^\n]+\n return pool \* eligibleDays \/ \(tvlDays \+ eligibleDays\);/);
   assert.match(projection, /function optimalCapital\([^]*?plan\.net > best\.net[^]*?return end\.net > best\.net \? end : best;/,
     'Projection includes the capital search and endpoint comparison');
-  assert(projection.includes(' : optimalCapital(tvl, position);'), 'Projection shows the farmPlan optimizer call');
+  assert(projection.includes('const autoCap = max(.01, floor(min(10_000_000, tvl))/100);'),
+    'Projection shows the capped Auto search bound');
+  assert(projection.includes(' : optimalCapital(autoCap, position);'), 'Projection shows the farmPlan optimizer call');
   assert(projection.includes('...planWaterfall(share*reward, cost, minutes, hr, capital, days, launch_odds)'),
     'Projection shows farmPlan passing launch odds into the waterfall');
-  assert.match(projection, /function farmSensitivity\([^]*?return \[\.5, 1, 2\]\.map\(scale => \[\.25, \.5, \.75\]\.map\(launch_odds =>\s+farmPlan\(/,
-    'Projection shows the sensitivity calculation');
+  assert.match(projection, /function farmSensitivity\([^]*?const \{ capital \} = farmPlan\(p, v, 0, hour, chain\);\s+return \[\.5, 1, 2\]\.map\(scale => \[\.25, \.5, \.75\]\.map\(launch_odds =>\s+farmPlan\(p, \{ \.\.\.v, launch_odds \}, capital \* scale, hour, chain\)/,
+    'Projection shows sensitivity scaling Auto total capital at each launch odds scenario');
   assert(projection.includes('predict: p => fit ? fit.predict(launchInputs(p, snap.as_of, families)) : .5'),
     'Projection shows the fitted odds and the scenario fallback');
   assert(projection.includes('q.end <= date && !held.has(q.group)'), 'Projection shows time and group separation');
@@ -1053,6 +1057,9 @@ function checkSensitivity({ p, v }, { odds = v.launch_odds, hour = config.hour_u
   const capital = [optimum / 2, optimum, 2 * optimum].map(amount => Math.max(.01, exact(amount)));
   const rates = [.25, .5, .75];
   const grid = rates.map(rate => capital.map(amount => evaluate(amount, rate)));
+  const modelGrid = model.farmSensitivity(p, { ...v, launch_odds: odds }, hour, chain);
+  assert.deepEqual(modelGrid.map(column => column.map(cell => cell.capital)), capital.map(amount => rates.map(() => amount)),
+    p.slug + ': every cell uses the specified total capital');
   const params = new URLSearchParams({ selected: p.slug, hour });
   if (!radar.launch.fitted) params.set('odds', odds * 100);
   if (chain) params.set('chain', chain);
@@ -1061,9 +1068,12 @@ function checkSensitivity({ p, v }, { odds = v.launch_odds, hour = config.hour_u
   runInContext('render()', context);
   const panel = pageView.innerHTML.match(/<section class="panel plan" id=sensitivity>(.*?)<\/section>/s)?.[1];
   assert(panel, p.slug + ': sensitivity panel');
-  const labels = ['½× optimal', 'Optimal', '2× optimal'];
+  const labels = ['½× Auto', 'Auto', '2× Auto'];
   assert.deepEqual([...panel.matchAll(/<th>([^<]+)/g)].map(([, label]) => label),
-    ['Launch odds', ...capital.map((amount, i) => labels[i] + ' · ' + usdExact(amount))], p.slug + ': Auto capital scenarios');
+    ['Launch odds', ...capital.map((amount, i) => labels[i] + ' · ' + usdExact(amount) + (amount > cap ? ' †' : ''))],
+    p.slug + ': Auto total capital scenarios and above-cap marker');
+  const basis = `Auto picks the highest tested net at ${(100 * odds).toFixed(2)}% odds. Cap ${usdExact(cap)} (lower of 1% of TVL and $100K).`;
+  assert(panel.includes(basis + (capital[2] > cap ? ' † Above Auto cap.' : '') + '</small>'), p.slug + ': Auto objective and cap note');
   const lines = [...panel.matchAll(/<tr><td>(\d+)%((?:<td>[^]*?<\/span>){3})/g)];
   assert.deepEqual(lines.map(([, percent]) => +percent / 100), rates, p.slug + ': launch odds scenarios');
   assert.deepEqual(lines.map(([, , cells]) => [...cells.matchAll(/<span title="(\w+)"><b class="[^"]*">([^<]+)<\/b>( ✓)?<\/span>/g)]

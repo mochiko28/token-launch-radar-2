@@ -509,7 +509,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       </section>
     </div>
     <section class=panel id=steps><h2>Farm steps</h2>{planHeader}{steps}</section>
-    <section class="panel plan" id=sensitivity><h3 title="Optimal capital uses the current plan odds, chain and hourly rate">Farm plan sensitivity · Expected net</h3>
+    <section class="panel plan" id=sensitivity><h3 title="Auto uses the selected launch odds, chain and hourly rate">Expected net by total capital</h3>
       {sensitivityTable}</section>
     <div class=detail><section class=panel><h2>How rank value is built</h2><div class=eq>{equation}</div>{chart}
       <div class=build>{valueTable}${whatIf}</div>{peerBand}{scoreDrivers}
@@ -527,9 +527,10 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .detail.plan{margin-top:0}
       .detail.plan>section{padding-block:8px}
       .net-waterfall th{text-wrap:balance}
+      #steps{margin-bottom:4px}
       #steps tbody tr:nth-child(2) td:last-child{text-wrap:balance}
       #steps tbody tr:is(:nth-child(-n+2),:nth-child(4)) td:last-child{font-size:13px}
-      #sensitivity{padding-block:4px}
+      #sensitivity{margin-top:4px;padding-block:2px}
       .sensitivity tr>:not(:first-child){text-align:right}
       .detail .band>em[style="left:100%"]{margin-left:-2px}
       .detail svg g[transform]{translate:1px}
