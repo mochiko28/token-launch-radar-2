@@ -1,7 +1,7 @@
 'use strict';
 
 const { radarData: data, RadarModel: model } = globalThis, view = document.querySelector('#view');
-const { dollars, median } = model;
+const { cents, dollars, median } = model;
 const esc = value => String(value ?? '—').replace(/[&<>"']/g, char =>
 	({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const fixed = (n, digits = 2) => n?.toFixed(digits) ?? '—',
@@ -82,7 +82,7 @@ const populate = (template, values) => template.replace(/\{(\w+)\}/g, (token, ke
 const checkLine = populate(evidence.checkLine, { ...valueCheck, miss: fixed(valueCheck.miss, 1),
 	inside: pct(valueCheck.inside, 1), rho: fixed(valueCheck.rho) });
 const status = ok => ok ? badge('PASS', 'farm') : badge('FAIL', 'skip');
-const signedUsd = (n, format = usd) => `<b class="${n > 0 ? 'gain' : n < 0 ? 'loss' : ''}">${format(n)}</b>`;
+const signedUsd = (n, format = dollars) => `<b class="${n > 0 ? 'gain' : n < 0 ? 'loss' : ''}">${format(n)}</b>`;
 const three = n => fixed(n, 3), missFactor = n => three(n) + '×',
 	coverage = (inside, n) => pct(inside / n, 1);
 
@@ -97,14 +97,12 @@ const select = (key, label = data.filterLabels[key], options = filters[key]) => 
 
 function planFor(row, deposit = settings.deposit, share = config.drop_share) {
 	const { p, v } = row, { hour } = settings, { chain } = state;
-	const { caution } = details[p.slug];
-	if (!deposit && hour === config.hour_usd && !chain && share === config.drop_share && (!caution || caution === v.caution)) return row.plan;
+	if (!deposit && hour === config.hour_usd && !chain && share === config.drop_share) return row.plan;
 	const key = JSON.stringify([p.slug, deposit, hour, chain, share]);
-	if (!cache.has(key)) cache.set(key, model.farmPlan(p, { ...v, caution }, deposit, hour, chain, share));
+	if (!cache.has(key)) cache.set(key, model.farmPlan(p, v, deposit, hour, chain, share));
 	return cache.get(key);
 }
 
-const cents = n => +n.toFixed(2) || 0;
 const net = r => cents(planFor(r).net);
 function setupWhatIf(row) {
 	const form = view.querySelector('.what-if');
@@ -131,7 +129,7 @@ function farmFigures(row, plan, share) {
 	const { drop, all_in, net } = plan;
 	const threshold = gain > 0 ? capital(Math.max(5, 5 * Math.ceil((plan.stake - net / gain) / 5))) : 'No deposit pays';
 	return { drop: usd(drop), band: `${usd(drop * fit.band_low)} – ${usd(drop * fit.band_high)}${report.dropBand}`, cost: usd(all_in),
-		net: signedUsd(cents(net), dollars), threshold };
+		net: signedUsd(cents(net)), threshold };
 }
 
 const badge = (text, tone = text.toLowerCase()) => `<span class="badge ${esc(tone)}">${esc(text)}</span>`;
@@ -176,7 +174,7 @@ function planSteps(plan, caution, limit) {
 	})}</ol>`;
 }
 
-const planResult = plan => `${badge(plan.verdict)} ${signedUsd(cents(plan.net), dollars)} net if rewarded`;
+const planResult = plan => `${badge(plan.verdict)} ${signedUsd(cents(plan.net))} net if rewarded`;
 const planCost = plan => `${dollars(plan.all_in)} ${plan.research ? 'if executed' : 'all-in'} · ${model.mins(plan.minutes)}`;
 
 const disclosure = (key, label, controls) => `<details data-disclosure=${key}${disclosures.has(key) ? ' open' : ''}>
@@ -246,7 +244,7 @@ function boardView() {
 	});
 	const body = markup(filtered, r => {
 		const { p, v } = r, plan = planFor(r);
-		const { caution, boardFacts } = details[p.slug];
+		const { boardFacts } = details[p.slug], { caution } = v;
 		return populate(evidence.boardRow, {
 			...boardFacts, rank: r.rank, rankBand: `${r.rlo}–${r.rhi}`, protocol: protocol(r),
 			watch: r.watch ? badge('watch') + ' ' : '', tvl: usd(p.tvl_usd), exactBounds: `${dollars(v.low)}–${dollars(v.high)}`,

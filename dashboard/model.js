@@ -116,6 +116,7 @@ function build(snap) {
  var rows = pre.map(p => {
   var flag = productFlag(p),wordMatch = words[firstWord(p.name)],v = impliedValue(p,fit,snap.as_of,medianAge,flag ? M.product_haircut : 1);
   if (wordMatch || flag) v.caution = wordMatch ? wordMatch + "'s token may already cover it" : LIQUID.test(p.category) ? 'liquid-staking drop is uncertain' : flag;
+  else if (/[Vv]\d+(?:\.\d+)?$/.test(p.name)) v.caution = 'This version may share a token';
   return {p,v,plan: farmPlan(p,v),watch: watch.has(p.slug),below: p.tvl_usd < snap.floor_usd,wordMatch,flag};
  });
  rankByValue(rows);
@@ -142,8 +143,8 @@ function build(snap) {
  return { model: M, fit, rows, live, families: FAMILIES, audit, medianAge, valueCheck };
 }
 
+const cents = n => +n.toFixed(2) || 0;
 function boardRows(radar) {
- var cents = n => +n.toFixed(2);
  return radar.rows.map(({ rank, p, v, plan: pl, watch }) => {
   var { mechanism, risk, minutes, stress, verdict } = pl;
   return { rank, slug: p.slug, name: p.name, implied_value_usd: v.implied,
@@ -184,6 +185,6 @@ function filterSummary(rows, planFor) {
  return `${rows.length} matched · Median implied ${value} · ${farms} FARM · ${dollars(cost)} all-in cost · ${dollars(expected)} expected net`;
 }
 
-var api = { use, digest, FAMILIES, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, dollars, quantile, median };
+var api = { use, digest, FAMILIES, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, cents, dollars, quantile, median };
 if (typeof module === 'object') module.exports = api; else root.RadarModel = api;
 })(globalThis);

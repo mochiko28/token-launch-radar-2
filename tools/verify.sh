@@ -147,7 +147,7 @@ for (const tab of ['audit', 'aside', 'trading']) {
   checkMarkupCoverage(pageView.innerHTML, tab);
 }
 
-const [cover] = openPage(page, '#tab=board');
+const [cover, coverContext] = openPage(page, '#tab=board');
 checkMarkupCoverage(cover.innerHTML, 'Board');
 const ledger = cover.innerHTML.match(/<small id=coverage-ledger><b>COVERAGE LEDGER<\/b> · (.*?)<\/small>/s)?.[1]
   .replace(/\s+/g, ' ');
@@ -278,10 +278,30 @@ const bodyRows = [...cover.innerHTML.matchAll(/<tr data-row>([\s\S]*?)(?=<tr|<\/
 assert(bodyRows.length === rows.length && bodyRows.every(([, row]) => [...row.matchAll(/<td[ >]/g)].length === page.columns.length),
   'Every board row matches the column count');
 const usdExact = amount => amount.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+const csv = decodeURIComponent(cover.innerHTML.match(/href="data:text\/csv;charset=utf-8,([^"]+)"/)?.[1] ?? '');
+const [header, ...records] = (csv.match(/(?:"(?:[^"]|"")*"|[^"\r\n])+/g) ?? []).map(record =>
+  [...record.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)]
+    .map(([, quoted, raw]) => quoted?.replaceAll('""', '"') ?? raw));
+const csvColumns = ['slug', 'verdict', 'net_if_rewarded_usd'].map(column => header?.indexOf(column) ?? -1);
+assert(csvColumns.every(index => index >= 0), 'CSV parity columns');
+assert.equal(records.length, rows.length, 'CSV row count');
+const pagePlans = runInContext(`rows.map(row => {
+  const plan = planFor(row);
+  return [row.p.slug, plan.verdict, Number(plan.net.toFixed(2)) || 0];
+})`, coverContext);
+assert.equal(pagePlans.length, rows.length, 'Page plan count');
 for (const [i, [, html]] of bodyRows.entries()) {
-  const { slug, implied_low_usd: low, implied_high_usd: high } = rows[i];
+  const { slug, implied_low_usd: low, implied_high_usd: high, farm } = rows[i];
   assert(html.includes(`<td class=value title="${usdExact(low)}–${usdExact(high)}">`), slug + ': rendered exact range');
+  const expected = [slug, farm.verdict, farm.net_usd];
+  assert.deepEqual([...pagePlans[i]], expected, slug + ': page plan verdict and net');
+  const [csvSlug, csvVerdict, csvNet] = csvColumns.map(column => records[i][column]);
+  assert(csvNet?.trim(), slug + ': missing CSV net');
+  assert.deepEqual([csvSlug, csvVerdict, Number(csvNet)], expected, slug + ': CSV verdict and net');
+  const rendered = html.match(/<span class="badge (farm|marginal|skip)">\1<\/span> <b class="[^"]*">([^<]+)<\/b>/);
+  assert.deepEqual(rendered?.slice(1), [farm.verdict, usdExact(farm.net_usd)], slug + ': rendered verdict and net');
 }
+console.log('Verdict and cent-rounded net match across board.json, CSV and dashboard for', rows.length, 'rows.');
 const changed = structuredClone(page);
 changed.board.rows[0].farm.cost_usd++;
 const removed = changed.board.rows.pop();
@@ -295,10 +315,10 @@ runInContext('render()', context);
 const farmCount = runInContext(`rows.filter(row => planFor(row).verdict === 'farm').length`, context);
 assert(pageView.innerHTML.includes(`<strong>${farmCount} FARM</strong>`), 'FARM KPI counts page verdicts');
 assert.equal((pageView.innerHTML.match(/<tr data-row>/g) || []).length, farmCount, 'FARM filter counts page verdicts');
-assert(runInContext(`rows.every(row => !details[row.p.slug].caution || planFor(row).verdict !== 'farm')`, context),
+assert(runInContext(`rows.every(row => !row.v.caution || planFor(row).verdict !== 'farm')`, context),
   'Cautioned plans never receive a FARM recommendation');
 const cacheInputs = runInContext(`(() => {
-  const row = rows.find(r => r.p.chains.length > 1 && !details[r.p.slug].caution);
+  const row = rows.find(r => r.p.chains.length > 1 && !r.v.caution);
   const base = planFor(row, 10000, .1);
   return [
     planFor(row, 25000, .1).stake === 25000,
@@ -336,7 +356,7 @@ pageView.querySelector = selector => {
   return whatIf;
 };
 const plain = html => html.replace(/<[^>]+>/g, '').trim();
-for (const { slug, farm_steps } of rows) {
+for (const { slug, farm, farm_steps } of rows) {
   context.location.hash = '#' + new URLSearchParams({ selected: slug });
   runInContext('render()', context);
   const [deposit, share, result] = whatIf.elements;
@@ -349,6 +369,8 @@ for (const { slug, farm_steps } of rows) {
   const [, dropLabel, drop] = entries[0];
   const cost = entries[1][2];
   const net = plain(entries[2][2].replace(/<span[^>]*>.*?<\/span> /, ''));
+  const baselineStress = pageView.innerHTML.match(/\(plan\)<td><b class="[^"]*">([^<]+)<\/b>/)?.[1];
+  assert.equal(baselineStress, usdExact(farm.net_usd), slug + ': baseline stress net');
   const threshold = entries[3][2];
   const band = dropLabel.match(/<small>(.*?)<\/small>/)?.[1];
   assert.equal(dropLabel.split('<small>')[0],

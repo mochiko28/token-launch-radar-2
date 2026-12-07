@@ -8,7 +8,8 @@ function closestPeers(live, { p, v }) {
 
 function detail(r) {
 	const { p, v, rank } = r, plan = planFor(r);
-	const { caution, header, dropFormula, metrics, equation, valueTable, peerBand, scoreDrivers, curve, peerBasis } = details[p.slug];
+	const { caution } = v;
+	const { header, dropFormula, metrics, equation, valueTable, peerBand, scoreDrivers, curve, peerBasis } = details[p.slug];
 	const peers = closestPeers(live, r);
 	const peerRows = peers.map(({ p, tvl, actual }) =>
 		[esc(p.name), esc(p.category), usd(tvl), usd(actual), '×' + (actual / tvl).toPrecision(2)]);
@@ -30,13 +31,13 @@ function detail(r) {
 	const stress = [1, .5].flatMap(share => [1, 2].map(cost => [share, cost]));
 	const stressTable = table(['Capital', ...stress.map(([share, cost]) => `${pct(share * config.drop_share)} · ${cost}× cost`)],
 		scenarios.map(({ stake, drop, all_in }, i) => [capital(stake) + (i ? '' : ' (plan)'),
-			...stress.map(([share, cost]) => signedUsd(drop * share - all_in * cost))]), 'stress');
+			...stress.map(([share, cost], j) => i === 0 && j === 0 ? farm.net : signedUsd(drop * share - all_in * cost, usd))]), 'stress');
 	return populate(evidence.detailLayout, {
 		back: link('← Back to board', { selected: '', compare: '', section: '' }),
 		comparePicker: select('compare', 'Compare with', evidence.compare.filter(([slug]) => slug !== p.slug)),
 		header, checkLine, compare, peers: table('Peer|Category|TVL|Observed cap|Cap/TVL', peerRows), peerBasis,
 		odds: pct(v.time_factor, 1), verdict: planResult(plan), route: `${esc(plan.chain)} · ${planCost(plan)}`,
-		risk: esc(plan.risk), loss: signedUsd(-plan.stress_usd, dollars), mechanism: badge(plan.mechanism),
+		risk: esc(plan.risk), loss: signedUsd(-plan.stress_usd), mechanism: badge(plan.mechanism),
 		stressNote: esc(plan.stress), sunkCost: dollars(-plan.all_in), caution: small(caution && esc(caution)),
 		steps: planSteps(plan, caution), equation, chart: plots.curveFrames[v.family] + curve, valueTable, peerBand, scoreDrivers, stressTable,
 		gas: dollars(plan.gas), hour: plan.hour, fees: dollars(plan.round_trip), days: plan.days,

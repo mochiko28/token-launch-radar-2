@@ -333,8 +333,6 @@ function boardEvidence(radar) {
     };
     const metrics = `<details><summary>More protocol metrics</summary><p>TVL 7d change ${growthText} · ` +
       `Time tracked ${v.age == null ? '—' : `${v.age}d`} · Launch drop APR ${(100 * v.apr).toFixed(1)}%</p>`;
-    // The recommendation screen also recognizes attached version suffixes such as CommunityV3.
-    const caution = v.caution || (/[Vv]\d+(?:\.\d+)?$/.test(p.name) ? 'This version may share a token.' : '');
     const fitType = fit.k === Infinity ? 'pooled' : 'family-adjusted';
     const peerBasis = `Family, then nearest TVL. ${fit.n}-token ${fitType} fit sets ${v.fam_multiple.toFixed(3)}× before size, score and haircut.`;
     const factors = [
@@ -350,7 +348,7 @@ function boardEvidence(radar) {
     waterfall[3][2] += '<small>Launch cap</small>';
     waterfall.push(['Implied value', 'Round ≥ $1', '$' + v.implied.toLocaleString('en-US')]);
     const valueTable = tableMarkup('Factor|Input|Running value', waterfall, 'waterfall');
-    return [p.slug, { search, scoreDrivers, caution, dropFormula, metrics, equation, valueTable, peerBasis, boardFacts }];
+    return [p.slug, { search, scoreDrivers, dropFormula, metrics, equation, valueTable, peerBasis, boardFacts }];
   }));
   const auditFlags = audit.map(({ r: { p, v }, exclusion, p95, ratio }) => ({
     token: accounting.hasToken(p), excluded: Boolean(exclusion),
@@ -404,7 +402,7 @@ function boardEvidence(radar) {
     note: `At ${model.usd(trap.plan.stake)} capital, ${dollars(trap.plan.drop)} drop if rewarded covers ${dollars(trap.plan.cost)} in fees. ` +
       `With ${trap.plan.minutes} min of work, cost rises to ${dollars(trap.plan.all_in)}. Research only.`
   };
-  const farms = rows.filter(({ p, plan }) => plan.verdict === 'farm' && !details[p.slug].caution);
+  const farms = rows.filter(({ plan }) => plan.verdict === 'farm');
   const coverCosts = farms.filter(({ plan }) => plan.drop >= 2 * plan.all_in).length;
   const atTarget = farms.filter(({ plan }) => plan.drop >= config.target_cover * (2 * plan.all_in)).length;
   const stress = `With double costs or half the depositor share, ${coverCosts} of ${farms.length} default FARM plans cover costs and ${atTarget} meet the ${config.target_cover}× target.`;
