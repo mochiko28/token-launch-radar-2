@@ -51,7 +51,7 @@ evidence.boardLayout = boardLayout(evidence, rows.length);
 evidence.boardRow = `<tr data-row>
   <td><b>{rank}</b><small>{rankBand}</small>
   <td class=name title="{name} · {category} · {chains}"><b>{protocol}</b><small style="display:flex;align-items:baseline;gap:4px">{watch}<span>{category} <span style="display:inline-block">· {chain}</span></span></small>
-  <td>{family}<td>{tvl}<td>{growth}<td>{age}
+  <td>{family}<td class=tvl>{tvl}<td>{growth}<td>{age}
   <td class=value title="${100 * radar.model.value_coverage}% residual band · {exactBounds}"><b>{implied}</b>{band}<small>{bounds}</small>
   <td>{score}<td>{apr}
   <td>{caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small>`;
@@ -143,6 +143,10 @@ function boardColumns() {
     ['value', 'Implied rank value', 12, 'Rank value'], ['score', 'Fitted token-record score', 5.25, 'Token<br>score'],
     ['apr', 'Gross drop APR if rewarded', 5.25, 'Drop<br>APR'], ['net', 'Plan · net if rewarded', 17, 'Plan · net']
   ];
+}
+
+function boardMoney(n: number) {
+  return model.usd(n).replace(/[BMK]$/, '<span class=unit>$&</span>');
 }
 
 function boardFilters(rows) {
@@ -351,6 +355,9 @@ function boardEvidence(radar) {
       (p.chains.length > limit ? ` +${p.chains.length - limit}` : '');
     const boardFacts = {
       name: boardText(p.name), category: boardText(p.category), family: boardText(labels[v.family]),
+      tvl: boardMoney(p.tvl_usd), implied: boardMoney(v.implied),
+      bounds: `${model.usd(v.low)}–${boardMoney(v.high)}`,
+      exactBounds: `${model.dollars(v.low)}–${model.dollars(v.high)}`,
       chains: chainList(), chain: chainList(1), growth: growthText, age: v.age == null ? '—' : `${v.age}d`
     };
     const metrics = `<details><summary>More protocol metrics</summary><p>TVL 7d change ${growthText} · ` +

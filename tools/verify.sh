@@ -426,8 +426,9 @@ for (const [i, [, html]] of bodyRows.entries()) {
   const { p, plan, v } = modelRows.get(slug);
   const chain = escapeHtml(p.chains[0] || 'Chain unreported') + (p.chains.length > 1 ? ` +${p.chains.length - 1}` : '');
   assert(html.includes(`· ${chain}</span>`), slug + ': board chain summary');
-  assert(html.includes(`<td>${model.usd(p.tvl_usd)}<td>`), slug + ': compact board TVL');
-  assert(html.includes(`>${model.usd(v.implied)}</b>`) && html.includes(`>${model.usd(low)}–${model.usd(high)}</small>`));
+  const compact = html.replace(/<span class=unit>([BMK])<\/span>/g, '$1');
+  assert(compact.includes(`<td class=tvl>${model.usd(p.tvl_usd)}<td>`), slug + ': compact board TVL');
+  assert(compact.includes(`>${model.usd(v.implied)}</b>`) && compact.includes(`>${model.usd(low)}–${model.usd(high)}</small>`));
   assert(html.includes(`<td>${(100 * v.score).toFixed(1)}%<td>${(100 * v.apr).toFixed(1)}%`), slug + ': board score and APR');
   assert(html.includes(`<small>${plan.research ? 'If run' : 'All-in'} ${usdExact(farm.all_in_cost_usd)} · ${model.mins(farm.minutes)}</small>`),
     slug + ': board all-in cost and time');

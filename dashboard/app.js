@@ -249,8 +249,7 @@ function boardView() {
 		const { boardFacts } = details[p.slug], { caution } = v;
 		return populate(evidence.boardRow, {
 			...boardFacts, rank: r.rank, rankBand: `${r.rlo}–${r.rhi}`, protocol: protocol(r),
-			watch: r.watch ? badge('watch') : '', tvl: usd(p.tvl_usd), exactBounds: `${dollars(v.low)}–${dollars(v.high)}`,
-			implied: usd(v.implied), band: model.band(v), bounds: usd(v.low) + '–' + usd(v.high),
+			watch: r.watch ? badge('watch') : '', band: model.band(v),
 			score: pct(v.score, 1), apr: pct(v.apr, 1),
 			caution: caution ? `<b class=watch title="${esc(caution)}" aria-label=Caution>⚠</b> ` : '',
 			verdict: badge(plan.verdict), net: signedUsd(net(r)), risk: esc(plan.risk),
