@@ -30,7 +30,8 @@ nav [aria-current]{background:#31485f;color:white;border-radius:4px}
 .kpis strong{font-size:22px}
 .panel,.closest,.checklist,.board{background:var(--card)}
 .panel,.closest{padding:16px;border-radius:8px}
-.evidence,.proof,.fields,.toolbar{margin-block:16px}
+.evidence,.proof,.fields{margin-block:16px}
+.toolbar{margin-bottom:8px}
 .proof,.account,.basket,.callout,.what-if,.badge,.scope-summary,.checklist li,.board tr:hover td{background:var(--wash)}
 .proof,.account,.basket,.callout,.what-if{padding:8px 16px;border-radius:4px}
 .walk-check{white-space:nowrap;overflow-x:auto;scrollbar-width:none}
@@ -73,6 +74,7 @@ th{background:#eeeae1}
 .checklist li{padding:1px 4px;border-radius:4px}
 .checklist b{display:inline-flex;justify-content:space-between;width:5.5ch}
 .plan{line-height:1.15}
+.plan>*{padding:8px}
 .plan h3,.what-if h3{margin:0}
 .plan :is(th,td){padding:1px 5px}
 .net-waterfall th{background:none}
@@ -148,7 +150,7 @@ th{background:#eeeae1}
 }
 @media (max-width: 640px){.fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (min-width: 641px){
-  .plan{grid-template-columns:3fr 2fr}
+  .plan{grid-template-columns:repeat(2,minmax(0,1fr))}
   .steps tr>:nth-child(-n+4){white-space:nowrap}
 }
 @media (min-width:980px){.checklist ul{grid-template-columns:1.44fr 1.04fr 1.16fr .98fr .98fr}}

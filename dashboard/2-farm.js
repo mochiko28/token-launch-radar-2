@@ -16,7 +16,8 @@ function planWaterfall(drop, cost, minutes, hour, capital, days, launch_odds) {
  const labor = cents(minutes / 60 * hour), carry = cents(capital * M.carry_rate * days / 365);
  const all_in = cents(cost + labor + carry), net_if_rewarded = cents(drop - all_in);
  const expected_reward = cents(launch_odds * drop), net = cents(expected_reward - all_in);
- return { drop, launch_odds, expected_reward, cost, labor, carry, all_in, net_if_rewarded, net, net_per_hour: cents(net / (minutes / 60)) };
+ const break_even_odds = drop > 0 ? all_in / drop : null;
+ return { drop, launch_odds, expected_reward, cost, labor, carry, all_in, net_if_rewarded, net, break_even_odds, net_per_hour: cents(net / (minutes / 60)) };
 }
 function proRataReward(pool, eligibleDays, tvlDays) {
  return pool * eligibleDays / (tvlDays + eligibleDays);

@@ -196,6 +196,7 @@ function boardRows(radar) {
    farm: { mechanism, risk, round_trip_usd: cents(pl.round_trip), capital_usd: pl.stake,
     cost_usd: pl.cost,all_in_cost_usd: pl.all_in,minutes,drop_usd: pl.drop,net_usd: pl.net,
     launch_odds: pl.launch_odds, expected_reward_usd: pl.expected_reward, net_if_rewarded_usd: pl.net_if_rewarded,
+    break_even_odds: pl.break_even_odds,
     net_apr_if_launched: pl.conditional_apr,days: pl.days,stress,stress_usd: cents(pl.stress_usd),verdict}};
  });
 }

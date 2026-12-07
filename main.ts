@@ -151,7 +151,7 @@ function csvColumns() {
 function boardColumns() {
   return [
     ['rank', 'Board rank · central 80% of refit ranks', 7, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 9], ['tvl', 'Snapshot TVL', 6.5, 'TVL'],
-    ['growth', 'TVL 7d change', 6.5, '7d<br>change'], ['age', 'Days since snapshot listing', 6, 'Tracked'],
+    ['growth', 'TVL 7d change', 6.5, '7d<br>change'], ['breakEven', 'Break-even odds', 8, 'Break-even<br>odds'],
     ['value', 'Implied rank value', 12, 'Rank value'], ['score', 'Fitted token-record score', 5.25, 'Token<br>score'],
     ['apr', 'Gross drop APR if rewarded', 5.25, 'Drop<br>APR'], ['net', 'Plan · expected net', 17, 'Plan · net']
   ];
@@ -172,7 +172,7 @@ function boardFilters(rows) {
       ['25000', '$25K'], ['100000', '$100K']],
     chain: [['', 'Any · auto plan chain'], ...chains],
     family: [['', 'All families'], ...radar.families],
-    sort: columns.map(([key, label]) => [key, label]),
+    sort: [...columns.map(([key, label]) => [key, label]), ['age', 'Days since snapshot listing']],
     dir: [['asc', 'Ascending'], ['desc', 'Descending']],
     budget: [['10000', '$10K'], ['25000', '$25K'], ['50000', '$50K'], ['100000', '$100K']]
   };
@@ -371,7 +371,7 @@ function boardEvidence(radar) {
     const boardRow = `<tr data-row>
   <td><b>${rank}</b><small>${rlo}–${rhi}</small>
   <td class=name title="${boardText(p.name)} · ${category} · ${chainList()}"><b>{protocol}</b><small style="display:flex;align-items:baseline;gap:4px">${watchMark}<span>${category} <span style="display:inline-block">· ${chainList(1)}</span></span></small>
-  <td>${boardText(labels[v.family])}<td class=tvl>${boardMoney(p.tvl_usd)}<td>${growthText}<td>${age}
+  <td>${boardText(labels[v.family])}<td class=tvl>${boardMoney(p.tvl_usd)}<td>${growthText}<td>{breakEvenOdds}
   <td class=value title="${100 * config.value_coverage}% residual band · ${model.dollars(v.low)}–${model.dollars(v.high)}"><b>${boardMoney(v.implied)}</b>${model.band(v)}<small>${model.usd(v.low)}–${boardMoney(v.high)}</small>
   <td>${score}<td>${apr}
   <td>${caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small>`;
@@ -471,7 +471,7 @@ function boardEvidence(radar) {
 function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatIf) {
   const billRate = (100 * carry_rate).toFixed(2) + '%';
   return `<div class=toolbar>{back}{comparePicker}</div>{header}<div class=quote>{checkLine}</div>{compare}
-    <div class="detail plan" style="align-items:stretch">
+    <div class="detail plan">
       <section class=closest><h3>Closest priced peers</h3>{peers}
         <small>{peerBasis}</small><small><b>Token-record score</b> {score} · ${oddsBasis}</small></section>
       <section class=panel>
@@ -487,7 +487,10 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
           <tr><th scope=row>Net if rewarded<td>{conditionalNet}
           <tr><th scope=row>Expected net<td>{net}
           <tr><th scope=row>Expected net per hands-on hour<td>{netHour}
-        </tbody></table>{breakEvenLine}
+        </tbody></table>
+        <small><b>{breakEvenRule}</b></small>
+        <small>Expected net · {sensitivity}</small>
+        <small>p* = all-in cost ÷ reward if received at this capital.</small>{breakEvenLine}
         <div class="callout farm-risk"><b>{risk}</b> {mechanism}<br>Modeled stress loss {loss}
           <small>{stressNote}</small><small>No-reward net {sunkCost}</small>{caution}</div>
       </section>
@@ -585,7 +588,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
       <output></output>
       <small>${dropBasis}</small>
     </form>`,
-    whatIfResult: '<b>{drop}</b> drop if rewarded<small>{band}</small><small>{cost} all-in · {net} expected net</small><small>Break-even reward · <b>{breakEven}</b></small>'
+    whatIfResult: '<b>{drop}</b> drop if rewarded<small>{band}</small><small>{cost} all-in · {net} expected net</small><small>Break-even reward · <b>{breakEven}</b></small><small>Break-even odds · <b>{breakEvenOdds}</b></small>'
   };
   const { termsNote, terms, rules, fitNotes, pooling: familyTable, oddsNote, weights, ...page } = report;
   const [termsPanel, rulesPanel, fitPanel, weightsPanel] = [

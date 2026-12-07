@@ -18,25 +18,13 @@ const bySlug = new Map(rows.map(r => [r.p.slug, r])),
 const board = model.boardRows(radar), digest = model.digest(board);
 const checklist = RadarValue.watchlistChecklist(snapshot, shipped);
 const covered = count(checklist, r => r.rank != null);
-const slots = Math.max(board.length, shipped.length);
-const mismatches = Array.from({ length: slots }, (_, i) => {
-	const a = board[i], b = shipped[i];
-	if (JSON.stringify(a) === JSON.stringify(b)) return '';
-	if (!a || !b) return `Row ${i + 1} (${(a || b).slug}): missing from ${a ? 'board.json' : 'rebuild'}`;
-	const farm = a.farm && b.farm && changedFields(a.farm, b.farm);
-	const fields = changedFields(a, b).flatMap(key => key === 'farm' && farm?.length ? farm.map(field => 'farm.' + field) : key);
-	return `Row ${i + 1} (${a.slug}${a.slug === b.slug ? '' : ' / ' + b.slug}): ${fields.join(', ') || 'field order'}`;
-}).filter(Boolean);
-const parity = `${slots - mismatches.length}/${slots}`;
+const { mismatches, parity } = page.boardParity(board, shipped);
 const { total, ranked, watchRanked, tokens, products, noTvl } = ledger;
 const accountingOK = total === ranked + tokens + products + noTvl &&
 	ranked === shipped.length && watchRanked === covered &&
 	evidence.fitted === priced.reduce((n, t) => n + t.members, 0);
 const values = shipped.map(r => r.implied_value_usd);
 function count(items, match) { return items.filter(match).length; }
-function changedFields(a, b) {
-	return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(key => JSON.stringify(a[key]) !== JSON.stringify(b[key]));
-}
 function inside(n, lo, hi) { return lo <= n && n <= hi; }
 const diagnostics = heldOut.map(({ score, cap, expected }) => {
 	const tests = score.flatMap(({ rate, test }) => test.map(([y, s]) => ({ y, s, rate })));
@@ -111,7 +99,7 @@ const net = r => planFor(r).net;
 const setupWhatIf = row => page.bindWhatIf(view, planFor(row).stake, config.drop_share,
  report.whatIfResult, (amount, fraction) => farmFigures(planFor(row, amount, fraction)));
 
-const farmFigures = page.farmFigures.bind(null, dollars, fit, report.dropBand);
+const farmFigures = page.farmFigures.bind(null, model, fit, report.dropBand);
 
 function farmStressTable(row, plan) {
 	const alternatives = [10000, 25000, 100000].filter(d => d !== plan.stake).slice(0, 2);
@@ -128,7 +116,8 @@ const sorters = {
 	rank: r => r.rank, name: r => r.p.name, family: r => familyLabels[r.v.family],
 	tvl: r => r.p.tvl_usd, growth: r => r.p.change_7d, age: r => r.v.age,
 	value: r => r.v.implied,
-	score: r => r.v.score, apr: r => r.v.apr, net
+	score: r => r.v.score, apr: r => r.v.apr, net,
+	breakEven: r => page.reachableOdds(planFor(r).break_even_odds)
 };
 
 const link = (text, changes, active = false) =>
@@ -192,7 +181,7 @@ function boardView() {
 		const plan = planFor(r);
 		return populate(details[r.p.slug].boardRow, {
 			protocol: protocol(r), verdict: badge(plan.verdict), net: signedUsd(plan.net),
-			risk: esc(plan.risk), trip: planCost(plan)
+			risk: esc(plan.risk), trip: planCost(plan), breakEvenOdds: page.breakEvenOdds(plan.break_even_odds)
 		});
 	});
 	const parityDetail = mismatches.length ? populate(evidence.mismatchLayout, {
