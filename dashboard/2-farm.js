@@ -31,7 +31,7 @@ function stressRate(kind) {
  return kind === 'deriv' ? rate*M.farm_days : rate;
 }
 function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
- var hr = hour ?? M.hour_usd, {target_cover: target,farm_days: days} = M;
+ var hr = hour ?? M.hour_usd, {target_cover: target,farm_days: days} = M, reviewMinutes = 5;
  var { name, category, chains, tvl_usd: tvl } = p, { caution, time_factor: score } = v;
  var apr = v.apr*(share/M.drop_share);
  var main = chains[0], chain = main || 'its main chain';
@@ -58,18 +58,18 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
    {act: `At launch claim only through the protocol's own app; the model prices it near ${usd(v.fitted)} if launched, so sell the claim if its market cap opens above ${usd(v.cap_high)} (top of its 50% band; the model fits market cap, not FDV)`,usd: 2*tx,min: 15,when: 'At launch'}
   ];
  }
- function total(st) {
-  var cost = 0, min = 5;
+ function total(st, min = reviewMinutes) {
+  var cost = 0;
   st.forEach(s => { cost += s.usd; min += s.min; });
   return { cost, min, all: cost + min/60*hr };
  }
  // Tranches: [amount, entry day].
  function tranches(stake) {return kind === 'vault' ? [[stake,0],[round(stake/4),1]] : [[stake,kind === 'rwa' ? 2 : 0]];}
  function earn(stake) { return tranches(stake).reduce((a, [n, d]) => a + n*(days - d), 0)*apr/365; }
- // Bracket the first passing stake.
- var cov = k => earn(k)/total(steps(k)).all, cap = k => k + round(k/4), cert = null;
+ // Pick the first stake that clears the cutoff.
+ var cov = k => earn(k)/total(steps(k)).all;
  var stake = dep ? round(dep/1.25) : 20000;
- for (var k = 400; !dep && k <= 20000; k += 400) if (cov(k) >= target) {stake = k; if (k > 400) cert = [cap(k - 400),cov(k - 400),cap(k),cov(k)]; break;}
+ for (var k = 400; !dep && k <= 20000; k += 400) if (cov(k) >= target) {stake = k; break;}
  var st = steps(stake),{cost,min: minutes,all} = total(st),side = round(stake/4),capital = stake + side,drop = earn(stake);
  var trip = cost - st.at(-1).usd;
  var quote = usd(0.1*drop), tripCents = +trip.toFixed(2);
@@ -83,12 +83,11 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  var pay = 0, at = c => cov(round(c/1.25));
  for (var c = 25000, lo = 0; !pay && c <= 1000000; lo = c, c = round(c*1.25)) if (at(c) >= target) {
   for (pay = floor(lo/1000)*1000 + 1000; at(pay) < target;) pay += 1000;
-  cert = cert || [pay - 1000, at(pay - 1000), pay, at(pay)];
  }
  var extra = pay ? `it would pay ×${target} at ${amt(pay)} of capital` : `no deposit up to $1M pays ×${target} because its fees grow with the deposit`;
  var beforeTime = caution || verdict === 'farm' ? '' : `; before your time it nets ${drop >= cost?'+' : '−'}${usd(abs(drop-cost))}, and ${extra}`;
  var next = caution ? 'verify depositor eligibility before committing' : verdict === 'farm' ? 'farm it, and re-check if the team announces a smaller user allocation' : verdict === 'skip' ? 'skip it unless a larger user allocation is announced' : 'farm it only with funds already on ' + chain;
- st.unshift({when: 'Before you start',usd: 0,min: 5,act: `Decide: ${caution?`${verdict} — ${caution}. ` : ''}${round(score*100)}% of peers like it record a token, so the score-weighted drop is ${usd(drop*score)} (×${(drop*score/all).toFixed(2)} the costs); if it launches, at ${amt(capital)} the modeled drop of ${usd(drop)} covers the plan's ${usd(all)}` +
+ st.unshift({when: 'Before you start',usd: 0,min: reviewMinutes,act: `Decide: ${caution?`${verdict} — ${caution}. ` : ''}${round(score*100)}% of peers like it record a token, so the score-weighted drop is ${usd(drop*score)} (×${(drop*score/all).toFixed(2)} the costs); if it launches, at ${amt(capital)} the modeled drop of ${usd(drop)} covers the plan's ${usd(all)}` +
   ` of gas, fees and time ×${ratio.toFixed(2)}; with no reward it loses ${usd(all)}${beforeTime}; it pays ×${target} if at least ${(need*100).toFixed(1)}% of the token goes to depositors (assumed ${share*100}%; at ${share*50}% it pays ×${(ratio/2).toFixed(2)}, at ${share*200}% ×${(ratio*2).toFixed(2)}), so ${next}`});
  if (verdict === 'skip') {
   st = [st[0],
@@ -102,7 +101,7 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  var loss = { capital, side, stake }[base || 'stake']*stressRate(kind);
  var net = drop - all;
  return {mechanism,risk,round_trip: trip,stress,stress_usd: loss,carry,hour: hr,chain,gas: tx0,stake: capital,eligible: tr.reduce((a,t) => a + t[0],0),tranches: tr,asset,steps: st,cost,minutes,all_in: all,
-  days, drop, net, net_apr: net/capital*(365/days), need_share: need, pay_cap: pay, cert, verdict };
+  days, drop, net, net_apr: net/capital*(365/days), need_share: need, pay_cap: pay, verdict, research: verdict === 'skip' ? total(st, 0) : null };
 }
 function stepText(s) {
  // Keep the cost and time suffix.

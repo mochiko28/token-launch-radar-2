@@ -7,7 +7,7 @@ import { buildDossier } from './vendor/makefun-board.ts';
 const root = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const model = require('./dashboard/model.js');
-const pooling = require('./dashboard/pooling.js');
+const pooling = require('./lib/pooling.js');
 const accounting = require('./dashboard/accounting.js');
 const tables = JSON.parse(readFileSync(join(root, 'lib', 'tables.json'), 'utf8'));
 // The seeded bootstrap in RadarModel.build uses this many draws.
@@ -60,9 +60,7 @@ try {
   writeFileSync(join(stage, 'board.json'), boardJson + '\n');
   // Classic script data works when index.html is opened directly from disk.
   const defaults = { tab: 'board', scope: 'all', verdict: 'any', deposit: '0', budget: '50000', sort: 'rank', dir: 'asc' };
-  const accountColors = accounting.account(snapshot, radar).segments.map((_, i) =>
-    ['#a77322', '#207456', '#486f90', '#aaa792'][i] || `hsl(${25 + (i - 4) * 32} 18% 52%)`);
-  const data = { snapshot, tables, evidence, defaults, accountColors, filters: boardFilters(radar.rows), csvHeader: csvColumns(), digest: model.digest(rows),
+  const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), csvHeader: csvColumns(), digest: model.digest(rows),
     columns: boardColumns(), farmColumns: ['verdict', 'stake', 'net', 'net_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour'],
     version: radar.model.version };
   writeFileSync(join(stage, 'data.js'), 'globalThis.radarData = ' + JSON.stringify(data) + ';\n' +
@@ -107,6 +105,10 @@ function boardFilters(rows) {
   };
 }
 
+function svgText(value) {
+  return String(value ?? '—').replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
+}
+
 function chartEvidence({ rows, live, families, fit, model: config }, { capTicks, details }) {
   const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact' });
   const time = new Map([[30, '1m'], [180, '6m'], [365, '1y'], [730, '2y'], [1095, '3y'], [1825, '5y']]);
@@ -138,7 +140,6 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
       ${label(axisX + ' · log', (right + left) / 2, bottom + 34)}
       <g transform="translate(12 ${bottom / 2}) rotate(-90)">${label(axisY + ' · log', 0, 0)}</g>`;
   }
-  const svgText = value => String(value ?? '—').replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
   const radar = plot(470, 323, [1, ...time.keys(), 2100], [.001, .003, .01, .03, .1, .3, 1],
     'Time tracked', 'Drop APR if launched', days => time.get(days) || `${days} days`, percent);
   radar.axes.xTicks = radar.axes.xTicks.slice(1, -1);
@@ -291,7 +292,16 @@ function boardEvidence(radar) {
   });
   const tradingRows = live.map(({ p, family, tvl, members, actual, fit, loo }) =>
     [p.name, labels[family], model.usd(tvl), members, model.usd(actual), model.usd(fit), model.usd(loo), multiple(fit / actual)]);
-  const { aside } = accounting.account(snapshot, radar);
+  const { aside, segments } = accounting.account(snapshot, radar);
+  const [[, watch], [, outside], [, fitted], [, other]] = segments;
+  const accounted = segments.reduce((sum, [, count]) => sum + count, 0);
+  const colors = segments.map((_, i) =>
+    ['#a77322', '#207456', '#486f90', '#aaa792'][i] || `hsl(${25 + (i - 4) * 32} 18% 52%)`);
+  const accountingBar = `<div class=account><b>${accounted} of ${snapshot.protocols.length} protocols accounted for</b>
+    <div>${watch + outside} ranked pre-token · ${fitted} trading fit · ${other} other token records · ${aside.length} set aside</div>
+    <div class=stack>${segments.map(([, n], i) => `<i style="background:${colors[i]};flex:${n}"></i>`).join('')}</div>
+    <div class=legend>${segments.map(([label, n], i) =>
+      `<span><i style="color:${colors[i]}"></i>${svgText(label)} <b>${n}</b></span>`).join('')}</div></div>`;
   const tables = {
     audit: ['Launch cap ÷ spot TVL compared with the 95th-percentile trading ratio in its spot-TVL bucket.',
       'Rank|Protocol|Token status|7d reported → used|Launch ratio / peer p95|Refit ranks|Review', auditRows],
@@ -306,15 +316,25 @@ function boardEvidence(radar) {
     clipped: 'growth clips', outlier: 'ratio outliers' }).map(([key, label]) => `${auditFlags.filter(f => f[key]).length} ${label}`).join(' · ');
   const peerFactor = fit.k === Infinity ? fit.base.toFixed(3) : 'family multiple';
   const ref = model.usd(config.ref_tvl).replace('.0M', 'M');
-  const equation = [`Implied $ = max(1, round(C × ${peerFactor} × (C / ${ref})`,
-    fit.slope.toFixed(3), ' × token-record score × haircut))'];
+  const equation = `Implied $ = max(1, round(C × ${peerFactor} × (C / ${ref})<sup>${fit.slope.toFixed(3)}</sup> × token-record score × haircut))
+    <span class=wide><br>C = TVL × 7-day growth factor. Days tracked without a token feed the token-record score.</span>`;
+  const { p: first, v: value } = rows[0];
+  const worked = `$${first.tvl_usd.toLocaleString('en-US')} snapshot TVL · ${value.growth}% 7d growth · ` +
+    `${value.age_used} days tracked${value.age == null ? ' (imputed)' : ''} → <b>$${value.implied.toLocaleString('en-US')}</b> implied`;
   const below = rows.filter(r => r.below).length;
   const compare = [['', 'Choose protocol'], ...rows.map(({ rank, p }) => [p.slug, `#${rank} ${p.name}`])];
+  const trap = rows.find(({ p, plan }) => p.slug === 'sentora-curator' && plan.verdict === 'skip' && plan.drop >= plan.cost);
+  const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format;
+  const farmTrap = trap && {
+    slug: trap.p.slug,
+    note: `At ${model.usd(trap.plan.stake)} capital, ${dollars(trap.plan.drop)} drop if rewarded covers ${dollars(trap.plan.cost)} in fees. ` +
+      `With ${trap.plan.minutes} min of work, cost rises to ${dollars(trap.plan.all_in)}. Research only.`
+  };
   const farms = rows.filter(({ p, plan }) => plan.verdict === 'farm' && !details[p.slug].caution);
   const coverCosts = farms.filter(({ plan }) => plan.drop >= 2 * plan.all_in).length;
   const atTarget = farms.filter(({ plan }) => plan.drop >= config.target_cover * (2 * plan.all_in)).length;
   const stress = `Stress test for default plans. With costs doubled, ${coverCosts} of ${farms.length} FARM plans still cover costs. With half the depositor share, ${coverCosts} still do. ${atTarget || 'None'} meet${atTarget === 1 ? 's' : ''} the ${config.target_cover}× FARM target in either case.`;
-  return { below, stress, scoreInputs, details, auditLine, tables, equation, csv, compare, rankRefits };
+  return { below, stress, scoreInputs, details, auditLine, tables, equation, worked, csv, compare, rankRefits, farmTrap, accountingBar };
 }
 
 function modelReport({ ablation, bands, pooling, scoreInputs, dates }, { families, fit, live, model: config }) {

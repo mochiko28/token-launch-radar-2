@@ -89,20 +89,38 @@ for (const band of bands) {
 }
 
 const dashboard = join(output, 'dashboard');
-const pageView = { addEventListener() {} };
-const context = createContext({
-  radarData: page, URLSearchParams, location: { hash: '#tab=model' },
-  document: { querySelector: () => pageView, documentElement: { dataset: {} } },
-  window: { addEventListener() {} }
-});
-for (const name of ['1-value.js', '2-farm.js', 'model.js', 'accounting.js', 'app.js']) {
-  runInContext(readFileSync(join(dashboard, name), 'utf8'), context, { filename: name });
+const scripts = ['1-value.js', '2-farm.js', 'model.js', 'accounting.js', 'app.js'];
+function openPage(data, hash) {
+  const view = { addEventListener() {} };
+  const context = createContext({
+    radarData: data, URLSearchParams, location: { hash },
+    document: { querySelector: () => view, documentElement: { dataset: {} } },
+    window: { addEventListener() {} }
+  });
+  for (const name of scripts) {
+    runInContext(readFileSync(join(dashboard, name), 'utf8'), context, { filename: name });
+  }
+  return [view, context];
 }
+const [pageView, context] = openPage(page, '#tab=model');
 const evidenceChecks = page.evidence.heldOut.reduce((n, fold) => n + fold.expected.length, 0);
 assert(evidenceChecks >= 15 && pageView.innerHTML.includes(
   `recomputed in this page = build: match (${evidenceChecks}/${evidenceChecks})`), 'Live model evidence');
 assert.match(pageView.innerHTML, /In-browser self-checks · 11\/11/, 'Page self-checks');
+if (page.evidence.farmTrap) assert.equal(pageView.innerHTML.split(page.evidence.farmTrap.note).length, 2, 'Single traced case in checks');
 console.log('Live model evidence matches', evidenceChecks + '/' + evidenceChecks, 'build values.');
+
+const [cover] = openPage(page, '#tab=board');
+assert.match(cover.innerHTML, /Mismatched rows: none/);
+assert(cover.innerHTML.includes(`<b>$${rows[0].implied_value_usd.toLocaleString('en-US')}</b> implied`), 'Cover valuation matches rank 1');
+assert(!page.evidence.farmTrap || !cover.innerHTML.includes(page.evidence.farmTrap.note), 'Traced case stays in checks');
+const changed = structuredClone(page);
+changed.board.rows[0].farm.cost_usd++;
+const removed = changed.board.rows.pop();
+const [broken] = openPage(changed, '#tab=board');
+assert(broken.innerHTML.includes(`${rows.length - 2}/${rows.length} rows matched`), 'Parity reports both mismatches');
+assert(broken.innerHTML.includes(`Row 1 (${rows[0].slug}): farm.cost_usd`), 'Parity names a changed field');
+assert(broken.innerHTML.includes(`Row ${removed.rank} (${removed.slug}): missing from board.json`), 'Parity identifies a missing row');
 
 context.location.hash = '#verdict=farm';
 runInContext('render()', context);
@@ -168,6 +186,12 @@ for (const { slug } of rows) {
   assert.deepEqual([...result.innerHTML.matchAll(/<small>(.*?)<\/small>/g)].map(([, value]) => plain(value)),
     [band, `${cost} all-in · ${net} net if rewarded`, `Break-even · ${threshold}`], slug + ': slider default results');
   assert.equal(plain(result.innerHTML.split('<small>')[0]), drop, slug + ': slider default drop');
+  const plan = runInContext('planFor(bySlug.get(state.selected))', context);
+  assert.equal((pageView.innerHTML.match(/Hands-on <b>\d+ min<\/b>/g) || []).length, plan.steps.length, slug + ': labeled step times');
+  if (plan.verdict === 'skip') {
+    assert.match(pageView.innerHTML, /<b>Research only<\/b>.*<b>If executed<\/b>/s, slug + ': separate SKIP totals');
+    assert.equal(plan.research.min, plan.steps.reduce((sum, step) => sum + step.min, 0), slug + ': research minutes');
+  }
 }
 console.log('Slider defaults match the farm decision for', rows.length + '/' + rows.length, 'rows.');
 
