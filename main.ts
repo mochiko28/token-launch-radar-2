@@ -496,7 +496,7 @@ function boardEvidence(radar) {
 
 function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatIf) {
   const billRate = (100 * carry_rate).toFixed(2) + '%';
-  return `<div class=toolbar>{back}{comparePicker}</div>{header}<div class=quote>{checkLine}</div>{compare}
+  return `<div class=toolbar>{back}<small id=detail-alerts><b>Radar alerts</b> · {alerts}</small>{comparePicker}</div>{header}<div class=quote>{checkLine}</div>{compare}
     <div class="detail plan">
       <section class=closest><h3>Closest priced peers</h3>{peers}
         <small>{peerBasis}</small><small><b>Token-record score</b> {score} · ${oddsBasis}</small>
@@ -538,6 +538,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       </section>
     </div>
     <style>
+      #detail-alerts{margin-right:auto}
       .intro,.eq{display:flex;align-items:center;gap:8px}
       .intro{justify-content:space-between}
       .intro>:nth-child(2){flex:1}
@@ -593,7 +594,7 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       <span>Watchlist <b>{covered}/{watch}</b></span><span>Board parity <b>{parity}</b></span>
       <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b> · Walk-forward <b>{forward}</b></span>
       <span title="{launchLabel}">${radar.model.farm_days}-day launch odds · <b>{oddsBasis}</b></span>
-    </div>
+    </div>{alertStrip}
     </header>
     <div class="toolbar fields"><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}{assumptions}
       <details class=context><summary>Coverage &amp; audits</summary><section class=plan-fields>
@@ -610,7 +611,13 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
     <div class=board-grid>
       <details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>{featured}</details>
       {summary}{checklist}{alerts}<div class=scroll><table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div>
-    </div>`;
+    </div>
+    <style>
+      #alert-strip{display:flex;flex-wrap:wrap;gap:0 12px;overflow-wrap:anywhere;font-size:13px}
+      #alert-strip a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
+      .cover:has(#alert-strip) .board-proof{margin-top:8px}
+      .cover:has(#alert-strip)+.fields{margin-top:6px}
+    </style>`;
 }
 
 function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plots, equation }, { families, fit, priced, model: config }) {

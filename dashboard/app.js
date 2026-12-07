@@ -60,7 +60,7 @@ const launchLine = !launch.n ? evidence.launchUnavailable : populate(evidence.la
 });
 const status = ok => ok ? badge('PASS', 'farm') : badge('FAIL', 'skip');
 const signedUsd = page.signedUsd.bind(null, dollars);
-let state, settings, highlightsOpen;
+let state, settings, alerts, highlightsOpen;
 const disclosures = new Set();
 const wideBoard = window.matchMedia?.('(min-width: 1360px)');
 const cache = new Map();
@@ -153,7 +153,8 @@ function boardView() {
 			more: plan.steps.length > 4 ? protocol(featured, `+${plan.steps.length - 4} more steps`, 'steps') : ''
 		}) : insights,
 		summary, headers: boardHeaders(data.columns, sort, dir, link),
-		alerts: unfiltered ? '' : page.alertPanel(RadarValue.radarAlerts(rows, planFor), protocol),
+		alertStrip: unfiltered ? page.alertStrip(alerts, protocol) : '',
+		alerts: unfiltered ? '' : page.alertPanel(alerts, protocol),
 		checklist: unfiltered ? '' : populate(evidence.checklistLayout, {
 			covered, watch, items: markup(checklist, ({ slug, name, rank }) => populate(evidence.checklistItem, {
 				slug: esc(slug), name: esc(name), rank: rank ? '<span>✓</span>#' + rank : '—',
@@ -179,7 +180,7 @@ function modelView() {
 
 const detail = r => page.detail(r, {
  evidence, model, config, planFor, planHeader, planSteps, farmFigures, oddsInput,
- checkLine, launchLabel, priced, other: bySlug.get(state.compare), table, link, select
+ checkLine, launchLabel, priced, other: bySlug.get(state.compare), table, link, select, alerts
 });
 
 const evidenceView = () => page.evidenceView(state.tab, evidence, table, slug => protocol(bySlug.get(slug)));
@@ -192,6 +193,7 @@ function render() {
 	settings = { hour: Number.isFinite(hour) && hour >= 0 ? hour : config.hour_usd,
 		deposit: +state.deposit, odds: !launch.fitted && odds >= 0 && odds <= 1 ? odds : undefined };
 	cache.clear();
+	if (state.tab === 'board') alerts = RadarValue.radarAlerts(rows, planFor);
 	page.renderPage({ labels: evidence.tabs, state, views: tabs, view, link,
 		getSelected: slug => bySlug.get(slug), detail, setupWhatIf });
 }

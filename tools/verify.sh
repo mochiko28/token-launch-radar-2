@@ -920,13 +920,14 @@ function rangeInput(form, name) {
 }
 
 let whatIf;
-pageView.querySelector = selector => {
+function readWhatIf(selector) {
   assert.equal(selector, '.what-if');
-  const form = pageView.innerHTML.match(/<form class=what-if>[\s\S]*?<\/form>/)?.[0];
+  const form = this.innerHTML.match(/<form class=what-if>[\s\S]*?<\/form>/)?.[0];
   assert(form, 'Missing what-if form');
   whatIf = { elements: [rangeInput(form, 'deposit'), rangeInput(form, 'share'), {}] };
   return whatIf;
-};
+}
+pageView.querySelector = readWhatIf;
 const plain = html => html.replace(/<[^>]+>/g, '').trim();
 const stepHead = '<th>Action<th>Amount<th>When<th>Fee<th>Condition';
 const stepRows = html => [...html.matchAll(/<tr><th scope=row>([^<]+)<td>([^<]+)<td>([^<]+(?:<br>[^<]+)?)<td>([^<]+)<td>(.*?)(?=<tr|<\/tbody>)/g)];
@@ -1180,6 +1181,13 @@ assert.deepEqual(entries.map(([, slug, verdict, rank, name]) => [slug, verdict, 
 assert(!cover.innerHTML.includes('class=checklist'), 'Checklist is outside the unfiltered board');
 console.log(`Watchlist checklist verified: ${entries.length}/${watch} entries, board ranks and TVL order.`);
 
+function alertSlug(href, expectedInputs) {
+  const params = new URLSearchParams(href.slice(1).replaceAll('&amp;', '&'));
+  assert.equal(params.get('tab') ?? 'board', 'board', 'Alert links to protocol detail');
+  for (const [key, val] of expectedInputs) assert.equal(params.get(key) ?? page.defaults[key], val, 'Alert link preserves ' + key);
+  return params.get('selected');
+}
+
 function checkRadarAlerts(html, plans, watchSlugs, expectedInputs) {
   const candidates = { farm: [], watch: [], tvl: [], age: [] };
   const point = n => (100 * n).toFixed(2);
@@ -1215,21 +1223,52 @@ function checkRadarAlerts(html, plans, watchSlugs, expectedInputs) {
   const panel = html.match(/<aside class="panel alerts"[^>]*>(.*?)<\/aside>/s)?.[1] ?? '';
   assert.equal(Boolean(panel), expected.length > 0, 'Alert panel visibility');
   const matches = [...panel.matchAll(/<li data-rule=(\w+)><a href="(#[^"]+)">([^<]+)<\/a><small>([^<]+)<\/small><\/li>/g)];
-  const alerts = matches.map(([, rule, href, name, text]) => {
-    const params = new URLSearchParams(href.slice(1).replaceAll('&amp;', '&'));
-    assert.equal(params.get('tab') ?? 'board', 'board', 'Alert links to protocol detail');
-    for (const [key, val] of expectedInputs) assert.equal(params.get(key) ?? page.defaults[key], val, 'Alert link preserves ' + key);
-    return { slug: params.get('selected'), name, rule, text };
-  });
+  const alerts = matches.map(([, rule, href, name, text]) => ({ slug: alertSlug(href, expectedInputs), name, rule, text }));
   assert.equal((panel.match(/<li\b/g) || []).length, alerts.length, 'All alerts have detail links and an explanation');
   assert.deepEqual(alerts, expected.map(({ rule, slug, name, text }) => ({ rule, slug, name: escapeHtml(name), text })),
     'Alert rules, order, links and displayed units agree with independent snapshot and plan calculations');
   return { alerts, link: matches[0]?.[2]?.replaceAll('&amp;', '&') };
 }
+
+function checkAlertStrip(html, expected) {
+  const strip = html.match(/<aside id=alert-strip[^>]*>(.*?)<\/aside>/s)?.[1] ?? '';
+  assert.equal(Boolean(strip), expected.length > 0, 'Board strip visibility');
+  const labels = { farm: 'FARM threshold', watch: 'Watchlist odds', tvl: '7d TVL move', age: 'Newest tracked' };
+  const actual = [];
+  for (const [, rule, label, group] of strip.matchAll(/<span data-rule=(\w+)><b>([^<]+)<\/b>(.*?)(?=<span data-rule|$)/g)) {
+    assert.equal(label, labels[rule], 'Visible board alert label');
+    for (const [, text, href, name] of group.matchAll(/<span title="([^"]+)"><a href="(#[^"]+)">([^<]+)<\/a><\/span>/g)) {
+      actual.push({ slug: alertSlug(href, []), name, rule, text });
+    }
+  }
+  assert.equal((strip.match(/<a\b/g) || []).length, actual.length, 'Every strip link shows a rule and trigger tooltip');
+  assert.deepEqual(actual, expected, 'Ranked-board alert strip agrees with radarAlerts');
+}
+
+function checkAlertDetails(view, context, alerts, inputs) {
+  view.querySelector = readWhatIf;
+  const byProtocol = Map.groupBy(alerts, alert => alert.slug);
+  const quiet = rows.find(row => !byProtocol.has(row.slug));
+  byProtocol.set(quiet.slug, []);
+  for (const [slug, expected] of byProtocol) {
+    const route = new URLSearchParams(inputs);
+    route.set('selected', slug);
+    context.location.hash = '#' + route;
+    runInContext('render()', context);
+    const detail = view.innerHTML.match(/<small id=detail-alerts>(.*?)<\/small>/s)?.[1];
+    assert(detail, slug + ': detail radar alerts are visible in the markup');
+    const rules = [...detail.matchAll(/<span data-rule=(\w+)>([^<]+)<\/span>/g)]
+      .map(([, rule, text]) => ({ rule, text }));
+    assert.deepEqual(rules, expected.map(({ rule, text }) => ({ rule, text })), slug + ': detail rules and trigger units agree with radarAlerts');
+    if (!expected.length) assert(detail.includes('None for this protocol'), slug + ': detail shows no active rules');
+  }
+}
+
 const defaultPlans = radar.rows.map(({ p, plan }) => [p.slug, plan]);
 const watchSlugs = new Set(snapshot.watchlist);
 const defaultAlerts = checkRadarAlerts(filteredCapture.innerHTML, defaultPlans, watchSlugs, captureFilters);
-assert(!cover.innerHTML.includes('id=radar-alerts'), 'Alerts stay off the unfiltered board');
+checkAlertStrip(cover.innerHTML, defaultAlerts.alerts);
+checkAlertDetails(pageView, context, defaultAlerts.alerts, captureFilters);
 if (defaultAlerts.link) {
   context.location.hash = defaultAlerts.link;
   runInContext('render()', context);
@@ -1242,16 +1281,21 @@ runInContext('render()', filteredContext);
 const livePlans = radar.rows.map(({ p, v }) => [p.slug,
   model.farmPlan(p, { ...v, launch_odds: radar.launch.fitted ? v.launch_odds : .75 }, capital, 0, chain)]);
 const liveAlerts = checkRadarAlerts(filteredCapture.innerHTML, livePlans, watchSlugs, alertInputs);
+checkAlertDetails(filteredCapture, filteredContext, liveAlerts.alerts, alertInputs);
 filteredContext.location.hash = '#' + captureFilters;
 runInContext('for (const row of rows) row.watch = true; render();', filteredContext);
 const watchFixture = checkRadarAlerts(filteredCapture.innerHTML, defaultPlans, new Set(rows.map(row => row.slug)), captureFilters);
+filteredContext.location.hash = '#tab=board';
+runInContext('render()', filteredContext);
+checkAlertStrip(filteredCapture.innerHTML, watchFixture.alerts);
+checkAlertDetails(filteredCapture, filteredContext, watchFixture.alerts, captureFilters);
 if (snapshot.as_of === '2026-11-14' && rows.length === 235 && !radar.launch.n) {
   assert.equal(defaultAlerts.alerts.length, 6);
   assert.notDeepEqual(liveAlerts.alerts, defaultAlerts.alerts, 'Changing plan assumptions recomputes radar alerts');
   assert.equal(watchFixture.alerts.length, 8, 'Watchlist fixture exercises the eight-alert cap');
   assert.equal(watchFixture.alerts.filter(({ rule }) => rule === 'watch').length, 2);
 }
-console.log(`Radar alerts independently verified: ${defaultAlerts.alerts.length} default, ${liveAlerts.alerts.length} edited, ${watchFixture.alerts.length} watchlist fixture.`);
+console.log(`Radar alerts independently verified: ${defaultAlerts.alerts.length} default, ${liveAlerts.alerts.length} edited, ${watchFixture.alerts.length} watchlist fixture. Board strip and protocol detail agree.`);
 const [empty] = openPage(page, '#q=___no_matching_protocol___');
 assert.match(empty.innerHTML, /0 matched · Median rank value — · 0 FARM<br>\$0\.00 all-in cost · \$0\.00 expected net/);
 console.log('Snapshot detail peers, token-record score, filtered CSV and expected net verified.');

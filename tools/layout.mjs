@@ -98,11 +98,22 @@ export function measureLayout() {
   const steps = boxes.get(document.querySelector('#steps'));
   const sensitivity = boxes.get(document.querySelector('#sensitivity'));
   const alerts = [...document.querySelectorAll('.alerts li')];
+  const strip = document.querySelector('#alert-strip');
+  const stripBox = boxes.get(strip);
+  const stripLinks = '#alert-strip a';
   return {
     viewport: [innerWidth, innerHeight], fonts, overflows,
     boardRows: count('.board tr[data-row]'), farmSteps: count('#steps tbody tr'),
     checklist: count('.checklist li'),
     alerts: { total: alerts.length, visible: count('.alerts li') },
+    boardControls: count('.cover .formula,.board-proof,.export,[data-disclosure=assumptions]>summary'),
+    ...(stripBox && {
+      alertStrip: {
+        total: document.querySelectorAll(stripLinks).length, visible: count(stripLinks),
+        lines: round(stripBox.rect.height / px(getComputedStyle(strip).lineHeight))
+      }
+    }),
+    detailAlerts: count('#detail-alerts'),
     ...(steps && sensitivity && {
       sensitivity: {
         stepsBottom: round(steps.rect.bottom), top: round(sensitivity.rect.top),

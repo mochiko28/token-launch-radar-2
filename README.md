@@ -5,8 +5,8 @@ Launch Radar ranks eligible protocols with no token record in the sealed DefiLla
 
 ## Dashboard guide
 
-- Ranks, tracked age, break-even odds, coverage and parity.
-- Peer caps, break-even and FARM odds, eight steps and a capital × launch-odds grid.
+- Ranks, tracked age, break-even odds, coverage, parity and alerts.
+- Peer caps, FARM odds, alert triggers, eight steps and a capital × launch-odds grid.
 - Below-floor vaults and curators by FARM net, plus watchlist ranks and live radar alerts.
 
 ## Build
@@ -37,7 +37,7 @@ Reward if received is conditional market cap × depositor allocation × the plan
 
 FARM needs odds-adjusted reward ≥ 2× all-in cost and no caution. MARGINAL meets all-in cost without qualifying for FARM. SKIP falls below all-in cost. SKIP exports research steps and shows the eight execution steps as an if-run estimate. Filtered checklist entries show the current plan verdict on hover.
 
-Radar alerts on filtered boards scan all ranked protocols. They take up to two alerts per rule, in order of nearest reachable FARM odds within five percentage points, largest positive launch-odds gap over watchlist break-even, largest absolute reported 7-day TVL move, then shortest known tracked age. Ties use slug order. Odds alerts use current assumptions at each plan's selected capital. Both sides of the FARM cutoff can fire. A protocol can trigger more than one rule.
+Radar alerts scan all ranked protocols and link to the protocol detail from the ranked and filtered boards. The detail lists each active rule and its trigger value. The radar takes up to two alerts per rule, in order of nearest reachable FARM odds within five percentage points, largest positive launch-odds gap over watchlist break-even, largest absolute reported 7-day TVL move, then shortest known tracked age. Ties use slug order. Odds alerts use current assumptions at each plan's selected capital. Both sides of the FARM cutoff can fire. A protocol can trigger more than one rule.
 
 The sealed snapshot supplies current status only. The 50% default is a scenario (no dated history in snapshot). Edit launch odds from 0% to 100% in the board’s assumptions or the detail’s Plan assumptions. The URL preserves the scenario and the CSV uses it. Launch odds check is unavailable: 0 dated observations.
 
