@@ -49,7 +49,7 @@ evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model.target_cove
 evidence.boardLayout = boardLayout(evidence, rows.length);
 evidence.boardRow = `<tr data-row>
   <td><b>{rank}</b><small>{rankBand}</small>
-  <td class=name title="{name} · {category} · {chains}"><b>{protocol}</b><small>{watch}{category} · {chain}</small>
+  <td class=name title="{name} · {category} · {chains}"><b>{protocol}</b><small style="display:flex;align-items:baseline;gap:4px">{watch}<span>{category} <span style="display:inline-block">· {chain}</span></span></small>
   <td>{family}<td>{tvl}<td>{growth}<td>{age}
   <td class=value title="${100 * radar.model.value_coverage}% residual band · {exactBounds}"><b>{implied}</b>{band}<small>{bounds}</small>
   <td>{score}<td>{apr}
@@ -57,9 +57,11 @@ evidence.boardRow = `<tr data-row>
 evidence.checkLine = `<small title="Group by symbol or token key. Inner training holdouts set test bands. Miss = median of max(implied/cap, cap/implied). Spearman compares their ranks."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho}</small>`;
 evidence.mismatchLayout = '<details><summary>{count} mismatched rows</summary><ul>{items}</ul></details>';
 evidence.stepLayout = {
-  title: '<b>{when}</b><small>Fee <b>{fee}</b> · Hands-on <b>{min} min</b></small>',
+  totals: `<div class=split style="flex-wrap:wrap"><small>Deposits {deposit} · FARM cutoff {cutoff} drop (${radar.model.target_cover}× cost)</small>
+    <small class=fees style="margin-left:auto"><span>Fee</span><span>Hands-on</span></small></div>`,
+  title: '<b>{when}</b><small class=fees><b>{fee}</b><span><b>{min}</b> min</span></small>',
   full: '<li><div class=split>{title}</div>{action}</li>',
-  folded: '<li><details><summary>{title}</summary>{action}</details></li>',
+  folded: '<li style="padding-block:5px;border-color:#ede9df"><details><summary>{title}</summary>{action}</details></li>',
   research: '<small><b>Research only</b> · {research}</small><small><b>If executed</b> · {execution}</small>'
 };
 evidence.fieldLayout = '<label>{label}<select data-field={key}>{options}</select></label>';
@@ -135,10 +137,10 @@ function csvColumns() {
 
 function boardColumns() {
   return [
-    ['rank', 'Board rank · central 80% of refit ranks', 7, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 10], ['tvl', 'Snapshot TVL', 7, 'TVL'],
-    ['growth', 'TVL 7d change', 7, '7d change'], ['age', 'Days since snapshot listing', 6, 'Tracked'],
-    ['value', 'Implied rank value', 12.5, 'Rank value'], ['score', 'Fitted token-record score', 6, 'Token score'],
-    ['apr', 'Gross drop APR if rewarded', 6, 'Drop APR'], ['net', 'Plan · net if rewarded', 17, 'Plan · net']
+    ['rank', 'Board rank · central 80% of refit ranks', 7, 'Rank'], ['name', 'Protocol'], ['family', 'Family', 9], ['tvl', 'Snapshot TVL', 6.5, 'TVL'],
+    ['growth', 'TVL 7d change', 6.5, '7d<br>change'], ['age', 'Days since snapshot listing', 6, 'Tracked'],
+    ['value', 'Implied rank value', 12, 'Rank value'], ['score', 'Fitted token-record score', 5.25, 'Token<br>score'],
+    ['apr', 'Gross drop APR if rewarded', 5.25, 'Drop<br>APR'], ['net', 'Plan · net if rewarded', 17, 'Plan · net']
   ];
 }
 
@@ -194,15 +196,17 @@ function chartEvidence({ rows, priced, families, fit, model: config }, { capTick
     };
     return { axes, dot };
   }
-  function frame({ right, bottom, axisX, axisY, xTicks, yTicks }, parity = false, width = right + 26) {
+  function frame({ right, bottom, axisX, axisY, xTicks, yTicks, minWidth }, parity = false, width = right + 26) {
     const label = (text, x, y, anchor = 'middle') => `<text x="${x}" y="${y}" text-anchor=${anchor}>${text}</text>`;
-    const vertical = xTicks.map(([x, text]) => `<path d="M${x} 14V${bottom}"/>${label(text, x, bottom + (text === '3y' ? 29 : 15))}`);
-    const horizontal = yTicks.map(([y, text]) => `<path d="M${left} ${y}H${right}"/>${label(text, left - 8, y + 3, 'end')}`);
-    return `<svg class=scatter viewBox="0 0 ${width} ${bottom + 40}" role=img aria-label="${axisY} by ${axisX} (log)">
-      <g class=grid>${vertical.join('')}${horizontal.join('')}</g>
-      ${parity ? `<path class=diagonal d="M${left} ${bottom}L${right} 14"/>` : ''}
+    const tickOffset = { '2y': -2, '3y': 5, '5y': 9 };
+    const vertical = xTicks.map(([x, text]) => `<path stroke="#e9e5db" d="M${x} 14V${bottom}"/>${label(text,
+      x + (tickOffset[text] || 0), bottom + 15)}`);
+    const horizontal = yTicks.map(([y, text]) => `<path stroke="#e9e5db" d="M${left} ${y}H${right}"/>${label(text, left - 8, y + 3, 'end')}`);
+    return `<svg class=scatter width="100%" style="fill:var(--muted)${minWidth ? `;min-width:${minWidth}px` : ''}" viewBox="0 0 ${width} ${bottom + 40}" role=img aria-label="${axisY} by ${axisX} (log)">
+      <g>${vertical.join('')}${horizontal.join('')}</g>
+      ${parity ? `<path stroke="#839098" d="M${left} ${bottom}L${right} 14"/>` : ''}
       ${label(axisX + ' · log', (right + left) / 2, bottom + 34)}
-      <g transform="translate(12 ${bottom / 2}) rotate(-90)">${label(axisY + ' · log', 0, 0)}</g>`;
+      <g transform="translate(14 ${bottom / 2}) rotate(-90)">${label(axisY + ' · log', 0, 0)}</g>`;
   }
   const radar = plot(340, 223, [1, ...time.keys(), 2100], [.001, .003, .01, .03, .1, .3, 1],
     'Days tracked', 'Drop APR if rewarded', days => time.get(days) || `${days} days`, percent);
@@ -213,7 +217,7 @@ function chartEvidence({ rows, priced, families, fit, model: config }, { capTick
       const x = cx + dx - (dx < 0 ? w : 0), y = cy + dy;
       const end = dx < 0 ? x + w : x;
       const text = dx < 0 ? `x="${end - 2}" text-anchor=end` : `x="${end + 2}"`;
-      return { x, y, w, h, mark: `<path class=leader d="M${cx} ${cy}L${end} ${y + 8}"/><text ${text} y="${y + 12}">${svgText(name)}</text>` };
+      return { x, y, w, h, mark: `<path stroke="#839098" d="M${cx} ${cy}L${end} ${y + 8}"/><text ${text} y="${y + 12}">${svgText(name)}</text>` };
     }).filter(({ x, y }) => x >= left && x + w <= radar.axes.right && y >= 12 && y + h <= radar.axes.bottom);
   }
   const calibration = plot(590, 137, capTicks, capTicks, 'Snapshot market cap', 'Held-out market cap fit', usd, usd);
@@ -307,7 +311,7 @@ function chartEvidence({ rows, priced, families, fit, model: config }, { capTick
   return {
     colors, curveFrames,
     radar: {
-      frame: frame(radar.axes), legend,
+      frame: frame({ ...radar.axes, minWidth: 366 }), legend,
       dots: Object.fromEntries(rows.map(({ p, v }) => {
         const dot = radar.dot(p.name, v.age_used || 1, v.apr, 2 + 6 * Math.sqrt(v.implied / rows[0].v.implied),
           colors[v.family], v.age == null ? ' (imputed)' : '');
@@ -429,13 +433,13 @@ function boardEvidence(radar) {
 
 function detailLayout(oddsBasis, targetCover, whatIf) {
   return `<div class=toolbar>{back}{comparePicker}</div>{header}<div class=quote>{checkLine}</div>{compare}
-    <div class="detail plan">
+    <div class="detail plan" style="align-items:stretch">
       <section class=closest><h3>Closest priced peers</h3>{peers}
         <small>{peerBasis}</small><small><b>Token-record score</b> {score} · ${oddsBasis}</small></section>
       <section class=panel>
         <div class=basket>{verdict}<small>{route}</small></div>
-        <div class="callout farm-risk"><b>Farm risk · {risk}</b> · {loss} modeled stress loss {mechanism}
-          <small>{stressNote} · Plan net with no reward {sunkCost}</small>{caution}</div>
+        <div class="callout farm-risk"><b>Farm risk · {risk}</b><br>{loss} modeled stress loss {mechanism}
+          <small style="text-wrap:balance">{stressNote}</small><small>Plan net with no reward {sunkCost}</small>{caution}</div>
       </section>
     </div>
     <section class=panel id=steps><h2>Farm steps · cost and time</h2>{steps}</section>
@@ -455,14 +459,14 @@ function boardLayout({ equation, accountingBar, below, report, plots }, count) {
   return `<div class=cover><section>
       <h1>${count} without token records, by implied value</h1><small>${equation}</small>{worked}
     </section><section class=kpis>
-      <div>Watchlist on board<strong>{covered}/{watch}</strong><small>{outside} outside watchlist · ${below} with TVL below $${snapshot.floor_usd.toLocaleString('en-US')}</small></div>
+      <div>Watchlist on board<strong>{covered}/{watch}</strong><small>{outside} outside watchlist<br>${below} with TVL below $${snapshot.floor_usd.toLocaleString('en-US')}</small></div>
       <div title="All ranked rows on the selected chain, or all ranked rows without a chain filter.">FARM verdicts<strong>{farmCount} FARM</strong>{typicalFarm}</div>
       <div>Rebuilt rows match<strong>{parity}</strong><small>{checkCount} checks passed</small></div>
     </section></div>
-    <div class=proof style="margin-top:8px;padding-block:3px">{status} · rebuilt rows {equality} embedded board.json rows · {parity} rows matched · {checksLink}
-      <span class=wide> · digest <code>{digest}</code> · {holdoutCheck}</span>{parityDetail}
+    <div class=proof style="margin-top:8px;padding-block:4px">{status} · rebuilt rows {equality} embedded board.json rows · {parity} rows matched · {checksLink}
+      <span class=wide> · digest <code>{digest}</code> <span style="display:inline-block">{holdoutCheck}</span></span>{parityDetail}
       <small id=coverage-ledger><b>COVERAGE LEDGER</b> · {total} snapshot protocols = {ranked} ranked ({watchRanked} watchlist + {outside} more)
-      + {tokens} with token records + {products} product screens (CEX {cex}, bridge {bridge}, staked/wrapped {wrapped}, Restaked BTC {restaked}, exchange product {exchange}){noTvl}</small>{checkLine}</div>
+      + {tokens} with token records + {products} product screens (CEX\u00a0{cex}, bridge\u00a0{bridge}, staked/wrapped\u00a0{wrapped}, Restaked\u00a0BTC\u00a0{restaked}, exchange\u00a0product\u00a0{exchange}){noTvl}</small>{checkLine}</div>
     <div class=fields><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}</div>
     {assumptions}
     <div class=board-links>{shown} <details class=context><summary>Coverage &amp; best farms</summary>
@@ -471,8 +475,9 @@ function boardLayout({ equation, accountingBar, below, report, plots }, count) {
     </details>
     {csv}<details><summary>Model &amp; sensitivity</summary><p>${svgText(report.boardAssumptions)}</details></div>
     <div class=board-grid><details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>
-      {featured}<div class=basket><h2>FARM basket by net</h2>{basket}{basketTotals}<small>Excludes cautioned rows.</small></div>
-      <figure class="panel radar"><h2>Launch radar</h2>{chart}${plots.radar.legend}</figure>
+      {featured}<div class=basket><h2>FARM basket by net</h2>
+        <div style="display:flex;flex-wrap:wrap;column-gap:4px">{basket}</div>{basketTotals}<small>Excludes cautioned rows.</small></div>
+      <figure class="panel radar" style="max-width:560px"><h2>Launch radar</h2>{chart}${plots.radar.legend}</figure>
     </details>
     <div class=scroll>{summary}{checklist}<table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div></div>`;
 }

@@ -25,7 +25,7 @@ nav [aria-current]{background:#31485f;color:white;border-radius:4px}
 .cover,.kpis,.farms,.fields,.detail,.evidence,.build{display:grid;gap:16px}
 .cover{grid-template-columns:3fr 2fr;align-items:center}
 .cover p{margin-top:8px}
-.kpis{grid-template-columns:repeat(3,1fr);border-left:1px solid var(--line);padding-left:16px}
+.kpis{grid-template-columns:1.5fr 1.1fr 1fr;border-left:1px solid var(--line);padding-left:16px}
 .kpis strong{font-size:22px}
 .farms{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
 .panel,.closest{background:var(--card);border-radius:8px;padding:16px}
@@ -53,11 +53,8 @@ label :is(input,select){margin-top:4px}
 .highlights>*+*{margin-top:20px}
 .highlights h2,.featured .callout{margin-bottom:10px}
 .featured .steps{list-style:none;padding:0}
-.featured .steps li{border-color:#ede9df}
 .featured summary small{float:right;margin-left:4px}
 .featured>a{display:inline-block;margin-top:10px;color:var(--green);font-weight:bold}
-.radar{max-width:560px;overflow-x:auto}
-.radar .scatter{min-width:366px}
 .chips a,.badge{display:inline-block;padding:0 6px;border-radius:16px}
 .chips a{background:var(--card)}
 .chips [aria-current]{background:#e5ebf0}
@@ -69,10 +66,7 @@ label :is(input,select){margin-top:4px}
 figcaption{text-align:center}
 figcaption p i:nth-child(2){padding:5px}
 .radar .legend{justify-content:center;gap:4px 12px;margin-top:8px}
-.scatter{width:100%;fill:var(--muted)}
-.grid path{stroke:#e9e5db}
-.diagonal,.leader{stroke:#839098}
-.scroll{overflow-x:auto}
+.scroll,.radar{overflow-x:auto}
 table{width:100%;border-collapse:collapse}
 th,td{padding:8px;text-align:left;border-bottom:1px solid var(--line)}
 th{background:#eeeae1}
@@ -82,18 +76,20 @@ th{background:#eeeae1}
 .checklist h2{font:inherit;font-weight:bold;margin-bottom:4px}
 .checklist ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,164px),1fr));gap:2px 6px;padding:0;list-style:none}
 .checklist li{background:var(--wash);padding:1px 4px;border-radius:4px}
+.checklist b{display:inline-flex;justify-content:space-between;width:5.5ch}
 .plan{line-height:1.15}
 .closest h3,.what-if h3{margin:0}
-.closest :is(th,td){padding:1px 3px}
+.closest :is(th,td){padding:1px 5px}
 .closest th,.farm-risk .loss{white-space:nowrap}
 .board{background:var(--card);table-layout:fixed;min-width:720px;line-height:1.25}
 .board :is(th,td){padding:4px;border-color:#ede9df}
+.board tr>:last-child{padding-right:8px}
 .board th{padding-block:8px}
 .board tr[data-row]{height:64px}
-.board :is(td:first-child,td:last-child,.name) small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .board th[aria-sort]{color:var(--ink)}
 .board tr:hover td{background:var(--wash)}
-.name>b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.name{overflow-wrap:anywhere}
+.name .badge{flex:none}
 .board :is(.name,.value)>b{font-size:15px}
 .board tr>:not(:nth-child(2),:nth-child(3),[colspan]),
 .trading tr>:nth-child(n+3),.aside tr>:nth-child(3),
@@ -116,6 +112,7 @@ th{background:#eeeae1}
 .flow li{padding:8px;background:var(--wash)}
 .flow li:nth-child(3),.waterfall tr:last-child{background:var(--gain);font-weight:bold}
 .steps li,.checks li{padding-block:8px;border-bottom:1px solid var(--line)}
+.fees{display:grid;grid-template-columns:8ch 9ch;gap:8px;text-align:right;white-space:nowrap}
 #steps{margin:8px 0;line-height:1.2}
 #steps li{padding:3px 0;break-inside:avoid}
 .checks li{display:flex;gap:8px}
@@ -157,3 +154,4 @@ th{background:#eeeae1}
   .plan{grid-template-columns:3fr 2fr}
   #steps ol{columns:2;gap:32px}
 }
+@media (min-width:980px){.checklist ul{grid-template-columns:1.32fr 1fr 1.09fr 1fr 1fr}}

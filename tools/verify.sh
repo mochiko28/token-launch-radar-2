@@ -469,7 +469,7 @@ for (const { slug, farm, farm_steps } of rows) {
   assert.deepEqual([...result.innerHTML.matchAll(/<small>(.*?)<\/small>/g)].map(([, value]) => plain(value)),
     [band, `${cost} all-in · ${net} net if rewarded`, `Est. break-even capital if rewarded · ${threshold}`], slug + ': slider default results');
   assert.equal(plain(result.innerHTML.split('<small>')[0]), drop, slug + ': slider default drop');
-  const stepRows = [...pageView.innerHTML.matchAll(/Fee <b>([^<]+)<\/b> · Hands-on <b>(\d+) min<\/b>/g)];
+  const stepRows = [...pageView.innerHTML.matchAll(/<small class=fees><b>([^<]+)<\/b><span><b>(\d+)<\/b> min<\/span><\/small>/g)];
   assert.deepEqual(stepRows.map(([, fee, min]) => [fee, +min]), plan.steps.map(step => [model.dollars(step.usd), step.min]));
   for (const [i, [, fee, min]] of stepRows.entries()) assert(farm_steps[i].endsWith(`Cost: about ${fee}. Time: ${min} min.`));
   if (plan.verdict === 'skip') {
@@ -483,7 +483,8 @@ if (page.captures.detail) {
   context.location.hash = '#' + page.captures.detail;
   runInContext('render()', context);
   assert.equal(renderedModelCheck(pageView.innerHTML), expectedModelCheck, 'Detail model check display');
-  assert.equal((pageView.innerHTML.match(/Hands-on <b>\d+ min<\/b>/g) || []).length, 8, 'Detail capture step count');
+  assert.equal((pageView.innerHTML.match(/<small class=fees><b>[^<]+<\/b><span><b>\d+<\/b> min<\/span><\/small>/g) || []).length, 8, 'Detail capture step count');
+  assert.equal((pageView.innerHTML.match(/<span>Fee<\/span><span>Hands-on<\/span>/g) || []).length, 1, 'Shared step cost and time header');
   const detailRange = pageView.innerHTML.match(/([\d.]+)% residual band<small>[^<]+<\/small><\/div><\/div><div class=quote><small[^>]*><b>HOLDOUT CHECK<\/b>/)?.[1];
   assert.equal(Number(detailRange), valuePercent, 'Model check follows the detail value range');
   const peerSection = pageView.innerHTML.match(/<section class=closest>(.*?)<\/section>/s)?.[1];
@@ -532,7 +533,7 @@ assert.equal(shown, filteredRows.length);
 assert(captureSummary.startsWith(`${shown} matched`) && captureSummary.includes(` · ${shown} FARM · `), 'Capture counts match table');
 const checklist = filteredCapture.innerHTML.match(/<section class=checklist>(.*?)<\/section>/s)?.[1];
 assert(checklist?.includes(`${watch}/${watch} watchlist protocols on the board`), 'Watchlist checklist heading');
-const entries = [...checklist.matchAll(/<li data-watch="([^"]+)"><b class=gain>✓ #(\d+)<\/b> ([^<]+)<\/li>/g)];
+const entries = [...checklist.matchAll(/<li data-watch="([^"]+)"><b class=gain><span>✓<\/span>#(\d+)<\/b> ([^<]+)<\/li>/g)];
 const ranks = new Map(rows.map(({ slug, rank }) => [slug, rank]));
 const escapeHtml = value => value.replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
