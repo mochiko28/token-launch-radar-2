@@ -157,26 +157,23 @@ const sorters = {
 const link = (text, changes, active = false) =>
 	`<a href="${esc(url(changes))}"${active ? ' aria-current=true' : ''}>${text}</a>`;
 const protocol = (r, text = esc(r.p.name), section = '') => link(text, { tab: 'board', selected: r.p.slug, compare: '', section });
-function planSteps(plan, caution, limit) {
-	const decision = report.farmDecision[plan.verdict].replace('{chain}', plan.chain) + (caution ? ' ' + report.farmDecision.caution : '');
+function planSteps(plan, limit) {
 	const { stepLayout } = evidence, { research } = plan;
-	const totals = (cost, min, all) => `${dollars(cost)} fees · ${mins(min)} · ${dollars(all)} all-in`;
-	return `${populate(stepLayout.totals, {
-		deposit: capital(plan.eligible), cutoff: dollars(config.target_cover * plan.all_in)
-	})}
-	${research ? populate(stepLayout.research, { research: totals(research.cost, research.min, research.all),
-		execution: totals(plan.cost, plan.minutes, plan.all_in) }) : ''}
-	<ol class=steps>${markup(plan.steps.slice(0, limit), ({ when, usd: cost, min, act }, i) => {
-		const title = populate(stepLayout.title, { when: esc(when + (limit ? stepLayout.labels[i] : '')), fee: dollars(cost), time: mins(min) });
-		const text = i ? act.replace(/; ([a-z])/g, (_, c) => '. ' + c.toUpperCase())
-			.replace('$0 modeled fees', '$0\u00a0modeled\u00a0fees') + '.' : decision;
-		const action = `<p${i ? '' : ` title="${esc(act)}"`}>${esc(text)}</p>`;
-		return populate(limit ? stepLayout.folded : stepLayout.full, { title, action });
-	})}</ol>`;
+	const totals = research ? populate(stepLayout.research, {
+		cost: dollars(research.cost), time: mins(research.min), all: dollars(research.all)
+	}) : '';
+	const deposits = populate(stepLayout.totals, { deposit: capital(plan.eligible), cutoff: dollars(config.target_cover * plan.all_in) });
+	const rows = markup(plan.steps.slice(0, limit), step => {
+		const { preview } = step, condition = esc(step.condition);
+		return populate(stepLayout.row, { ...step, fee: dollars(step.usd), time: mins(step.min),
+			condition: limit && preview ? populate(stepLayout.folded, { preview, condition }) : condition });
+	});
+	return `${deposits}${totals}${populate(stepLayout.table, { rows })}`;
 }
 
 const planResult = plan => `${badge(plan.verdict)} ${signedUsd(cents(plan.net))} net if rewarded`;
 const planCost = plan => `${plan.research ? 'If run' : 'All-in'} ${dollars(plan.all_in)} · ${mins(plan.minutes)}`;
+const planHeader = plan => populate(evidence.stepLayout.header, { cost: planCost(plan), days: plan.days, net: signedUsd(plan.net) });
 
 const disclosure = (key, label, controls) => populate(evidence.optionsLayout, {
 	key, label, controls, open: disclosures.has(key) ? ' open' : ''
@@ -261,8 +258,8 @@ function boardView() {
 		});
 	});
 	const best = markup(farms.slice(0, 5), r => {
-		const { net_apr, stake, minutes } = planFor(r);
-		return protocol(r, `<b>${esc(r.p.name)}</b><small>${dollars(net(r))} · ${pct(net_apr, 1)} · ${capital(stake)} · ${mins(minutes)}</small>`);
+		const plan = planFor(r);
+		return protocol(r, `<b>${esc(r.p.name)}</b>${planHeader(plan)}<small>${capital(plan.stake)} capital · ${pct(plan.net_apr, 1)} net APR</small>`);
 	});
 	const parityDetail = mismatches.length ? populate(evidence.mismatchLayout, {
 		count: mismatches.length, items: markup(mismatches, row => `<li>${esc(row)}</li>`)
@@ -283,8 +280,8 @@ function boardView() {
 		auditLinks: link('Model fit &amp; holdout checks', { tab: 'model' }) + ' ' + link(`Top ${audit.length} rank audit`, { tab: 'audit' }),
 		chips, best: best || 'No matches', csv: csvLink(filtered), open: wideBoard?.matches || highlightsOpen ? ' open' : '',
 		featured: plan ? populate(evidence.featuredLayout, {
-			name: protocol(featured), verdict: planResult(plan), capital: capital(plan.stake), chain: esc(plan.chain),
-			fees: dollars(plan.cost), cost: planCost(plan), steps: planSteps(plan, false, 4),
+			name: protocol(featured), header: planHeader(plan), capital: capital(plan.stake), chain: esc(plan.chain),
+			fees: dollars(plan.cost), steps: planSteps(plan, 4),
 			more: plan.steps.length > 4 ? protocol(featured, `+${plan.steps.length - 4} more steps`, 'steps') : ''
 		}) : '',
 		basket: basketNames || 'No FARM fits.',

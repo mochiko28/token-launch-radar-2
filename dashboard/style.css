@@ -52,7 +52,7 @@ label :is(input,select){margin-top:4px}
 .highlights>:not(summary){padding:20px}
 .highlights>*+*{margin-top:20px}
 .highlights h2,.featured .callout{margin-bottom:10px}
-.featured .steps{list-style:none;padding:0}
+.highlights>.featured{padding:16px}
 .featured>a{display:inline-block;margin-top:10px;color:var(--green);font-weight:bold}
 .chips a,.badge{display:inline-block;padding:0 6px;border-radius:16px}
 .chips a{background:var(--card)}
@@ -104,16 +104,18 @@ th{background:#eeeae1}
 .detail,.evidence,.build{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 .build,.eq,.farm-risk,.plan{margin-top:8px}
 .what-if input{accent-color:var(--green);margin:0}
-.what-if output,.detail p,.steps p{margin-top:4px}
+.what-if output,.detail p{margin-top:4px}
 .model-grid{grid-template-columns:3fr 2fr}
-.steps{padding-left:24px}
+.steps{margin-top:4px;font-size:13px;line-height:1.25}
+.steps :is(th,td){padding:3px 4px;vertical-align:top}
+.steps tbody th{background:none;color:var(--ink)}
+.steps tr>:nth-child(4){text-align:right;white-space:nowrap}
+.steps summary{color:var(--green)}
 .flow,.checks{padding:0}
 .flow li{padding:8px;background:var(--wash)}
 .flow li:nth-child(3),.waterfall tr:last-child{background:var(--gain);font-weight:bold}
-.steps li,.checks li{padding-block:8px;border-bottom:1px solid var(--line)}
-.fees{display:grid;grid-template-columns:8ch 9ch;gap:8px;text-align:right;white-space:nowrap}
+.checks li{padding-block:8px;border-bottom:1px solid var(--line)}
 #steps{margin:8px 0;line-height:1.2}
-#steps li{padding:3px 0;break-inside:avoid}
 .checks li{display:flex;gap:8px}
 .checks code{margin-left:auto}
 @media (min-width:1360px){
@@ -151,6 +153,6 @@ th{background:#eeeae1}
 @media (max-width: 640px){.fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (min-width: 641px){
   .plan{grid-template-columns:3fr 2fr}
-  #steps ol{columns:2;gap:32px}
+  .steps tr>:nth-child(-n+4){white-space:nowrap}
 }
 @media (min-width:980px){.checklist ul{grid-template-columns:1.32fr 1fr 1.09fr 1fr 1fr}}

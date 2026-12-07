@@ -57,13 +57,12 @@ evidence.boardRow = `<tr data-row>
 evidence.checkLine = `<small title="Group by symbol or token key. Inner training holdouts set test bands. Miss = median of max(implied/cap, cap/implied). Spearman compares their ranks."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho}</small>`;
 evidence.mismatchLayout = '<details><summary>{count} mismatched rows</summary><ul>{items}</ul></details>';
 evidence.stepLayout = {
-  totals: `<div class=split style="flex-wrap:wrap"><small>Deposits {deposit} · FARM cutoff {cutoff} drop (${radar.model.target_cover}× cost)</small>
-    <small class=fees style="margin-left:auto"><span>Fee</span><span>Hands-on</span></small></div>`,
-  title: '<b>{when}</b><small class=fees><b>{fee}</b><b>{time}</b></small>',
-  labels: ['', ' · Preflight', ' · Fund wallet', ' · Open position'],
-  full: '<li><div class=split>{title}</div>{action}</li>',
-  folded: '<li style="padding-block:5px;border-color:#ede9df"><details><summary><span class=split style="display:inline-flex;width:calc(100% - 12px);vertical-align:top">{title}</span></summary>{action}</details></li>',
-  research: '<small><b>Research only</b> · {research}</small><small><b>If executed</b> · {execution}</small>'
+  header: '<small><b>{cost} over {days}d · {net} net EV if rewarded</b></small>',
+  totals: `<small>Eligible deposits {deposit} · FARM cutoff {cutoff} drop (${radar.model.target_cover}× cost)</small>`,
+  table: '<table class=steps><thead><tr><th>Action<th>Amount<th>When<th>Fee<th>Condition</thead><tbody>{rows}</tbody></table>',
+  row: '<tr><th scope=row>{action}<td>{amount}<td>{when} · {time}<td>{fee}<td>{condition}',
+  folded: '<details><summary>{preview}</summary>{condition}</details>',
+  research: '<small><b>Research only</b> · {cost} fees · {time} · {all} all-in</small>'
 };
 evidence.fieldLayout = '<label>{label}<select data-field={key}>{options}</select></label>';
 evidence.optionsLayout = '<details data-disclosure={key}{open}><summary>{label}</summary><div class=plan-fields>{controls}</div></details>';
@@ -76,7 +75,7 @@ evidence.tabLabels = { board: 'Ranked board', model: 'Model & checks', audit: 'R
 evidence.checklistLayout = `<section class=checklist><h2>WATCHLIST CHECKLIST · {covered}/{watch} on board · TVL ↓</h2><ul>{items}</ul></section>`;
 evidence.exportLink = `<a class=export download=radar.csv href="data:text/csv;charset=utf-8,{csv}">Export shown rows (CSV)</a>`;
 evidence.featuredLayout = `<section class="panel featured"><h2>Top FARM by net · {name}</h2>
-  <div class=callout>{verdict}<small>{capital} capital · {chain}<br>{fees} fees · {cost}</small></div>{steps}{more}</section>`;
+  <div class=callout><small>{capital} capital · {chain} · {fees} fees</small>{header}</div>{steps}{more}</section>`;
 evidence.assumptionsLayout = `<div class=assumptions><small><b>Assumptions</b> · Position {position} ·
   FARM cutoff ${radar.model.target_cover}× all-in · Gas {costs} · Time \${hour}/h</small>
   <details data-disclosure=assumptions{open}><summary>Edit</summary><div class=plan-fields>{capital}
@@ -444,7 +443,7 @@ function detailLayout(oddsBasis, targetCover, whatIf) {
           <small>{stressNote}</small><small>No-reward net {sunkCost}</small>{caution}</div>
       </section>
     </div>
-    <section class=panel id=steps><h2>Farm steps · cost and time</h2>{steps}</section>
+    <section class=panel id=steps><h2>Farm steps</h2>{planHeader}{steps}</section>
     <div class=detail><section class=panel><h2>How rank value is built</h2><div class=eq>{equation}</div>{chart}
       <div class=build>{valueTable}${whatIf}</div>{peerBand}{scoreDrivers}
       <h3>Net if rewarded under stress</h3>{stressTable}
@@ -473,7 +472,7 @@ function boardLayout({ equation, accountingBar, below, report, plots }, count) {
     {assumptions}
     <div class=board-links>{shown} <details class=context><summary>Coverage &amp; best farms</summary>
       ${accountingBar}<div class=audits>{auditLinks}</div><div class=chips>{chips}</div>
-      <section class=farms><h2>Top FARM plans by net<small>Net if rewarded · net APR · capital · time</small></h2>{best}</section>
+      <section class=farms><h2>Top FARM plans by net</h2>{best}</section>
     </details>
     {csv}<details><summary>Model &amp; sensitivity</summary><p>${svgText(report.boardAssumptions)}</details></div>
     <div class=board-grid><details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>
@@ -530,12 +529,6 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
     weights: ['Input|Weight', fit.score.w.map((weight, i) => [scoreInputs[i], weight.toFixed(4)])],
     oddsNote: `Ridge ${config.score_ridge} · ${fit.score.with_token}/${fit.score.n} record a token. A record means any token ID, symbol or market cap is present. The omitted family is ${families.at(-1)[1]}.`,
     boardAssumptions: [controlsNote, farmNote, aprNote, stress, 'Score-weighted net = Σ(score × drop − all-in cost).'].join(' '),
-    farmDecision: {
-      caution: 'Verify depositor eligibility before committing.',
-      farm: 'Check reward eligibility. Reassess if depositor share falls.',
-      marginal: 'Consider only if eligible funds are already on {chain}.',
-      skip: 'Research only. Revisit if depositor rewards rise.'
-    },
     // Five-dollar increments preserve the farm model's 4:1 stake-to-reserve ratio.
     whatIf: `<form class=what-if><h3>Pro-rata what-if</h3>
       <label>Plan capital <b></b><input name=deposit type=range min=0 step=5></label>
