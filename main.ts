@@ -273,9 +273,11 @@ function boardEvidence(radar) {
     csv[p.slug] = [rank, rlo, rhi, p.name, p.slug, watch, p.category, p.chains.join(', '), labels[v.family],
       p.tvl_usd, p.change_7d, v.age, v.implied, v.low, v.high, v.time_factor, v.apr];
     const search = [p.name, p.slug, p.category, labels[v.family], ...p.chains].join(' ').toLowerCase();
+    const poolDays = p.tvl_usd * v.drift * (Math.min(v.age_used, config.season_days) + config.farm_days);
+    const dropFormula = `Drop ≈ $${v.fitted.toLocaleString('en-US')} × ${100 * config.drop_share}% × ({days} ÷ ${Math.round(poolDays)})`;
     // The recommendation screen also recognizes attached version suffixes such as CommunityV3.
     const caution = v.caution || (/[Vv]\d+(?:\.\d+)?$/.test(p.name) ? 'This version may share a token.' : '');
-    return [p.slug, { search, drivers, caution, peerSlugs: peers.map(t => t.p.slug), peerCaps: peers.map(t => t.actual), peerRows: peers.map(t =>
+    return [p.slug, { search, drivers, caution, dropFormula, peerSlugs: peers.map(t => t.p.slug), peerCaps: peers.map(t => t.actual), peerRows: peers.map(t =>
       [t.p.name, model.usd(t.tvl), model.usd(t.actual), '×' + (t.actual / t.tvl).toPrecision(2)]) }];
   }));
   const auditFlags = audit.map(({ r: { p, v }, exclusion, p95, ratio }) => ({
@@ -334,6 +336,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates }, { familie
   const farmNote = `Auto picks the smallest total capital that covers costs ${config.target_cover}×, checking amounts from $500 to $25K in $500 steps. It uses $25K if no amount reaches the target. All-in cost includes gas, fees and time. FARM also requires no caution flag. MARGINAL covers all-in cost but falls short of FARM. SKIP falls below cost.`;
   const controlsNote = 'Search matches name, slug, category, family and chains. Picking a chain shows protocols on that chain and uses it for plan costs. Automatic chain selection uses the cheapest gas among the first three listed chains. Best farms and the basket skip cautioned rows, including attached version suffixes like CommunityV3. The basket takes shown FARM plans with positive net, highest net first, skipping those above the remaining budget. Sort uses underlying values, puts missing values last and breaks ties by rank. Plan net is rounded to cents.';
   const aprNote = `Drop APR uses the conditional cap, ${config.drop_share * 100}% depositor share, carried TVL and tracked days capped at ${config.season_days}, plus the ${config.farm_days}-day plan.`;
+  const dropBasis = 'Drop = launch cap × depositor share × (eligible dollar-days ÷ pool dollar-days).';
   const report = {
     splits,
     cohorts: `${live.length} trading tokens · ${dates.folds} cohorts · ${dates.first} to ${dates.last}`,
@@ -366,12 +369,12 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates }, { familie
       marginal: 'Proceed only with eligible funds already on {chain}.',
       skip: 'Research only. Revisit if depositor rewards rise.'
     },
-    dropBasis: 'Drop = launch cap × share × (eligible dollar-days ÷ pool dollar-days).',
+    // Five-dollar increments preserve the farm model's 4:1 stake-to-reserve ratio.
     whatIf: `<form class=what-if><h3>Pro-rata what-if</h3>
-      <label>Your deposit <b></b><input name=deposit type=range min=0 step=100></label>
+      <label>Your deposit <b></b><input name=deposit type=range min=0 step=5></label>
       <label>Airdrop share of supply <b></b><input name=share type=range min=0 max=100 step=.1></label>
       <output></output>
-      <small>Payout = implied value × airdrop share × (deposit ÷ (snapshot TVL + deposit)).</small>
+      <small>${dropBasis} Net = drop − all-in cost (fixed costs plus any deposit-based fees). Break-even rounds up in $5 increments.</small>
     </form>`
   };
   const { termsNote, terms, rules, fitNotes, pooling: familyTable, oddsNote, weights, ...page } = report;

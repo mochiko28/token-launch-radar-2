@@ -108,38 +108,46 @@ function planFor(row) {
 	return cache.get(row);
 }
 
-const net = r => +planFor(r).net.toFixed(2) || 0;
-const payout = ({ p, v }, deposit, share) => v.implied * share * (deposit / (p.tvl_usd + deposit));
+const cents = n => +n.toFixed(2) || 0;
+const net = r => cents(planFor(r).net);
+
+function planAt({ p, v }, deposit, share) {
+	// Pass 50¢ for zero stake because a zero argument selects Auto.
+	return model.farmPlan(p, { ...v, apr: v.apr * (share / config.drop_share) }, deposit || .5, settings.hour, state.chain);
+}
 
 function setupWhatIf(row) {
 	const form = view.querySelector('.what-if');
 	const [deposit, share, result] = form.elements;
-	const { stake, all_in: cost } = planFor(row), { p: { tvl_usd: tvl }, v } = row;
+	const { stake } = planFor(row);
 	deposit.max = Math.max(100000, stake * 4);
 	deposit.value = stake;
 	share.value = config.drop_share * 100;
 	form.oninput = () => {
 		const amount = +deposit.value, fraction = share.value / 100;
-		const drop = payout(row, amount, fraction), scale = drop / v.implied;
+		const { drop, band, cost, net, threshold } = farmFigures(row, planAt(row, amount, fraction), fraction);
 		deposit.previousElementSibling.textContent = capital(amount);
 		share.previousElementSibling.textContent = share.value + '%';
-		const pool = v.implied * fraction;
-		const threshold = pool > cost ? capital(Math.ceil(cost * tvl / (pool - cost))) : 'No finite deposit';
-		result.innerHTML = `<b>${dollars(drop)} payout</b> · ${range(v.low * scale, v.high * scale, dollars)} (50% band)
-		<small>Break-even deposit · <b>${threshold}</b> at ${dollars(cost)} fixed plan cost</small>`;
+		result.innerHTML = `<b>${drop}</b> drop if rewarded${small(band)}
+		${small(`${cost} all-in · ${net} net if rewarded`)}${small(`Break-even · <b>${threshold}</b>`)}`;
 	};
 	form.oninput();
 }
 
-function breakEven({ p, v }, plan) {
-	// $5 steps preserve the model's 4:1 stake-to-reserve ratio.
-	const more = model.farmPlan(p, v, plan.stake + 1000, settings.hour, state.chain);
+function breakEven(row, plan, share = config.drop_share) {
+	const more = planAt(row, plan.stake + 1000, share);
 	const gain = (more.net - plan.net) / 1000;
 	return gain > 0 ? Math.max(5, 5 * Math.ceil((plan.stake - plan.net / gain) / 5)) : null;
 }
 
+function farmFigures(row, plan, share) {
+	const threshold = breakEven(row, plan, share);
+	const { drop, all_in, net } = plan;
+	return { drop: usd(drop), band: range(drop * fit.band_low, drop * fit.band_high) + ' (50% drop band)', cost: usd(all_in),
+		net: signedUsd(cents(net), dollars), threshold: threshold ? capital(threshold) : 'No deposit pays' };
+}
+
 const badge = (text, tone = text.toLowerCase()) => `<span class="badge ${esc(tone)}">${esc(text)}</span>`;
-const rankBand = ({ rlo, rhi }) => `${rlo}–${rhi}`;
 const growth = n => pct(n == null ? n : n / 100, 1);
 const tracked = days => days == null ? '—' : days >= 365 ? `${+(days / 365).toFixed(1)}y` :
 	days >= 30 ? `${Math.round(days / 30)}m` : `${days}d`;
@@ -236,18 +244,18 @@ function boardView() {
 	});
 	const body = markup(filtered, r => {
 		const { p, v } = r, plan = planFor(r), threshold = breakEven(r, plan);
-		const deposit = capital(plan.stake), share = config.drop_share;
-		const formula = `Pro-rata payout = ${capital(v.implied)} × ${pct(share, 1)} × (${deposit} ÷ (${capital(p.tvl_usd)} + ${deposit})) = ${dollars(payout(r, plan.stake, share))}`;
+		const eligible = plan.tranches.reduce((sum, [amount, day]) => sum + amount * (plan.days - day), 0);
+		const drop = usd(plan.drop), formula = details[p.slug].dropFormula.replace('{days}', eligible);
 		return `<tr data-row>
-			<td><b>${r.rank}</b>${small(rankBand(r))}
+			<td><b>${r.rank}</b>${small(`${r.rlo}–${r.rhi}`)}
 			<td class=name><b>${protocol(r)}</b> ${r.watch ? badge('watch') : ''}<small>${esc(p.category)} · ${chainList(p, p.category?.length > 14 ? 1 : 2)}</small>
 			<td>${esc(familyLabels[v.family])}<td>${usd(p.tvl_usd)}
 			<td>${growth(p.change_7d)}<td>${tracked(v.age)}
 			<td class=value><b>${usd(v.implied)}</b>${band(r)}${small(range(v.low, v.high))}
 			<td>${pct(v.time_factor)}<td>${pct(v.apr, 1)}
-			<td class=plan title="${formula}">${badge(plan.verdict)} ${signedUsd(net(r), dollars)}
+			<td class=plan title="${formula} = ${drop}">${badge(plan.verdict)} ${signedUsd(net(r), dollars)}
 			<small>Pays <b>${ratio(plan.drop / plan.all_in)}</b> of costs · ${threshold ? `break-even <b>${capital(threshold)}</b>` : 'no deposit pays'}</small>
-				<small><b>${usd(plan.drop)}</b> drop vs <b>${usd(plan.all_in)}</b> cost</small>
+				<small><b>${drop}</b> drop vs <b>${usd(plan.all_in)}</b> cost</small>
 				<small>${badge(plan.mechanism)} ${esc(plan.risk)} · ${signedUsd(-plan.stress_usd)} stress</small>`;
 	});
 	const best = markup(farms.slice(0, 5), r => {
@@ -269,7 +277,7 @@ function boardView() {
 				${select('chain', 'Filter &amp; plan chain')}${select('budget', 'Basket cap')}</div>
 			<div class=basket><b>FARM basket</b> · ${basketNames.join(' + ') || 'No FARM fits.'}
 				${basket.length ? `<br><b>${capital(sum(r => planFor(r).stake))}</b> capital · ${model.mins(sum(r => planFor(r).minutes))} hands-on · <b>${dollars(sum(net))} net if rewarded</b>` : ''}
-				${small('Cautioned rows excluded from the basket.')}</div>
+				${small('Excludes cautioned rows.')}</div>
 			<div class=chips>${chips}</div><div class=split><b>${shown}</b>${csvLink(filtered)}
 			${drawer(report.boardAssumptions)}</div></div>
 		</section><figure class="panel radar"><h2>Launch radar</h2>${chart({ frame: plot.frame, dots }, radarLabels(dots))}
@@ -297,14 +305,14 @@ function detail(r) {
 		['Rank', rank, other.rank], ['Value', usd(v.implied), usd(other.v.implied)],
 		['Score', pct(v.time_factor), pct(other.v.time_factor)], ['Net if rewarded', dollars(net(r)), dollars(net(other))]
 	]) : '';
-	const threshold = breakEven(r, plan);
+	const farm = farmFigures(r, plan);
 	const flow = [
 		[`${launchValue} launch cap × ${pct(v.time_factor, 1)} score`, `${weighted} score-weighted`],
 		[`Implied value · ${range(v.low, v.high)} (50% band)`, usd(v.implied)],
-		[`${pct(config.drop_share)} depositor share · ${capital(plan.stake)} capital`, `${usd(plan.drop)} drop if rewarded`],
-		[`All-in · ${usd(plan.cost)} fees + ${model.mins(plan.minutes)} time`, usd(plan.all_in)],
-		[`Net if rewarded · ${pct(plan.net_apr, 1)} APR`, `${badge(plan.verdict)} ${signedUsd(net(r), dollars)}`],
-		['Break-even deposit', threshold ? capital(threshold) : 'No deposit pays'],
+		[`${pct(config.drop_share)} depositor share · ${capital(plan.stake)} capital${small(farm.band)}`, `${farm.drop} drop if rewarded`],
+		[`All-in · ${usd(plan.cost)} fees + ${model.mins(plan.minutes)} time`, farm.cost],
+		[`Net if rewarded · ${pct(plan.net_apr, 1)} APR`, `${badge(plan.verdict)} ${farm.net}`],
+		['Break-even deposit', farm.threshold],
 		[`${badge(plan.mechanism)} ${esc(plan.risk)}`, `${signedUsd(-plan.stress_usd)} stress loss`]
 	];
 	const scenarios = [plan, ...[10000, 25000, 100000].filter(d => d !== plan.stake).slice(0, 2)
@@ -340,7 +348,7 @@ function detail(r) {
 			${drawer(report.farmNote)}</section>
 		<section class=panel><div class=split><h2>From value to farm decision</h2>${badge(plan.chain)}</div>
 			<ol class=flow>${markup(flow, ([label, value], i) => `<li style="--step:${i}"><span>${label}</span><b>${value}</b></li>`)}</ol>
-			${small(`${esc(report.dropBasis)} Score-weighted drop ${usd(plan.drop * v.time_factor)}.`)}
+			${small(`Score-weighted drop ${usd(plan.drop * v.time_factor)}.`)}
 			${small(esc(caution))}
 			<h3>Nearest trading peers</h3>${small('Family, then nearest TVL')}
 			${reportTable(['Peer|TVL|Market cap|Cap/TVL', peerRows])}

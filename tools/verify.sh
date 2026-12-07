@@ -98,6 +98,54 @@ assert(evidenceChecks >= 15 && pageView.innerHTML.includes(
 assert.match(pageView.innerHTML, /In-browser self-checks · 11\/11/, 'Page self-checks');
 console.log('Live model evidence matches', evidenceChecks + '/' + evidenceChecks, 'build values.');
 
+function rangeInput(form, name) {
+  const tag = form.match(new RegExp(`<input name=${name} type=range [^>]+>`))?.[0];
+  assert(tag, 'Missing ' + name + ' slider');
+  const number = key => Number(tag.match(new RegExp(` ${key}=([.\\d]+)`))?.[1]);
+  const min = number('min'), step = number('step');
+  let value;
+  return {
+    max: number('max'), previousElementSibling: {},
+    get value() { return value; },
+    set value(input) {
+      // Mirror range input clamping and step snapping for programmatic assignments.
+      const lastStep = Math.floor((Number(this.max) - min) / step + 1e-9);
+      const offset = Math.min(lastStep, Math.max(0, Math.round((input - min) / step)));
+      value = String(Number((min + offset * step).toPrecision(15)));
+    }
+  };
+}
+
+let whatIf;
+pageView.querySelector = selector => {
+  assert.equal(selector, '.what-if');
+  const form = pageView.innerHTML.match(/<form class=what-if>[\s\S]*?<\/form>/)?.[0];
+  assert(form, 'Missing what-if form');
+  whatIf = { elements: [rangeInput(form, 'deposit'), rangeInput(form, 'share'), {}] };
+  return whatIf;
+};
+const plain = html => html.replace(/<[^>]+>/g, '').trim();
+for (const { slug } of rows) {
+  context.location.hash = '#' + new URLSearchParams({ selected: slug });
+  runInContext('render()', context);
+  const [deposit, share, result] = whatIf.elements;
+  const flow = pageView.innerHTML.match(/<ol class=flow>(.*?)<\/ol>/s)?.[1];
+  assert(flow, 'Missing farm decision for ' + slug);
+  const entries = [...flow.matchAll(/<li[^>]*><span>(.*?)<\/span><b>(.*?)<\/b><\/li>/gs)];
+  const [, dropLabel, drop] = entries[2];
+  const cost = entries[3][2];
+  const net = plain(entries[4][2].replace(/<span[^>]*>.*?<\/span> /, ''));
+  const threshold = entries[5][2];
+  const band = dropLabel.match(/<small>(.*?)<\/small>/)?.[1];
+  assert.equal(dropLabel.split('<small>')[0],
+    `${share.previousElementSibling.textContent} depositor share · ${deposit.previousElementSibling.textContent} capital`,
+    slug + ': slider input defaults');
+  assert.deepEqual([...result.innerHTML.matchAll(/<small>(.*?)<\/small>/g)].map(([, value]) => plain(value)),
+    [band, `${cost} all-in · ${net} net if rewarded`, `Break-even · ${threshold}`], slug + ': slider default results');
+  assert.equal(plain(result.innerHTML.split('<small>')[0]), drop, slug + ': slider default drop');
+}
+console.log('Slider defaults match the farm decision for', rows.length + '/' + rows.length, 'rows.');
+
 const assets = [];
 function walk(directory) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
