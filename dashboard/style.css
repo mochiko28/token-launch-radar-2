@@ -1,25 +1,25 @@
-:root{--ink:#192b3a;--muted:#55616a;--card:#fffdf7;--line:#ded9cd;--wash:#f3f0e8;--green:#176247;--gain:#e8efe7}
+:root{--ink:#192b3a;--muted:#52606c;--card:#fff;--line:#d7dfe7;--wash:#e8edf2;--accent:#315c86;--green:#176247;--red:#96352f}
 *{box-sizing:border-box}
-body{margin:0;background:#f7f4ed;color:var(--ink);font:15px/1.4 "Adwaita Sans",sans-serif;font-variant-numeric:tabular-nums}
+body{margin:0;background:#f3f5f7;color:var(--ink);font:15px/1.4 "Adwaita Sans",sans-serif;font-variant-numeric:tabular-nums}
 h1,h2,h3,p,figure,ol,ul{margin:0}
 h1,h2,.brand{font:bold 22px/1.1 Georgia,FreeSerif,serif}
 h1,.intro strong{font-size:36px}
 h3{font-size:inherit;margin-top:16px}
 small,label,th,.badge,.cover p,.kpis,.scatter,figcaption,summary,.board-links,.scope-summary,.plan,#steps,nav a,.board{font-size:13px}
 small,.kpis strong,.intro strong,input,select,.scatter,.what-if output{display:block}
-small,th,.legend{color:var(--muted)}
+small,.legend{color:var(--muted)}
 sup{font-size:inherit;line-height:0}
 a{color:inherit;text-decoration:none}
 a:hover,.audits a,.export{text-decoration:underline;text-underline-offset:3px}
 summary{cursor:pointer}
 .shell{padding-inline:32px}
 main{padding-block:24px}
-.mast{background:#17283b;color:var(--card)}
+.mast{background:var(--ink);color:var(--card)}
 .mast small{color:inherit}
 .topbar,nav,.split,.toolbar,.intro,.eq,.flow li,.board-links,.assumptions{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .topbar{min-height:64px}
 nav a{padding:8px}
-nav [aria-current]{background:#31485f;color:white;border-radius:4px}
+nav [aria-current]{background:var(--accent);border-radius:4px}
 .stamp,.quote,.eq,.flow b{text-align:right}
 .cover,.kpis,.farms,.fields,.detail,.evidence,.build{display:grid;gap:16px}
 .cover{grid-template-columns:3fr 2fr;align-items:center}
@@ -30,7 +30,7 @@ nav [aria-current]{background:#31485f;color:white;border-radius:4px}
 .panel,.closest{background:var(--card);border-radius:8px;padding:16px}
 .evidence,.proof,.fields,.farms,.toolbar{margin-block:16px}
 .proof,.account,.basket,.callout,.what-if{padding:8px 16px;background:var(--wash);border-radius:4px}
-.basket,.featured .callout{background:var(--gain)}
+.highlights .basket{background:var(--card)}
 .chips,.legend,.audits{display:flex;gap:8px 16px;flex-wrap:wrap}
 .stack{display:flex;height:8px;gap:1px;margin-block:8px}
 .legend i,.chips i,figcaption p i{display:inline-block;padding:3px;margin-right:4px;background:currentColor;border-radius:50%}
@@ -41,7 +41,7 @@ label :is(input,select){margin-top:4px}
 .fields summary{padding:10px 12px;border:1px solid var(--line);border-radius:4px;background:var(--card);white-space:nowrap}
 .plan-fields{position:absolute;right:0;z-index:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:12px;width:min(100%,420px);padding:16px;background:var(--card);border:1px solid var(--line);border-radius:4px}
 .assumptions{margin:-4px 0 12px;padding:4px 0;border-block:1px solid var(--line)}
-.assumptions summary{color:var(--green);white-space:nowrap}
+.assumptions summary{color:var(--accent);white-space:nowrap}
 .board-links,.eq{justify-content:flex-start;flex-wrap:wrap}
 .board-links{margin-bottom:12px}
 .board-links details[open]{order:1;width:100%}
@@ -52,29 +52,28 @@ label :is(input,select){margin-top:4px}
 .highlights>*+*{margin-top:20px}
 .highlights h2,.featured .callout{margin-bottom:10px}
 .featured .steps{list-style:none;padding:0}
-.featured .steps li{border-color:#ede9df}
+.featured .steps li{border-color:var(--wash)}
 .featured summary small{float:right;margin-left:4px}
-.featured>a{display:inline-block;margin-top:10px;color:var(--green);font-weight:bold}
+.featured>a{display:inline-block;margin-top:10px;color:var(--accent);font-weight:bold}
 .radar{max-width:560px;overflow-x:auto}
 .radar .scatter{min-width:366px}
 .chips a,.badge{display:inline-block;padding:0 6px;border-radius:16px}
 .chips a{background:var(--card)}
-.chips [aria-current]{background:#e5ebf0}
-.farm,.gain,.value,.quote strong{color:var(--green)}
-.skip,.loss{color:#96352f}
-.watch,.risk{color:#754d08}
+.chips [aria-current]{background:var(--wash)}
+.value>b,.quote strong,.watch{color:var(--accent)}
+.farm,.gain{color:var(--green)}
+.skip,.loss{color:var(--red)}
 .badge{text-transform:uppercase;background:var(--wash)}
-.badge:is(.farm,.skip,.watch,.marginal){background:color-mix(in srgb,currentColor 13%,var(--card))}
 figcaption{text-align:center}
 figcaption p i:nth-child(2){padding:5px}
 .radar .legend{justify-content:center;gap:4px 12px;margin-top:8px}
 .scatter{width:100%;fill:var(--muted)}
-.grid path{stroke:#e9e5db}
-.diagonal,.leader{stroke:#839098}
+.grid path{stroke:var(--wash)}
+.diagonal,.leader{stroke:var(--muted)}
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse}
 th,td{padding:8px;text-align:left;border-bottom:1px solid var(--line)}
-th{background:#eeeae1}
+th{background:var(--wash)}
 .board-grid>.scroll{border-radius:8px}
 .scope-summary{background:var(--wash);padding:4px 8px}
 .plan{line-height:1.15}
@@ -82,11 +81,11 @@ th{background:#eeeae1}
 .closest :is(th,td){padding:1px 3px}
 .closest th,.farm-risk .loss{white-space:nowrap}
 .board{background:var(--card);table-layout:fixed;min-width:720px;line-height:1.25}
-.board :is(th,td){padding:4px;border-color:#ede9df}
+.board :is(th,td){padding:4px;border-color:var(--wash)}
 .board th{padding-block:8px}
 .board tr[data-row]{height:64px}
 .board :is(td:first-child,td:last-child,.name) small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.board th[aria-sort]{color:var(--ink)}
+.board th[aria-sort]{color:var(--accent)}
 .board tr:hover td{background:var(--wash)}
 .name>b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .board :is(.name,.value)>b{font-size:15px}
@@ -95,21 +94,21 @@ th{background:#eeeae1}
 .audit tr>:not(:nth-child(2),:nth-child(3),:last-child),
 :is(.detail,.evidence) tr>:not(:first-child),.stress tr>*{text-align:right}
 .closest tr>:nth-child(2){text-align:left}
-.band{display:block;position:relative;height:4px;background:#dde8dd;margin:4px 0}
-.band>*{position:absolute;background:var(--green)}
+.band{display:block;position:relative;height:4px;background:var(--line);margin:4px 0}
+.band>*{position:absolute;background:var(--accent)}
 .band i{right:0;height:100%;opacity:.4}
 .band b,.band em{width:2px;height:8px;top:-2px}
-.band em{background:#486f90}
+.band em{background:var(--ink)}
 .intro>:nth-child(2){flex:1}
 .detail,.evidence,.build{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 .build,.eq,.farm-risk,.plan{margin-top:8px}
-.what-if input{accent-color:var(--green);margin:0}
+.what-if input{accent-color:var(--accent);margin:0}
 .what-if output,.detail p,.steps p{margin-top:4px}
 .model-grid{grid-template-columns:3fr 2fr}
 .steps{padding-left:24px}
 .flow,.checks{padding:0}
 .flow li{padding:8px;background:var(--wash)}
-.flow li:nth-child(3),.waterfall tr:last-child{background:var(--gain);font-weight:bold}
+.flow li:nth-child(3),.waterfall tr:last-child{background:var(--line);font-weight:bold}
 .steps li,.checks li{padding-block:8px;border-bottom:1px solid var(--line)}
 #steps{margin:8px 0;line-height:1.2}
 #steps li{padding:3px 0;break-inside:avoid}
