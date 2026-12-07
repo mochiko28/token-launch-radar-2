@@ -13,9 +13,9 @@ if (!chrome && !firefox) throw new Error('Set CHROME or install the Playwright C
 const width = 1440;
 const shots = [
   ['1-board', 'tab=board', 1440, 'Board = board.json'],
-  ['2-detail', detailHash(), 1304, 'Running value'],
-  ['3-filtered', 'scope=outside&verdict=profitable&chain=Solana&sort=net&dir=desc', 1200, 'after filters'],
-  ['4-model', 'tab=model', 1060, 'terms added in order']
+  ['2-detail', detailHash(), 1440, 'Running value'],
+  ['3-filtered', 'scope=outside&verdict=profitable&chain=Solana&sort=net&dir=desc', 1200, 'full board = board.json'],
+  ['4-model', 'tab=model', 1180, 'terms added in order']
 ];
 const scratch = mkdtempSync(join(tmpdir(), 'radar-browser-'));
 mkdirSync(destination, { recursive: true });

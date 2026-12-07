@@ -85,10 +85,10 @@ function csvColumns() {
 function boardFilters() {
   return {
     scope: [['all', 'All'], ['watch', 'Watchlist'], ['outside', 'Outside watchlist'],
-      ['below', 'Below $50M'], ['top', 'Top 20']],
+      ['below', `Below ${model.usd(snapshot.floor_usd).replace('.0M', 'M')}`], ['top', 'Top 20']],
     verdict: [['any', 'Any'], ['farm', 'Farm'], ['marginal', 'Marginal'], ['skip', 'Skip'],
       ['profitable', 'Farm + net > 0']],
-    deposit: [['0', 'Auto · least that pays'], ['1000', '$1K'], ['10000', '$10K'],
+    deposit: [['0', 'Auto · target cover'], ['1000', '$1K'], ['10000', '$10K'],
       ['25000', '$25K'], ['100000', '$100K']],
     budget: [['10000', '$10K'], ['25000', '$25K'], ['50000', '$50K'], ['100000', '$100K']]
   };
@@ -110,7 +110,7 @@ function chartEvidence({ rows, live }, capTicks) {
     return { axes, dot };
   }
   const radar = plot(446, 302, [1, 10, 100, 1000, 10000], [.001, .003, .01, .03, .1, .3, 1],
-    'Days without a token record', 'Drop APR', days.format, percent);
+    'Days tracked (imputed if missing)', 'Drop APR if launched', days.format, percent);
   function labelOptions({ cx, cy, name }) {
     const w = name.length * 7 + 4, h = 15;
     return [[15, -16], [-15, -16], [15, 6], [-15, 6], [25, -30], [-25, 20]].map(([dx, dy]) => {
@@ -132,7 +132,8 @@ function boardEvidence(radar) {
   const { rows, audit, live, model: config, families, fit } = radar;
   const farms = rows.filter(row => row.plan.verdict === 'farm');
   const median = key => farms.length ? quantile(farms.map(row => row.plan[key]), .5) : null;
-  const scoreInputs = ['Intercept', 'TVL size', 'Days tracked', '7d drift', ...families.slice(0, -1).map(([, label]) => label)];
+  const scoreInputs = ['Intercept', 'ln(spot TVL / reference TVL)', 'ln(1 + days tracked / 365)', 'ln(7d drift)',
+    ...families.slice(0, -1).map(([, label]) => label)];
   const details = Object.fromEntries(rows.map(({ p, v }) => {
     const features = [1, Math.log(p.tvl_usd / config.ref_tvl), Math.log(1 + v.age_used / 365), Math.log(v.drift),
       ...families.slice(0, -1).map(([key]) => Number(v.family === key))];
@@ -142,7 +143,7 @@ function boardEvidence(radar) {
     const peers = [...live].sort((a, b) => (a.family !== v.family) - (b.family !== v.family) ||
       Math.abs(Math.log(a.tvl / p.tvl_usd)) - Math.abs(Math.log(b.tvl / p.tvl_usd))).slice(0, 4);
     return [p.slug, { drivers, peerCaps: peers.map(t => t.actual), peerRows: peers.map(t =>
-      [t.p.name, model.usd(t.tvl), model.usd(t.actual), '×' + (t.actual / t.tvl).toFixed(2)]) }];
+      [t.p.name, model.usd(t.tvl), model.usd(t.actual), '×' + (t.actual / t.tvl).toPrecision(2)]) }];
   }));
   const auditFlags = audit.map(({ r: { p, v }, exclusion, p95, ratio }) => ({
     token: accounting.hasToken(p), excluded: Boolean(exclusion),
@@ -153,27 +154,31 @@ function boardEvidence(radar) {
   const auditRows = audit.map(({ r: { p, v, rank, rlo, rhi }, exclusion, review, ratio, p95 }, i) => {
     const { clipped, outlier } = auditFlags[i];
     const flags = [v.growth_imputed && 'Growth imputed', clipped && 'Growth clipped', outlier && 'Above peer p95', review];
-    return [rank, p.slug, exclusion || 'Records no token', `${growth(p.change_7d)} → ${growth(v.growth)}`,
-      `${multiple(ratio)} / ${multiple(p95)}`, `${rlo}–${rhi}`, flags.filter(Boolean).join(' · ') || '—'];
+    return [rank, p.slug, auditFlags[i].token ? 'Token recorded' : 'Records no token', `${growth(p.change_7d)} → ${growth(v.growth)}`,
+      `${multiple(ratio)} / ${multiple(p95)}`, `${rlo}–${rhi}`, [...flags, exclusion && `Board rule: ${exclusion}`].filter(Boolean).join(' · ') || '—'];
   });
   const labels = Object.fromEntries(families);
   const tradingRows = live.map(({ p, family, tvl, members, actual, fit, loo }) =>
     [p.name, labels[family], model.usd(tvl), members, model.usd(actual), model.usd(fit), model.usd(loo), multiple(fit / actual)]);
   const { aside } = accounting.account(snapshot, radar);
   const tables = {
-    audit: ['Growth, outliers and refits', 'Rank|Protocol|Token status|7d → fitted|Launch ratio / peer p95|Refit range|Review', auditRows],
-    aside: [aside.length + ' protocol exclusions', 'Protocol|Category|TVL|Chains|Exclusion rule', aside.map(({ p, kind }) =>
-      [p.name, p.category, model.usd(p.tvl_usd), p.chains.join(', ') || 'Chain unreported', kind])],
-    trading: [live.length + ' fits · shared tokens combined',
+    audit: ['Launch cap ÷ spot TVL compared with the 95th-percentile trading ratio in its spot-TVL bucket.',
+      'Rank|Protocol|Token status|7d reported → used|Launch ratio / peer p95|Refit ranks|Review', auditRows],
+    aside: [`${aside.length} exclusions. The board screens for CEX, bridge and Restaked BTC categories, whole words wrapped, staked or staking, and names starting with a listed exchange. Watchlist rows bypass the product screen. The trading screen for token records also applies to Liquid Staking, Liquid Restaking and version suffixes such as V2 or 2.0.`,
+      'Protocol|Category|TVL|Chains|Screen|First rule matched', aside.map(({ p, kind }) =>
+        [p.name, p.category, model.usd(p.tvl_usd), p.chains.join(', ') || 'Chain unreported',
+          accounting.hasToken(p) ? 'Trading screen' : 'Board', kind])],
+    trading: [`${live.length} tokens with positive market caps and TVL after product screening. Per shared token, TVL is summed and the largest market cap is used.`,
       'Protocol|Family|Combined TVL|Protocols|Market cap|Fitted cap|LOO fit|Fit / market', tradingRows]
   };
-  const auditLine = Object.entries({ token: 'token records found', excluded: 'product exclusions',
-    clipped: 'growth clips', outlier: 'outliers' }).map(([key, label]) => `${auditFlags.filter(f => f[key]).length} ${label}`).join(' · ');
-  const peerFactor = fit.k === Infinity ? fit.base.toFixed(3) + ' pooled peers' : 'family peers';
-  const equation = [`TVL × 7d drift × ${peerFactor} × (carried TVL / ${model.usd(config.ref_tvl)})`,
-    fit.slope.toFixed(3), ` × token-record score × haircut (1 or ${config.product_haircut})`];
+  const auditLine = Object.entries({ token: 'token records', excluded: 'product-rule matches',
+    clipped: 'growth clips', outlier: 'ratio outliers' }).map(([key, label]) => `${auditFlags.filter(f => f[key]).length} ${label}`).join(' · ');
+  const peerFactor = fit.k === Infinity ? fit.base.toFixed(3) : 'family multiple';
+  const ref = model.usd(config.ref_tvl).replace('.0M', 'M');
+  const equation = [`Implied $ = max(1, round(C × ${peerFactor} × (C / ${ref})`,
+    fit.slope.toFixed(3), ` × score × haircut)) · C = TVL × 7d drift`];
   const below = rows.filter(r => r.below).length;
-  const farmMedian = farms.length ? `${model.usd(median('stake'))} · ${(median('minutes') / 60).toFixed(1)}h median` : 'No FARM plans';
+  const farmMedian = farms.length ? `Default · medians ${model.usd(median('stake'))} / ${(median('minutes') / 60).toFixed(1)} h` : 'Default settings';
   const { base, changes } = model.farmFlips(rows);
   const shockLine = `2× costs: ${base + changes.costs[2]}/${base} FARM survive · half depositor share: ${base + changes.share[0]}/${base} survive`;
   return { below, farmCount: farms.length, farmMedian, shockLine, scoreInputs, details, auditLine, tables, equation };
@@ -184,6 +189,10 @@ function modelReport({ ablation, baseline, conditional, bands, scores, pooling, 
   const three = value => value.toFixed(3);
   const signed = value => (value > 0 ? '+' : '') + three(value);
   const verdict = term => term.kept == null ? 'BASELINE' : term.kept ? 'KEPT' : 'NOT KEPT';
+  const termStatus = term => {
+    if (!term.shipped) return verdict(term);
+    return term.kept ? 'SHIPPED · KEPT' : 'Shipped, but missed the audit rule';
+  };
   const header = first => [first, ...splits];
   const labels = Object.fromEntries(families);
   const multiple = value => '×' + value.toFixed(2);
@@ -194,23 +203,25 @@ function modelReport({ ablation, baseline, conditional, bands, scores, pooling, 
   return {
     cards: [
       ['Does the fit beat a flat guess?', pair(conditional, miss), `vs ${pair(baseline, miss)} flat · LOO / WF`],
-      ['Is the printed range honest?', pair(bands[0].counts, coverage), `50% · 80%: ${pair(bands[1].counts, coverage)} · LOO / WF`],
-      ['Does the score separate?', pair(scores, r => three(r.auc)), `AUC · Brier ${pair(scores, r => three(r.brier))} · LOO / WF`]
+      ['How often do cap bands cover?', pair(bands[0].counts, coverage), `50% band · 80%: ${pair(bands[1].counts, coverage)} · LOO / WF`],
+      ['Does the score separate records?', pair(scores, r => three(r.auc)), `AUC · Brier ${pair(scores, r => three(r.brier))} · LOO / WF`]
     ],
-    termsNote: 'Keep on lower held-out cap miss in ≥2 splits. Δ is vs the named reference. Pooling needs 3 wins to ship.',
-    coverageNote: 'Inner LOO residuals set the bands. Walk-forward uses listing-date cohorts.',
-    oddsTitle: 'Token-record odds · ' + (scores.filter(r => r.win).length >= 2 ? 'KEPT' : 'NOT KEPT'),
-    oddsTest: 'Keep on higher AUC and lower Brier in ≥2 splits. Flat AUC scores ties at 0.5. Flat Brier uses fold training rates.',
+    termsNote: 'Miss = exp(median absolute log cap error). Keep on lower miss in ≥2 of 3 splits. Δ is vs the named reference. Shrunk pooling needs 3 wins to ship.',
+    coverageNote: 'Inner LOO residuals set bands for conditional caps. The board applies the full-fit central 50% multipliers to implied value.',
+    oddsTitle: 'Token-record score · ' + (scores.filter(r => r.win).length >= 2 ? 'SHIPPED · KEPT' : 'Shipped, but missed the audit rule'),
+    oddsTest: 'Tests refit the classifier for snapshot token records. Keep on higher AUC and lower Brier in ≥2 splits. Flat AUC is 0.5. Flat Brier uses each fold’s training rate.',
     fitNotes: [
       `${fit.k === Infinity ? 'Pooled ' + multiple(fit.base) : 'Family multiples'} at ${model.usd(config.ref_tvl)} · exponent ${three(fit.slope)} · elasticity ${three(fit.elasticity)}.`,
-      `LOO band multipliers · ${bandMultipliers.join(' · ')}.`,
+      `Cap/TVL ratios used for fitting are clipped to ${config.ratio_floor}×…${config.ratio_cap}×. The shipped fit selects family multiples only if they improve all three internal tests, which use one fixed listing-date split.`,
+      `Full-fit LOO band multipliers · ${bandMultipliers.join(' · ')} (80% audit only).`,
       `Shrinkage τ ${pooling.tau ?? '∞'} · unseen families get zero adjustment.`
     ],
-    rules: `The product haircut is ${multiple(config.product_haircut)} for liquid-staking issuers and versioned pools. Receipt tokens can obscure governance token status, and versions can share a token.`,
+    rules: `Haircut ${multiple(config.product_haircut)} for Liquid Staking, Liquid Restaking or version-suffixed names, ${multiple(1)} otherwise. Receipt tokens can obscure governance token status, and versions can share a token. The dollar output is rounded and floored at $1.`,
+    scoreNote: `7d drift = 1 + TVL change ÷ 100. The model clips change to ${config.growth_floor}%…${config.growth_cap}% and uses 0% if missing. Fitted coefficients shown rounded. The score estimates token-record status in this snapshot.`,
     terms: [[...header('Term / reference'), 'Verdict'], ablation.map(term => [
       [term.name, term.reference && 'vs ' + term.reference],
       ...term.values.map((v, i) => [three(v) + '×', term.change && 'Δ ' + signed(term.change[i])]),
-      [verdict(term), term.wins == null ? '' : `${term.wins}/3 improve`]
+      [termStatus(term), term.wins == null ? '' : `${term.wins}/3 improve`]
     ])],
     coverage: [header('Nominal'), bands.map(({ level, counts }) => [100 * level + '%', ...counts.map(({ inside, n }) =>
       [(100 * inside / n).toFixed(1) + '%', inside + '/' + n])])],
@@ -219,7 +230,15 @@ function modelReport({ ablation, baseline, conditional, bands, scores, pooling, 
     pooling: ['Family|Peers|Shrunk log residual|Verdict', pooling.families.map(f =>
       [labels[f.family], f.n, signed(f.adjustment), verdict(pooling)])],
     weights: ['Input|Weight', fit.odds.w.map((weight, i) => [scoreInputs[i], weight.toFixed(4)])],
-    oddsNote: `Ridge ${config.odds_ridge} · ${fit.odds.with_token}/${fit.odds.n} positive.`
+    oddsNote: `Ridge ${config.odds_ridge} · ${fit.odds.with_token}/${fit.odds.n} record a token. A record means any token ID, symbol or market cap is present. The omitted family is ${families.at(-1)[1]}. Walk-forward groups snapshot observations by the date tracking began.`,
+    farmNote: `Auto tests total capital from $500 to $25K in $500 increments for ${config.target_cover}× cover and falls back to $25K. All-in cost includes gas, fees and time. FARM also requires no caution flag. MARGINAL covers all-in cost but falls short of FARM. SKIP falls below cost.`,
+    farmDecision: {
+      caution: 'Verify depositor eligibility before committing.',
+      farm: 'Proceed if eligible. Reassess if depositor share falls.',
+      marginal: 'Proceed only with eligible funds already on {chain}.',
+      skip: 'Research only. Revisit if depositor rewards rise.'
+    },
+    aprNote: `Drop APR uses the conditional cap, ${config.drop_share * 100}% depositor share, carried TVL and tracked days capped at ${config.season_days}, plus the ${config.farm_days}-day plan.`
   };
 }
 
@@ -430,9 +449,11 @@ function evaluate({ fit, model: config, families }, snap) {
   }
   const baseline = add('Flat median cap / TVL', assess(flat));
   const size = add('TVL size curve', assess(spot));
-  const momentum = add('7d momentum carry', assess(carried), size);
+  const momentum = add('7d TVL carry', assess(carried), size);
   const retained = momentum.kept ? momentum : size;
   const family = add('Family-specific peer multiple', assess(curve(momentum.kept, true)), retained);
+  size.shipped = momentum.shipped = true;
+  family.shipped = fit.k === 0;
   const current = fit.k === 0 ? { name: 'Shipped conditional curve', values: assess(conditional) } : momentum;
   const placebo = add('PLACEBO · slug hash', assess(curve(momentum.kept, family.kept, q => [slugHash(q.p.slug)])),
     family.kept ? family : retained);
