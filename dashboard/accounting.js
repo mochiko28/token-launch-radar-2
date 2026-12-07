@@ -6,7 +6,7 @@
 	const liquid = /^Liquid (Staking|Restaking)$/;
 	const version = /\s([Vv]\d+(\.\d+)?|\d+\.\d+)$/;
 
-	// Follow the model's rule order. The broader trading screen also drops receipt tokens and versions.
+	// The trading screen also drops receipt tokens and versions.
 	function exclusion(p, trading) {
 		if (p.category === 'CEX') return 'CEX';
 		if (p.category === 'Restaked BTC' || /bridge/i.test(p.category || '') ||
@@ -33,7 +33,7 @@
 		return { segments: [...segments], aside };
 	}
 
-	const api = { account, exclusion, hasToken, tokenKey, haircut: p => liquid.test(p.category) || version.test(p.name) };
+	const api = { account, exclusion, hasToken, tokenKey };
 	if (typeof module === 'object' && module.exports) module.exports = api;
 	else root.RadarAccounting = api;
 })(globalThis);

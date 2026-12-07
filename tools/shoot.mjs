@@ -12,10 +12,10 @@ const firefox = process.env.FIREFOX;
 if (!chrome && !firefox) throw new Error('Set CHROME or install the Playwright Chromium headless shell');
 const width = 1440;
 const shots = [
-  ['1-board', 'tab=board', 1392, 'This table = board.json'],
-  ['2-detail', detailHash(), 1048, 'Farm plan'],
-  ['3-filtered', 'scope=outside&verdict=farm&sort=net&dir=desc', 1176, 'FARM basket'],
-  ['4-model', 'tab=model', 1088, 'Terms added in order']
+  ['1-board', 'tab=board', 1440, 'This table = board.json'],
+  ['2-detail', detailHash(), 1176, 'What could go wrong'],
+  ['3-filtered', 'scope=outside&verdict=profitable&budget=25000&sort=net&dir=desc', 1192, 'FARM basket'],
+  ['4-model', 'tab=model', 1060, 'terms added in order']
 ];
 const scratch = mkdtempSync(join(tmpdir(), 'radar-browser-'));
 mkdirSync(destination, { recursive: true });
@@ -29,9 +29,10 @@ function findChrome() {
 
 function detailHash() {
   const { rows } = JSON.parse(readFileSync(join(output, 'board.json'), 'utf8'));
-  const eligible = rows.filter(row => row.on_watchlist && row.farm_steps.length >= 7);
+  const eligible = rows.filter(row => row.on_watchlist && row.farm_steps.length === 8);
   const target = rows.length / 2;
-  const row = eligible.sort((a, b) => Math.abs(a.rank - target) - Math.abs(b.rank - target))[0];
+  const isFarm = row => Number(row.farm.verdict === 'farm');
+  const row = eligible.sort((a, b) => isFarm(b) - isFarm(a) || Math.abs(a.rank - target) - Math.abs(b.rank - target))[0];
   if (!row) throw new Error('No watchlist protocol with a full farm plan');
   return new URLSearchParams({ selected: row.slug }).toString();
 }
@@ -116,12 +117,9 @@ async function captureChrome() {
       const url = pageUrl(hash);
       const navigation = await page('Page.navigate', { url });
       if (navigation.errorText) throw new Error(navigation.errorText);
-      const filtered = name === '3-filtered'
-        ? "&& document.querySelector('[data-field=scope]')?.value === 'outside'"
-        : '';
       const expression = `location.href === ${JSON.stringify(url)} &&
         document.documentElement.dataset.ready === 'true' &&
-        document.querySelector('#view').innerText.includes(${JSON.stringify(marker)}) ${filtered}`;
+        document.querySelector('#view').innerText.toLowerCase().includes(${JSON.stringify(marker.toLowerCase())})`;
       let ready = false;
       for (let attempt = 0; attempt < 120 && !ready; attempt++) {
         const { result } = await page('Runtime.evaluate', { expression });

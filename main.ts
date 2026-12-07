@@ -40,7 +40,8 @@ const snapshot = JSON.parse(readFileSync(input, 'utf8'));
 model.use(tables);
 const radar = model.build(snapshot);
 const rows = model.boardRows(radar);
-const evidence = evaluate(radar, snapshot);
+const evidence = { ...evaluate(radar, snapshot), ...boardEvidence(radar) };
+evidence.report = modelReport(evidence, radar);
 
 const stage = mkdtempSync(join(out, '.radar-'));
 try {
@@ -77,7 +78,77 @@ function boardFilters() {
     verdict: [['any', 'Any'], ['farm', 'Farm'], ['marginal', 'Marginal'], ['skip', 'Skip'],
       ['profitable', 'Farm + net > 0']],
     deposit: [['0', 'Auto · least that pays'], ['1000', '$1K'], ['10000', '$10K'],
-      ['25000', '$25K'], ['100000', '$100K']]
+      ['25000', '$25K'], ['100000', '$100K']],
+    budget: [['10000', '$10K'], ['25000', '$25K'], ['50000', '$50K'], ['100000', '$100K']]
+  };
+}
+
+function boardEvidence({ rows, audit, live, model: config, families, fit }) {
+  const farms = rows.filter(row => row.plan.verdict === 'farm');
+  const median = key => farms.length ? quantile(farms.map(row => row.plan[key]), .5) : null;
+  const scoreInputs = ['Intercept', 'TVL size', 'Days tracked', '7d drift', ...families.slice(0, -1).map(([, label]) => label)];
+  const details = Object.fromEntries(rows.map(({ p, v }) => {
+    const features = [1, Math.log(p.tvl_usd / config.ref_tvl), Math.log(1 + v.age_used / 365), Math.log(v.drift),
+      ...families.slice(0, -1).map(([key]) => Number(v.family === key))];
+    const contributions = fit.odds.w.map((weight, i) => [scoreInputs[i], weight * features[i]]).slice(1);
+    const drivers = contributions.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3);
+    const peers = [...live].sort((a, b) => (a.family !== v.family) - (b.family !== v.family) ||
+      Math.abs(Math.log(a.tvl / p.tvl_usd)) - Math.abs(Math.log(b.tvl / p.tvl_usd))).slice(0, 4);
+    return [p.slug, { drivers, peers }];
+  }));
+  const auditFlags = audit.map(({ r: { p, v }, exclusion, p95, ratio }) => ({
+    token: accounting.hasToken(p), excluded: Boolean(exclusion),
+    clipped: p.change_7d != null && p.change_7d !== v.growth, outlier: p95 != null && ratio > p95
+  }));
+  const growth = value => value == null ? '—' : value.toFixed(1) + '%';
+  const multiple = value => value == null ? '—' : '×' + value.toFixed(2);
+  const auditRows = audit.map(({ r: { p, v, rank, rlo, rhi }, exclusion, review, ratio, p95 }, i) => {
+    const { clipped, outlier } = auditFlags[i];
+    const flags = [v.growth_imputed && 'Growth imputed', clipped && 'Growth clipped', outlier && 'Above peer p95', review];
+    return [rank, p.slug, exclusion || 'Records no token', `${growth(p.change_7d)} → ${growth(v.growth)}`,
+      `${multiple(ratio)} / ${multiple(p95)}`, `${rlo}–${rhi}`, flags.filter(Boolean).join(' · ') || '—'];
+  });
+  const labels = Object.fromEntries(families);
+  const tradingRows = live.map(({ p, family, tvl, members, actual, fit, loo }) =>
+    [p.name, labels[family], model.usd(tvl), members, model.usd(actual), model.usd(fit), model.usd(loo), multiple(fit / actual)]);
+  const auditLine = Object.entries({ token: 'token records found', excluded: 'product exclusions',
+    clipped: 'growth clips', outlier: 'outliers' }).map(([key, label]) => `${auditFlags.filter(f => f[key]).length} ${label}`).join(' · ');
+  const peerFactor = fit.k === Infinity ? fit.base.toFixed(3) + ' pooled peers' : 'family peers';
+  const equation = [`TVL × 7d drift × ${peerFactor} × (carried TVL / ${model.usd(config.ref_tvl)})`,
+    fit.slope.toFixed(3), ` × token-record score × haircut (1 or ${config.product_haircut})`];
+  return { below: rows.filter(r => r.below).length, medianCapital: median('stake'), medianMinutes: median('minutes'),
+    scoreInputs, details, auditLine, auditRows, tradingRows, equation };
+}
+
+function modelReport({ ablation, bands, scores, pooling, scoreInputs }, { families, fit, model: config }) {
+  const splits = ['LOO', 'Walk-forward', 'Family hold-out'];
+  const three = value => value.toFixed(3);
+  const signed = value => (value > 0 ? '+' : '') + three(value);
+  const verdict = term => term.kept == null ? 'BASELINE' : term.kept ? 'KEPT' : 'NOT KEPT';
+  const header = first => [first, ...splits];
+  const labels = Object.fromEntries(families);
+  const multiple = value => '×' + value.toFixed(2);
+  const bandMultipliers = bands.map(b => 100 * b.level + '% ' + b.multipliers.map(multiple).join('–'));
+  return {
+    fitNotes: [
+      `${fit.k === Infinity ? 'Pooled ' + multiple(fit.base) : 'Family multiples'} at ${model.usd(config.ref_tvl)} · exponent ${three(fit.slope)} · elasticity ${three(fit.elasticity)}.`,
+      `LOO band multipliers · ${bandMultipliers.join(' · ')}.`,
+      `Shrinkage τ ${pooling.tau ?? '∞'} · unseen families get zero adjustment.`
+    ],
+    rules: `The product haircut is ${multiple(config.product_haircut)} for liquid-staking issuers and versioned pools. Receipt tokens can obscure governance token status, and versions can share a token.`,
+    terms: [[...header('Term / reference'), 'Verdict'], ablation.map(term => [
+      [term.name, term.reference && 'vs ' + term.reference],
+      ...term.values.map((v, i) => [three(v) + '×', term.change && 'Δ ' + signed(term.change[i])]),
+      [verdict(term), term.wins == null ? '' : `${term.wins}/3 improve`]
+    ])],
+    coverage: [header('Nominal'), bands.map(({ level, counts }) => [100 * level + '%', ...counts.map(({ inside, n }) =>
+      [(100 * inside / n).toFixed(1) + '%', inside + '/' + n])])],
+    odds: ['Split|n|AUC / flat|Brier / flat', scores.map((r, i) => [splits[i], r.n,
+      [r.auc, r.flatAuc].map(three).join(' / '), [r.brier, r.flatBrier].map(three).join(' / ')])],
+    pooling: ['Family|Peers|Shrunk log residual|Verdict', pooling.families.map(f =>
+      [labels[f.family], f.n, signed(f.adjustment), verdict(pooling)])],
+    weights: ['Input|Weight', fit.odds.w.map((weight, i) => [scoreInputs[i], weight.toFixed(4)])],
+    oddsNote: `Ridge ${config.odds_ridge} · ${fit.odds.with_token}/${fit.odds.n} positive.`
   };
 }
 
@@ -181,7 +252,11 @@ function scoreDiagnostics(folds, fitScore) {
   let wins = 0;
   for (const a of positive) for (const b of negative) wins += a.s > b.s ? 1 : a.s === b.s ? .5 : 0;
   const brier = key => predictions.reduce((sum, q) => sum + (q[key] - q.y) ** 2, 0) / predictions.length;
-  return { n: predictions.length, auc: wins / (positive.length * negative.length), brier: brier('s'), flat: brier('rate') };
+  const auc = wins / (positive.length * negative.length);
+  const flatAuc = .5; // An intercept-only score ties within every fold.
+  const brierScore = brier('s'), flatBrier = brier('rate');
+  return { n: predictions.length, auc, flatAuc, brier: brierScore, flatBrier,
+    win: auc > flatAuc && brierScore < flatBrier };
 }
 
 function slugHash(slug) {
@@ -205,7 +280,7 @@ function evaluate({ fit, model: config, families }, snap) {
   const error = (q, prediction) => Math.log(q.mcap) - prediction;
   const miss = errors => Math.exp(median(errors.map(Math.abs)));
   const assess = make => splits.map(folds => miss(folds.flatMap(fold => {
-    const predict = make(fold.train, fold);
+    const predict = make(fold.train);
     return fold.test.map(q => error(q, predict(q)));
   })));
 
@@ -244,15 +319,6 @@ function evaluate({ fit, model: config, families }, snap) {
   const spot = curve(false);
   const carried = curve(true);
   const conditional = fit.k === 0 ? curve(true, true) : carried;
-  function withScore(train, fold, applyHaircut = false) {
-    const testTokens = new Set(fold.test.map(q => accounting.tokenKey(q.p)));
-    const scoreTrain = scorePoints.filter(q => fold.date ? q.p.listed_at && q.p.listed_at < fold.date
-      : fold.family ? q.f !== fold.family : !testTokens.has(accounting.tokenKey(q.p)));
-    const predictScore = fitScore(scoreTrain), predictCap = conditional(train);
-    return q => predictCap(q) + Math.log(predictScore(q)) +
-      (applyHaircut && accounting.haircut(q.p) ? Math.log(config.product_haircut) : 0);
-  }
-
   function innerFolds(train) {
     return leaveOneOut(train).map(({ train: inner, test: [point] }) => {
       const predict = conditional(inner);
@@ -284,12 +350,10 @@ function evaluate({ fit, model: config, families }, snap) {
   for (const band of bands) band.multipliers = bounds(fullInner.map(fold => fold.error), band.level).map(Math.exp);
 
   const rows = [];
-  function add(name, values, compare = rows.at(-1), allSplits = false) {
-    const previous = rows.at(-1)?.values;
+  function add(name, values, compare = rows.at(-1)) {
     const change = compare && values.map((value, i) => value - compare.values[i]);
-    const kept = change ? change.slice(0, allSplits ? 3 : 2).every(delta => delta < 0) : null;
-    const row = { name, values, change, reference: compare?.name, kept,
-      previousChange: previous && values.map((value, i) => value - previous[i]) };
+    const wins = change?.filter(delta => delta < 0).length;
+    const row = { name, values, change, reference: compare?.name, wins, kept: change ? wins >= 2 : null };
     rows.push(row);
     return row;
   }
@@ -297,19 +361,20 @@ function evaluate({ fit, model: config, families }, snap) {
   const size = add('TVL size curve', assess(spot));
   const momentum = add('7d momentum carry', assess(carried), size);
   const retained = momentum.kept ? momentum : size;
-  const family = add('Peer / family multiple', assess(curve(momentum.kept, true)), retained);
+  const family = add('Family-specific peer multiple', assess(curve(momentum.kept, true)), retained);
   const current = fit.k === 0 ? { name: 'Shipped conditional curve', values: assess(conditional) } : momentum;
-  const score = add('Token-record score', assess(withScore), current);
-  add('Product haircut', assess((train, fold) => withScore(train, fold, true)), score);
-  add('PLACEBO · slug hash', assess(curve(momentum.kept, family.kept, q => [slugHash(q.p.slug)])),
+  const placebo = add('PLACEBO · slug hash', assess(curve(momentum.kept, family.kept, q => [slugHash(q.p.slug)])),
     family.kept ? family : retained);
-  const shrinkage = add('Family pooling (shrunk)', pooled, current, true);
+  const shrinkage = add('Family pooling (shrunk)', pooled, current);
+  const valueTerms = [size, momentum, family];
+  const valueEvidence = `Value terms kept ${valueTerms.filter(r => r.kept).length} of ${valueTerms.length} + placebo ${
+    placebo.kept ? 'kept' : 'rejected'} · score beats base rate ${scores.filter(r => r.win).length}/${scores.length}`;
   const caps = points.flatMap(q => [q.loo, q.mcap]).map(Math.log10);
   const low = Math.floor(Math.min(...caps)), high = Math.ceil(Math.max(...caps));
   const capTicks = Array.from({ length: high - low + 1 }, (_, i) => 10 ** (low + i));
   // A held-out family always receives a zero intercept and ties the base curve.
-  return { ablation: rows, baseline: baseline.values, conditional: current.values, bands, scores, capTicks,
+  return { ablation: rows, baseline: baseline.values, conditional: current.values, bands, scores, capTicks, valueEvidence,
     pooling: { tau: Number.isFinite(fullPooling.tau) ? fullPooling.tau : null,
-      families: fullPooling.families, kept: shrinkage.kept },
+      families: fullPooling.families, kept: shrinkage.kept, adopt: shrinkage.wins === 3 },
     dates: { first: splits[1][0]?.date, last: splits[1].at(-1)?.date, folds: splits[1].length } };
 }

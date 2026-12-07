@@ -5,7 +5,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 input="${1:-/input/snapshot.json}"
 if [[ $# -eq 0 && ! -f "$input" ]]; then input=/work/kit/input/snapshot.json; fi
 mkdir -p /work/.tmp
-scratch="$(mktemp -d /work/.tmp/rw2-verify.XXXXXX)"
+scratch="$(mktemp -d /work/.tmp/rw3-verify.XXXXXX)"
 trap 'rm -rf -- "$scratch"' EXIT
 
 MAKEFUN_OUTPUT_DIR="$scratch/first" node main.ts --input "$input"
@@ -59,14 +59,21 @@ assert.equal(watch, snapshot.watchlist.length, 'Accounting watchlist count');
 assert.equal(watch + outside, rows.length, 'Accounting ranked count');
 assert.equal(fit, radar.live.reduce((sum, token) => sum + token.members, 0), 'Calibration protocol count');
 assert.equal(watch + outside + fit + unused + aside.length, snapshot.protocols.length, 'Exclusion count');
-const { ablation, bands, pooling } = page.evidence;
+const { ablation, bands, pooling, scores } = page.evidence;
 for (const term of ablation.slice(1)) {
   assert(term.values.every(Number.isFinite), 'Finite miss factors');
-  const gates = term.name === 'Family pooling (shrunk)' ? 3 : 2;
-  assert.equal(term.kept, term.change.slice(0, gates).every(delta => delta < 0), term.name);
+  assert.equal(term.wins, term.change.filter(delta => delta < 0).length, term.name);
+  assert.equal(term.kept, term.wins >= 2, term.name);
 }
+assert.equal(ablation.length, 6, 'Value-only ablation');
 assert.equal(ablation.find(term => term.name.startsWith('PLACEBO')).kept, false, 'Placebo verdict');
 assert.equal(pooling.kept, ablation.at(-1).kept, 'Pooling verdict');
+assert.equal(pooling.adopt, ablation.at(-1).wins === 3, 'Pooling adoption rule');
+assert.equal(scores.length, 3, 'Odds splits');
+for (const score of scores) {
+  assert(score.n > 0 && Number.isFinite(score.auc) && Number.isFinite(score.brier), 'Odds metrics');
+  assert.equal(score.win, score.auc > score.flatAuc && score.brier < score.flatBrier, 'Odds baseline comparison');
+}
 assert.deepEqual(bands.map(band => band.level), [.5, .8], 'Band levels');
 for (const band of bands) {
   assert(band.counts.every(({ inside, n }) => n > 0 && inside >= 0 && inside <= n), 'Coverage counts');
@@ -144,6 +151,7 @@ for (const picture of pictures) {
   const bytes = readFileSync(path);
   const [width, height] = dimensions(bytes);
   assert.equal(width, 1440, 'Capture width');
+  if (picture.startsWith('1-board')) assert.equal(height, 1440, 'Board capture height');
   assert(height >= 1000 && height <= 1440, 'Capture height');
   assert(bytes.length >= 150_000 && bytes.length <= 230_000 && bytes.length <= 512 * 1024, 'Screenshot size: ' + picture);
   console.log(picture, width + '×' + height, bytes.length, 'B');

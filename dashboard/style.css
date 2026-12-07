@@ -17,7 +17,7 @@ a, .stamp small { color: inherit }
 summary { cursor: pointer; color: var(--green) }
 .shell { max-width: 1568px; margin: auto; padding: 0 24px }
 .masthead { background: #17283b; color: #faf6ea }
-.topbar, nav, .detail-controls, .section-head, .basket, .detail-head, .equation {
+.topbar, nav, .detail-controls, .section-head, .detail-head, .equation {
   display: flex; align-items: center; justify-content: space-between; gap: 8px
 }
 .topbar { min-height: 56px }
@@ -26,37 +26,40 @@ nav a, .brand { text-decoration: none }
 nav a { padding: 8px }
 nav [aria-current] { background: #31445a }
 .stamp { text-align: right }
-.metrics, .tiles, .farms, .controls, .detail-grid, .evidence-grid, .radar { display: grid; gap: 8px }
+.metrics, .tiles, .farms, .controls, .detail-grid, .evidence-grid, .board-lead { display: grid; gap: 8px }
 .metrics, .farms { grid-template-columns: repeat(6, minmax(0, 1fr)) }
 .metric, .farms a, .panel, .filters { background: var(--card); border: 1px solid var(--line); padding: 8px }
-.metric { font-size: 12px }
-.metric strong, .farms span, code, dd, .value { font-family: var(--mono) }
-.metric strong { display: block; font-size: 17px }
-.account, .metrics, .farms { margin-top: 8px }
-.account, .trial, .basket, label { font-size: 12px }
-.stack, .legend, .chips { display: flex; gap: 4px }
+.metric, .board-controls, .farms, label, figcaption { font-size: 12px }
+.metric strong, code, dd, .value { font-family: var(--mono) }
+.metric strong { display: block; font-size: 16px }
+.metrics, .board-lead { margin-top: 8px }
+.board-lead { grid-template-columns: minmax(0, 64fr) minmax(0, 36fr) }
+.board-controls p { margin: 4px 0 }
+.stack, .legend, .chips, .segments { display: flex; gap: 4px; flex-wrap: wrap }
 .stack { height: 8px; gap: 1px; margin: 4px 0 }
-.legend, .chips, nav { flex-wrap: wrap }
-.legend { column-gap: 11px }
-.legend i { display: inline-block; padding: 4px; margin-right: 4px }
+.legend i, .chips i, figcaption i { display: inline-block; padding: 3px; margin-right: 4px; background: currentColor; border-radius: 50% }
 .heading, .filters, .equation { margin: 8px 0 }
-.farms a { text-decoration: none; border-top-color: #59947d }
-.farms h2 { align-self: center }
-.farms span { display: block; color: var(--green); font-weight: bold }
-.controls { grid-template-columns: 1.5fr repeat(5, 1fr) }
+.farms, .radar, .evidence-grid { margin-bottom: 8px }
+.farms a { border-top-color: #59947d }
+.farms h2 { align-self: center; font-size: 19px }
+.controls { grid-template-columns: 1.2fr 1.35fr .7fr 1fr .7fr; margin: 8px 0 }
 input, select { display: block; width: 100%; padding: 4px; border: 1px solid var(--line); font: inherit }
-.chips { margin: 4px 0 }
-.chips a, .badge { display: inline-block; padding: 1px 4px; border: 1px solid var(--line); text-decoration: none; font-size: 11px }
-.chips [aria-current=true], .farm, .proof, .callout { background: #e3eee2 }
+.chips, .segments { margin: 4px 0; align-items: center }
+.segments b { width: 40px }
+.chips a, .segments a, .badge { display: inline-block; padding: 1px 4px; border: 1px solid var(--line); font-size: 11px }
+.chips a, .segments a, .farms a { text-decoration: none }
+.chips [aria-current], .segments [aria-current], .farm, .proof, .callout, .basket { background: #e3eee2 }
+p.proof, .basket { padding: 4px }
 .farm, .positive, .value, .detail-value strong { color: var(--green) }
 .negative, .skip { color: #9c372e }
 .watch, .on, .marginal { color: var(--amber); background: #f6ebcf }
 .farm, .skip, .watch, .marginal { text-transform: uppercase }
-.radar { grid-template-columns: 200px minmax(0, 1fr); align-items: center }
-.scatter { width: 100%; max-height: 240px; font: 11px var(--mono) }
+figcaption { text-align: center }
+.bubble-key { color: var(--green) }
+figcaption i { color: #ac6819 }
+.scatter { display: block; width: 100%; font: 11px var(--mono) }
 .grid path { stroke: var(--line) }
 .diagonal, .leader { stroke: #677583 }
-.diagonal { stroke-dasharray: 5 4 }
 .marks circle { fill: var(--green); opacity: .42 }
 .marks .watch-dot { fill: #ac6819; opacity: .72 }
 .table-wrap { overflow-x: auto }
@@ -64,7 +67,9 @@ table { width: 100%; border-collapse: collapse }
 th, td { padding: 6px; text-align: left; border-bottom: 1px solid var(--line) }
 th { font-size: 11px; text-transform: uppercase; background: #ebe7dc }
 .board-table { font-size: 12px; min-width: 1060px }
+.board-table td { padding-block: 4px; line-height: 1.2 }
 .board-table td:nth-child(2) { width: 19% }
+.chains { white-space: nowrap }
 tbody tr:nth-child(even) { background: #f1ede4 }
 .protocol { font-weight: bold }
 .plan-cell { width: 24% }
@@ -78,19 +83,24 @@ tbody tr:nth-child(even) { background: #f1ede4 }
 .rank-box, .equation { background: var(--card) }
 .rank-box strong, .detail-value strong { display: block; font-size: 32px }
 .detail-value { margin-left: auto; text-align: right }
-.detail-grid { grid-template-columns: 2fr 3fr; align-items: start }
-.evidence-grid { grid-template-columns: 1fr 1fr; margin-bottom: 8px; align-items: start }
+.detail-grid, .evidence-grid { align-items: start }
+.detail-grid { grid-template-columns: 2fr 3fr }
+.evidence-grid { grid-template-columns: 1fr 1fr }
 .evidence-lead { grid-template-columns: 3fr 2fr }
 .evidence-grid section+section { margin-top: 8px }
 .tiles { grid-template-columns: repeat(3, 1fr); margin: 8px 0 }
 .steps, .checks { margin: 4px 0; padding-left: 20px }
+.risks { margin: 0; padding-left: 18px }
+.callout h3 { margin: 0 }
+.detail-grid .callout { margin: 8px 0 }
 .steps li, .checks li, .breakdown div { border-bottom: 1px solid var(--line); padding: 4px 0 }
 .breakdown div, .checks li { display: flex; gap: 8px }
 .breakdown div { justify-content: space-between }
 .checks { list-style: none; padding: 0 }
 .checks code { margin-left: auto }
 @media (max-width: 1000px) {
-  .topbar, .basket, .equation { flex-wrap: wrap }
+  .topbar, nav, .equation { flex-wrap: wrap }
   .metrics, .controls, .farms { grid-template-columns: repeat(3, 1fr) }
-  .detail-grid, .evidence-grid { grid-template-columns: 1fr }
+  .detail-grid, .evidence-grid, .board-lead { grid-template-columns: 1fr }
+  .radar .scatter { max-height: 340px }
 }
