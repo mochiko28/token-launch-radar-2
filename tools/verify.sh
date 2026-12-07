@@ -364,7 +364,7 @@ if (existsSync(projectionFile)) {
   assert(projection.includes(' if (on && chains.includes(on)) chain = on;\n'),
     'Projection contains the supported-chain override');
   for (const name of ['impliedValue', 'farmPlan', 'farmSensitivity', 'proRataReward', 'optimalCapital', 'planWaterfall', 'farmThreshold', 'modelCheck', 'walkForwardCheck', 'termCheck',
-    'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds']) {
+    'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds', 'radarAlerts']) {
     assert(projection.includes('function ' + name + '('), 'Projection contains ' + name);
   }
   assert.match(projection, /function planWaterfall\([^\n]+\n[^]*?expected_reward = cents\(launch_odds \* drop\), net = cents\(expected_reward - all_in\)/,
@@ -379,6 +379,8 @@ if (existsSync(projectionFile)) {
   assert(projection.includes(' : optimalCapital(autoCap, position);'), 'Projection shows the farmPlan optimizer call');
   assert(projection.includes('...planWaterfall(share*reward, cost, minutes, hr, capital, days, launch_odds)'),
     'Projection shows farmPlan passing launch odds into the waterfall');
+  assert.match(projection, /function radarAlerts\([^]*?add\('farm'[^]*?add\('watch'[^]*?add\('tvl'[^]*?add\('age'[^]*?\.slice\(0, 2\)/,
+    'Projection shows all four alert rules and their per-rule limit');
   assert.match(projection, /function farmSensitivity\([^]*?const \{ capital \} = farmPlan\(p, v, 0, hour, chain\);\s+return \[\.5, 1, 2\]\.map\(scale => \[\.25, \.5, \.75\]\.map\(launch_odds =>\s+farmPlan\(p, \{ \.\.\.v, launch_odds \}, capital \* scale, hour, chain\)/,
     'Projection shows sensitivity scaling Auto total capital at each launch odds scenario');
   assert(projection.includes('predict: p => fit ? fit.predict(launchInputs(p, snap.as_of, families)) : .5'),
@@ -1177,6 +1179,79 @@ assert.deepEqual(entries.map(([, slug, verdict, rank, name]) => [slug, verdict, 
   }), 'Checklist slugs, current verdicts, board ranks and names in descending TVL order');
 assert(!cover.innerHTML.includes('class=checklist'), 'Checklist is outside the unfiltered board');
 console.log(`Watchlist checklist verified: ${entries.length}/${watch} entries, board ranks and TVL order.`);
+
+function checkRadarAlerts(html, plans, watchSlugs, expectedInputs) {
+  const candidates = { farm: [], watch: [], tvl: [], age: [] };
+  const point = n => (100 * n).toFixed(2);
+  for (const [slug, plan] of plans) {
+    const { name, change_7d: growth, listed_at } = protocols.get(slug);
+    const { drop, all_in, launch_odds: odds } = plan;
+    const add = (rule, rank, text) => candidates[rule].push({ rule, rank, text, slug, name });
+    const breakEven = all_in / drop;
+    if (watchSlugs.has(slug) && drop > 0 && breakEven < odds) {
+      add('watch', breakEven - odds, `${point(breakEven)}% watchlist break-even · below launch odds`);
+    }
+    const atFarm = chance => exact(exact(chance * drop) - all_in) >= (config.target_cover - 1) * all_in;
+    if (!modelRows.get(slug).v.caution && atFarm(1)) {
+      let low = 0, high = atFarm(0) ? 0 : 1;
+      for (let i = 0; i < 64; i++) {
+        const mid = (low + high) / 2;
+        if (atFarm(mid)) high = mid;
+        else low = mid;
+      }
+      const distance = Math.abs(odds - high);
+      if (distance <= .05 + Number.EPSILON) add('farm', distance, distance === 0 ? '0.00 pp from FARM threshold' :
+        `${point(distance)} pp ${odds > high ? 'above' : 'below'} FARM threshold`);
+    }
+    if (Number.isFinite(growth) && growth !== 0) {
+      const percent = (growth > 0 ? '+' : '−') + Math.abs(growth).toFixed(1);
+      add('tvl', -Math.abs(growth), `${percent}% 7d TVL · largest absolute move`);
+    }
+    const age = Math.max(0, Math.floor((Date.parse(snapshot.as_of) - Date.parse(listed_at)) / 86_400_000));
+    if (Number.isFinite(age)) add('age', age, `${age} day${age === 1 ? '' : 's'} · newest tracked`);
+  }
+  const expected = Object.values(candidates).flatMap(group => group.sort((a, b) =>
+    a.rank - b.rank || (a.slug < b.slug ? -1 : Number(a.slug > b.slug))).slice(0, 2));
+  const panel = html.match(/<aside class="panel alerts"[^>]*>(.*?)<\/aside>/s)?.[1] ?? '';
+  assert.equal(Boolean(panel), expected.length > 0, 'Alert panel visibility');
+  const matches = [...panel.matchAll(/<li data-rule=(\w+)><a href="(#[^"]+)">([^<]+)<\/a><small>([^<]+)<\/small><\/li>/g)];
+  const alerts = matches.map(([, rule, href, name, text]) => {
+    const params = new URLSearchParams(href.slice(1).replaceAll('&amp;', '&'));
+    assert.equal(params.get('tab') ?? 'board', 'board', 'Alert links to protocol detail');
+    for (const [key, val] of expectedInputs) assert.equal(params.get(key) ?? page.defaults[key], val, 'Alert link preserves ' + key);
+    return { slug: params.get('selected'), name, rule, text };
+  });
+  assert.equal((panel.match(/<li\b/g) || []).length, alerts.length, 'All alerts have detail links and an explanation');
+  assert.deepEqual(alerts, expected.map(({ rule, slug, name, text }) => ({ rule, slug, name: escapeHtml(name), text })),
+    'Alert rules, order, links and displayed units agree with independent snapshot and plan calculations');
+  return { alerts, link: matches[0]?.[2]?.replaceAll('&amp;', '&') };
+}
+const defaultPlans = radar.rows.map(({ p, plan }) => [p.slug, plan]);
+const watchSlugs = new Set(snapshot.watchlist);
+const defaultAlerts = checkRadarAlerts(filteredCapture.innerHTML, defaultPlans, watchSlugs, captureFilters);
+assert(!cover.innerHTML.includes('id=radar-alerts'), 'Alerts stay off the unfiltered board');
+if (defaultAlerts.link) {
+  context.location.hash = defaultAlerts.link;
+  runInContext('render()', context);
+  assert(pageView.innerHTML.includes(`<h1>${defaultAlerts.alerts[0].name}</h1>`) && pageView.innerHTML.includes('id=steps'),
+    'An alert link opens its protocol and farm steps');
+}
+const alertInputs = new URLSearchParams({ chain, hour: 0, deposit: capital, ...(!radar.launch.fitted && { odds: 75 }) });
+filteredContext.location.hash = '#' + alertInputs;
+runInContext('render()', filteredContext);
+const livePlans = radar.rows.map(({ p, v }) => [p.slug,
+  model.farmPlan(p, { ...v, launch_odds: radar.launch.fitted ? v.launch_odds : .75 }, capital, 0, chain)]);
+const liveAlerts = checkRadarAlerts(filteredCapture.innerHTML, livePlans, watchSlugs, alertInputs);
+filteredContext.location.hash = '#' + captureFilters;
+runInContext('for (const row of rows) row.watch = true; render();', filteredContext);
+const watchFixture = checkRadarAlerts(filteredCapture.innerHTML, defaultPlans, new Set(rows.map(row => row.slug)), captureFilters);
+if (snapshot.as_of === '2026-11-14' && rows.length === 235 && !radar.launch.n) {
+  assert.equal(defaultAlerts.alerts.length, 6);
+  assert.notDeepEqual(liveAlerts.alerts, defaultAlerts.alerts, 'Changing plan assumptions recomputes radar alerts');
+  assert.equal(watchFixture.alerts.length, 8, 'Watchlist fixture exercises the eight-alert cap');
+  assert.equal(watchFixture.alerts.filter(({ rule }) => rule === 'watch').length, 2);
+}
+console.log(`Radar alerts independently verified: ${defaultAlerts.alerts.length} default, ${liveAlerts.alerts.length} edited, ${watchFixture.alerts.length} watchlist fixture.`);
 const [empty] = openPage(page, '#q=___no_matching_protocol___');
 assert.match(empty.innerHTML, /0 matched · Median rank value — · 0 FARM<br>\$0\.00 all-in cost · \$0\.00 expected net/);
 console.log('Snapshot detail peers, token-record score, filtered CSV and expected net verified.');

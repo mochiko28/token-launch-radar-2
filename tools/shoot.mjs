@@ -101,7 +101,7 @@ function reportLayout(name, width, height, { elements, ...layout }) {
   if (layout.overflows.length || !fontSizes.length || Math.min(...fontSizes) < 13 ||
       (name === '1-board' && layout.boardRows < 15) ||
       (name === '2-detail' && (layout.farmSteps !== 8 || !grid || grid.top < grid.stepsBottom || grid.bottom > height || grid.rows !== 3)) ||
-      (name === '3-filtered' && layout.checklist < 40)) process.exitCode = 1;
+      (name === '3-filtered' && (layout.checklist < 40 || (checkWraps && !layout.alerts.total) || layout.alerts.visible !== layout.alerts.total))) process.exitCode = 1;
 }
 
 function checkLineCounts(name, elements) {

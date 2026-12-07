@@ -153,6 +153,7 @@ function boardView() {
 			more: plan.steps.length > 4 ? protocol(featured, `+${plan.steps.length - 4} more steps`, 'steps') : ''
 		}) : insights,
 		summary, headers: boardHeaders(data.columns, sort, dir, link),
+		alerts: unfiltered ? '' : page.alertPanel(RadarValue.radarAlerts(rows, planFor), protocol),
 		checklist: unfiltered ? '' : populate(evidence.checklistLayout, {
 			covered, watch, items: markup(checklist, ({ slug, name, rank }) => populate(evidence.checklistItem, {
 				slug: esc(slug), name: esc(name), rank: rank ? '<span>✓</span>#' + rank : '—',

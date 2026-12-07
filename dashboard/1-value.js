@@ -3,7 +3,7 @@ var RadarValue = (() => {
 
 var inputs = typeof module === 'object' ? require('./4-value-inputs.js') : RadarInputs;
 var { M, family, hasToken, bySlug, trackedDays, productFlag, productOf } = inputs;
-var { exp, log, max, min, pow, round } = Math;
+var { abs, exp, log, max, min, pow, round } = Math;
 function coverageLedger({ protocols }, { rows }) {
  const ranked = new Set(rows.map(r => r.p));
  const watchRanked = rows.filter(r => r.watch).length;
@@ -20,6 +20,21 @@ function watchlistChecklist({ watchlist, protocols }, board) {
  const required = new Set(watchlist);
  return protocols.filter(p => required.has(p.slug)).sort((a, b) => b.tvl_usd - a.tvl_usd || bySlug(a, b))
   .map(({ slug, name }) => ({ slug, name, rank: ranks.get(slug) }));
+}
+function radarAlerts(rows, planFor) {
+ const groups = { farm: [], watch: [], tvl: [], age: [] };
+ for (const row of rows) {
+  const { p: { change_7d }, v: { age }, watch } = row;
+  const { farm_odds: cutoff, break_even_odds: costOdds, launch_odds: odds } = planFor(row);
+  const add = (rule, value, priority) => groups[rule].push({ row, rule, value, priority });
+  const gap = odds - cutoff;
+  if (cutoff != null && abs(gap) <= .05 + Number.EPSILON) add('farm', gap, abs(gap));
+  if (watch && costOdds != null && costOdds < odds) add('watch', costOdds, costOdds - odds);
+  if (Number.isFinite(change_7d) && change_7d) add('tvl', change_7d, -abs(change_7d));
+  if (age != null) add('age', age, age);
+ }
+ return Object.values(groups).flatMap(group => group
+  .sort((a, b) => a.priority - b.priority || bySlug(a.row.p, b.row.p)).slice(0, 2));
 }
 function rankByValue(rows) {
  rows.sort((a, b) => b.v.implied - a.v.implied || bySlug(a.p, b.p));
@@ -75,7 +90,7 @@ function modelCheck(snap, { calibrate, valueMetrics, tickerFolds, residualBand }
  return { ...valueMetrics(tests, hits), total: snap.protocols.filter(hasToken).length, band: band(tests), folds };
 }
 
-var api = { ...inputs, coverageLedger, watchlistChecklist, modelCheck, impliedValue, blendValue, valueRange, rankByValue };
+var api = { ...inputs, coverageLedger, watchlistChecklist, radarAlerts, modelCheck, impliedValue, blendValue, valueRange, rankByValue };
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarValue;

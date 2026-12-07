@@ -7,7 +7,7 @@ Launch Radar ranks eligible protocols with no token record in the sealed DefiLla
 
 - Ranks, tracked age, break-even odds, coverage and parity.
 - Peer caps, break-even and FARM odds, eight steps and a capital × launch-odds grid.
-- Below-floor vaults and curators by FARM net, plus watchlist ranks.
+- Below-floor vaults and curators by FARM net, plus watchlist ranks and live radar alerts.
 
 ## Build
 
@@ -36,6 +36,8 @@ The farm sensitivity table holds half, full and twice Auto's total capital, incl
 Reward if received is conditional market cap × depositor allocation × the plan's share of TVL over time. That share is eligible dollar-days ÷ (carried TVL dollar-days + eligible dollar-days). Eligible dollar-days sum each eligible tranche times its days in the protocol. Carried TVL dollar-days use the snapshot TVL adjusted for clipped 7-day drift, multiplied by tracked days capped at 365 plus the 90-day plan. For SKIP, the waterfall gives the reward that would make expected net zero at the chosen capital and duration.
 
 FARM needs odds-adjusted reward ≥ 2× all-in cost and no caution. MARGINAL meets all-in cost without qualifying for FARM. SKIP falls below all-in cost. SKIP exports research steps and shows the eight execution steps as an if-run estimate. Filtered checklist entries show the current plan verdict on hover.
+
+Radar alerts on filtered boards scan all ranked protocols. They take up to two alerts per rule, in order of nearest reachable FARM odds within five percentage points, largest positive launch-odds gap over watchlist break-even, largest absolute reported 7-day TVL move, then shortest known tracked age. Ties use slug order. Odds alerts use current assumptions at each plan's selected capital. Both sides of the FARM cutoff can fire. A protocol can trigger more than one rule.
 
 The sealed snapshot supplies current status only. The 50% default is a scenario (no dated history in snapshot). Edit launch odds from 0% to 100% in the board’s assumptions or the detail’s Plan assumptions. The URL preserves the scenario and the CSV uses it. Launch odds check is unavailable: 0 dated observations.
 

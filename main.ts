@@ -77,14 +77,29 @@ evidence.tabs = Object.entries(evidence.tabLabels).map(([tab, label]) => [
   tab, `${svgText(label)} ${tabCounts[tab]}`
 ]);
 evidence.auditLink = `Top ${auditCount} rank audit`;
-evidence.checklistLayout = `<section class=checklist><h2>WATCHLIST CHECKLIST · {covered}/{watch} on board · TVL ↓</h2><ul>{items}</ul></section>`;
+evidence.checklistLayout = `<section class=checklist><h2>WATCHLIST CHECKLIST · {covered}/{watch} on board · TVL ↓</h2><ul>{items}</ul></section>
+  <style>
+    .checklist{margin-block:8px;padding:8px 16px;line-height:1.25}
+    .checklist h2{margin-bottom:8px}
+    .checklist ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,164px),1fr));column-gap:8px;padding:0;list-style:none}
+    .checklist li{padding:4px 0;border-bottom:1px solid var(--line)}
+    .checklist b{display:inline-flex;justify-content:space-between;width:5.5ch}
+    @media (min-width:980px){.checklist ul{grid-template-columns:1.44fr 1.04fr 1.16fr .98fr .98fr}}
+  </style>`;
 evidence.checklistItem = `<li data-watch="{slug}" title="{verdict}"><b class=gain>{rank}</b> {name}</li>`;
 evidence.exportLink = `<a class=export download=radar.csv href="data:text/csv;charset=utf-8,{csv}">Export shown rows (CSV)</a>`;
 evidence.featuredLayout = `<section class="panel featured"><div><h2>Top FARM by net · {name}</h2>
   <small>{capital} capital · {chain} · {fees} fees</small>{header}{more}{insights}</div><div class=preview>{steps}</div></section>`;
 evidence.insightsLayout = `<details class=insights><summary>FARM basket &amp; launch radar</summary><div class=detail>
   <div class=basket><h2>FARM basket by net</h2><p>{basket}</p>{basketTotals}<small>Excludes cautioned rows.</small></div>
-  <figure class=radar><h2>Launch radar</h2>{chart}${evidence.plots.radar.legend}</figure></div></details>`;
+  <figure class=radar><h2>Launch radar</h2>{chart}${evidence.plots.radar.legend}</figure></div></details>
+  <style>
+    .insights{margin-top:8px;font-size:13px}
+    .insights summary{color:var(--green)}
+    .insights .detail{position:absolute;inset:100% 16px auto;z-index:1;padding:16px;background:var(--card);border:1px solid var(--line)}
+    .radar{overflow-x:auto}
+    .radar .legend{justify-content:center;margin-top:8px}
+  </style>`;
 evidence.assumptionsLayout = `<details data-disclosure=assumptions{open}><summary>Plan assumptions</summary>
   <div class=plan-fields><small>Position {position} · FARM cutoff ${radar.model.target_cover}× all-in · Gas {costs} · Time \${hour}/h</small>
     {capital}<label>Time ($/hour)<input data-field=hour type=number min=0 step=any value={hour}></label></div></details>`;
@@ -523,11 +538,45 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       </section>
     </div>
     <style>
+      .intro,.eq{display:flex;align-items:center;gap:8px}
+      .intro{justify-content:space-between}
+      .intro>:nth-child(2){flex:1}
+      .intro strong{display:block;font-size:32px;line-height:1.15}
+      .quote{text-align:right}
+      .quote strong{color:var(--green)}
+      .quote small>b,.closest>small>b{color:var(--ink)}
+      .eq{flex-wrap:wrap}
+      .build,.eq,.farm-risk,.plan,.what-if output{margin-top:8px}
+      .closest,.what-if{padding:16px;border-radius:8px}
+      .closest{background:var(--card)}
+      .closest th,.farm-risk .loss{white-space:nowrap}
+      .closest tr>:nth-child(2){text-align:left}
+      .plan{line-height:1.1}
+      .plan h3,.what-if h3{margin:0 0 4px}
+      .plan :is(th,td){padding:1px 4px}
+      .build{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+      .what-if{background:var(--wash)}
+      .what-if input{accent-color:var(--green);margin:0}
+      .what-if output{display:block}
+      .stress tr>*{text-align:right}
+      .waterfall tr:last-child,.net-waterfall tr:nth-child(8){background:var(--gain);font-weight:700}
+      #steps{margin:8px 0 4px;padding:8px 16px}
+      #steps :is(th,td){padding:3px 4px}
+      #steps tr>:nth-child(-n+4){width:1%}
+      @media (max-width:1100px){.build{grid-template-columns:minmax(0,1fr)}}
+      @media (max-width:800px){
+        .intro{display:grid;grid-template-columns:1fr auto}
+        .intro>:nth-child(2){grid-area:1/1}
+        .intro .quote{grid-area:1/2/span 2}
+        .intro>:first-child :is(strong,small){display:inline;margin-right:4px}
+        .intro>:first-child strong{font-size:18px}
+        .detail>.closest,#steps{padding:8px}
+      }
+      @media (min-width:641px){.steps tr>:nth-child(-n+4){white-space:nowrap}}
       main:has(#sensitivity){padding-top:16px}
       .detail.plan{margin-top:0}
       .detail.plan>section{padding-block:8px}
-      .net-waterfall th{text-wrap:balance}
-      #steps{margin-bottom:4px}
+      .net-waterfall th{background:none;text-wrap:balance}
       #steps tbody tr:nth-child(2) td:last-child{text-wrap:balance}
       #steps tbody tr:is(:nth-child(-n+2),:nth-child(4)) td:last-child{font-size:13px}
       #sensitivity{margin-top:4px;padding-block:2px}
@@ -560,7 +609,7 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
     </div>
     <div class=board-grid>
       <details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>{featured}</details>
-      {summary}{checklist}<div class=scroll><table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div>
+      {summary}{checklist}{alerts}<div class=scroll><table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div>
     </div>`;
 }
 
@@ -639,7 +688,14 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
     {termEvidence}<div class="evidence model-grid"><div>${termsPanel}
       ${panelMarkup('Token-record score · {verdict}', '<p>' + svgText(report.oddsTest) + '{odds}')}</div>
       <div>${calibration}${panelMarkup('Cap miss and band coverage', '{capTests}<p>' + svgText(report.coverageNote))}${rulesPanel}</div>
-    </div><div class=evidence>${fitPanel}<section class=panel id=checks><h2>In-browser self-checks · {checkCount}</h2>{browser}</section></div>${weightsPanel}`;
+    </div><div class=evidence>${fitPanel}<section class=panel id=checks><h2>In-browser self-checks · {checkCount}</h2>{browser}</section></div>${weightsPanel}
+    <style>
+      .term-check :is(th,td){padding-inline:4px}
+      .checks{padding:0}
+      .checks li{display:flex;gap:8px;padding-block:8px;border-bottom:1px solid var(--line)}
+      .checks code{margin-left:auto}
+      @media (width > 1100px){.model-grid{grid-template-columns:3fr 2fr}}
+    </style>`;
   return { ...page, layout };
 }
 
