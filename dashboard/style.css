@@ -9,6 +9,7 @@ small,label,th,.badge,.cover p,.kpis,.scatter,figcaption,summary,.board-links,.s
 small,.kpis strong,.intro strong,input,select,.scatter,.what-if output{display:block}
 small,th,.legend{color:var(--muted)}
 sup{font-size:inherit;line-height:0}
+code{font-family:"Adwaita Mono",monospace}
 a{color:inherit;text-decoration:none}
 a:hover,.audits a,.export{text-decoration:underline;text-underline-offset:3px}
 summary{cursor:pointer}

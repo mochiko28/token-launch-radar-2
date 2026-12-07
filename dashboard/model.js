@@ -4,7 +4,7 @@
 var { modelCheck, launchOdds, M, useFamilies, family, clamp, sevenDayGrowth, timeWithoutToken, impliedValue,
  hasToken, tradedOrToCome, tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID } =
  typeof module === 'object' ? require('./1-value.js') : root.RadarValue;
-var { useFarm, farmPlan, stressRate, stepText, usd, mins } =
+var { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars } =
  typeof module === 'object' ? require('./2-farm.js') : root.RadarFarm;
 var { abs, exp, floor, imul, log, max, min, round } = Math;
 var FAMILIES = [], asc = (a, b) => a - b;
@@ -43,9 +43,8 @@ function calibrate(snap) {
  var tail = (1 - M.cap_coverage)/2;
  var cuts = [0, 1e7, 3e7, 1e8, 1e15], bands = cuts.slice(0, -1).map((lo, b) => {
   var hi = cuts[b + 1], peers = pts.filter(q => q.tvl >= lo && q.tvl < hi);
-  var m = peers.map(q => q.err).sort(asc);
   var ratios = peers.map(q => q.mcap/q.tvl).sort(asc);
-  return { lo, hi, n: m.length, miss: exp(quantile(m, 0.5)), p95: ratios.length ? quantile(ratios, 0.95) : null };
+  return { lo, hi, p95: ratios.length ? quantile(ratios, 0.95) : null };
  });
  return {bands,k,slope: full.b,elasticity: 1 + full.b,base: exp(full.all),families: full.fams,n: pts.length,points: pts,
   band_low: exp(quantile(sorted, tail)), band_high: exp(quantile(sorted, 1 - tail)), odds: launchOdds(snap) };
@@ -72,7 +71,8 @@ function useFamilyMultiples(pts) {
 // FNV-1a board digest.
 function digest(rows) {
  var h = 2166136261;
- rows.forEach(r => {var s = [r.rank,r.slug,r.name,r.implied_value_usd,JSON.stringify(r.farm)].concat(r.farm_steps).join('|'); for (var i = 0; i < s.length; i++) {h ^= s.charCodeAt(i); h = imul(h,16777619) >>> 0;}});
+ var s = JSON.stringify(rows);
+ for (var i = 0; i < s.length; i++) h = imul(h ^ s.charCodeAt(i),16777619) >>> 0;
  return h.toString(16).padStart(8, '0');
 }
 function quantile(a,t) {var i = (a.length - 1)*t,lo = floor(i); return a[lo] + (a[min(lo + 1,a.length - 1)] - a[lo])*(i - lo);}
@@ -122,7 +122,7 @@ function build(snap) {
  rankByValue(rows);
  var seed = 7, rnd = () => { seed = (seed*16807) % 2147483647; return seed/2147483647; };
  rows.forEach(r => { r.draws = []; });
- for (var d = 0; d < 40; d++) {
+ for (var d = 0; d < M.rank_refits; d++) {
   var bs = fit.points.map(() => fit.points[floor(rnd()*fit.points.length)]),bf = fitCurve(bs,fit.k),Fb = fit.odds.boot(rnd);
   rows.map(r => {
    var qb = Fb(r.p, r.v.age_used);
@@ -143,7 +143,6 @@ function build(snap) {
  return { model: M, fit, rows, live, families: FAMILIES, audit, medianAge, valueCheck };
 }
 
-const cents = n => +n.toFixed(2) || 0;
 function boardRows(radar) {
  return radar.rows.map(({ rank, p, v, plan: pl, watch }) => {
   var { mechanism, risk, minutes, stress, verdict } = pl;
@@ -151,7 +150,8 @@ function boardRows(radar) {
    farm_steps: pl.steps.map(stepText),
    token_status: 'pre-token', on_watchlist: watch, implied_low_usd: v.low, implied_high_usd: v.high,
    farm: { mechanism, risk, round_trip_usd: cents(pl.round_trip), capital_usd: pl.stake,
-    cost_usd: cents(pl.cost),minutes,drop_usd: cents(pl.drop),net_usd: cents(pl.net),net_apr_if_launched: pl.net_apr,days: pl.days,stress,stress_usd: cents(pl.stress_usd),verdict}};
+    cost_usd: cents(pl.cost),all_in_cost_usd: cents(pl.all_in),minutes,drop_usd: cents(pl.drop),net_usd: cents(pl.net),
+    net_apr_if_launched: pl.net_apr,days: pl.days,stress,stress_usd: cents(pl.stress_usd),verdict}};
  });
 }
 
@@ -163,7 +163,7 @@ function boardScope(rows, { scope, chain, verdict, q = '' }, details, planFor) {
   if (!inScope || !details[p.slug].search.includes(search) || (chain && !p.chains.includes(chain))) return false;
   if (verdict === 'any') return true;
   const { verdict: result, net } = planFor(row);
-  return verdict === 'profitable' ? result === 'farm' && +net.toFixed(2) > 0 : result === verdict;
+  return verdict === 'profitable' ? result === 'farm' && cents(net) > 0 : result === verdict;
  });
 }
 
@@ -172,7 +172,6 @@ function band(v, peers = []) {
  return `<span class=band aria-hidden=true>${tick('i', v.low)}${tick('b', v.implied)}${peers.map(cap => tick('em', cap)).join('')}</span>`;
 }
 
-const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format;
 function filterSummary(rows, planFor) {
  let farms = 0, cost = 0, expected = 0;
  for (const row of rows) {
@@ -182,7 +181,7 @@ function filterSummary(rows, planFor) {
   expected += row.v.time_factor * plan.drop - plan.all_in;
  }
  const value = rows.length ? usd(median(rows.map(r => r.v.implied))) : '—';
- return `${rows.length} matched · Median implied ${value} · ${farms} FARM · ${dollars(cost)} all-in cost · ${dollars(expected)} expected net`;
+ return `${rows.length} matched · Median implied ${value} · ${farms} FARM · ${dollars(cost)} all-in cost · ${dollars(expected)} score-weighted net`;
 }
 
 var api = { use, digest, FAMILIES, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, cents, dollars, quantile, median };

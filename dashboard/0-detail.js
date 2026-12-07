@@ -15,36 +15,36 @@ function detail(r) {
 		[esc(p.name), esc(p.category), usd(tvl), usd(actual), '×' + (actual / tvl).toPrecision(2)]);
 	const other = bySlug.get(state.compare);
 	const compare = other && other !== r ? table(['', esc(p.name), esc(other.p.name)], [
-		['Rank', rank, other.rank], ['Value', usd(v.implied), usd(other.v.implied)],
-		['Score', pct(v.time_factor), pct(other.v.time_factor)], ['Net if rewarded', dollars(net(r)), dollars(net(other))]
+		['Rank', rank, other.rank], ['Implied value', usd(v.implied), usd(other.v.implied)],
+		['Token-record score', pct(v.time_factor, 1), pct(other.v.time_factor, 1)], ['Net if rewarded', dollars(net(r)), dollars(net(other))]
 	]) : '';
 	const farm = farmFigures(r, plan);
 	const eligible = plan.tranches.reduce((sum, [amount, day]) => sum + amount * (plan.days - day), 0);
 	const flow = [
 		[`${pct(config.drop_share)} depositor share · ${capital(plan.stake)} capital${small(farm.band)}`, `${farm.drop} drop if rewarded`],
-		[`${plan.research ? 'If executed' : 'All-in'} · ${usd(plan.cost)} fees + ${model.mins(plan.minutes)} time`, farm.cost],
+		[`${plan.research ? 'If run' : 'All-in'} · ${dollars(plan.cost)} fees + ${model.mins(plan.minutes)} time`, farm.cost],
 		[`Net if rewarded · ${pct(plan.net_apr, 1)} APR`, `${badge(plan.verdict)} ${farm.net}`],
-		['Break-even deposit', farm.threshold]
+		['Est. break-even deposit', farm.threshold]
 	];
 	const scenarios = [plan, ...[10000, 25000, 100000].filter(d => d !== plan.stake).slice(0, 2)
 		.map(d => planFor(r, d))];
 	const stress = [1, .5].flatMap(share => [1, 2].map(cost => [share, cost]));
 	const stressTable = table(['Capital', ...stress.map(([share, cost]) => `${pct(share * config.drop_share)} · ${cost}× cost`)],
 		scenarios.map(({ stake, drop, all_in }, i) => [capital(stake) + (i ? '' : ' (plan)'),
-			...stress.map(([share, cost], j) => i === 0 && j === 0 ? farm.net : signedUsd(drop * share - all_in * cost, usd))]), 'stress');
+			...stress.map(([share, cost], j) => i === 0 && j === 0 ? farm.net : signedUsd(drop * share - all_in * cost))]), 'stress');
 	return populate(evidence.detailLayout, {
 		back: link('← Back to board', { selected: '', compare: '', section: '' }),
 		comparePicker: select('compare', 'Compare with', evidence.compare.filter(([slug]) => slug !== p.slug)),
 		header, checkLine, compare, peers: table('Peer|Category|TVL|Observed cap|Cap/TVL', peerRows), peerBasis,
 		odds: pct(v.time_factor, 1), verdict: planResult(plan), route: `${esc(plan.chain)} · ${planCost(plan)}`,
 		risk: esc(plan.risk), loss: signedUsd(-plan.stress_usd), mechanism: badge(plan.mechanism),
-		stressNote: esc(plan.stress), sunkCost: dollars(-plan.all_in), caution: small(caution && esc(caution)),
+		stressNote: esc(plan.stress), sunkCost: signedUsd(-plan.all_in), caution: small(caution && esc(caution)),
 		steps: planSteps(plan, caution), equation, chart: plots.curveFrames[v.family] + curve, valueTable, peerBand, scoreDrivers, stressTable,
 		gas: dollars(plan.gas), hour: plan.hour, fees: dollars(plan.round_trip), days: plan.days,
-		carry: usd(plan.carry), needed: pct(plan.need_share, 1), pay: plan.pay_cap ? `or ${capital(plan.pay_cap)} capital` : '',
+		carry: dollars(plan.carry), needed: pct(plan.need_share, 1), pay: plan.pay_cap ? `or ${capital(plan.pay_cap)} capital` : '',
 		flow: markup(flow, ([label, value]) => `<li><span>${label}</span><b>${value}</b></li>`), metrics,
 		drop: `${dropFormula.replace('{days}', eligible)} = ${farm.drop}`, cover: fixed(plan.drop / plan.all_in),
-		weighted: usd(plan.drop * v.time_factor)
+		weighted: dollars(plan.drop * v.time_factor)
 	});
 }
 

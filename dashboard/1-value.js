@@ -14,6 +14,7 @@ var M = {
  family_prior: 4,
  value_coverage: .8,
  cap_coverage: .5,
+ rank_refits: 40,
  farm_days: 90,
  carry_rate: 0.04,
  target_cover: 2,
@@ -142,7 +143,7 @@ function impliedValue(p, fit, asOf, medianAge, haircut) {
 
  var apr = fitted*M.drop_share/(tvl*(min(ageUsed, M.season_days) + M.farm_days))*365;
  return {slope: fit.slope,family: fam.key,growth,drift,growth_imputed: p.change_7d == null,tvl_next: round(tvl),fam_multiple: fam.multiple,size_mult: size,
-  fitted: round(fitted), age, age_used: ageUsed, time_factor: score, f0: score, implied, haircut,
+  fitted: round(fitted), age, age_used: ageUsed, time_factor: score, implied, haircut,
   ...valueRange(implied, fit.valueBand),cap_high: round(fitted*fit.band_high),multiple: implied/p.tvl_usd,apr};
 }
 

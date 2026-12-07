@@ -5,16 +5,19 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 input="${1:-/input/snapshot.json}"
 if [[ $# -eq 0 && ! -f "$input" ]]; then input=/work/kit/input/snapshot.json; fi
 mkdir -p /work/.tmp
-scratch="$(mktemp -d /work/.tmp/rw31-verify.XXXXXX)"
+scratch="$(mktemp -d /work/.tmp/radar-verify.XXXXXX)"
 trap 'rm -rf -- "$scratch"' EXIT
 
 MAKEFUN_OUTPUT_DIR="$scratch/first" node main.ts --input "$input"
 MAKEFUN_OUTPUT_DIR="$scratch/second" node main.ts --input "$input"
 diff -r -- "$scratch/first" "$scratch/second"
+if [[ -n "${VERIFY_PROJECTOR:-}" ]]; then
+  node "$VERIFY_PROJECTOR" "$scratch/first/dossier.json" "$scratch/view"
+fi
 node --input-type=module - "$scratch/first" "$input" <<'JS'
 import assert from 'node:assert/strict';
-import { lstatSync, readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
 import model from './dashboard/model.js';
@@ -43,12 +46,6 @@ for (const [index, row] of rows.entries()) {
   assert(Array.isArray(row.farm_steps) && row.farm_steps.length >= 3 && row.farm_steps.length <= 12, 'Step count: ' + row.slug);
   assert(row.farm_steps.every(step => typeof step === 'string' && step.trim().length >= 20 &&
     step.trim().length <= 600), 'Step length: ' + row.slug);
-  const quote = row.farm_steps[1].match(/Quote entry, upkeep and exit (below|at most) \$([\d,.]+)([KMB]?)/);
-  if (row.farm.verdict !== 'skip') {
-    assert(quote, 'Preflight quote: ' + row.slug);
-    const limit = +quote[2].replaceAll(',', '') * ({ K: 1e3, M: 1e6, B: 1e9 }[quote[3]] || 1);
-    assert(limit >= row.farm.round_trip_usd, 'Preflight quote below trip estimate: ' + row.slug);
-  }
 }
 assert(rows[0].implied_value_usd > rows.at(-1).implied_value_usd, 'Board must rank by different values');
 assert(snapshot.watchlist.every(slug => seen.has(slug)), 'Watchlist coverage');
@@ -60,6 +57,35 @@ assert.equal(page.digest, model.digest(rows), 'Shipped board digest');
 model.use(page.tables);
 const radar = model.build(snapshot);
 assert.deepEqual(rows, model.boardRows(radar), 'Board model parity');
+const modelRows = new Map(radar.rows.map(row => [row.p.slug, row]));
+const { model: config, fit: capFit } = radar;
+const exact = n => +n.toFixed(2) || 0;
+for (const row of rows) {
+  const { plan, v } = modelRows.get(row.slug);
+  const verdict = plan.drop >= config.target_cover * plan.all_in && !v.caution ? 'farm' :
+    plan.drop >= plan.all_in ? 'marginal' : 'skip';
+  const farm = row.farm;
+  assert.equal(farm.verdict, verdict, row.slug + ': all-in FARM/MARGINAL/SKIP thresholds');
+  const keyValues = {
+    capital_usd: plan.stake, cost_usd: exact(plan.cost), round_trip_usd: exact(plan.round_trip),
+    all_in_cost_usd: exact(plan.cost + config.hour_usd * plan.minutes / 60),
+    drop_usd: exact(plan.drop), net_usd: exact(plan.drop - plan.all_in),
+    stress_usd: exact(plan.stress_usd), net_apr_if_launched: plan.net_apr, minutes: plan.minutes, days: config.farm_days
+  };
+  for (const [key, value] of Object.entries(keyValues)) assert.equal(farm[key], value, row.slug + ': ' + key);
+  assert(row.farm_steps[0].includes(`token-record score is ${(100 * v.time_factor).toFixed(1)}%`));
+  assert(row.farm_steps[0].includes(`modeled drop of ${model.dollars(farm.drop_usd)}`));
+  assert(row.farm_steps[0].includes(`with no reward it loses ${model.dollars(farm.all_in_cost_usd)}`));
+  assert(row.farm_steps.every(step => !step.includes('.... Cost:')),
+    row.slug + ': farm step wording fits');
+  if (verdict === 'skip') continue;
+  const quote = exact(plan.drop * .1), trip = farm.round_trip_usd;
+  const lead = quote <= trip ? `at most ${model.dollars(trip)} (the estimated round trip)` :
+    `below ${model.dollars(quote)} (10% of the modeled drop)`;
+  assert(row.farm_steps[1].includes(`Quote entry, upkeep and exit ${lead}`), row.slug + ': preflight fee threshold');
+  assert(row.farm_steps.at(-1).includes(`conditional market cap is near ${model.usd(v.fitted)}`));
+  assert(row.farm_steps.at(-1).includes(`above ${model.usd(v.cap_high)} (top of the ${100 * config.cap_coverage}% diagnostic cap band`));
+}
 const { segments, aside } = accounting.account(page.snapshot, radar);
 const [[, watch], [, outside], [, fit], [, unused]] = segments;
 assert.equal(segments.reduce((sum, [, n]) => sum + n, 0), snapshot.protocols.length, 'Snapshot accounting');
@@ -118,23 +144,40 @@ function checkMarkupCoverage(html, source) {
   checkCoverage(text, source);
 }
 checkMarkupCoverage(index, 'Dashboard index');
-checkCoverage(readFileSync('README.md', 'utf8'), 'README');
+const readme = readFileSync('README.md', 'utf8');
+checkCoverage(readme, 'README');
+assert(readme.includes(`FARM requires drop ≥ ${config.target_cover}× all-in cost and no caution. MARGINAL covers cost without qualifying for FARM. SKIP falls below cost.`));
+assert(page.evidence.report.boardAssumptions.includes(`FARM requires drop ≥ ${config.target_cover}× all-in cost and no caution. MARGINAL covers all-in cost without qualifying for FARM. SKIP falls below all-in cost.`));
+const guide = '## Dashboard guide\n\n' + readme.split('\n## Dashboard guide\n')[1].split('\n## Build\n')[0].trim() + '\n';
+assert.equal(readFileSync(join(dashboard, '0-captures.md'), 'utf8'), guide, 'README captions shipped with dashboard source');
+const projectionFile = join(dirname(output), 'view', 'text.md');
+if (existsSync(projectionFile)) {
+  const projection = readFileSync(projectionFile, 'utf8');
+  assert(Buffer.byteLength(projection) <= 24_800, 'Projection byte budget');
+  assert(projection.includes(guide), 'Projection contains the README captions');
+  checkCoverage(projection, 'Projection');
+  console.log('Projected text:', Buffer.byteLength(projection), 'B; README captions match.');
+}
 const scripts = [...index.matchAll(/<script defer src=([^ >]+)>/g)]
   .map(([, src]) => src).filter(src => src !== '../data.js');
 function openPage(data, hash) {
-  const view = { addEventListener() {} };
+  const view = { addEventListener() {} }, stamp = {}, tabs = {};
   const context = createContext({
     radarData: data, URLSearchParams, location: { hash },
-    document: { querySelector: () => view, documentElement: { dataset: {} } },
+    document: { querySelector: selector => ({ '#stamp': stamp, '#tabs': tabs })[selector] || view, documentElement: { dataset: {} } },
     window: { addEventListener() {} }
   });
   for (const name of scripts) {
     runInContext(readFileSync(join(dashboard, name), 'utf8'), context, { filename: name });
   }
-  return [view, context];
+  return [view, context, { stamp, tabs }];
 }
 const [pageView, context] = openPage(page, '#tab=model');
 checkMarkupCoverage(pageView.innerHTML, 'Model & checks');
+const trackingDates = capFit.points.map(({ p }) => p.listed_at).filter(Boolean).sort();
+const testDates = [...new Set(trackingDates.slice(Math.floor(trackingDates.length * .6)))];
+assert(pageView.innerHTML.includes(`${radar.live.length} trading tokens · Walk-forward cap tests on ${testDates.length} dates · ${testDates[0]} to ${testDates.at(-1)}`),
+  'Walk-forward cap test date window');
 const evidenceChecks = page.evidence.heldOut.reduce((n, fold) => n + fold.expected.length, 0);
 assert(evidenceChecks >= 15 && pageView.innerHTML.includes(
   `recomputed in this page = build: match (${evidenceChecks}/${evidenceChecks})`), 'Live model evidence');
@@ -147,7 +190,12 @@ for (const tab of ['audit', 'aside', 'trading']) {
   checkMarkupCoverage(pageView.innerHTML, tab);
 }
 
-const [cover, coverContext] = openPage(page, '#tab=board');
+const [cover, coverContext, { stamp, tabs }] = openPage(page, '#tab=board');
+const fetched = snapshot.source.match(/fetched (\S+)$/)?.[1];
+assert(fetched && new Date(fetched).toISOString() === fetched && fetched.startsWith(snapshot.as_of), 'Snapshot date and fetch timestamp');
+assert.equal(stamp.innerHTML, `<time datetime="${snapshot.as_of}" title="${snapshot.source}">${snapshot.as_of}</time><small>${config.version}</small>`,
+  'Snapshot masthead provenance');
+console.log('Snapshot verified:', snapshot.as_of, '· fetched', fetched, '·', config.version);
 checkMarkupCoverage(cover.innerHTML, 'Board');
 const ledger = cover.innerHTML.match(/<small id=coverage-ledger><b>COVERAGE LEDGER<\/b> · (.*?)<\/small>/s)?.[1]
   .replace(/\s+/g, ' ');
@@ -163,6 +211,14 @@ assert.equal(listed + more, ranked, 'Ledger ranked split');
 assert.equal(recorded, snapshot.protocols.filter(accounting.hasToken).length, 'Ledger token records');
 assert.equal(productCounts.reduce((sum, n) => sum + n, 0), screened, 'Ledger product-screen split');
 assert.equal(ranked + recorded + screened + noTvl, total, 'Ledger sums to snapshot total');
+const recordedScreens = aside.filter(({ p }) => accounting.hasToken(p)).length;
+assert.equal(aside.length - recordedScreens, screened + noTvl, 'Board and fit screen scopes');
+assert.equal(fit + unused + recordedScreens, recorded, 'Token records reconcile with screen and fit counts');
+assert(tabs.innerHTML.includes(`Screens ${aside.length}`));
+assert(tabs.innerHTML.includes(`Trading tokens ${radar.live.length}`));
+assert(page.evidence.tables.aside[0].startsWith(`${aside.length} exclusions: ${screened + noTvl} board exclusions and ${recordedScreens} trading-fit exclusions`));
+assert.deepEqual(bands[0].multipliers.map(x => x.toFixed(2)), [capFit.band_low.toFixed(2), capFit.band_high.toFixed(2)],
+  'Diagnostic cap band across fit and report');
 console.log('Coverage ledger verified:', ledger);
 
 // Refit without the test records, then recompute points, quantiles, coverage and ranks independently.
@@ -263,28 +319,46 @@ for (const row of rows) {
   assert.equal(row.implied_low_usd, Math.round(point * bounds[0]), row.slug + ': range low');
   assert.equal(row.implied_high_usd, Math.round(point * bounds[1]), row.slug + ': range high');
 }
-const expectedModelCheck = `<b>MODEL CHECK</b> · 5-fold · n=${n}/${recorded} priced · median miss ${medianMiss?.toFixed(1) ?? '—'}× · ` +
-  `${valuePercent}% range: ${share == null ? '—' : (100 * share).toFixed(1) + '%'} held-out in range · Spearman ${rho?.toFixed(2) ?? '—'}`;
+const expectedModelCheck = `<b>MODEL CHECK</b> · 5-fold · n=${n} priced / ${recorded} token records · median miss ${medianMiss?.toFixed(1) ?? '—'}× · ` +
+  `${valuePercent}% range hit ${share == null ? '—' : (100 * share).toFixed(1) + '%'} · Spearman ${rho?.toFixed(2) ?? '—'}`;
 const renderedModelCheck = html => html.match(/<small[^>]*>(<b>MODEL CHECK<\/b>[^<]*)<\/small>/)?.[1];
 assert.equal(renderedModelCheck(cover.innerHTML), expectedModelCheck, 'Board model check display');
 console.log('Model check verified:', expectedModelCheck.replace(/<\/?b>/g, ''));
-console.log('Range verified:', hits + '/' + n, 'held out;', bounds.join(' to '), 'times each board point.');
+console.log('Range verified:', hits + '/' + n, 'held out;', bounds.map(x => x.toPrecision(4) + '×').join('–'), 'each board point.');
 
 assert.match(cover.innerHTML, /Mismatched rows: none/);
 assert(cover.innerHTML.includes(`<b>$${rows[0].implied_value_usd.toLocaleString('en-US')}</b> implied`), 'Cover valuation matches rank 1');
+assert(cover.innerHTML.includes(`${radar.rows.filter(({ p }) => p.tvl_usd < snapshot.floor_usd).length} with TVL below $${snapshot.floor_usd.toLocaleString('en-US')}`),
+  'Board TVL floor and below-floor count');
 assert(!page.evidence.farmTrap || !cover.innerHTML.includes(page.evidence.farmTrap.note), 'Traced case stays in checks');
 assert.deepEqual(page.columns.map(([key]) => key), ['rank', 'name', 'family', 'tvl', 'growth', 'age', 'value', 'score', 'apr', 'net'], 'Board columns');
 const bodyRows = [...cover.innerHTML.matchAll(/<tr data-row>([\s\S]*?)(?=<tr|<\/tbody>)/g)];
 assert(bodyRows.length === rows.length && bodyRows.every(([, row]) => [...row.matchAll(/<td[ >]/g)].length === page.columns.length),
   'Every board row matches the column count');
 const usdExact = amount => amount.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
-const csv = decodeURIComponent(cover.innerHTML.match(/href="data:text\/csv;charset=utf-8,([^"]+)"/)?.[1] ?? '');
-const [header, ...records] = (csv.match(/(?:"(?:[^"]|"")*"|[^"\r\n])+/g) ?? []).map(record =>
-  [...record.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)]
-    .map(([, quoted, raw]) => quoted?.replaceAll('""', '"') ?? raw));
-const csvColumns = ['slug', 'verdict', 'net_if_rewarded_usd'].map(column => header?.indexOf(column) ?? -1);
-assert(csvColumns.every(index => index >= 0), 'CSV parity columns');
-assert.equal(records.length, rows.length, 'CSV row count');
+const csvFields = ('rank,rank_range_low,rank_range_high,protocol,slug,on_watchlist,category,chains,family,' +
+  'tvl_usd,tvl_change_7d_pct,tracked_days,implied_value_usd,implied_low_usd,implied_high_usd,token_record_score,drop_apr_fraction,' +
+  'verdict,capital_usd,net_if_rewarded_usd,net_apr_fraction,drop_if_rewarded_usd,all_in_cost_usd,mechanism,risk,' +
+  'round_trip_usd,plan_chain,hour_value_usd_per_hour').split(',');
+function verifyCSV(html, entries) {
+  const csv = decodeURIComponent(html.match(/href="data:text\/csv;charset=utf-8,([^"]+)"/)?.[1] ?? '');
+  const [header, ...records] = (csv.match(/(?:"(?:[^"]|"")*"|[^"\r\n])+/g) ?? []).map(record =>
+    [...record.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)]
+      .map(([, quoted, raw]) => quoted?.replaceAll('""', '"') ?? raw));
+  assert.deepEqual(header, csvFields, 'CSV column names and units');
+  assert.equal(records.length, entries.length, 'CSV row count');
+  const family = new Map(radar.families);
+  const format = n => exact(n).toFixed(2);
+  for (const [i, [slug, plan]] of entries.entries()) {
+    const { p, v, rlo, rhi, rank, watch } = modelRows.get(slug);
+    const fields = [rank, rlo, rhi, p.name, slug, watch, p.category, p.chains.join(', '), family.get(v.family),
+      p.tvl_usd, p.change_7d, v.age, v.implied, v.low, v.high, v.time_factor, v.apr, plan.verdict,
+      plan.stake, format(plan.net), plan.net_apr, format(plan.drop), format(plan.all_in), plan.mechanism, plan.risk,
+      format(plan.round_trip), plan.chain, plan.hour].map(value => value == null ? '' : String(value));
+    assert.deepEqual(records[i], fields, slug + ': CSV order and values at exported precision');
+  }
+}
+verifyCSV(cover.innerHTML, rows.map(({ slug }) => [slug, modelRows.get(slug).plan]));
 const pagePlans = runInContext(`rows.map(row => {
   const plan = planFor(row);
   return [row.p.slug, plan.verdict, Number(plan.net.toFixed(2)) || 0];
@@ -295,18 +369,23 @@ for (const [i, [, html]] of bodyRows.entries()) {
   assert(html.includes(`<td class=value title="${usdExact(low)}–${usdExact(high)}">`), slug + ': rendered exact range');
   const expected = [slug, farm.verdict, farm.net_usd];
   assert.deepEqual([...pagePlans[i]], expected, slug + ': page plan verdict and net');
-  const [csvSlug, csvVerdict, csvNet] = csvColumns.map(column => records[i][column]);
-  assert(csvNet?.trim(), slug + ': missing CSV net');
-  assert.deepEqual([csvSlug, csvVerdict, Number(csvNet)], expected, slug + ': CSV verdict and net');
   const rendered = html.match(/<span class="badge (farm|marginal|skip)">\1<\/span> <b class="[^"]*">([^<]+)<\/b>/);
   assert.deepEqual(rendered?.slice(1), [farm.verdict, usdExact(farm.net_usd)], slug + ': rendered verdict and net');
+  const { plan, v } = modelRows.get(slug);
+  assert(html.includes(`>${model.usd(v.implied)}</b>`) && html.includes(`>${model.usd(low)}–${model.usd(high)}</small>`));
+  assert(html.includes(`<td>${(100 * v.time_factor).toFixed(1)}%<td>${(100 * v.apr).toFixed(1)}%`), slug + ': board score and APR');
+  assert(html.includes(`<small>${plan.research ? 'If run' : 'Cost'} ${usdExact(farm.all_in_cost_usd)} · ${model.mins(farm.minutes)}</small>`),
+    slug + ': board all-in cost and time');
 }
-console.log('Verdict and cent-rounded net match across board.json, CSV and dashboard for', rows.length, 'rows.');
+console.log('All CSV columns, board values, verdicts, costs and nets verified for', rows.length, 'rows.');
 const changed = structuredClone(page);
 changed.board.rows[0].farm.cost_usd++;
+const digestBeforeRangeChange = model.digest(changed.board.rows);
+changed.board.rows[1].implied_high_usd++;
+assert.notEqual(model.digest(changed.board.rows), digestBeforeRangeChange, 'Board digest covers the exact range');
 const removed = changed.board.rows.pop();
 const [broken] = openPage(changed, '#tab=board');
-assert(broken.innerHTML.includes(`${rows.length - 2}/${rows.length} rows matched`), 'Parity reports both mismatches');
+assert(broken.innerHTML.includes(`full board ≠ board.json · ${rows.length - 3}/${rows.length} rows matched`), 'Parity reports all mismatches');
 assert(broken.innerHTML.includes(`Row 1 (${rows[0].slug}): farm.cost_usd`), 'Parity names a changed field');
 assert(broken.innerHTML.includes(`Row ${removed.rank} (${removed.slug}): missing from board.json`), 'Parity identifies a missing row');
 
@@ -369,6 +448,17 @@ for (const { slug, farm, farm_steps } of rows) {
   const [, dropLabel, drop] = entries[0];
   const cost = entries[1][2];
   const net = plain(entries[2][2].replace(/<span[^>]*>.*?<\/span> /, ''));
+  const { plan, p, v, rlo, rhi } = modelRows.get(slug);
+  assert.equal(drop, `${usdExact(farm.drop_usd)} drop if rewarded`);
+  assert.equal(cost, usdExact(farm.all_in_cost_usd));
+  assert.equal(net, usdExact(farm.net_usd));
+  assert(pageView.innerHTML.includes(`Refit ranks ${rlo}–${rhi} · ${config.rank_refits} draws`));
+  assert(pageView.innerHTML.includes(`Tracked since ${p.listed_at || 'unreported'}`));
+  assert(pageView.innerHTML.includes(`${model.usd(v.low)} – ${model.usd(v.high)} · ${valuePercent}% range`));
+  assert(pageView.innerHTML.includes(`<b>Token-record score</b> ${(100 * v.time_factor).toFixed(1)}%`));
+  assert(pageView.innerHTML.includes(`Round-trip fees ${usdExact(farm.round_trip_usd)}`));
+  assert(pageView.innerHTML.includes(`Net with no reward <b class="loss">${usdExact(-farm.all_in_cost_usd)}</b>`));
+  assert(pageView.innerHTML.includes(`FARM cutoff ${model.dollars(config.target_cover * plan.all_in)} drop`));
   const baselineStress = pageView.innerHTML.match(/\(plan\)<td><b class="[^"]*">([^<]+)<\/b>/)?.[1];
   assert.equal(baselineStress, usdExact(farm.net_usd), slug + ': baseline stress net');
   const threshold = entries[3][2];
@@ -377,10 +467,11 @@ for (const { slug, farm, farm_steps } of rows) {
     `${share.previousElementSibling.textContent} depositor share · ${deposit.previousElementSibling.textContent} capital`,
     slug + ': slider input defaults');
   assert.deepEqual([...result.innerHTML.matchAll(/<small>(.*?)<\/small>/g)].map(([, value]) => plain(value)),
-    [band, `${cost} all-in · ${net} net if rewarded`, `Break-even · ${threshold}`], slug + ': slider default results');
+    [band, `${cost} all-in · ${net} net if rewarded`, `Est. break-even · ${threshold}`], slug + ': slider default results');
   assert.equal(plain(result.innerHTML.split('<small>')[0]), drop, slug + ': slider default drop');
-  const plan = runInContext('planFor(bySlug.get(state.selected))', context);
-  assert.equal((pageView.innerHTML.match(/Hands-on <b>\d+ min<\/b>/g) || []).length, plan.steps.length, slug + ': labeled step times');
+  const stepRows = [...pageView.innerHTML.matchAll(/Fee <b>([^<]+)<\/b> · Hands-on <b>(\d+) min<\/b>/g)];
+  assert.deepEqual(stepRows.map(([, fee, min]) => [fee, +min]), plan.steps.map(step => [model.dollars(step.usd), step.min]));
+  for (const [i, [, fee, min]] of stepRows.entries()) assert(farm_steps[i].endsWith(`Cost: about ${fee}. Time: ${min} min.`));
   if (plan.verdict === 'skip') {
     assert.match(pageView.innerHTML, /<b>Research only<\/b>.*<b>If executed<\/b>/s, slug + ': separate SKIP totals');
     assert.equal(plan.research.min, plan.steps.reduce((sum, step) => sum + step.min, 0), slug + ': research minutes');
@@ -392,6 +483,7 @@ if (page.captures.detail) {
   context.location.hash = '#' + page.captures.detail;
   runInContext('render()', context);
   assert.equal(renderedModelCheck(pageView.innerHTML), expectedModelCheck, 'Detail model check display');
+  assert.equal((pageView.innerHTML.match(/Hands-on <b>\d+ min<\/b>/g) || []).length, 8, 'Detail capture step count');
   const detailRange = pageView.innerHTML.match(/([\d.]+)% range<small>[^<]+<\/small><\/div><\/div><div class=quote><small[^>]*><b>MODEL CHECK<\/b>/)?.[1];
   assert.equal(Number(detailRange), valuePercent, 'Model check follows the detail value range');
   const peerSection = pageView.innerHTML.match(/<section class=closest>(.*?)<\/section>/s)?.[1];
@@ -400,7 +492,7 @@ if (page.captures.detail) {
   assert.equal(peerRows.length, Math.min(4, radar.live.length), 'Peer count');
   assert.match(peerSection, /<small>Family, then nearest TVL\./);
   const odds = radar.rows.find(({ p }) => p.slug === new URLSearchParams(page.captures.detail).get('selected')).v.time_factor;
-  assert(peerSection.includes(`<b>Launch odds</b> ${(100 * odds).toFixed(1)}%`), 'Launch odds match model score');
+  assert(peerSection.includes(`<b>Token-record score</b> ${(100 * odds).toFixed(1)}%`), 'Token-record score matches model');
 
   runInContext(`{
     const { p, v } = bySlug.get(state.selected);
@@ -410,10 +502,21 @@ if (page.captures.detail) {
   }`, context);
   const changedPeers = pageView.innerHTML.match(/<section class=closest>(.*?)<\/section>/s)?.[1];
   assert.match(changedPeers, /<\/thead>\s*<tr><td>Live peer check<td>Test<td>[^<]+<td>[^<]+<td>×1\.0/);
-  assert.match(changedPeers, /<b>Launch odds<\/b> 12\.5%/, 'Detail recomputes peer table and odds');
+  assert.match(changedPeers, /<b>Token-record score<\/b> 12\.5%/, 'Detail recomputes peer table and score');
 }
 const [filteredCapture, filteredContext] = openPage(page, '#' + page.captures.filtered);
 checkMarkupCoverage(filteredCapture.innerHTML, 'Filtered board');
+assert.equal(renderedModelCheck(filteredCapture.innerHTML), expectedModelCheck, 'Filtered model check display');
+assert(filteredCapture.innerHTML.includes(`<strong>${farmCount} FARM</strong>`), 'Filtered board-wide FARM total');
+const filteredRows = radar.rows.filter(row => row.p.tvl_usd < snapshot.floor_usd && row.v.family === 'dex' && row.plan.verdict === 'farm')
+  .sort((a, b) => exact(b.plan.net) - exact(a.plan.net) || a.rank - b.rank);
+verifyCSV(filteredCapture.innerHTML, filteredRows.map(({ p, plan }) => [p.slug, plan]));
+const chain = filteredRows[0].p.chains[0], hours = 50, capital = 25000;
+const [edited] = openPage(page, '#' + new URLSearchParams({ chain, hour: hours, deposit: capital, sort: 'net', dir: 'desc' }));
+const editedPlans = radar.rows.filter(({ p }) => p.chains.includes(chain))
+  .map(({ p, v }) => [p.slug, model.farmPlan(p, v, capital, hours, chain)])
+  .sort((a, b) => exact(b[1].net) - exact(a[1].net) || modelRows.get(a[0]).rank - modelRows.get(b[0]).rank);
+verifyCSV(edited.innerHTML, editedPlans);
 console.log(`Coverage wording verified across dashboard views, tooltips, farm steps and documentation (${valuePercent}% value range).`);
 const captureSummary = filteredCapture.innerHTML.match(/<div class=scope-summary>(.*?)<\/div>/)?.[1];
 const expected = runInContext(`rows.filter(row => row.below && row.v.family === state.family && planFor(row).verdict === 'farm')
@@ -421,9 +524,11 @@ const expected = runInContext(`rows.filter(row => row.below && row.v.family === 
     const { drop, all_in } = planFor(row);
     return sum + row.v.time_factor * drop - all_in;
   }, 0)`, filteredContext);
-assert(captureSummary?.replaceAll('&nbsp;', ' ').endsWith(`${model.dollars(expected)} expected net · FARM assumes a reward`),
-  'Filtered expected net and FARM basis');
+const filteredCost = filteredRows.reduce((sum, { plan }) => sum + plan.all_in, 0);
+assert(captureSummary?.replaceAll('&nbsp;', ' ').endsWith(`${model.dollars(filteredCost)} all-in cost · ${model.dollars(expected)} score-weighted net · FARM assumes a reward`),
+  'Filtered all-in cost, score-weighted net and FARM basis');
 const shown = (filteredCapture.innerHTML.match(/<tr data-row>/g) || []).length;
+assert.equal(shown, filteredRows.length);
 assert(captureSummary.startsWith(`${shown} matched`) && captureSummary.includes(` · ${shown} FARM · `), 'Capture counts match table');
 const checklist = filteredCapture.innerHTML.match(/<section class=checklist>(.*?)<\/section>/s)?.[1];
 assert(checklist?.includes(`${watch}/${watch} watchlist protocols on the board`), 'Watchlist checklist heading');
@@ -439,8 +544,8 @@ assert.deepEqual(entries.map(([, slug, rank, name]) => [slug, +rank, name]),
 assert(!cover.innerHTML.includes('class=checklist'), 'Checklist is outside the unfiltered board');
 console.log(`Watchlist checklist verified: ${entries.length}/${watch} entries, board ranks and TVL order.`);
 const [empty] = openPage(page, '#q=___no_matching_protocol___');
-assert.match(empty.innerHTML, /0 matched · Median implied — · 0 FARM · \$0\.00 all-in cost · \$0\.00 expected net/);
-console.log('Live detail peers, launch odds and filtered expected net verified.');
+assert.match(empty.innerHTML, /0 matched · Median implied — · 0 FARM · \$0\.00 all-in cost · \$0\.00 score-weighted net/);
+console.log('Live detail peers, token-record score, filtered CSV and score-weighted net verified.');
 
 const assets = [];
 function walk(directory) {
