@@ -5,7 +5,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 input="${1:-/input/snapshot.json}"
 if [[ $# -eq 0 && ! -f "$input" ]]; then input=/work/kit/input/snapshot.json; fi
 mkdir -p /work/.tmp
-scratch="$(mktemp -d /work/.tmp/rw1-verify.XXXXXX)"
+scratch="$(mktemp -d /work/.tmp/rw2-verify.XXXXXX)"
 trap 'rm -rf -- "$scratch"' EXIT
 
 MAKEFUN_OUTPUT_DIR="$scratch/first" node main.ts --input "$input"
@@ -15,7 +15,9 @@ node --input-type=module - "$scratch/first" "$input" <<'JS'
 import assert from 'node:assert/strict';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import model from './dashboard/model.js';
+import accounting from './dashboard/accounting.js';
 import { buildDossier, PLAIN_NAME, TEXT_FILE } from './vendor/makefun-board.ts';
 
 const [, , output, input] = process.argv;
@@ -42,8 +44,35 @@ for (const [index, row] of rows.entries()) {
 }
 assert(rows[0].implied_value_usd > rows.at(-1).implied_value_usd, 'Board must rank by different values');
 assert(snapshot.watchlist.every(slug => seen.has(slug)), 'Watchlist coverage');
-model.use(json('lib/tables.json'));
-assert.deepEqual(rows, model.boardRows(model.build(snapshot)), 'Board model parity');
+await import(pathToFileURL(join(output, 'data.js')));
+const page = globalThis.radarData;
+assert.deepEqual(page.snapshot, snapshot, 'Page snapshot parity');
+assert.deepEqual(page.board.rows, rows, 'Shipped board parity');
+assert.equal(page.digest, model.digest(rows), 'Shipped board digest');
+model.use(page.tables);
+const radar = model.build(snapshot);
+assert.deepEqual(rows, model.boardRows(radar), 'Board model parity');
+const { segments, aside } = accounting.account(page.snapshot, radar);
+const [[, watch], [, outside], [, fit], [, unused]] = segments;
+assert.equal(segments.reduce((sum, [, n]) => sum + n, 0), snapshot.protocols.length, 'Snapshot accounting');
+assert.equal(watch, snapshot.watchlist.length, 'Accounting watchlist count');
+assert.equal(watch + outside, rows.length, 'Accounting ranked count');
+assert.equal(fit, radar.live.reduce((sum, token) => sum + token.members, 0), 'Calibration protocol count');
+assert.equal(watch + outside + fit + unused + aside.length, snapshot.protocols.length, 'Exclusion count');
+const { ablation, bands, pooling } = page.evidence;
+for (const term of ablation.slice(1)) {
+  assert(term.values.every(Number.isFinite), 'Finite miss factors');
+  const gates = term.name === 'Family pooling (shrunk)' ? 3 : 2;
+  assert.equal(term.kept, term.change.slice(0, gates).every(delta => delta < 0), term.name);
+}
+assert.equal(ablation.find(term => term.name.startsWith('PLACEBO')).kept, false, 'Placebo verdict');
+assert.equal(pooling.kept, ablation.at(-1).kept, 'Pooling verdict');
+assert.deepEqual(bands.map(band => band.level), [.5, .8], 'Band levels');
+for (const band of bands) {
+  assert(band.counts.every(({ inside, n }) => n > 0 && inside >= 0 && inside <= n), 'Coverage counts');
+  assert.equal(band.counts[0].n, radar.live.length, 'LOO coverage sample');
+  assert.equal(band.counts[2].n, radar.live.length, 'Family coverage sample');
+}
 
 const dashboard = join(output, 'dashboard');
 const assets = [];

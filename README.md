@@ -1,6 +1,6 @@
 # Launch Radar
 
-Launch Radar ranks protocols that record no token in the sealed DefiLlama snapshot. The board links each protocol to its valuation inputs, trading peers and a farm plan. The model view shows calibration results and recomputes ten checks in the browser.
+Launch Radar ranks protocols that record no token in the sealed DefiLlama snapshot. The board accounts for every snapshot protocol and links each ranked protocol to its valuation inputs, trading peers and costed farm plan. The browser recomputes the ranks and compares them with the exact board payload shipped beside the dashboard.
 
 ## Build
 
@@ -12,7 +12,9 @@ MAKEFUN_OUTPUT_DIR=/work/.tmp/radar node main.ts --input /work/kit/input/snapsho
 
 Open `/work/.tmp/radar/dashboard/index.html` directly from disk. The page loads the generated `../data.js` as a classic script. Keeping this payload beside the dashboard directory leaves the dossier's source budget for the page and model. The URL hash stores the selected view, protocol, comparison, filters and sort.
 
-The token-record score comes from cross-sectional snapshot labels. The drop estimate and net APR are conditional on a launch and depositor eligibility. The 50% value band uses held-out trading residuals. The rank range comes from seeded refits.
+The token-record score comes from cross-sectional snapshot labels. The drop estimate and net APR are conditional on a launch and depositor eligibility. The rank range comes from seeded refits.
+
+The build evaluates miss factors against a flat median cap/TVL baseline with leave-one-out, expanding listing-date and whole-family folds. The listing-date test compares cohorts within one snapshot. Inner training-fold residuals set both the 50% and 80% intervals used in the coverage audit. A nested leave-one-out search tunes the family intercepts. A held-out family receives zero adjustment.
 
 ## Capture and verify
 

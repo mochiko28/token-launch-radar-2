@@ -1,25 +1,20 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Launch Radar</title>
-  <link rel="stylesheet" href="style.css">
-  <script defer src="../data.js"></script>
-  <script defer src="model.js"></script>
-  <script defer src="app.js"></script>
-</head>
-<body>
-  <header class="masthead">
-    <div class="shell topbar">
-      <a class="brand" href="#tab=board">Launch Radar</a>
-      <nav aria-label="Views" id="tabs"></nav>
-      <div class="stamp" id="stamp"></div>
-    </div>
-  </header>
-  <main class="shell" id="main">
-    <section class="metrics" id="metrics" aria-label="Snapshot metrics"></section>
-    <div id="view" aria-live="polite">Recomputing the board…</div>
-  </main>
-</body>
-</html>
+<html lang=en>
+<meta charset=utf-8>
+<meta name=viewport content="width=device-width, initial-scale=1">
+<title>Launch Radar</title>
+<link rel=stylesheet href=style.css>
+<script defer src=../data.js></script>
+<script defer src=model.js></script>
+<script defer src=accounting.js></script>
+<script defer src=app.js></script>
+<header class=masthead>
+	<div class="shell topbar">
+		<a class=brand href="#tab=board">Launch Radar</a>
+		<nav aria-label=Views id=tabs></nav>
+		<div class=stamp id=stamp></div>
+	</div>
+</header>
+<main class=shell>
+	<div id=view aria-live=polite>Recomputing the board…</div>
+</main>

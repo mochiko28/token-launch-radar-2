@@ -12,10 +12,10 @@ const firefox = process.env.FIREFOX;
 if (!chrome && !firefox) throw new Error('Set CHROME or install the Playwright Chromium headless shell');
 const width = 1440;
 const shots = [
-  ['1-board', 'tab=board', 1224, 'pre-token protocols'],
-  ['2-detail', detailHash(), 1264, 'Farm plan'],
+  ['1-board', 'tab=board', 1392, 'This table = board.json'],
+  ['2-detail', detailHash(), 1048, 'Farm plan'],
   ['3-filtered', 'scope=outside&verdict=farm&sort=net&dir=desc', 1176, 'FARM basket'],
-  ['4-model', 'tab=model', 1392, 'In-browser self-checks']
+  ['4-model', 'tab=model', 1088, 'Terms added in order']
 ];
 const scratch = mkdtempSync(join(tmpdir(), 'radar-browser-'));
 mkdirSync(destination, { recursive: true });

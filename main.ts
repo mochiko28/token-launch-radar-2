@@ -7,6 +7,8 @@ import { buildDossier } from './vendor/makefun-board.ts';
 const root = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const model = require('./dashboard/model.js');
+const pooling = require('./dashboard/pooling.js');
+const accounting = require('./dashboard/accounting.js');
 const tables = JSON.parse(readFileSync(join(root, 'lib', 'tables.json'), 'utf8'));
 
 let input = '/input/snapshot.json';
@@ -38,6 +40,7 @@ const snapshot = JSON.parse(readFileSync(input, 'utf8'));
 model.use(tables);
 const radar = model.build(snapshot);
 const rows = model.boardRows(radar);
+const evidence = evaluate(radar, snapshot);
 
 const stage = mkdtempSync(join(out, '.radar-'));
 try {
@@ -49,10 +52,12 @@ try {
       cpSync(join(source, entry), join(target, entry), { recursive: true });
     }
   }
-  writeFileSync(join(stage, 'board.json'), JSON.stringify({ rows }) + '\n');
+  const boardJson = JSON.stringify({ rows });
+  writeFileSync(join(stage, 'board.json'), boardJson + '\n');
   // Classic script data works when index.html is opened directly from disk.
-  const data = { snapshot, tables, rows, digest: model.digest(rows), version: radar.model.version };
-  writeFileSync(join(stage, 'data.js'), 'globalThis.radarData = ' + JSON.stringify(data) + ';\n');
+  const data = { snapshot, tables, evidence, filters: boardFilters(), digest: model.digest(rows), version: radar.model.version };
+  writeFileSync(join(stage, 'data.js'), 'globalThis.radarData = ' + JSON.stringify(data) + ';\n' +
+    'globalThis.radarData.board = ' + boardJson + ';\n');
   writeFileSync(join(stage, 'dossier.json'), buildDossier(stage, { text_max_bytes: 65536 }));
 
   for (const directory of directories) {
@@ -63,4 +68,248 @@ try {
   }
 } finally {
   rmSync(stage, { recursive: true, force: true });
+}
+
+function boardFilters() {
+  return {
+    scope: [['all', 'All'], ['watch', 'Watchlist'], ['outside', 'Outside watchlist'],
+      ['below', 'Below $50M'], ['top', 'Top 20']],
+    verdict: [['any', 'Any'], ['farm', 'Farm'], ['marginal', 'Marginal'], ['skip', 'Skip'],
+      ['profitable', 'Farm + net > 0']],
+    deposit: [['0', 'Auto · least that pays'], ['1000', '$1K'], ['10000', '$10K'],
+      ['25000', '$25K'], ['100000', '$100K']]
+  };
+}
+
+function quantile(values, fraction) {
+  const sorted = values.slice().sort((a, b) => a - b);
+  const index = (sorted.length - 1) * fraction;
+  const lower = Math.floor(index), upper = Math.ceil(index);
+  return sorted[lower] + (sorted[upper] - sorted[lower]) * (index - lower);
+}
+
+function leastSquares(points, features, target) {
+  const width = features(points[0]).length;
+  const matrix = Array.from({ length: width }, () => Array(width).fill(0));
+  const total = Array(width).fill(0);
+  for (const point of points) {
+    const x = features(point), y = target(point);
+    for (let i = 0; i < width; i++) {
+      total[i] += x[i] * y;
+      for (let j = 0; j < width; j++) matrix[i][j] += x[i] * x[j];
+    }
+  }
+  return solve(matrix, total);
+}
+
+function solve(matrix, values) {
+  for (let i = 0; i < values.length; i++) {
+    if (Math.abs(matrix[i][i]) < 1e-12) continue;
+    for (let j = 0; j < values.length; j++) {
+      if (j === i) continue;
+      const scale = matrix[j][i] / matrix[i][i];
+      for (let k = i; k < values.length; k++) matrix[j][k] -= scale * matrix[i][k];
+      values[j] -= scale * values[i];
+    }
+  }
+  return values.map((value, i) => Math.abs(matrix[i][i]) < 1e-12 ? 0 : value / matrix[i][i]);
+}
+
+function datedFolds(points) {
+  const dated = points.filter(q => q.p.listed_at).sort((a, b) =>
+    a.p.listed_at.localeCompare(b.p.listed_at) || a.p.slug.localeCompare(b.p.slug));
+  const dates = [...new Set(dated.slice(Math.floor(dated.length * .6)).map(q => q.p.listed_at))];
+  return dates.map(date => ({
+    date,
+    train: dated.filter(q => q.p.listed_at < date),
+    test: dated.filter(q => q.p.listed_at === date)
+  }));
+}
+
+function leaveOneOut(points) {
+  return points.map((point, i) => ({ train: points.filter((_, j) => i !== j), test: [point] }));
+}
+
+function familyFolds(points) {
+  return [...new Set(points.map(q => q.f))].map(family => ({
+    family,
+    train: points.filter(q => q.f !== family),
+    test: points.filter(q => q.f === family)
+  }));
+}
+
+function scoreFit(train, config, families, ageOf) {
+  const ages = train.map(q => ageOf(q.p)).filter(age => age != null).sort((a, b) => a - b);
+  const middle = ages[ages.length >> 1] ?? 365;
+  const vector = q => [1, Math.log(q.p.tvl_usd / config.ref_tvl),
+    Math.log1p((ageOf(q.p) ?? middle) / 365), Math.log1p(clippedGrowth(q.p, config)),
+    ...families.slice(0, -1).map(([family]) => Number(q.f === family))];
+  const points = train.map(q => ({ x: vector(q), y: q.y }));
+  const width = families.length + 3;
+  const sigmoid = n => 1 / (1 + Math.exp(-n));
+  const dot = (a, b) => a.reduce((sum, x, i) => sum + x * b[i], 0);
+  let weights = Array(width).fill(0);
+  for (let step = 0; step < 25; step++) {
+    const gradient = weights.map((weight, i) => i ? -config.odds_ridge * weight : 0);
+    const hessian = weights.map((_, i) => weights.map((_, j) =>
+      i === j ? (i ? config.odds_ridge : 1e-6) : 0));
+    for (const { x, y } of points) {
+      const s = sigmoid(dot(weights, x)), curvature = s * (1 - s);
+      for (let i = 0; i < width; i++) {
+        gradient[i] += (y - s) * x[i];
+        for (let j = 0; j < width; j++) hessian[i][j] += curvature * x[i] * x[j];
+      }
+    }
+    const update = solve(hessian, gradient);
+    weights = weights.map((weight, i) => weight + update[i]);
+    if (update.every(value => Math.abs(value) < 1e-8)) break;
+  }
+  return q => sigmoid(dot(weights, vector(q)));
+}
+
+function clippedGrowth(p, config) {
+  return Math.max(config.growth_floor, Math.min(config.growth_cap, p.change_7d ?? 0)) / 100;
+}
+
+function scoreDiagnostics(folds, fitScore) {
+  const predictions = folds.flatMap(({ train, test }) => {
+    const predict = fitScore(train);
+    const rate = train.reduce((sum, q) => sum + q.y, 0) / train.length;
+    return test.map(q => ({ y: q.y, s: predict(q), rate }));
+  });
+  const positive = predictions.filter(q => q.y), negative = predictions.filter(q => !q.y);
+  let wins = 0;
+  for (const a of positive) for (const b of negative) wins += a.s > b.s ? 1 : a.s === b.s ? .5 : 0;
+  const brier = key => predictions.reduce((sum, q) => sum + (q[key] - q.y) ** 2, 0) / predictions.length;
+  return { n: predictions.length, auc: wins / (positive.length * negative.length), brier: brier('s'), flat: brier('rate') };
+}
+
+function slugHash(slug) {
+  let hash = 2166136261;
+  for (let i = 0; i < slug.length; i++) hash = Math.imul(hash ^ slug.charCodeAt(i), 16777619);
+  return (hash >>> 0) / 2147483648 - 1;
+}
+
+function evaluate({ fit, model: config, families }, snap) {
+  const points = fit.points;
+  const ageOf = p => p.listed_at ? Math.max(0, (Date.parse(snap.as_of) - Date.parse(p.listed_at)) / 86400000) : null;
+  const familyByCategory = new Map(families.flatMap(([family, , categories]) => categories.map(c => [c, family])));
+  const scorePoints = snap.protocols.filter(p => p.tvl_usd > 0 && !accounting.exclusion(p, true))
+    .map(p => ({ p, f: familyByCategory.get(p.category) || 'infra', y: Number(accounting.hasToken(p)) }));
+  const fitScore = train => scoreFit(train, config, families, ageOf);
+  const scoreSplits = [leaveOneOut(scorePoints), datedFolds(scorePoints), familyFolds(scorePoints)];
+  const scores = scoreSplits.map(folds => scoreDiagnostics(folds, fitScore));
+  const splits = [leaveOneOut(points), datedFolds(points), familyFolds(points)];
+  const mean = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const median = values => quantile(values, .5);
+  const error = (q, prediction) => Math.log(q.mcap) - prediction;
+  const miss = errors => Math.exp(median(errors.map(Math.abs)));
+  const assess = make => splits.map(folds => miss(folds.flatMap(fold => {
+    const predict = make(fold.train, fold);
+    return fold.test.map(q => error(q, predict(q)));
+  })));
+
+  const flat = train => {
+    const logMultiple = median(train.map(q => Math.log(q.mcap / q.tvl)));
+    return q => Math.log(q.tvl) + logMultiple;
+  };
+  function curve(carried, byFamily = false, extra = () => []) {
+    return train => {
+      const size = q => carried ? q.x : q.sx;
+      const target = q => carried ? q.y : q.sy;
+      const tvl = q => carried ? q.tc : q.tvl;
+      const groups = new Map();
+      for (const q of train) {
+        const key = byFamily ? q.f : 'all';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(q);
+      }
+      const centered = new Map();
+      for (const group of groups.values()) {
+        const x = mean(group.map(size)), y = mean(group.map(target));
+        for (const q of group) centered.set(q, [size(q) - x, target(q) - y]);
+      }
+      const [rawSlope, ...weights] = byFamily
+        ? leastSquares(train, q => [centered.get(q)[0]], q => centered.get(q)[1])
+        : leastSquares(train, q => [1, size(q), ...extra(q)], target).slice(1);
+      const slope = Math.max(-.9, Math.min(.2, rawSlope));
+      const effect = q => extra(q).reduce((sum, value, i) => sum + value * weights[i], 0);
+      const intercept = group => mean(group.map(q => target(q) - slope * size(q) - effect(q)));
+      const pooled = intercept(train);
+      const intercepts = new Map([...groups].map(([key, group]) => [key, intercept(group)]));
+      return q => Math.log(tvl(q)) + (intercepts.get(q.f) ?? pooled) + slope * size(q) + effect(q);
+    };
+  }
+
+  const spot = curve(false);
+  const carried = curve(true);
+  const conditional = fit.k === 0 ? curve(true, true) : carried;
+  function withScore(train, fold, applyHaircut = false) {
+    const testTokens = new Set(fold.test.map(q => accounting.tokenKey(q.p)));
+    const scoreTrain = scorePoints.filter(q => fold.date ? q.p.listed_at && q.p.listed_at < fold.date
+      : fold.family ? q.f !== fold.family : !testTokens.has(accounting.tokenKey(q.p)));
+    const predictScore = fitScore(scoreTrain), predictCap = conditional(train);
+    return q => predictCap(q) + Math.log(predictScore(q)) +
+      (applyHaircut && accounting.haircut(q.p) ? Math.log(config.product_haircut) : 0);
+  }
+
+  function innerFolds(train) {
+    return leaveOneOut(train).map(({ train: inner, test: [point] }) => {
+      const predict = conditional(inner);
+      return { point, error: error(point, predict(point)), groups: pooling.residuals(inner, predict) };
+    });
+  }
+
+  const bandLevels = [.5, .8];
+  const bounds = (errors, level) => [quantile(errors, (1 - level) / 2), quantile(errors, (1 + level) / 2)];
+  const bands = bandLevels.map(level => ({ level, counts: splits.map(() => ({ inside: 0, n: 0 })) }));
+  const pooled = splits.map((folds, split) => miss(folds.flatMap(({ train, test }) => {
+    const inner = innerFolds(train);
+    const pooledFit = pooling.fit(train, conditional, inner, median);
+    const base = conditional(train);
+    const calibration = inner.map(fold => fold.error);
+    for (const band of bands) {
+      const [low, high] = bounds(calibration, band.level);
+      const count = band.counts[split];
+      count.n += test.length;
+      count.inside += test.filter(q => {
+        const residual = error(q, base(q));
+        return residual >= low && residual <= high;
+      }).length;
+    }
+    return test.map(q => error(q, pooledFit.predict(q)));
+  })));
+  const fullInner = innerFolds(points);
+  const fullPooling = pooling.fit(points, conditional, fullInner, median);
+  for (const band of bands) band.multipliers = bounds(fullInner.map(fold => fold.error), band.level).map(Math.exp);
+
+  const rows = [];
+  function add(name, values, compare = rows.at(-1), allSplits = false) {
+    const previous = rows.at(-1)?.values;
+    const change = compare && values.map((value, i) => value - compare.values[i]);
+    const kept = change ? change.slice(0, allSplits ? 3 : 2).every(delta => delta < 0) : null;
+    const row = { name, values, change, reference: compare?.name, kept,
+      previousChange: previous && values.map((value, i) => value - previous[i]) };
+    rows.push(row);
+    return row;
+  }
+  const baseline = add('Flat median cap / TVL', assess(flat));
+  const size = add('TVL size curve', assess(spot));
+  const momentum = add('7d momentum carry', assess(carried), size);
+  const retained = momentum.kept ? momentum : size;
+  const family = add('Peer / family multiple', assess(curve(momentum.kept, true)), retained);
+  const current = fit.k === 0 ? { name: 'Shipped conditional curve', values: assess(conditional) } : momentum;
+  const score = add('Token-record score', assess(withScore), current);
+  add('Product haircut', assess((train, fold) => withScore(train, fold, true)), score);
+  add('PLACEBO · slug hash', assess(curve(momentum.kept, family.kept, q => [slugHash(q.p.slug)])),
+    family.kept ? family : retained);
+  const shrinkage = add('Family pooling (shrunk)', pooled, current, true);
+  const caps = points.flatMap(q => [q.loo, q.mcap]).map(Math.log10);
+  const low = Math.floor(Math.min(...caps)), high = Math.ceil(Math.max(...caps));
+  const capTicks = Array.from({ length: high - low + 1 }, (_, i) => 10 ** (low + i));
+  // A held-out family always receives a zero intercept and ties the base curve.
+  return { ablation: rows, baseline: baseline.values, conditional: current.values, bands, scores, capTicks,
+    pooling: { tau: Number.isFinite(fullPooling.tau) ? fullPooling.tau : null,
+      families: fullPooling.families, kept: shrinkage.kept },
+    dates: { first: splits[1][0]?.date, last: splits[1].at(-1)?.date, folds: splits[1].length } };
 }
