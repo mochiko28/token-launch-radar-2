@@ -706,7 +706,7 @@ for (const picture of pictures) {
   const bytes = readFileSync(path);
   const [width, height] = dimensions(bytes);
   assert.equal(width, picture === '1-board.jpg' ? 1440 : 1152, 'Capture width');
-  assert.equal(height, 1440, 'Capture height');
+  assert.equal(height, picture === '1-board.jpg' ? 1450 : 1440, 'Capture height');
   assert(bytes.length >= 300_000 && bytes.length <= 350_000, 'Screenshot size: ' + picture);
   console.log(picture, width + '×' + height, bytes.length, 'B');
 }

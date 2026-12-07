@@ -3,57 +3,56 @@
 body{margin:0;background:#f7f4ed;color:var(--ink);font:15px/1.4 "Adwaita Sans",sans-serif;font-variant-numeric:tabular-nums}
 h1,h2,h3,p,figure,ol,ul{margin:0}
 h1,h2,.brand{font:bold 22px/1.1 Georgia,FreeSerif,serif}
-h1,.intro strong{font-size:36px}
-h3{font-size:inherit;margin-top:16px}
-small,label,th,.badge,.cover p,.kpis,.scatter,figcaption,summary,.board-links,.scope-summary,.plan,#steps,nav a,.board,.steps{font-size:13px}
-small,.kpis strong,.intro strong,input,select,.scatter,.what-if output{display:block}
-small,th,.legend{color:var(--muted)}
+h1{font-size:38px}
+h3{font-size:18px;margin-top:16px}
+small,label,th,nav,summary,figcaption,.badge,.stamp,.proof-chips,.board,.board-links,.scope-summary,.checklist,.scatter,.steps{font-size:14px}
+small,.intro strong,input,select,.scatter,.what-if output{display:block}
+small,th,figcaption{color:var(--muted)}
 sup{font-size:inherit;line-height:0}
 code{font-family:"Adwaita Mono",monospace}
 a{color:inherit;text-decoration:none}
-a:hover,.audits a,.export{text-decoration:underline;text-underline-offset:3px}
+a:hover,.audits a,.board-links>a,.proof a,.toolbar>a{text-decoration:underline;text-underline-offset:3px}
 summary{cursor:pointer}
-.shell{padding-inline:32px}
-main{padding-block:24px}
-.mast{background:#17283b;color:var(--card)}
+.shell{padding-inline:24px}
+main{padding-block:16px 24px}
+.mast{min-height:56px;background:#17283b;color:var(--card)}
 .mast small{color:inherit}
-.topbar,nav,.split,.toolbar,.intro,.eq,.flow li,.board-links,.assumptions{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.topbar{min-height:64px}
-nav a{padding:8px}
-nav [aria-current]{background:#31485f;color:white;border-radius:4px}
+.mast,nav,.toolbar,.intro,.eq,.flow li,.board-links,.assumptions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.brand,.stamp{white-space:nowrap}
+nav{gap:0}
+nav a{padding:8px 5px;white-space:nowrap}
+nav [aria-current]{background:#31485f;border-radius:4px}
 .stamp,.quote,.eq,.flow b{text-align:right}
-.cover,.kpis,.farms,.fields,.detail,.evidence,.build{display:grid;gap:16px}
-.cover{grid-template-columns:3fr 2fr;align-items:center}
-.kpis{grid-template-columns:1.5fr 1.1fr 1fr;border-left:1px solid var(--line);padding-left:16px}
-.kpis strong{font-size:22px}
+.cover p{font-size:16px}
+.proof-chips,.chips,.legend,.audits{display:flex;gap:8px;flex-wrap:wrap}
+.proof-chips{list-style:none;padding:0;margin-top:12px}
+.proof-chips li{padding:8px 12px;border:1px solid var(--line);border-radius:4px;background:var(--card)}
+.farms,.fields,.detail,.evidence,.build,.board-grid{display:grid;gap:16px}
 .farms{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
 .panel,.closest,.chips a,.checklist,.board{background:var(--card)}
-.panel,.closest{padding:16px;border-radius:8px}
-.evidence,.proof,.fields,.farms,.toolbar{margin-block:16px}
-.proof,.account,.basket,.callout,.what-if,.badge,.scope-summary,.checklist li,.board tr:hover td,.flow li{background:var(--wash)}
-.proof,.account,.basket,.callout,.what-if{padding:8px 16px;border-radius:4px}
+.panel,.closest,.checklist,.highlights .basket{padding:16px;border-radius:8px}
+.evidence,.fields,.farms{margin-block:12px}
+.account,.basket,.callout,.what-if,.badge,.scope-summary,.board tr:hover td,.flow li{background:var(--wash)}
+.account,.basket,.callout,.what-if,.scope-summary{padding:8px 16px;border-radius:4px}
 .basket,.featured .callout{background:var(--gain)}
-.chips,.legend,.audits{display:flex;gap:8px 16px;flex-wrap:wrap}
 .stack{display:flex;height:8px;gap:1px;margin-block:8px}
 .legend i,.chips i,figcaption p i{display:inline-block;padding:3px;margin-right:4px;background:currentColor;border-radius:50%}
 .fields,.assumptions{position:relative}
 .fields{align-items:end;grid-template-columns:1.4fr repeat(3,minmax(0,1fr)) auto;gap:12px}
 input,select,.fields summary,.plan-fields{border:1px solid var(--line);background:var(--card);border-radius:4px}
-input,select{width:100%;min-width:0;height:40px;padding:0 8px;color:inherit;font:inherit}
+input,select{width:100%;min-width:0;height:36px;padding:0 8px;color:inherit;font:inherit}
 label :is(input,select){margin-top:4px}
-.fields summary{padding:10px 12px}
-.plan-fields{position:absolute;right:0;z-index:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:12px;width:min(100%,420px);padding:16px}
-.assumptions{margin:-4px 0 12px;padding:4px 0;border-block:1px solid var(--line)}
-.assumptions summary{color:var(--green)}
+.fields summary{padding:7px 12px}
+.plan-fields{position:absolute;right:0;z-index:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;width:min(100%,420px);padding:16px}
+.assumptions{padding-block:4px;border-block:1px solid var(--line)}
+.assumptions summary,.steps summary{color:var(--green)}
 .board-links,.eq{justify-content:flex-start;flex-wrap:wrap}
-.board-links,.highlights{margin-bottom:12px}
+.board-links{margin-block:8px}
 .board-links details[open]{order:1;width:100%}
-.context>*+*{margin-top:16px}
+.context>*+*,.highlights>*+*{margin-top:16px}
 .export{margin-left:auto}
-.highlights>:not(summary,.featured){padding:20px}
-.highlights>*+*{margin-top:20px}
-.highlights h2,.featured .callout{margin-bottom:10px}
-.featured>a{display:inline-block;margin-top:10px;color:var(--green);font-weight:bold}
+.highlights h2,.featured .callout{margin-bottom:8px}
+.featured>a{display:inline-block;margin-top:8px;color:var(--green);font-weight:bold}
 .chips a,.badge{display:inline-block;padding:0 6px;border-radius:16px}
 .chips [aria-current]{background:#e5ebf0}
 .farm,.gain,.value,.quote strong{color:var(--green)}
@@ -63,93 +62,90 @@ label :is(input,select){margin-top:4px}
 .badge:is(.farm,.skip,.watch,.marginal){background:color-mix(in srgb,currentColor 13%,var(--card))}
 figcaption{text-align:center}
 figcaption p i:nth-child(2){padding:5px}
-.radar .legend{justify-content:center;gap:4px 12px;margin-top:8px}
+.legend{justify-content:center}
 .scroll,.radar{overflow-x:auto}
 table{width:100%;border-collapse:collapse}
 th,td{padding:8px;text-align:left;border-bottom:1px solid var(--line)}
 th{background:#eeeae1}
-.board-grid>.scroll{border-radius:8px}
-.scope-summary{padding:4px 8px}
-.checklist{padding:6px 8px;font-size:14px;line-height:1.25}
-.checklist h2{font:inherit;font-weight:bold;margin-bottom:4px}
-.checklist ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,164px),1fr));gap:2px 6px;padding:0;list-style:none}
-.checklist li{padding:1px 4px;border-radius:4px}
-.checklist b{display:inline-flex;justify-content:space-between;width:5.5ch}
-.plan{line-height:1.15}
-.closest h3,.what-if h3{margin:0}
-.closest :is(th,td){padding:1px 5px}
-.fields summary,.assumptions summary,.closest th,.farm-risk .loss,.steps tr>:nth-child(4){white-space:nowrap}
-.board{table-layout:fixed;min-width:720px;line-height:1.25}
-.board :is(th,td){padding:4px;border-color:#ede9df}
-.board tr>:last-child{padding-right:8px}
-.board th{padding-block:8px}
-.board tr[data-row]{height:64px}
+.board{table-layout:fixed;min-width:944px;line-height:1.25}
+.board :is(th,td){border-color:#ede9df}
+.board th{padding-block:6px;vertical-align:bottom}
+.board tr[data-row]{height:70px}
 .board th[aria-sort]{color:var(--ink)}
+.board .badge{background:none;padding:0}
+.board .risk{color:var(--muted)}
 .name{overflow-wrap:anywhere}
-.name .badge{flex:none}
-.board :is(.name,.value)>b{font-size:15px}
+.name .badge{margin-right:4px}
+.board :is(.name,.value)>b{font-size:16px}
+.board td:first-child,.board .value small{white-space:nowrap}
 .board tr>:not(:nth-child(2),:nth-child(3),[colspan]),
 .trading tr>:nth-child(n+3),.aside tr>:nth-child(3),
 .audit tr>:not(:nth-child(2),:nth-child(3),:last-child),
 :is(.detail,.evidence) tr>:not(:first-child),.stress tr>*{text-align:right}
-.closest tr>:nth-child(2){text-align:left}
+.checklist{margin:8px 0 16px;line-height:1.3}
+.checklist h2{font-size:18px;margin-bottom:8px}
+.checklist ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,164px),1fr));gap:4px 8px;padding:0;list-style:none}
+.checklist li{display:flex;gap:4px;padding:2px 4px;border-bottom:1px solid var(--line)}
+.checklist b{flex:none}
+.checklist b span{margin-right:4px}
 .band{display:block;position:relative;height:4px;background:#dde8dd;margin:4px 0}
 .band>*{position:absolute;background:var(--green)}
 .band i{right:0;height:100%;opacity:.4}
 .band b,.band em{width:2px;height:8px;top:-2px}
 .band em{background:#486f90}
+.toolbar{margin-bottom:12px}
+.toolbar label{display:flex;align-items:center;gap:8px}
+.toolbar select{width:240px;margin:0}
+.intro{gap:16px}
+.intro>:first-child{max-width:176px}
+.intro strong{font-size:32px}
 .intro>:nth-child(2){flex:1}
+.intro+.quote{text-align:left;border-top:1px solid var(--line);margin-top:12px;padding-top:8px}
 .detail,.evidence,.build{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
-.cover p,.build,.eq,.farm-risk,.plan{margin-top:8px}
+.plan{align-items:stretch;margin-block:12px}
+.closest h3,.what-if h3{margin:0 0 4px}
+.closest :is(td,th){padding:2px 4px}
+.closest tr>:nth-child(2){text-align:left}
+.cover p,.legend,.proof>*+*,.build,.eq,.farm-risk,.what-if output,.detail p,.steps{margin-top:8px}
 .what-if input{accent-color:var(--green);margin:0}
-.what-if output,.detail p,.steps{margin-top:4px}
 .model-grid{grid-template-columns:3fr 2fr}
 .steps{line-height:1.25}
 .steps :is(th,td){padding:3px 4px;vertical-align:top}
 .steps tbody th{background:none;color:var(--ink)}
-.steps tr>:nth-child(4){text-align:right}
-.steps summary{color:var(--green)}
+.steps tr>:nth-child(4){text-align:right;white-space:nowrap}
 .flow,.checks{padding:0}
 .flow li{padding:8px}
 .flow li:nth-child(3),.waterfall tr:last-child{background:var(--gain);font-weight:bold}
-.checks li{display:flex;gap:8px;padding-block:8px;border-bottom:1px solid var(--line)}
-#steps{margin:8px 0;line-height:1.2}
+.checks li{display:flex;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+#steps{margin-bottom:16px}
 .checks code{margin-left:auto}
-@media (min-width:1360px){
-  .board-grid{display:grid;grid-template-columns:minmax(0,1fr) 416px;gap:24px;align-items:start}
-  .highlights{grid-area:1/2}
+@media(min-width:1360px){
+  .board-grid{grid-template-columns:minmax(0,1fr) 336px;grid-template-rows:auto 1fr;column-gap:24px}
+  .board-grid>.scroll{grid-area:1/1/span 2}
   .highlights>summary{display:none}
   .highlights>:nth-child(2){margin-top:0}
-  .board-grid>.scroll{grid-area:1/1}
+  .proof{align-self:start}
 }
-@media (max-width: 1100px){
-  .topbar,nav{flex-wrap:wrap}
-  .detail,.evidence,.cover{grid-template-columns:minmax(0,1fr)}
-  .kpis{border:0;padding:0}
+@media(max-width:1100px){
+  .detail,.evidence{grid-template-columns:minmax(0,1fr)}
 }
-@media (max-width: 800px){
+@media(max-width:920px){
+  .mast,nav{flex-wrap:wrap}
+  .mast{padding-block:8px}
+  nav{order:1;width:100%;justify-content:flex-start}
+}
+@media(max-width:800px){
   .shell{padding-inline:16px}
   main{padding-block:16px}
-  .topbar{padding-block:8px}
-  nav{order:1;width:100%;justify-content:flex-start}
-  nav a{padding:4px}
-  .kpis,.wide{display:none}
-  .fields{grid-template-columns:1.1fr 1.55fr 1fr 1fr auto}
-  .toolbar{margin-top:0}
-  .toolbar label{display:flex;align-items:center;gap:8px}
-  .toolbar select{width:auto;max-width:176px;margin:0}
+  .toolbar select{width:auto;max-width:176px}
   .intro{display:grid;grid-template-columns:1fr auto}
   .intro>:nth-child(2){grid-area:1/1}
   .intro .quote{grid-area:1/2/span 2}
-  .intro>:first-child :is(strong,small){display:inline;margin-right:4px}
-  .intro>:first-child strong{font-size:22px}
-  .intro>:first-child b{font-size:13px}
-  .detail>*,#steps,.plan .panel>div{padding:8px}
   .build{grid-template-columns:minmax(0,1fr)}
 }
-@media (max-width: 640px){.fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (min-width: 641px){
+@media(max-width:640px){.fields{grid-template-columns:repeat(2,minmax(0,1fr))}.toolbar label{display:block}}
+@media(min-width:641px){
   .plan{grid-template-columns:3fr 2fr}
-  .steps tr>:nth-child(-n+4){white-space:nowrap}
+  #steps tr>:nth-child(-n+4){width:1%;white-space:nowrap}
 }
-@media (min-width:980px){.checklist ul{grid-template-columns:1.32fr 1fr 1.09fr 1fr 1fr}}
+@media(min-width:980px){.checklist ul{grid-template-columns:1.48fr 1.08fr 1.15fr .97fr .97fr}}

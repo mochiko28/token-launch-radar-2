@@ -89,7 +89,8 @@ let state, settings, highlightsOpen;
 const disclosures = new Set();
 const wideBoard = window.matchMedia?.('(min-width: 1360px)');
 const cache = new Map();
-const url = changes => '#' + (new URLSearchParams(Object.entries({ ...state, ...changes })
+const url = changes => '#' + (new URLSearchParams(Object.entries({ ...state,
+	section: state.section === 'proof' ? '' : state.section, ...changes })
 	.filter(([k, v]) => v && v !== defaults[k])).toString() || 'tab=board');
 const select = (key, label = data.filterLabels[key], options = filters[key]) => populate(evidence.fieldLayout, {
 	key, label, options: markup(options, ([v, text]) => `<option value="${esc(v)}"${v === (state[key] || '') ? ' selected' : ''}>${esc(text)}`)
@@ -241,7 +242,7 @@ function boardView() {
 		const active = sort === key;
 		const desc = active ? dir === 'asc' : !['rank', 'name', 'family'].includes(key);
 		const arrow = active ? desc ? ' ↑' : ' ↓' : '';
-		return `<th title="${label}"${width ? ` style="width:${width}%"` : ''}${active ? ` aria-sort=${dir}ending` : ''}>${link(short + arrow + small(key === 'net' && 'if rewarded · risk'),
+		return `<th title="${label}"${width ? ` style="width:${width}px"` : ''}${active ? ` aria-sort=${dir}ending` : ''}>${link(short + arrow + small(key === 'net' && 'if rewarded · risk'),
 			{ sort: key, dir: desc ? 'desc' : 'asc' })}`;
 	});
 	const body = markup(filtered, r => {
@@ -270,8 +271,10 @@ function boardView() {
 	const controls = keys => markup(keys, key => select(key));
 	return populate(evidence.boardLayout, {
 		worked: unfiltered ? `<p><b>${protocol(first, '#1 ' + esc(first.p.name))}</b> · ${evidence.worked}</p>` : '',
-		covered, watch, parity, checkCount, typicalFarm: small(typicalFarm), farmCount: kpiFarms.length,
-		status: status(passed === checks.length), checksLink: link(checkCount + ' checks', { tab: 'model', section: 'checks' }),
+		covered, watch, parity, typicalFarm: small(typicalFarm), farmCount: kpiFarms.length,
+		modelChip: `${fixed(valueCheck.miss, 1)}× median miss · ${pct(valueCheck.inside, 1)} hit (${pct(config.value_coverage)} band)`,
+		status: status(passed === checks.length), checksLink: link(checkCount + ' checks passed', { tab: 'model', section: 'checks' }),
+		proofLink: link('Board evidence', { section: 'proof' }),
 		digest, holdoutCheck: `${status(holdoutOK)} ${holdoutParity}`, parityDetail, checkLine, ...ledger, search: esc(q),
 		equality: mismatches.length ? '≠' : '=',
 		noTvl: noTvl ? ` + ${noTvl} without positive TVL` : '',
@@ -353,9 +356,8 @@ function render() {
 	if (state.tab === 'board' && selected) {
 		view.innerHTML = detail(selected);
 		setupWhatIf(selected);
-		if (state.section === 'steps') document.querySelector('#steps').scrollIntoView();
 	} else view.innerHTML = tabs[state.tab][1]();
-	if (state.tab === 'model' && state.section === 'checks') document.querySelector('#checks').scrollIntoView();
+	if (['checks', 'proof', 'steps'].includes(state.section)) document.querySelector('#' + state.section)?.scrollIntoView();
 	document.documentElement.dataset.ready = 'true';
 }
 

@@ -4,7 +4,7 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 input="${1:-/input/snapshot.json}"
 if [[ $# -eq 0 && ! -f "$input" ]]; then input=/work/kit/input/snapshot.json; fi
-build="${MAKEFUN_OUTPUT_DIR:-/work/.tmp/out-rw41}"
+build="${MAKEFUN_OUTPUT_DIR:-/work/.tmp/out-rw43}"
 mkdir -p /work/.tmp
 captures="$(mktemp -d /work/.tmp/radar-captures.XXXXXX)"
 trap 'rm -rf -- "$captures"' EXIT
