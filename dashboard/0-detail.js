@@ -30,9 +30,19 @@ function detail(r) {
 	const stress = [1, .5].flatMap(share => [1, 2].map(cost => [share, cost]));
 	return `<div class=toolbar>${link('← Back to board', { selected: '', compare: '', section: '' })}
 		${select('compare', 'Compare with', evidence.compare.filter(([slug]) => slug !== p.slug))}</div>
-		${header}
-		<div class=eq>${equation}</div>${compare}
+		${header}${compare}
+		<div class="detail plan">
+		<section class=closest><h3>Closest traded peers</h3>
+			${table('Peer|Category|TVL|Observed cap|Cap/TVL', peerRows)}
+			<small>${peerBasis}</small><small><b>Launch odds</b> ${pct(v.time_factor, 1)} · ${evidence.oddsBasis}</small></section>
+		<section class=panel>
+			<div class=basket>${planResult(plan)}<small>${esc(plan.chain)} · ${planCost(plan)}</small></div>
+			<div class="callout farm-risk"><b>Farm risk · ${esc(plan.risk)}</b> · ${signedUsd(-plan.stress_usd, dollars)} modeled stress loss ${badge(plan.mechanism)}
+			${small(`${esc(plan.stress)} · Net with no reward ${dollars(-plan.all_in)}`)}${small(caution && esc(caution))}</div>
+		</section></div>
+		<section class=panel id=steps><h2>Farm steps · cost and time</h2>${planSteps(plan, caution)}</section>
 		<div class=detail><section class=panel><h2>How the value is built</h2>
+			<div class=eq>${equation}</div>
 			${plots.curveFrames[v.family]}${curve}
 			<div class=build>${valueTable}${report.whatIf}</div>
 			${peerBand}
@@ -44,18 +54,10 @@ function detail(r) {
 			<h3>Plan assumptions</h3><p>Gas ${dollars(plan.gas)}/tx · Time $${plan.hour}/h · Round-trip fees ${dollars(plan.round_trip)}</p>
 			<p>${plan.days} days · ${usd(plan.carry)} carry outside net · ${config.target_cover}× cover at ${pct(plan.need_share, 1)} share
 			${plan.pay_cap ? `or ${capital(plan.pay_cap)} capital` : ''}.</section>
-		<section class="panel decision"><div class=narrow>${planResult(plan)}
-			<small>${esc(plan.chain)} · ${planCost(plan)}</small></div>
-			<div class="callout farm-risk"><b>Farm risk · ${esc(plan.risk)}</b> · ${signedUsd(-plan.stress_usd, dollars)} modeled stress loss ${badge(plan.mechanism)}
-			${small(`${esc(plan.stress)} · Net with no reward ${dollars(-plan.all_in)}`)}${small(caution && esc(caution))}</div>
-			<section class=closest><h3>Closest traded peers</h3>
-				${table('Peer|Category|TVL|Observed cap|Cap/TVL', peerRows)}
-				<small>${peerBasis}</small><small><b>Launch odds</b> ${pct(v.time_factor, 1)} · ${evidence.oddsBasis}</small></section>
-			<div class=split><h2>From value to farm decision</h2>${badge(plan.chain)}</div>
+		<section class=panel><h2>From value to farm decision</h2>
 			<ol class=flow>${markup(flow, ([label, value]) => `<li><span>${label}</span><b>${value}</b></li>`)}</ol>
 			${metrics}<p>${dropFormula.replace('{days}', eligible)} = ${farm.drop}</p><p>Cost cover <b>×${fixed(plan.drop / plan.all_in)}</b></p></details>
 			${small(`Score-weighted drop ${usd(plan.drop * v.time_factor)}.`)}
-			<div class=farm-steps id=steps><h3>Farm steps · cost and time</h3>${planSteps(plan, caution)}</div>
 		</section></div>`;
 }
 
