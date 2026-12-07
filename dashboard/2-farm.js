@@ -135,6 +135,13 @@ function farmThreshold(drop, cost, caution) {
  }
  return high;
 }
+function alertAction({ rule, plan }) {
+ if (rule === 'tvl' || rule === 'age') return { kind: 'recheck' };
+ const { verdict, net, launch_odds, break_even_odds, farm_odds } = plan;
+ if (verdict === 'farm') return { kind: 'farm' };
+ const cutoff = net < 0 ? break_even_odds : farm_odds;
+ return { kind: 'watch', gap: cutoff == null ? null : cutoff - launch_odds };
+}
 function planText(template, name, chain, stake, side) {
  const asset = /^(Bitcoin|Lightning)/.test(chain) ? 'BTC' : 'USDC';
  const fields = { S: dollars(stake), s: dollars(side), N: name, C: chain };
@@ -171,7 +178,7 @@ function usd(n) {
 const cents = n => +n.toFixed(2) || 0;
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format;
 const dollars = n => currency(cents(n));
-var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity };
+var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction };
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarFarm;

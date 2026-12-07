@@ -25,13 +25,14 @@ function radarAlerts(rows, getPlan, { farmWindow, tvlMove, watchOdds, watchShare
  const groups = { farm: [], watch: [], tvl: [], age: [] };
  for (const row of rows) {
   const { p: { change_7d: move }, v: { age }, watch } = row;
-  const { farm_odds: cutoff, launch_odds: odds } = getPlan(row);
-  const add = (rule, value, priority) => groups[rule].push({ row, rule, value, priority });
+  const base = getPlan(row), { farm_odds: cutoff, launch_odds: odds } = base;
+  const add = (rule, value, priority, plan = base) => groups[rule].push({ row, rule, value, priority, plan });
   const gap = odds - cutoff;
   if (cutoff != null && abs(gap) <= farmWindow / 100 + Number.EPSILON) add('farm', gap, abs(gap));
   if (watch) {
-   const { break_even_odds: cost, launch_odds: chance } = getPlan(row, { watchOdds, watchShare });
-   if (cost != null && cost < chance) add('watch', cost, cost - chance);
+   const scenario = getPlan(row, { watchOdds, watchShare });
+   const { break_even_odds: cost, launch_odds: chance } = scenario;
+   if (cost != null && cost < chance) add('watch', cost, cost - chance, scenario);
   }
   if (Number.isFinite(move) && move && abs(move) >= tvlMove) add('tvl', move, -abs(move));
   if (age != null) add('age', age, age);

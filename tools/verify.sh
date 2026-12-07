@@ -364,7 +364,7 @@ if (existsSync(projectionFile)) {
   assert(projection.includes(' if (on && chains.includes(on)) chain = on;\n'),
     'Projection contains the supported-chain override');
   for (const name of ['impliedValue', 'farmPlan', 'farmSensitivity', 'proRataReward', 'optimalCapital', 'planWaterfall', 'farmThreshold', 'modelCheck', 'walkForwardCheck', 'termCheck',
-    'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds', 'radarAlerts']) {
+    'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds', 'radarAlerts', 'alertAction']) {
     assert(projection.includes('function ' + name + '('), 'Projection contains ' + name);
   }
   assert.match(projection, /function planWaterfall\([^\n]+\n[^]*?expected_reward = cents\(launch_odds \* drop\), net = cents\(expected_reward - all_in\)/,
@@ -1194,32 +1194,64 @@ function alertSlug(href, expectedInputs) {
   return params.get('selected');
 }
 
+function farmCutoff({ drop, all_in: cost }, caution) {
+  const qualifies = odds => exact(exact(odds * drop) - cost) >= (config.target_cover - 1) * cost;
+  if (caution || !qualifies(1)) return null;
+  if (qualifies(0)) return 0;
+  let low = 0, high = 1;
+  for (let i = 0; i < 64; i++) {
+    const mid = (low + high) / 2;
+    if (qualifies(mid)) high = mid;
+    else low = mid;
+  }
+  return high;
+}
+
+const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const amount = n => '$' + (n >= 1000 && n % 250 === 0 ? n / 1000 + 'K' : n.toLocaleString('en-US'));
+function expectedAlertAction(rule, plan, { implied, caution }, growth) {
+  const { capital, drop, all_in: cost, launch_odds: odds } = plan;
+  if (rule === 'age') return ['re-check', `Re-check · verify eligibility for ${money.format(capital)} plan`];
+  if (rule === 'tvl') {
+    const move = (growth > 0 ? '+' : '−') + Math.abs(growth).toFixed(1);
+    return ['re-check', `Re-check · TVL ${move}% in 7 days · ${amount(implied)} implied value`];
+  }
+  const net = exact(exact(odds * drop) - cost);
+  const expectedNet = `${net > 0 ? '+' : ''}${money.format(net)} expected net at ${(100 * odds).toFixed(2)}% odds`;
+  if (!caution && net >= (config.target_cover - 1) * cost) {
+    return ['farm', `Farm · ${money.format(capital)} capital · ${expectedNet}`, capital];
+  }
+  const threshold = net < 0 ? cost / drop : farmCutoff(plan, caution);
+  if (threshold != null) {
+    const gap = (Math.ceil((threshold - odds) * 10_000) / 100).toFixed(2);
+    return ['watch', `Watch · needs ${gap} pp more odds to ${net < 0 ? 'break even' : 'qualify for FARM'}`];
+  }
+  return ['watch', `Watch · ${caution ? 'verify rewards' : 'review plan costs'} · ${expectedNet}`];
+}
+
 function checkRadarAlerts(html, plans, watchSlugs, expectedInputs, parameters = defaultRadar, watchPlans = new Map(plans)) {
   const { farmWindow, tvlMove, watchOdds, watchShare } = parameters;
   const candidates = { farm: [], watch: [], tvl: [], age: [] };
   const point = n => (100 * n).toFixed(2);
   for (const [slug, plan] of plans) {
     const { name, change_7d: growth, listed_at } = protocols.get(slug);
-    const { drop, all_in, launch_odds: odds } = plan;
-    const add = (rule, rank, text) => candidates[rule].push({ rule, rank, text, slug, name });
+    const { launch_odds: odds } = plan, { v } = modelRows.get(slug);
+    const add = (rule, rank, text, basis = plan) => {
+      const [kind, action, capital = 0] = expectedAlertAction(rule, basis, v, growth);
+      candidates[rule].push({ rule, rank, text, slug, name, kind, action: escapeHtml(action), capital });
+    };
     if (watchSlugs.has(slug)) {
       const { drop: reward, all_in: cost, launch_odds: chance } = watchPlans.get(slug);
       const breakEven = cost / reward;
       if (reward > 0 && breakEven < chance) {
-        add('watch', breakEven - chance, `${point(breakEven)}% watchlist break-even · below launch odds`);
+        add('watch', breakEven - chance, `${point(breakEven)}% watchlist break-even · below launch odds`, watchPlans.get(slug));
       }
     }
-    const atFarm = chance => exact(exact(chance * drop) - all_in) >= (config.target_cover - 1) * all_in;
-    if (!modelRows.get(slug).v.caution && atFarm(1)) {
-      let low = 0, high = atFarm(0) ? 0 : 1;
-      for (let i = 0; i < 64; i++) {
-        const mid = (low + high) / 2;
-        if (atFarm(mid)) high = mid;
-        else low = mid;
-      }
-      const distance = Math.abs(odds - high);
+    const cutoff = farmCutoff(plan, v.caution);
+    if (cutoff != null) {
+      const distance = Math.abs(odds - cutoff);
       if (distance <= farmWindow / 100 + Number.EPSILON) add('farm', distance, distance === 0 ? '0.00 pp from FARM threshold' :
-        `${point(distance)} pp ${odds > high ? 'above' : 'below'} FARM threshold`);
+        `${point(distance)} pp ${odds > cutoff ? 'above' : 'below'} FARM threshold`);
     }
     if (Number.isFinite(growth) && growth !== 0 && Math.abs(growth) >= tvlMove) {
       const percent = (growth > 0 ? '+' : '−') + Math.abs(growth).toFixed(1);
@@ -1237,12 +1269,15 @@ function checkRadarAlerts(html, plans, watchSlugs, expectedInputs, parameters = 
   assert.deepEqual(fields, Object.entries(parameters).map(([key, val]) => [key, String(val ?? '')]), 'Radar control values');
   const note = `FARM ≤${farmWindow} pp · |7d TVL| ≥${tvlMove}% · Watch ${watchOdds == null ? 'plan odds' : watchOdds + '% launch odds'} / ${watchShare}% depositor share`;
   assert(panel.includes(`<small id=radar-parameters>${note}</small>`), 'Active radar parameters beside the alerts');
-  const matches = [...panel.matchAll(/<li data-rule=(\w+)><a href="(#[^"]+)">([^<]+)<\/a><small>([^<]+)<\/small><\/li>/g)];
-  const alerts = matches.map(([, rule, href, name, text]) => ({ slug: alertSlug(href, expectedInputs), name, rule, text }));
-  assert.equal((panel.match(/<li\b/g) || []).length, alerts.length, 'All alerts have detail links and an explanation');
-  assert.deepEqual(alerts, expected.map(({ rule, slug, name, text }) => ({ rule, slug, name: escapeHtml(name), text })),
-    'Alert rules, order, links and displayed units agree with independent snapshot and plan calculations');
-  return { alerts, link: matches[0]?.[2]?.replaceAll('&amp;', '&') };
+  const matches = [...panel.matchAll(/<li data-rule=(\w+)><a href="(#[^"]+)">([^<]+)<\/a><small>([^<]+)<\/small><small class=next-action>([^<]+)<\/small><\/li>/g)];
+  const alerts = matches.map(([, rule, href, name, text, action]) => ({ slug: alertSlug(href, expectedInputs), name, rule, text, action }));
+  assert.equal((panel.match(/<li\b/g) || []).length, alerts.length, 'All alerts have detail links, triggers and actions');
+  assert.deepEqual(alerts, expected.map(({ rule, slug, name, text, action }) => ({ rule, slug, name: escapeHtml(name), text, action })),
+    'Alert rules, order, links and actions agree with independent snapshot and plan calculations');
+  const counts = ['farm', 'watch', 're-check'].map(kind => `${expected.filter(a => a.kind === kind).length} ${kind}`);
+  const summary = `${counts.join(' · ')} · ${money.format(expected.reduce((sum, a) => sum + a.capital, 0))} farm capital`;
+  assert(panel.includes(`<small id=act-now><b>Act now</b> · ${summary}</small>`), 'Act now counts and funding agree with independent plans');
+  return { alerts, summary, link: matches[0]?.[2]?.replaceAll('&amp;', '&') };
 }
 
 function checkAlertStrip(html, expected, inputs = []) {
@@ -1257,7 +1292,8 @@ function checkAlertStrip(html, expected, inputs = []) {
     }
   }
   assert.equal((strip.match(/<a\b/g) || []).length, actual.length, 'Every strip link shows a rule and trigger tooltip');
-  assert.deepEqual(actual, expected, 'Ranked-board alert strip agrees with radarAlerts');
+  assert.deepEqual(actual, expected.map(({ action, ...alert }) => ({ ...alert, text: `${alert.text} · ${action}` })),
+    'Ranked-board alert strip includes independent triggers and actions');
 }
 
 function checkAlertDetails(view, context, alerts, inputs) {
@@ -1340,8 +1376,12 @@ if (snapshot.as_of === '2026-11-14' && rows.length === 235 && !radar.launch.n) {
   assert.equal(watchFixture.alerts.length, 8, 'Watchlist fixture exercises the eight-alert cap');
   assert.equal(watchFixture.alerts.filter(({ rule }) => rule === 'watch').length, 2);
 }
-console.log(`Radar alerts independently verified: ${defaultAlerts.alerts.length} default, ${shownAlerts.alerts.length} capture, ${strictAlerts.alerts.length} strict. Board strip, filtered panel, protocol detail and CSV agree.`);
+console.log(`Radar alerts and actions independently verified: ${defaultAlerts.alerts.length} default, ${shownAlerts.alerts.length} capture, ${strictAlerts.alerts.length} strict. Board strip, filtered panel, protocol detail and CSV agree.`);
 console.log(`Also verified ${liveAlerts.alerts.length} under edited plan assumptions and ${watchFixture.alerts.length} in the watchlist fixture.`);
+console.log(`Act now · ${shownAlerts.summary}`);
+for (const { name, text, action } of shownAlerts.alerts) console.log(`${name} · ${text} · ${action}`);
+console.log('Default board alert titles:');
+for (const { name, text, action } of defaultAlerts.alerts) console.log(`${name} · ${text} · ${action}`);
 const [empty] = openPage(page, '#q=___no_matching_protocol___');
 assert.match(empty.innerHTML, /0 matched · Median rank value — · 0 FARM<br>\$0\.00 all-in cost · \$0\.00 expected net/);
 console.log('Snapshot detail peers, token-record score, filtered CSV and expected net verified.');

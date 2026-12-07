@@ -105,7 +105,8 @@ function reportLayout(name, width, height, { elements, ...layout }) {
       (name === '2-detail' && (layout.farmSteps !== 8 || !grid || grid.top < grid.stepsBottom ||
         grid.bottom > height || grid.rows !== 3 || layout.detailAlerts !== 1)) ||
       (name === '3-filtered' && (layout.checklist < 40 || layout.radarControls !== 4 || layout.radarNoteLines !== 1 ||
-        (checkWraps && !layout.alerts.total) || layout.alerts.visible !== layout.alerts.total))) process.exitCode = 1;
+        layout.actNow !== 1 || (checkWraps && !layout.alerts.total) || layout.alerts.visible !== layout.alerts.total ||
+        layout.alerts.singleLineActions !== layout.alerts.total))) process.exitCode = 1;
 }
 
 function checkLineCounts(name, elements) {

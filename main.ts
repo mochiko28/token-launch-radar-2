@@ -575,7 +575,6 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         .intro>:first-child strong{font-size:18px}
         .detail>.closest,#steps{padding:8px}
       }
-      @media (min-width:641px){.steps tr>:nth-child(-n+4){white-space:nowrap}}
       main:has(#sensitivity){padding-top:16px}
       .detail.plan{margin-top:0}
       .detail.plan>section{padding-block:8px}
@@ -625,6 +624,7 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       .alerts ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:4px 16px;padding:8px 0 0;list-style:none}
       .alerts li{border-top:1px solid var(--line);padding-top:4px;overflow-wrap:anywhere}
       .alerts a{color:var(--green);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+      #act-now,.next-action{color:var(--ink)}
     </style>`;
 }
 

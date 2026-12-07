@@ -160,8 +160,8 @@ function boardView() {
 			more: plan.steps.length > 4 ? protocol(featured, `+${plan.steps.length - 4} more steps`, 'steps') : ''
 		}) : insights,
 		summary, headers: boardHeaders(data.columns, sort, dir, link),
-		alertStrip: unfiltered ? page.alertStrip(alerts, protocol, radarSettings, config.drop_share * 100) : '',
-		alerts: unfiltered ? '' : page.alertPanel(alerts, protocol, radarSettings),
+		alertStrip: unfiltered ? page.alertStrip(alerts, protocol, radarSettings, config.drop_share * 100, dollars) : '',
+		alerts: unfiltered ? '' : page.alertPanel(alerts, protocol, radarSettings, dollars),
 		checklist: unfiltered ? '' : populate(evidence.checklistLayout, {
 			covered, watch, items: markup(checklist, ({ slug, name, rank }) => populate(evidence.checklistItem, {
 				slug: esc(slug), name: esc(name), rank: rank ? '<span>✓</span>#' + rank : '—',
@@ -202,7 +202,8 @@ function render() {
 	cache.clear();
 	if (state.tab === 'board') {
 		radarSettings = page.radarParameters(state, config.drop_share * 100);
-		alerts = RadarValue.radarAlerts(rows, alertPlan, radarSettings);
+		alerts = RadarValue.radarAlerts(rows, alertPlan, radarSettings)
+			.map(alert => ({ ...alert, action: RadarFarm.alertAction(alert) }));
 	}
 	page.renderPage({ labels: evidence.tabs, state, views: tabs, view, link,
 		getSelected: slug => bySlug.get(slug), detail, setupWhatIf });

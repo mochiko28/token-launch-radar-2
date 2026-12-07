@@ -98,6 +98,10 @@ export function measureLayout() {
   const steps = boxes.get(document.querySelector('#steps'));
   const sensitivity = boxes.get(document.querySelector('#sensitivity'));
   const alerts = [...document.querySelectorAll('.alerts li')];
+  const singleLine = selector => [...document.querySelectorAll(selector)].filter(element => {
+    const box = boxes.get(element);
+    return box && visible(box.rect) && box.rect.height <= px(getComputedStyle(element).lineHeight) + tolerance;
+  }).length;
   const strip = document.querySelector('#alert-strip');
   const stripBox = boxes.get(strip);
   const stripLinks = '#alert-strip a';
@@ -107,9 +111,9 @@ export function measureLayout() {
     viewport: [innerWidth, innerHeight], fonts, overflows,
     boardRows: count('.board tr[data-row]'), farmSteps: count('#steps tbody tr'),
     checklist: count('.checklist li'),
-    alerts: { total: alerts.length, visible: count('.alerts li') },
+    alerts: { total: alerts.length, visible: count('.alerts li'), singleLineActions: singleLine('.next-action') },
     ...(noteBox && {
-      radarControls: count('.radar-fields label'),
+      radarControls: count('.radar-fields label'), actNow: singleLine('#act-now'),
       radarNoteLines: visible(noteBox.rect) ? round(noteBox.rect.height / px(getComputedStyle(note).lineHeight)) : 0
     }),
     boardControls: count('.cover .formula,.board-proof,.export,[data-disclosure=assumptions]>summary'),
