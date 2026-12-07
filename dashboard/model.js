@@ -1,7 +1,7 @@
 (function (root) {
 'use strict';
 
-var { launchOdds, solve, dot, M, useFamilies, family, clamp, sevenDayGrowth, timeWithoutToken, impliedValue,
+var { modelCheck, launchOdds, M, useFamilies, family, clamp, sevenDayGrowth, timeWithoutToken, impliedValue,
  hasToken, tradedOrToCome, tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID } =
  typeof module === 'object' ? require('./1-value.js') : root.RadarValue;
 var { useFarm, farmPlan, stressRate, stepText, usd, mins } =
@@ -35,7 +35,7 @@ function calibrate(snap) {
   return {p: t.p,tvl: t.tvl,tc,mcap: t.mcap,members: t.members,f: family(t.p),x: log(tc/M.ref_tvl),y: log(clamp(t.mcap/tc,M.ratio_floor,M.ratio_cap)),
    sx: log(t.tvl/M.ref_tvl), sy: log(clamp(t.mcap/t.tvl, M.ratio_floor, M.ratio_cap)) };
  });
- var k = useFamilyMultiples(pts) ? 0 : Infinity;
+ var k = useFamilyMultiples(pts) ? M.family_prior : Infinity;
  var miss = pts.map((q, i) => log(q.mcap/predict(fitCurve(pts.filter((o, j) => j !== i), k), q)));
  var full = fitCurve(pts, k);
  pts.forEach((q, i) => { q.fit = round(predict(full, q)); q.loo = q.mcap/exp(miss[i]); q.err = abs(miss[i]); });
@@ -62,24 +62,12 @@ function useFamilyMultiples(pts) {
   var lofo = pts.map(q => err(make(pts.filter(o => o.f !== q.f)), q));
   return [med(loo), med(wf), med(lofo)];
  }
- var pooled = score(fitPooled);
- return score(train => {
-  var f = fitCurve(train, 0);
-  return q => (f.fams[q.f].peers ? f.fams[q.f].ln : f.all) + f.b*q.x;
- }).every((miss, i) => miss < pooled[i]);
-}
-
-function fitPooled(pts) {
- var A = [[0, 0], [0, 0]], v = [0, 0];
- pts.forEach(q => {
-  var f = [1, q.x];
-  for (var i = 0; i < 2; i++) {
-   v[i] += f[i]*q.y;
-   for (var j = 0; j < 2; j++) A[i][j] += f[i]*f[j];
-  }
- });
- var w = solve(A, v);
- return q => dot(w, [1, q.x]);
+ var curve = k => train => {
+  var f = fitCurve(train, k);
+  return q => f.fams[q.f].ln + f.b*q.x;
+ };
+ var pooled = score(curve(Infinity));
+ return score(curve(M.family_prior)).every((miss, i) => miss < pooled[i]);
 }
 // FNV-1a board digest.
 function digest(rows) {
@@ -123,6 +111,8 @@ function build(snap) {
  var pre = rankedProtocols(snap.protocols, watch);
  var ages = pre.filter(p => watch.has(p.slug) || !productOf(p)).map(p => timeWithoutToken(snap.as_of,p.listed_at)).filter(a => a != null).sort(asc);
  var medianAge = ages.length ? ages[ages.length >> 1] : 365;
+ var valueCheck = modelCheck(snap, api, medianAge);
+ fit.valueBand = valueCheck.band;
  var rows = pre.map(p => {
   var flag = productFlag(p),wordMatch = words[firstWord(p.name)],v = impliedValue(p,fit,snap.as_of,medianAge,flag ? M.product_haircut : 1);
   if (wordMatch || flag) v.caution = wordMatch ? wordMatch + "'s token may already cover it" : LIQUID.test(p.category) ? 'liquid-staking drop is uncertain' : flag;
@@ -149,7 +139,7 @@ function build(snap) {
   var review = r.wordMatch ? 'Possible link to ' + r.wordMatch : flag || (!r.watch && !r.below ? 'Above watchlist floor' : '');
   return { r, exclusion, review, ratio: v.fitted/p.tvl_usd, p95: band?.p95 ?? null };
  });
- return { model: M, fit, rows, live, families: FAMILIES, audit, medianAge };
+ return { model: M, fit, rows, live, families: FAMILIES, audit, medianAge, valueCheck };
 }
 
 function boardRows(radar) {
@@ -194,6 +184,6 @@ function filterSummary(rows, planFor) {
  return `${rows.length} matched · Median implied ${value} · ${farms} FARM · ${dollars(cost)} all-in cost · ${dollars(expected)} expected net`;
 }
 
-var api = { use, digest, FAMILIES, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, dollars, median };
+var api = { use, digest, FAMILIES, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, dollars, quantile, median };
 if (typeof module === 'object') module.exports = api; else root.RadarModel = api;
 })(globalThis);

@@ -49,7 +49,14 @@ evidence.plots = chartEvidence(radar, evidence);
 evidence.report = modelReport(evidence, radar);
 evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model.target_cover, evidence.report.whatIf);
 evidence.boardLayout = boardLayout(evidence, rows.length);
-evidence.checkLine = `<small title="Shared tickers stay in one fold. Metrics use positive snapshot market caps."><b>MODEL CHECK</b> · 5-fold · n={n}/{total} priced · median miss {miss}× · {inside} in range · Spearman ρ {rho}</small>`;
+evidence.boardRow = `<tr data-row>
+  <td><b>{rank}</b><small>{rankBand}</small>
+  <td class=name title="{name} · {category} · {chains}"><b>{protocol}</b><small>{watch}{category} · {chain}</small>
+  <td>{family}<td>{tvl}<td>{growth}<td>{age}
+  <td class=value title="{exactBounds}"><b>{implied}</b>{band}<small>{bounds}</small>
+  <td>{score}<td>{apr}
+  <td title="{cost}">{caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small>`;
+evidence.checkLine = `<small title="Shared tickers stay together. Each test range uses inner holdouts from its training folds."><b>MODEL CHECK</b> · 5-fold · n={n}/{total} priced · median miss {miss}× · ${100 * radar.model.value_coverage}% range: {inside} held-out in range · Spearman {rho}</small>`;
 evidence.checklistLayout = `<section class=checklist><h2>WATCHLIST CHECKLIST · {covered}/{watch} watchlist protocols on the board · TVL ↓</h2><ul>{items}</ul></section>`;
 evidence.exportLink = `<a class=export download=radar.csv href="data:text/csv;charset=utf-8,{csv}">Export shown rows (CSV)</a>`;
 evidence.featuredLayout = `<section class="panel featured"><h2>Top farm · {name}</h2>
@@ -260,8 +267,8 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
     const miss = Math.exp(quantile(comparisons.map(q => q.err), .5));
     return `${marks.join('')}</svg>
       <figcaption><small><span style="color:#747d83">●</span> Fit set (${fit.points.length}) ·
-      <span style="color:${ink}">▬</span> Curve + 50% band · <span style="color:${blue}">● ━</span> Peers (actual, held-out tick) ·
-      <span style="color:${ink}">◯</span> This protocol + 50% band</small>
+      <span style="color:${ink}">▬</span> Cap curve + 50% band · <span style="color:${blue}">● ━</span> Peers (actual, held-out tick) ·
+      <span style="color:${ink}">◯</span> Implied value + ${100 * config.value_coverage}% range</small>
       Median miss for these peers is ${miss.toFixed(2)}× when each is held out.</figcaption></figure>`;
   }
   for (const row of rows) {
@@ -269,7 +276,8 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
     const detail = details[row.p.slug];
     const peers = closestPeers(live, row);
     detail.curve = sizeCurve(row, peers);
-    detail.peerBand = `<p>50% band · blue peer ticks clip at upper bound${model.band(v, peers.map(t => t.actual))}`;
+    const bounds = fit.valueBand.map(multiplier => multiplier.toPrecision(4) + '×').join('–');
+    detail.peerBand = `<p title="Range = round(implied value × multiplier). Exact multipliers ${fit.valueBand.join(' and ')}.">${100 * config.value_coverage}% range · ${bounds} implied · blue peer ticks clip at upper bound${model.band(v, peers.map(t => t.actual))}`;
     const money = model.usd;
     // Snapshot identity and rank stay fixed when plan settings change.
     detail.header = `<div class=intro><div><strong>#${rank}</strong><small>of ${rows.length}</small>
@@ -278,7 +286,7 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
       <span class=badge>Records no token</span> ${watch ? '<span class="badge watch">On the watchlist</span>' : ''}
       <p><span class=wide>${svgText(p.chains.join(', ') || 'Chain unreported')} · </span>Tracked since ${svgText(p.listed_at || 'unreported')}</div>
       <div class=quote><small>IMPLIED VALUE</small><strong>${money(v.implied)}</strong>
-        ${money(v.low)} – ${money(v.high)} · 50% band<small>×${v.multiple.toFixed(2)} TVL</small></div></div>`;
+        ${money(v.low)} – ${money(v.high)} · ${100 * config.value_coverage}% range<small>×${v.multiple.toFixed(2)} TVL</small></div></div>`;
   }
   return {
     colors, curveFrames,
@@ -301,6 +309,7 @@ function boardEvidence(radar) {
   const scoreInputs = ['Intercept', 'ln(spot TVL / reference TVL)', 'ln(1 + days tracked / 365)', 'ln(7d drift)',
     ...families.slice(0, -1).map(([, label]) => label)];
   const labels = Object.fromEntries(families);
+  const boardText = (value: string) => svgText(value).replaceAll('"', '&quot;');
   const csv = Object.create(null);
   const details = Object.fromEntries(rows.map(({ p, v, rank, rlo, rhi, watch }) => {
     const features = [1, Math.log(p.tvl_usd / config.ref_tvl), Math.log(1 + v.age_used / 365), Math.log(v.drift),
@@ -316,6 +325,12 @@ function boardEvidence(radar) {
     const poolDays = p.tvl_usd * v.drift * (Math.min(v.age_used, config.season_days) + config.farm_days);
     const dropFormula = `Drop ≈ $${v.fitted.toLocaleString('en-US')} × ${100 * config.drop_share}% × ({days} ÷ ${Math.round(poolDays)})`;
     const growthText = p.change_7d == null ? '—' : `${p.change_7d >= .05 ? '+' : ''}${p.change_7d.toFixed(1)}%`;
+    const chainList = (limit = p.chains.length) => boardText(p.chains.slice(0, limit).join(', ') || 'Chain unreported') +
+      (p.chains.length > limit ? ` +${p.chains.length - limit}` : '');
+    const boardFacts = {
+      name: boardText(p.name), category: boardText(p.category), family: boardText(labels[v.family]),
+      chains: chainList(), chain: chainList(1), growth: growthText, age: v.age == null ? '—' : `${v.age}d`
+    };
     const metrics = `<details><summary>More protocol metrics</summary><p>TVL 7d change ${growthText} · ` +
       `Time tracked ${v.age == null ? '—' : `${v.age}d`} · Launch drop APR ${(100 * v.apr).toFixed(1)}%</p>`;
     // The recommendation screen also recognizes attached version suffixes such as CommunityV3.
@@ -335,7 +350,7 @@ function boardEvidence(radar) {
     waterfall[3][2] += '<small>Launch cap</small>';
     waterfall.push(['Implied value', 'Round ≥ $1', '$' + v.implied.toLocaleString('en-US')]);
     const valueTable = tableMarkup('Factor|Input|Running value', waterfall, 'waterfall');
-    return [p.slug, { search, scoreDrivers, caution, dropFormula, metrics, equation, valueTable, peerBasis }];
+    return [p.slug, { search, scoreDrivers, caution, dropFormula, metrics, equation, valueTable, peerBasis, boardFacts }];
   }));
   const auditFlags = audit.map(({ r: { p, v }, exclusion, p95, ratio }) => ({
     token: accounting.hasToken(p), excluded: Boolean(exclusion),
@@ -468,13 +483,13 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
     splits,
     cohorts: `${live.length} trading tokens · ${dates.folds} cohorts · ${dates.first} to ${dates.last}`,
     termsNote: 'Miss = exp(median absolute log cap error). Keep on lower miss in ≥2 of 3 splits. Δ is vs the named reference. Shrunk pooling needs 3 wins to ship.',
-    coverageNote: 'Inner LOO residuals set bands for conditional caps. The board applies the full-fit central 50% multipliers to implied value.',
+    coverageNote: `Inner LOO sets bands for conditional caps. The ${100 * config.value_coverage}% implied-value range uses the 10th and 90th percentiles of five-fold log(actual cap ÷ implied value) errors. Each test fold uses quantiles from inner holdouts of its training folds.`,
     oddsTest: 'Keep on higher AUC and lower Brier in ≥2 splits. Flat AUC is 0.5 and flat Brier uses each fold’s training rate.',
     liveNote: 'Browser checks recompute AUC, Brier, cap miss and coverage from build-time holdouts. The score audit refits each listing-date cohort within the snapshot.',
     fitNotes: [
       `${fit.k === Infinity ? 'Pooled ' + multiple(fit.base) : 'Family multiples'} at ${model.usd(config.ref_tvl)} · exponent ${three(fit.slope)} · elasticity ${three(fit.elasticity)}.`,
-      `Cap/TVL ratios used for fitting are clipped to ${config.ratio_floor}×…${config.ratio_cap}×. The shipped fit selects family multiples only if they improve all three internal tests, which use one fixed listing-date split.`,
-      `Full-fit LOO band multipliers · ${bandMultipliers.join(' · ')} (80% audit only).`,
+      `Fit clips cap/TVL to ${config.ratio_floor}×…${config.ratio_cap}×. Family intercepts shrink toward the pooled intercept with weight ${config.family_prior}/(peers + ${config.family_prior}). They must improve all three internal tests.`,
+      `Conditional-cap LOO multipliers · ${bandMultipliers.join(' · ')}.`,
       `Shrinkage τ ${pooling.tau ?? '∞'} · unseen families get zero adjustment.`,
       `Rank range: central 80% across ${rankRefits} seeded bootstrap refits of the size curve and token-record score.`
     ],
@@ -669,7 +684,7 @@ function evaluate({ fit, model: config, families }, snap) {
     const logMultiple = median(train.map(q => Math.log(q.mcap / q.tvl)));
     return q => Math.log(q.tvl) + logMultiple;
   };
-  function curve(carried, byFamily = false, extra = () => []) {
+  function curve(carried, byFamily = false, extra = () => [], prior = 0) {
     return train => {
       const size = q => carried ? q.x : q.sx;
       const target = q => carried ? q.y : q.sy;
@@ -692,14 +707,15 @@ function evaluate({ fit, model: config, families }, snap) {
       const effect = q => extra(q).reduce((sum, value, i) => sum + value * weights[i], 0);
       const intercept = group => mean(group.map(q => target(q) - slope * size(q) - effect(q)));
       const pooled = intercept(train);
-      const intercepts = new Map([...groups].map(([key, group]) => [key, intercept(group)]));
+      const intercepts = new Map([...groups].map(([key, group]) =>
+        [key, (group.length * intercept(group) + prior * pooled) / (group.length + prior)]));
       return q => Math.log(tvl(q)) + (intercepts.get(q.f) ?? pooled) + slope * size(q) + effect(q);
     };
   }
 
   const spot = curve(false);
   const carried = curve(true);
-  const conditional = fit.k === 0 ? curve(true, true) : carried;
+  const conditional = Number.isFinite(fit.k) ? curve(true, true, undefined, fit.k) : carried;
   function innerFolds(train) {
     return leaveOneOut(train).map(({ train: inner, test: [point] }) => {
       const predict = conditional(inner);
@@ -750,8 +766,7 @@ function evaluate({ fit, model: config, families }, snap) {
   const retained = momentum.kept ? momentum : size;
   const family = add('Family-specific peer multiple', assess(curve(momentum.kept, true)), retained);
   size.shipped = momentum.shipped = true;
-  family.shipped = fit.k === 0;
-  const current = fit.k === 0 ? { name: 'Shipped conditional curve', values: assess(conditional) } : momentum;
+  const current = Number.isFinite(fit.k) ? { name: 'Shipped conditional curve', values: assess(conditional) } : momentum;
   const placebo = add('PLACEBO · slug hash', assess(curve(momentum.kept, family.kept, q => [slugHash(q.p.slug)])),
     family.kept ? family : retained);
   const shrinkage = add('Family pooling (shrunk)', pooled, current);

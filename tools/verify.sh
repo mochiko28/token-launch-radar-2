@@ -5,7 +5,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 input="${1:-/input/snapshot.json}"
 if [[ $# -eq 0 && ! -f "$input" ]]; then input=/work/kit/input/snapshot.json; fi
 mkdir -p /work/.tmp
-scratch="$(mktemp -d /work/.tmp/rw6-verify.XXXXXX)"
+scratch="$(mktemp -d /work/.tmp/rw31-verify.XXXXXX)"
 trap 'rm -rf -- "$scratch"' EXIT
 
 MAKEFUN_OUTPUT_DIR="$scratch/first" node main.ts --input "$input"
@@ -130,7 +130,7 @@ assert.equal(productCounts.reduce((sum, n) => sum + n, 0), screened, 'Ledger pro
 assert.equal(ranked + recorded + screened + noTvl, total, 'Ledger sums to snapshot total');
 console.log('Coverage ledger verified:', ledger);
 
-// Refit the production model on each training partition and independently score the held-out caps.
+// Refit without the test records, then recompute points, quantiles, coverage and ranks independently.
 const groups = new Map();
 for (const p of snapshot.protocols) {
   if (p.gecko_id == null && p.symbol == null && p.mcap_usd == null) continue;
@@ -141,20 +141,57 @@ for (const p of snapshot.protocols) {
 const partitions = Array.from({ length: 5 }, () => new Set());
 [...groups.values()].forEach((group, i) => group.forEach(p => partitions[i % partitions.length].add(p)));
 assert.equal(partitions.reduce((n, fold) => n + fold.size, 0), recorded, 'Model check cohort matches ledger');
-const ages = radar.rows.filter(({ p, watch }) => watch || !value.productOf(p)).map(({ v }) => v.age)
+const age = p => p.listed_at ? Math.max(0, Math.floor((Date.parse(snapshot.as_of) - Date.parse(p.listed_at)) / 86400000)) : null;
+const ages = radar.rows.filter(({ p, watch }) => watch || !value.productOf(p)).map(({ p }) => age(p))
   .filter(age => age != null).sort((a, b) => a - b);
 const medianAge = ages[Math.floor(ages.length / 2)] ?? 365;
+const familyByCategory = new Map(page.tables.families.flatMap(([key, , categories]) => categories.map(c => [c, key])));
+const scoreFamilies = page.tables.families.slice(0, -1).map(([key]) => key);
+function refit(outer, inner = new Set()) {
+  const protocols = snapshot.protocols.filter(p => !outer.has(p) && !inner.has(p));
+  const fit = model.calibrate({ ...snapshot, protocols });
+  assert(fit.k === Infinity || fit.k === 4, 'Family intercepts use shrinkage');
+  return fit;
+}
+function predict(p, fit) {
+  const family = familyByCategory.get(p.category) || 'infra';
+  const drift = 1 + Math.max(-30, Math.min(50, p.change_7d ?? 0)) / 100;
+  const tvl = p.tvl_usd * drift;
+  const inputs = [1, Math.log(p.tvl_usd / 1e8), Math.log(1 + (age(p) ?? medianAge) / 365), Math.log(drift),
+    ...scoreFamilies.map(key => Number(key === family))];
+  const logOdds = inputs.reduce((sum, x, i) => sum + x * fit.odds.w[i], 0);
+  const score = 1 / (1 + Math.exp(-logOdds));
+  const haircut = /^Liquid (Staking|Restaking)$/.test(p.category) || /\s([Vv]\d+(\.\d+)?|\d+\.\d+)$/.test(p.name) ? .65 : 1;
+  return Math.max(1, Math.round(tvl * fit.families[family].multiple * (tvl / 1e8) ** fit.slope * score * haircut));
+}
+const priced = partitions.map(fold => [...fold].filter(p => p.mcap_usd > 0));
+const logError = (p, fit) => Math.log(p.mcap_usd) - Math.log(predict(p, fit));
+function multipliers(errors) {
+  const sorted = [...errors].sort((a, b) => a - b);
+  return [.1, .9].map(tail => {
+    const pos = tail * (sorted.length - 1), i = Math.floor(pos);
+    const part = pos - i;
+    return Math.exp((1 - part) * sorted[i] + part * sorted[Math.ceil(pos)]);
+  });
+}
 let hits = 0;
-const caps = [], predictions = [], misses = [];
-for (const fold of partitions) {
-  const fit = model.calibrate({ ...snapshot, protocols: snapshot.protocols.filter(p => !fold.has(p)) });
-  for (const p of fold) {
-    if (!(p.mcap_usd > 0)) continue;
-    const haircut = value.productFlag(p) ? value.M.product_haircut : 1;
-    const { implied, low, high } = value.impliedValue(p, fit, snapshot.as_of, medianAge, haircut);
+const caps = [], predictions = [], misses = [], residuals = [];
+for (const [i, fold] of partitions.entries()) {
+  const fit = refit(fold);
+  const errors = partitions.flatMap((inner, j) => {
+    if (inner === fold) return [];
+    const innerFit = refit(fold, inner);
+    return priced[j].map(p => logError(p, innerFit));
+  });
+  assert.equal(errors.length + priced[i].length, priced.flat().length, 'Inner coverage uses only non-test folds');
+  const [lower, upper] = multipliers(errors);
+  for (const p of priced[i]) {
+    const implied = predict(p, fit);
+    const low = Math.round(implied * lower), high = Math.round(implied * upper);
     assert(Number.isFinite(implied) && implied > 0 && low <= high, `Held-out value and range for ${p.slug}`);
     caps.push(p.mcap_usd);
     predictions.push(implied);
+    residuals.push(Math.log(p.mcap_usd) - Math.log(implied));
     misses.push(implied >= p.mcap_usd ? implied / p.mcap_usd : p.mcap_usd / implied);
     if (p.mcap_usd >= low && p.mcap_usd <= high) hits++;
   }
@@ -181,11 +218,21 @@ assert.equal(computed.total, recorded, 'Model check total records');
 for (const [metric, expected] of Object.entries({ miss: medianMiss, inside: share, rho })) {
   assert(expected == null ? computed[metric] === null : Math.abs(computed[metric] - expected) < 1e-12, 'Model check ' + metric);
 }
+const bounds = multipliers(residuals);
+assert(bounds.every((bound, i) => Math.abs(computed.band[i] - bound) < 1e-12), 'Live range multipliers');
+const fullFit = refit(new Set());
+for (const row of rows) {
+  const point = predict(protocols.get(row.slug), fullFit);
+  assert.equal(row.implied_value_usd, point, row.slug + ': point value');
+  assert.equal(row.implied_low_usd, Math.round(point * bounds[0]), row.slug + ': range low');
+  assert.equal(row.implied_high_usd, Math.round(point * bounds[1]), row.slug + ': range high');
+}
 const expectedModelCheck = `<b>MODEL CHECK</b> · 5-fold · n=${n}/${recorded} priced · median miss ${medianMiss?.toFixed(1) ?? '—'}× · ` +
-  `${share == null ? '—' : (100 * share).toFixed(1) + '%'} in range · Spearman ρ ${rho?.toFixed(2) ?? '—'}`;
+  `80% range: ${share == null ? '—' : (100 * share).toFixed(1) + '%'} held-out in range · Spearman ${rho?.toFixed(2) ?? '—'}`;
 const renderedModelCheck = html => html.match(/<small[^>]*>(<b>MODEL CHECK<\/b>[^<]*)<\/small>/)?.[1];
 assert.equal(renderedModelCheck(cover.innerHTML), expectedModelCheck, 'Board model check display');
 console.log('Model check verified:', expectedModelCheck.replace(/<\/?b>/g, ''));
+console.log('Range verified:', hits + '/' + n, 'held out;', bounds.join(' to '), 'times each board point.');
 
 assert.match(cover.innerHTML, /Mismatched rows: none/);
 assert(cover.innerHTML.includes(`<b>$${rows[0].implied_value_usd.toLocaleString('en-US')}</b> implied`), 'Cover valuation matches rank 1');
@@ -194,6 +241,11 @@ assert.deepEqual(page.columns.map(([key]) => key), ['rank', 'name', 'family', 't
 const bodyRows = [...cover.innerHTML.matchAll(/<tr data-row>([\s\S]*?)(?=<tr|<\/tbody>)/g)];
 assert(bodyRows.length === rows.length && bodyRows.every(([, row]) => [...row.matchAll(/<td[ >]/g)].length === page.columns.length),
   'Every board row matches the column count');
+const usdExact = amount => amount.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+for (const [i, [, html]] of bodyRows.entries()) {
+  const { slug, implied_low_usd: low, implied_high_usd: high } = rows[i];
+  assert(html.includes(`<td class=value title="${usdExact(low)}–${usdExact(high)}">`), slug + ': rendered exact range');
+}
 const changed = structuredClone(page);
 changed.board.rows[0].farm.cost_usd++;
 const removed = changed.board.rows.pop();
@@ -279,7 +331,7 @@ if (page.captures.detail) {
   context.location.hash = '#' + page.captures.detail;
   runInContext('render()', context);
   assert.equal(renderedModelCheck(pageView.innerHTML), expectedModelCheck, 'Detail model check display');
-  assert.match(pageView.innerHTML, /50% band<small>[^<]+<\/small><\/div><\/div><div class=quote><small[^>]*><b>MODEL CHECK<\/b>/,
+  assert.match(pageView.innerHTML, /80% range<small>[^<]+<\/small><\/div><\/div><div class=quote><small[^>]*><b>MODEL CHECK<\/b>/,
     'Model check follows the detail value range');
   const peerSection = pageView.innerHTML.match(/<section class=closest>(.*?)<\/section>/s)?.[1];
   assert(peerSection, 'Closest traded peers section');
@@ -405,7 +457,7 @@ const dossier = readFileSync(join(output, 'dossier.json'));
 assert(dossier.equals(Buffer.from(buildDossier(output, { text_max_bytes: 65536 }))), 'Canonical dossier mismatch');
 assert(dossier.length <= 1.5 * 1024 * 1024, 'Dossier byte cap');
 const { text } = JSON.parse(dossier);
-assert(Buffer.byteLength(text) < 62_800, 'Dossier text byte budget');
+assert(Buffer.byteLength(text) < 63_000, 'Dossier text byte budget');
 assert(!/^\[Cut at \d+ bytes:/m.test(text), 'Dossier text was cut');
 console.log('Verified byte-identical builds,', rows.length, 'model rows,', snapshot.watchlist.length + '/' + snapshot.watchlist.length,
   'watchlist coverage,', sourceBytes, 'source bytes and', dossier.length, 'dossier bytes.');

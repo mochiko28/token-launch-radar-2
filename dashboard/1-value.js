@@ -4,13 +4,15 @@
 var DAY = 86400000;
 var { exp, floor, log, max, min, pow, round } = Math;
 var M = {
- version: 'radar-fit-3',
+ version: 'radar-fit-4',
  ref_tvl: 1e8,
  ratio_floor: 0.02,
  ratio_cap: 20,
  growth_floor: -30,
  growth_cap: 50,
  odds_ridge: 1,
+ family_prior: 4,
+ value_coverage: .8,
  farm_days: 90,
  carry_rate: 0.04,
  target_cover: 2,
@@ -140,30 +142,48 @@ function impliedValue(p, fit, asOf, medianAge, haircut) {
  var apr = fitted*M.drop_share/(tvl*(min(ageUsed, M.season_days) + M.farm_days))*365;
  return {slope: fit.slope,family: fam.key,growth,drift,growth_imputed: p.change_7d == null,tvl_next: round(tvl),fam_multiple: fam.multiple,size_mult: size,
   fitted: round(fitted), age, age_used: ageUsed, time_factor: score, f0: score, implied, haircut,
-  low: round(implied*fit.band_low),high: round(implied*fit.band_high),cap_high: round(fitted*fit.band_high),multiple: implied/p.tvl_usd,apr};
+  ...valueRange(implied, fit.valueBand),cap_high: round(fitted*fit.band_high),multiple: implied/p.tvl_usd,apr};
 }
 
-function modelCheck(snap, { calibrate, median }, medianAge) {
+function valueRange(implied, [lo, hi] = [1, 1]) {
+ return { low: round(implied*lo), high: round(implied*hi) };
+}
+
+function modelCheck(snap, { calibrate, quantile, median }, medianAge) {
  const tokens = snap.protocols.filter(hasToken);
  const key = p => (p.symbol || tokenKey(p)).toLowerCase();
- const groups = [...new Set(tokens.map(key))];
- const actual = [], implied = [];
+ const groups = new Map([...new Set(tokens.map(key))].map((ticker, i) => [ticker, i % 5]));
+ const foldOf = p => hasToken(p) ? groups.get(key(p)) : -1;
+ const folds = Array.from({ length: 5 }, (_, i) => tokens.filter(p => foldOf(p) === i && p.mcap_usd > 0));
+ const score = (outer, test = outer) => {
+  const protocols = snap.protocols.filter(p => ![outer, test].includes(foldOf(p)));
+  const fit = calibrate({ ...snap, protocols });
+  return folds[test].map(p => {
+   const { implied } = impliedValue(p, fit, snap.as_of, medianAge, productFlag(p) ? M.product_haircut : 1);
+   return { implied, actual: p.mcap_usd };
+  });
+ };
+ const tail = (1 - M.value_coverage)/2;
+ const band = points => {
+  const errors = points.map(p => log(p.actual/p.implied)).sort((a, b) => a - b);
+  return errors.length ? [tail, 1 - tail].map(q => exp(quantile(errors, q))) : [1, 1];
+ };
+ // Inner validation excludes the outer test fold from every fit.
  let hits = 0;
- for (let i = 0; i < 5; i++) {
-  const held = p => hasToken(p) && groups.indexOf(key(p)) % 5 === i;
-  const fit = calibrate({ ...snap, protocols: snap.protocols.filter(p => !held(p)) });
-  for (const p of tokens) if (held(p) && p.mcap_usd > 0) {
-   const v = impliedValue(p, fit, snap.as_of, medianAge, productFlag(p) ? M.product_haircut : 1);
-   implied.push(v.implied);
-   actual.push(p.mcap_usd);
-   hits += v.low <= p.mcap_usd && p.mcap_usd <= v.high;
-  }
- }
+ const tests = folds.flatMap((_, i) => {
+  const bounds = band(folds.flatMap((_, j) => j === i ? [] : score(i, j)));
+  return score(i).map(p => {
+   const { low, high } = valueRange(p.implied, bounds);
+   hits += low <= p.actual && p.actual <= high;
+   return p;
+  });
+ });
  // Twice the centered midranks.
  const ranks = a => a.map(x => a.reduce((r, y) => r + Math.sign(x - y), 0));
- const x = ranks(implied), y = ranks(actual), scale = Math.sqrt(dot(x, x) * dot(y, y));
- const n = actual.length;
- return { n, total: tokens.length, miss: n ? median(actual.map((a, i) => max(implied[i] / a, a / implied[i]))) : null,
+ const x = ranks(tests.map(p => p.implied)), y = ranks(tests.map(p => p.actual));
+ const n = tests.length, scale = Math.sqrt(dot(x, x) * dot(y, y));
+ return { n, total: tokens.length, band: band(tests),
+  miss: n ? median(tests.map(({ actual, implied }) => max(implied/actual, actual/implied))) : null,
   inside: n ? hits / n : null, rho: scale ? dot(x, y) / scale : null };
 }
 

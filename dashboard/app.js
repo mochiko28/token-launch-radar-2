@@ -13,8 +13,7 @@ model.use(data.tables);
 const { snapshot, board: { rows: shipped }, evidence, defaults, filters } = data,
 	radar = model.build(snapshot);
 const ledger = RadarValue.coverageLedger(snapshot, radar);
-const valueCheck = RadarValue.modelCheck(snapshot, model, radar.medianAge);
-const { fit, rows, live, families, audit, model: config } = radar,
+const { fit, rows, live, families, audit, model: config, valueCheck } = radar,
 	{ report, heldOut, plots, details, bands } = evidence;
 const bySlug = new Map(rows.map(r => [r.p.slug, r])),
 	familyLabels = Object.fromEntries(families), watch = snapshot.watchlist.length;
@@ -80,7 +79,8 @@ const passed = count(checks, ([, ok]) => ok), checkCount = `${passed}/${checks.l
 const small = text => text ? `<small>${text}</small>` : '';
 const markup = (items, draw) => items.map(draw).join('');
 const populate = (template, values) => template.replace(/\{(\w+)\}/g, (token, key) => values[key] ?? token);
-const checkLine = populate(evidence.checkLine, { ...valueCheck, miss: fixed(valueCheck.miss, 1), inside: pct(valueCheck.inside, 1), rho: fixed(valueCheck.rho) });
+const checkLine = populate(evidence.checkLine, { ...valueCheck, miss: fixed(valueCheck.miss, 1),
+	inside: pct(valueCheck.inside, 1), rho: fixed(valueCheck.rho) });
 const status = ok => ok ? badge('PASS', 'farm') : badge('FAIL', 'skip');
 const signedUsd = (n, format = usd) => `<b class="${n > 0 ? 'gain' : n < 0 ? 'loss' : ''}">${format(n)}</b>`;
 const three = n => fixed(n, 3), missFactor = n => three(n) + '×',
@@ -135,10 +135,6 @@ function farmFigures(row, plan, share) {
 }
 
 const badge = (text, tone = text.toLowerCase()) => `<span class="badge ${esc(tone)}">${esc(text)}</span>`;
-const growth = n => n == null ? '—' : (n >= .05 ? '+' : '') + n.toFixed(1) + '%';
-const tracked = days => days == null ? '—' : `${days}d`;
-const chainList = ({ chains }, limit = chains.length) => esc(chains.slice(0, limit).join(', ') || 'Chain unreported') +
-	(chains.length > limit ? ` +${chains.length - limit}` : '');
 const range = (lo, hi) => `${usd(lo)} – ${usd(hi)}`;
 const title = (heading, text) => `<h1>${heading}</h1>${small(text)}`;
 
@@ -251,18 +247,16 @@ function boardView() {
 	});
 	const body = markup(filtered, r => {
 		const { p, v } = r, plan = planFor(r);
-		const { caution } = details[p.slug];
-		return `<tr data-row>
-			<td><b>${r.rank}</b>${small(`${r.rlo}–${r.rhi}`)}
-			<td class=name title="${esc(p.name)} · ${esc(p.category)} · ${chainList(p)}"><b>${protocol(r)}</b>
-				<small>${r.watch ? badge('watch') + ' ' : ''}${esc(p.category)} · ${chainList(p, 1)}</small>
-			<td>${esc(familyLabels[v.family])}<td>${usd(p.tvl_usd)}
-			<td>${growth(p.change_7d)}<td>${tracked(v.age)}
-			<td class=value><b>${usd(v.implied)}</b>${model.band(v)}${small(usd(v.low) + '–' + usd(v.high).slice(1))}
-			<td>${pct(v.time_factor)}<td>${pct(v.apr, 1)}
-			<td title="${planCost(plan)}">${caution ? `<b class=watch title="${esc(caution)}" aria-label=Caution>⚠</b> ` : ''}${badge(plan.verdict)} ${signedUsd(net(r))}
-				<small>${plan.research ? 'If run' : 'Cost'} ${usd(plan.all_in)} · ${model.mins(plan.minutes)}</small>
-				<small class=risk>${esc(plan.risk)}</small>`;
+		const { caution, boardFacts } = details[p.slug];
+		return populate(evidence.boardRow, {
+			...boardFacts, rank: r.rank, rankBand: `${r.rlo}–${r.rhi}`, protocol: protocol(r),
+			watch: r.watch ? badge('watch') + ' ' : '', tvl: usd(p.tvl_usd), exactBounds: `${dollars(v.low)}–${dollars(v.high)}`,
+			implied: usd(v.implied), band: model.band(v), bounds: usd(v.low) + '–' + usd(v.high).slice(1),
+			score: pct(v.time_factor), apr: pct(v.apr, 1), cost: planCost(plan),
+			caution: caution ? `<b class=watch title="${esc(caution)}" aria-label=Caution>⚠</b> ` : '',
+			verdict: badge(plan.verdict), net: signedUsd(net(r)), risk: esc(plan.risk),
+			trip: `${plan.research ? 'If run' : 'Cost'} ${usd(plan.all_in)} · ${model.mins(plan.minutes)}`
+		});
 	});
 	const best = markup(farms.slice(0, 5), r => {
 		const { net_apr, stake, minutes } = planFor(r);
