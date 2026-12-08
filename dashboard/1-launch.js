@@ -6,7 +6,8 @@ function launchSamples(snap,families) {
  const snapshots=[...(snap.history??[]).filter(s=>s.as_of<snap.as_of),snap];
  const dates=new Map(snapshots.map(s=>[Date.parse(s.as_of),s]));
  const seen = [...dates].sort(([a], [b]) => a - b);
- const groups=new Map([...seen].reverse().flatMap(([,s])=>s.protocols.map(p=>[p.slug,firstWord(p.name)])));
+ const groups=new Map(seen.slice().reverse().flatMap(([,s])=>
+  s.protocols.map(p=>[p.slug,firstWord(p.name)])));
  return seen.flatMap(([date,{as_of,protocols}],i)=>{
 	const end=date+M.farm_days*86400000;
 	if(!dates.has(end))return[];
@@ -21,10 +22,10 @@ function launchSamples(snap,families) {
 }
 const launchInputs=(p,asOf,families)=>scoreInputs(p,trackedDays(asOf,p.listed_at)??365,families);
 function fitLaunchOdds(points) {
- const rate=points.filter(q=>q.y).length/points.length;
- if(!rate||rate===1)return null;
+ const hits=points.filter(q=>q.y).length;
+ if (hits === 0 || hits === points.length) return null;
  const w=fitLogit(points);
- return {rate,predict:x=>sig(dot(w,x))};
+ return {rate:hits/points.length,predict:x=>sig(dot(w,x))};
 }
 function oddsMetrics(tests) {
  const n=tests.length;
@@ -38,7 +39,7 @@ function oddsMetrics(tests) {
 	negatives+=neg;
  }
  const fifths=Array.from({length:5},(_,i)=>{
-	const bin=tests.slice(i*n/5,(i+1)*n/5);
+	const bin=tests.slice(Math.floor(i*n/5), Math.floor((i+1)*n/5));
 	return bin.length?{n:bin.length,predicted:mean(bin,q=>q.p),observed:mean(bin,q=>q.y)}:null;
  });
  const positives=n-negatives,pairs=positives*negatives;
@@ -67,6 +68,6 @@ function launchOddsModel(snap,families) {
  return {n:points.length,fitted:!!fit,check:launchOddsCheck(points),
   predict: p => fit ? fit.predict(launchInputs(p, snap.as_of, families)) : .5 };
 }
+if (typeof module === 'object') module.exports = { launchOddsModel };
 return {launchOddsModel};
 })();
-if(typeof module==='object')module.exports.launchOddsModel=RadarLaunch.launchOddsModel;
