@@ -138,8 +138,7 @@ return{parts,total,positive,negative};}
 function radarSignals(rows, snapshotDate) {
  const asOf=Date.parse(snapshotDate);
  let recent=0,up=0,down=0;
-for (const row of rows){
- const p=row.p;
+for (const {p} of rows){
  const days=(asOf-Date.parse(p.listed_at))/86400000;
 if (days>=0&&days<=30) recent++;
 if (Number.isFinite(p.change_7d)){
@@ -152,21 +151,22 @@ for (const plan of plans) counts[plan.verdict]++;
 return counts;}
 function valueMix(rows) {
  var groups=Object.create(null),total=0;
-rows.forEach(function (row){
- var family=row.v.family;
- var group=groups[family]||(groups[family]={family:family,count:0,value:0});
-group.count++;
-group.value+=row.v.implied;
-total+=row.v.implied;});
+ rows.forEach(({v:{family,implied}})=>{
+  const group=groups[family]||(groups[family]={family,count:0,value:0});
+  group.count++;
+  group.value+=implied;
+  total+=implied;
+ });
  var ranked=Object.values(groups);
 ranked.sort(function (a,b){return b.value-a.value||(a.family>b.family)-(a.family<b.family);});
-return{total:total,groups:ranked};}
+return{total,groups:ranked};}
 function rankStability(rows, cutoff) {
  var hold=0,challengers=0;
-rows.forEach(function (row){
-if (row.rank<=cutoff&&row.rhi<=cutoff) hold++;
-if (row.rank>cutoff&&row.rlo<=cutoff) challengers++;});
-return{hold:hold,challengers:challengers};}
+ rows.forEach(({rank,rhi,rlo})=>{
+  if (rank<=cutoff&&rhi<=cutoff) hold++;
+  if (rank>cutoff&&rlo<=cutoff) challengers++;
+ });
+return{hold,challengers};}
 function factorAblation(rows, cutoff, refTvl, weight) {
  if(rows.length<=cutoff)return [];
 return ['TVL','7d drift','Family','TVL power','Token score','Calibration','Haircut'].map((factor,i)=>{

@@ -61,7 +61,7 @@ const columns = [
   ['tvl', 'Snapshot TVL and time tracked', 7, 'TVL'],
   ['growth', 'TVL 7d change', 7.6, '7d<br>change'],
   ['breakEven', 'Break-even launch odds for $0 expected net', 8.05, 'Odds to<br>break even'],
-  ['value', 'Implied rank value', 11.28, 'Rank value'],
+  ['value', 'Shortlist by implied value, then compare expected reward with all-in cost.', 11.28, 'Rank value'],
   ['score', 'Fitted token-record score', 5.2, 'Token<br>score'],
   ['apr', 'Gross drop APR if rewarded', 5.05, 'Drop<br>APR'],
   ['net', 'Plan · expected net', 16.8, 'Plan · net']
@@ -72,12 +72,13 @@ const chartPlots = chartEvidence(radar, evidence);
 evidence.plots = chartPlots;
 Object.assign(evidence, { report: modelReport(evidence, radar) });
 evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model, evidence.report.whatIf);
+const holdoutGloss = 'Lower median miss means closer cap estimates. Band hits count caps inside the range. Higher Spearman means the predicted ranking is closer to the actual cap ranking.';
 evidence.boardLayout = buildBoardLayout(evidence, rows.length);
-evidence.checkLine = `<small title="Ticker groups. Median-centered bands use inner holdouts. Miss = median of max(implied/cap, cap/implied)."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho} · ${calibrationLabel}</small>`;
+evidence.checkLine = `<small title="Ticker groups. Median-centered bands use inner holdouts. Miss = median of max(implied/cap, cap/implied). ${holdoutGloss}"><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho} · ${calibrationLabel}</small>`;
 const forecastLine = (title: string, content: string) => `<small class=walk-check tabindex=0 title="${title}">${content}</small>`;
-evidence.walkLine = forecastLine('{n} priced records ordered by DefiLlama first-tracked date',
+evidence.walkLine = forecastLine(`{n} priced records ordered by DefiLlama first-tracked date. ${holdoutGloss}`,
   `<b>WALK-FORWARD</b> ({n}) · Median miss / ${100 * radar.model.value_coverage}% hit / Spearman · Model {model} · 0.25× TVL {flat} · Holdout TVL {holdout}`);
-evidence.launchLine = forecastLine('Fifths in order (predicted/observed, count), grouped holdout then walk-forward · {title}',
+evidence.launchLine = forecastLine('Lower Brier means more accurate probabilities. Higher AUC means better separation between launches and other cases. Each fifth shows predicted/observed probabilities and count, grouped holdout then walk-forward · {title}',
   `<b>${radar.model.farm_days}D LAUNCH ODDS</b> · Grouped {results}`);
 evidence.launchUnavailable = `<small class=walk-check><b>${radar.model.farm_days}D LAUNCH ODDS CHECK</b> · unavailable: 0 dated observations</small>`;
 evidence.oddsInput = '<label>Launch odds scenario (%)<input data-field=odds type=number min=0 max=100 step=any value={value}></label>';
@@ -85,7 +86,7 @@ evidence.mismatchLayout = '<details><summary>{count} mismatched rows</summary>' 
   '<ul>{items}</ul></details>';
 const stepLayout = {
   header: '<small><b>{cost} over {days}d · {net} expected net</b></small>',
-  totals: `<small>Eligible deposits {deposit} · FARM cutoff {cutoff} expected reward (${radar.model.target_cover}× cost)</small>`,
+  totals: `<small title="FARM requires expected reward at or above this cutoff and no token-status caution. The cutoff multiplies all-in cost, including fees, time and capital carry.">Eligible deposits {deposit} · FARM needs {cutoff} expected reward (${radar.model.target_cover}× cost)</small>`,
   table: '<table class=steps><thead><tr>{checkHeader}<th>Action<th>Amount<th>When<th>Fee<th>Condition</thead><tbody>{rows}</tbody></table>',
   row: '<tr>{check}<th scope=row>{action}<td>{amount}<td>{timing}<td>{fee}<td>{condition}',
   folded: '<details><summary>{preview}</summary>{condition}</details>',
@@ -883,7 +884,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       <div class="board-proof caption">
         ${boardParityProof}
         ${['Holdout', 'Walk-forward'].map((name, index) =>
-          `<span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">${name} <b>{${index ? 'forward' : 'holdout'}}</b></span>`).join('\n        ')}
+          `<span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman. ${holdoutGloss}">${name} <b>{${index ? 'forward' : 'holdout'}}</b></span>`).join('\n        ')}
         ${`<span title="{launchLabel}">${radar.model.farm_days}-day launch odds <b>{oddsBasis}</b></span>`}
       </div></div>{movers}{split}</div><div class=cover-bottom><div>{alertStrip}</div>{radarLine}</div>{rankStability}
     </header>`;

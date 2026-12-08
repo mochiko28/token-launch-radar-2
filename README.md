@@ -11,6 +11,8 @@ Launch Radar uses the sealed DefiLlama snapshot to rank eligible protocols witho
 - Ranks.
 - Farm plans.
 - Schedule.
+
+Shortlist by implied value, then compare expected reward with all-in cost.
 ## Build
 
 Use Node 22.18 or later in the Node 22 series. The entrypoint defaults to `/input/snapshot.json` and `/output`.

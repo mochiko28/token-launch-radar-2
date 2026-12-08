@@ -2337,7 +2337,7 @@ for (const entry of rows) {
   const afterWaterfall = pageView.innerHTML.split('</tbody></table>').find(block => block.includes(instruction));
   assert(afterWaterfall?.includes(farmInstruction), slug + ': FARM threshold follows the zero-net threshold');
   assert(afterWaterfall && plain(afterWaterfall).includes(`Expected net · ${sensitivity}`), slug + ': fixed-capital scenario sensitivity');
-  assert(pageView.innerHTML.includes(`FARM cutoff ${model.dollars(config.target_cover * plan.all_in)} expected reward`));
+  assert(pageView.innerHTML.includes(`FARM needs ${model.dollars(config.target_cover * plan.all_in)} expected reward (${config.target_cover}× cost)`));
   const stressAmount = /\(plan\)<td><b class="[^"]*">([^<]+)<\/b>/;
   const baselineStress = stressAmount.exec(pageView.innerHTML)?.[1];
   assert.equal(baselineStress, usdExact(farm.net_if_rewarded_usd), slug + ': baseline stress net');
@@ -2971,7 +2971,7 @@ const [filteredCapture, filteredContext] = openPage(page, page.captures.filtered
   };
   const biasLine = /<small id=cap-bias-holdout [^>]+><b>Cap bias holdout<\/b> · ([^<]+)<\/small>/;
   const expectedBias = peers.length
-    ? `Median fit/cap ${medianRatio(p => p.heldOut)}× vs ${medianRatio(p => 0.25 * p.tvl)}× (TVL/4, n=${peers.length})`
+    ? `Model ${medianRatio(p => p.heldOut)}×, TVL/4 ${medianRatio(p => 0.25 * p.tvl)}× (n=${peers.length}) · 1× is ideal`
     : undefined;
   assert.equal(cover.innerHTML.match(biasLine)?.[1], expectedBias, 'Ranked board shows the direct held-out cap bias recount');
   assert.doesNotMatch(filteredCapture.innerHTML, biasLine);
@@ -2980,9 +2980,9 @@ const [filteredCapture, filteredContext] = openPage(page, page.captures.filtered
     const factors = peers.map(p => Math.exp(Math.abs(Math.log(predict(p) / p.actual)))).sort((a, b) => a - b);
     return ((factors[Math.floor((factors.length - 1) / 2)] + factors[Math.floor(factors.length / 2)]) / 2).toFixed(2);
   };
-  const missLine = /<small id=cap-error-holdout [^>]+><b>Cap holdout<\/b> · ([^<]+)<\/small>/;
+  const missLine = /<small id=cap-error-holdout [^>]+><b>Median cap miss<\/b> · ([^<]+)<\/small>/;
   const expectedMiss = peers.length
-    ? `Median miss ${medianFactor(p => p.heldOut)}× vs ${medianFactor(p => 0.25 * p.tvl)}× TVL/4 (n=${peers.length})`
+    ? `Model ${medianFactor(p => p.heldOut)}×, TVL/4 ${medianFactor(p => 0.25 * p.tvl)}× (n=${peers.length}) · lower wins`
     : undefined;
   assert.equal(cover.innerHTML.match(missLine)?.[1], expectedMiss, 'Ranked board shows the direct held-out median cap miss recount');
   assert.doesNotMatch(filteredCapture.innerHTML, missLine);
@@ -2998,14 +2998,14 @@ const [filteredCapture, filteredContext] = openPage(page, page.captures.filtered
     Math.abs(Math.log(heldOut / actual)) < Math.abs(Math.log(tvl / (4 * actual)))).length;
   const vaultLine = /<span id=vault-cap [^>]+> · <b>Vault cap holdout<\/b> · ([^<]+)<\/span>/;
   const expectedVaultLine = vaults.length >= 10 && vaultWins > vaults.length / 2
-    ? `${vaultWins}/${vaults.length} beat 0.25× TVL` : undefined;
+    ? `Model closer in ${vaultWins}/${vaults.length} vs 0.25× TVL` : undefined;
   assert.equal(filteredCapture.innerHTML.match(vaultLine)?.[1], expectedVaultLine, 'Vault cap holdout matches the direct recount');
   assert.doesNotMatch(cover.innerHTML, vaultLine);
 }
 {
   const result = value.valueBacktest(radar.priced, 20);
   const line = /<small id=value-backtest [^>]+><b>Cap holdout<\/b> · ([^<]+)<\/small>/;
-  const expected = result ? `Top 20 hits · ${result.modelHits} model, ${result.tvlHits} TVL (n=${result.n})` : undefined;
+  const expected = result ? `Top 20 hits · ${result.modelHits} model vs ${result.tvlHits} TVL (n=${result.n})` : undefined;
   assert.equal(filteredCapture.innerHTML.match(line)?.[1], expected, 'Portfolio shows live top-20 holdout hits');
   assert.doesNotMatch(cover.innerHTML, line, 'The ranked board does not duplicate the portfolio line');
 }
