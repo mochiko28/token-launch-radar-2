@@ -99,6 +99,9 @@ function farmPlan(p,v,dep,hour,on,share=M.drop_share) {
  const mechanism=category==='Derivatives'?'PERP':/bridge/i.test(category)?'BRIDGE':tag;
  const preflight=checks+(mechanism==='PERP'?' and the market is perpetual':'');const day0='Day 0';const eligibility=planText(preflight,name,chain,stake,side);
  var{cost,all_in:all,drop,net,expected_reward}=waterfall;const claim=st.at(-1),trip=cost-claim.usd;claim.amount=`${dollars(drop)} est.`;var quote=cents(0.1*drop);
+ const exit = {tvl:usd(tvl*.75), odds:thresholdOdds(waterfall.break_even_odds), cap:usd(v.cap_high)};
+ st.at(-2).condition=text('unwind',{action:st.at(-2).condition,threshold:exit.tvl,tvl:usd(tvl)});
+ claim.condition=text('claim',{fitted:usd(v.fitted),high:exit.cap,coverage:100*M.cap_coverage});
  var limit=quote<=cents(trip)?text('tripLimit',{fee:dollars(trip)}):text('quoteLimit',{fee:dollars(quote)});
 st[0].condition=text('preflight',{checks:eligibility,limit});var verdict=farmVerdict(net,all,caution),ratio=expected_reward/all;
  var need=reward*launch_odds>0?target*all/(reward*launch_odds):null;var needed=need==null?'unavailable':`${(need*100).toFixed(1)}%`;
@@ -112,7 +115,7 @@ step('Revisit',`${dollars(capital)} plan`,'Day 30',0,10,text('revisit',{target,c
 	const{cost:fees,min}=total(steps,0);research={cost:fees,min,all:fees+min/60*hr};st=steps;}var[stress,,base]=stressCase;var loss={capital,side,stake}[base||'stake']*stressRate(kind);
 return{...waterfall,capital,autoCap,stake:capital,mechanism,risk,round_trip:trip,stress,stress_usd:loss,hour:hr,chain,gas:gas(chain),
 unroundedDrop:share*reward,eligible:cents(tranches.reduce((a,t)=>a+t[0],0)),eligibleDays,tvlDays,tranches,steps:st,execution,minutes,days,
-conditional_apr:waterfall.net_if_rewarded/capital*(365/days),need_share:need,verdict,research,farm_odds:farmThreshold(drop,all,caution)};
+conditional_apr:waterfall.net_if_rewarded/capital*(365/days),need_share:need,verdict,research,exit,farm_odds:farmThreshold(drop,all,caution)};
  function steps(capital,stake,side) {
 const[enter,follow,unwind]=tables.act[kind];const asset=/^(Bitcoin|Lightning)/.test(chain)?'BTC':'USDC';
 	const tx=gas(chain),weeks=round(days/7),week='Weeks 1-'+weeks,start='Day 0';const w=tables.weekly[kind],rwa=v.family==='rwa';
@@ -123,7 +126,7 @@ return[step('Preflight','$0 funded',start,0,15,'','Stop if checks fail'),step('F
 {...step(entry,positionAmount(stake),rwa?'Days 0-2':start,2*tx,rwa?30:10,fill(entryRule),route),deploy:stake},{...step(followUp,fill(followAmount),w?week:'Day 1',
 w?weeks*(side*w[0]+w[1]*tx):kind==='restake'?0:2*tx,w?weeks*10:10,fill(followRule)),deploy:kind==='vault'?side:0},
 step('Monitor','1 check/wk',week,weeks*tx,weeks*5,tables.plan_text.weekly),step('Exit',kind==='vault'?`${dollars(capital)} basis`:positionAmount(stake),'Day '+days,2*tx,15,
-text('unwind',{action:fill(unwind),threshold:usd(tvl*0.75),tvl:usd(tvl)})),step('Claim','','If rewarded',2*tx,15,text('claim',{fitted:usd(v.fitted),high:usd(v.cap_high),coverage:100*M.cap_coverage}))];}}
+fill(unwind)),step('Claim','','If rewarded',2*tx,15,'')];}}
 function farmVerdict(net,cost,caution) {
 if(net<0)return'skip';return!caution&&net>=(M.target_cover-1)*cost?'farm':'marginal';}
 function farmThreshold(drop,cost,caution) {
@@ -176,7 +179,7 @@ hours:entries.reduce((sum,a)=>sum+a.minutes,0)/60}));return{actions,weeks};
 	const{protocol,capital,row:{p,v}}=position;const plan=farmPlan(p,v,capital,settings.hour,settings.chain);return plan.execution.flatMap(({action,amount,when,usd,min})=>{
  const recurring=/^Weeks 1-(\d+)$/.exec(when);const count=recurring?+recurring[1]:1;const costCents=round(cents(usd)*100);let checkpoint='';
 if(action==='Review')checkpoint=`Fund at ≥${thresholdOdds(plan.farm_odds)} launch odds`;
-if(action==='Monitor')checkpoint=`Exit review below ${thresholdOdds(plan.break_even_odds)} odds`;return Array.from({length:count},(_,i)=>{
+if(action==='Monitor')checkpoint=`Exit review below ${plan.exit.odds} odds`;return Array.from({length:count},(_,i)=>{
 	const day=recurring?Math.min(7*i+6,plan.days):when==='If rewarded'?null:+(when.match(/\d+/)?.[0]??0);const cost=(floor(costCents/count)+Number(i<costCents%count))/100;
 return{protocol,slug:p.slug,action,amount,when,day,week:day==null?null:floor(day/7)+1,cost,minutes:min/count,checkpoint};});});}}
 function budgetStress(funded,settings) {
@@ -217,5 +220,13 @@ return{id,date,deploy,status:done.has(id)?'done':date===today?'due':date&&date<t
 remaining:cents(pending.reduce((n,s)=>n+s.deploy,0)),overdue:pending.filter(s=>s.status==='overdue').length};}
 function allocateCapital(rows,budget,opts) {
 return(typeof module==='object'?require('../lib/capital.js'):radarData.split)(rows,budget,{farmPlan,cents,...opts});}
-var api={useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars,farmSensitivity,alertAction,rowDecision,thresholdOdds,portfolioPlan,allocateBudget,budgetSchedule,budgetStress,valueInterval,growthSensitivity,compareProtocols,addDays,calendarEvents,planToIcs,stepProgress,allocateCapital};
-return api;})();if(typeof module==='object')module.exports=RadarFarm;
+function exitTriggers(plan, row, snapshot) {
+ const p = snapshot.protocols.find(p => p.slug === row.p.slug);
+ const read = typeof module === 'object' ? require('../lib/exit-reading.js') : radarData.exitReading;
+ return [['tvl', p?.tvl_usd], ['odds', row.v.launch_odds], ['cap', p?.mcap_usd]]
+  .map(([name, current]) => read(name, plan.exit[name], current));
+}
+return {useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars,farmSensitivity,alertAction,rowDecision,thresholdOdds,
+ portfolioPlan,allocateBudget,budgetSchedule,budgetStress,valueInterval,growthSensitivity,compareProtocols,addDays,calendarEvents,
+ planToIcs,stepProgress,allocateCapital,exitTriggers};
+})();if(typeof module==='object')module.exports=RadarFarm;

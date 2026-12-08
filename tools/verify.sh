@@ -429,6 +429,7 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
   assert(Number.isSafeInteger(entry_tokens) && Number.isSafeInteger(image_tokens) && entry_tokens > image_tokens,
     'Kit projector reports a positive text budget');
   assert.equal(Buffer.byteLength(projection), text_bytes_out, 'Projection text matches kit byte count');
+  assert(Buffer.byteLength(json(join(output, 'dossier.json')).text) < 65_450, 'Dossier text is below 65,450 bytes');
   // The kit charges three escaped UTF-8 bytes per estimated text token, excluding the JSON string quotes.
   const budget = (entry_tokens - image_tokens) * 3;
   const escapedBytes = Buffer.byteLength(JSON.stringify(projection)) - 2;
@@ -452,7 +453,7 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
     'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress', 'allocateCapital',
-    'familySummary']) {
+    'familySummary', 'exitTriggers']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -1934,7 +1935,35 @@ console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ 
 }
 
 {
-  const { p, plan } = modelRows.get(detailSlug);
+  const p = Object.freeze({ slug: 'exit-fixture', name: 'Exit fixture', category: 'Yield', chains: ['Solana'], tvl_usd: 5_851_280 });
+  const v = Object.freeze({ family: 'vault', age_used: 60, drift: 1, apr: .12, cap_high: 12_387_654, fitted: 10e6, launch_odds: .5 });
+  const plan = Object.freeze(farmModel.farmPlan(p, v, 50_000, 10));
+  const schedule = farmModel.budgetSchedule([{ protocol: p.name, capital: plan.capital, row: { p, v } }], { hour: plan.hour });
+  const monitor = schedule.actions.find(({ action }) => action === 'Monitor');
+  const exit = plan.execution.find(({ action }) => action === 'Exit');
+  const claim = plan.execution.find(({ action }) => action === 'Claim');
+  const watch = (tvl_usd, launch_odds, mcap_usd) => farmModel.exitTriggers(plan,
+    Object.freeze({ p, v: Object.freeze({ ...v, launch_odds }) }),
+    { protocols: [Object.freeze({ slug: 'other', tvl_usd: 1 }), Object.freeze({ slug: p.slug, tvl_usd, mcap_usd })] });
+  const [tvl, odds, cap] = watch(p.tvl_usd, .5, null);
+  assert.match(exit.condition, /Exit early if TVL < \$4\.4M\b/);
+  assert.match(claim.condition, /Sell if opening circulating market cap exceeds \$12\.4M\b/);
+  assert.equal(tvl.threshold, 4_400_000);
+  assert.equal(cap.threshold, 12_400_000);
+  assert.equal(odds.threshold, +monitor.checkpoint.match(/Exit review below (\d+\.\d+)% odds/)[1] / 100);
+  assert.deepEqual(tvl, { name: 'tvl', threshold: 4_400_000, current: p.tvl_usd, headroom: 1_451_280, status: 'ok' });
+  assert.deepEqual(cap, { name: 'cap', threshold: 12_400_000, current: null, headroom: null, status: 'ok' });
+  const status = readings => readings.map(trigger => trigger.status);
+  assert.deepEqual(status(watch(tvl.threshold * 1.11, odds.threshold * 1.11, cap.threshold * .89)), ['ok', 'ok', 'ok']);
+  assert.deepEqual(status(watch(tvl.threshold * 1.1, odds.threshold * 1.1, cap.threshold * .9)), ['near', 'near', 'near']);
+  assert.deepEqual(status(watch(tvl.threshold, odds.threshold, cap.threshold)), ['near', 'near', 'near']);
+  assert.deepEqual(status(watch(tvl.threshold - 1, odds.threshold - .0001, cap.threshold + 1)), ['hit', 'hit', 'hit']);
+  assert.equal(watch(tvl.threshold, odds.threshold, cap.threshold + 1)[2].headroom, -1);
+  console.log('Verified exit watch threshold parity, missing cap, and ok, near and hit for each trigger.');
+}
+
+{
+  const { p, v, plan } = modelRows.get(detailSlug);
   const today = snapshot.as_of;
   const startDate = farmModel.addDays(today, 1);
   const scheduled = Object.freeze({ ...plan, startDate, execution: plan.execution.map(step => Object.freeze({ ...step })) });
@@ -1984,6 +2013,7 @@ console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ 
   assert.equal((view.innerHTML.match(/<input type=checkbox id=step-done-[^>]+ aria-label="[^"]+"/g) || []).length, 8);
   assert.deepEqual(checked(), ['Review', 'Preflight']);
   assert(view.innerHTML.includes(`Progress 2/8</b> · next: Fund due ${startDate} · ${model.dollars(plan.capital)} still to deploy · 0 overdue`));
+  assert.match(view.innerHTML, /id=step-progress[^<]*><b>Progress 2\/8<\/b>[^<]*<\/small><small id=exit-watch role=status><b>Exit watch<\/b> · TVL [^<]+ · odds [^<]+ · cap n\/a until token<\/small><table/);
 
   const hash = state => '#' + new URLSearchParams(state);
   for (const value of [`${p.slug}:Unknown`, `${p.slug}:Review,Review`, `${p.slug}:Review,`, `${peer}:Review`, `${p.slug}:Review:Fund`]) {
@@ -2013,6 +2043,16 @@ console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ 
     browser.location.hash = hash(state);
     runInContext('render()', browser);
   };
+  const fixedDeposit = page.filters.deposit.find(([value]) => {
+    if (+value === 0) return false;
+    const odds = farmModel.farmPlan(p, v, +value).break_even_odds;
+    return odds > 0 && odds <= 1;
+  });
+  if (!radar.launch.fitted && fixedDeposit) {
+    open({ selected: p.slug, deposit: fixedDeposit[0], odds: '0' });
+    const watch = view.innerHTML.match(/<small id=exit-watch[^>]*>.*?<\/small>/)?.[0];
+    assert.match(watch ?? '', /odds 0% vs [^<]+ hit · cap n\/a until token/);
+  }
   open({ selected: peer });
   assert.deepEqual(checked(), []);
   toggle('Review', 0, true);

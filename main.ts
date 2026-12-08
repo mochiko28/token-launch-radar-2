@@ -11,6 +11,7 @@ const { LIQUID, productOf, scoreInputs: tokenFeatures, fitLogit, dot, sig } = re
 const pooling = require('./lib/pooling.js');
 const accounting = require('./lib/accounting.js');
 const splitCapital = require('./lib/capital.js');
+const exitReading = require('./lib/exit-reading.js');
 const tables = JSON.parse(readFileSync(join(root, 'lib', 'tables.json'), 'utf8'));
 
 let input = '/input/snapshot.json';
@@ -152,6 +153,7 @@ try {
     'globalThis.radarData.board = ' + boardJson + ';\n' +
     'if (typeof document === "object") {\n' +
     'globalThis.radarData.split = ' + splitCapital.toString() + ';\n' +
+    'globalThis.radarData.exitReading = ' + exitReading.toString() + ';\n' +
     'globalThis.radarData.page = ' + readFileSync(join(root, 'lib/page.js'), 'utf8') + '\n}\n');
   writeFileSync(join(stage, 'dossier.json'), buildDossier(stage, { text_max_bytes: 65536 }));
 
@@ -621,7 +623,11 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       #steps tr>:nth-last-child(n+2){width:1%}
       #steps .step-check{padding-inline:2px}
       #steps .step-check input{width:16px;height:14px;margin:0;padding:0;accent-color:var(--green)}
-      #step-progress{font-size:13px;line-height:16px}
+      #step-progress,#exit-watch{font-size:13px;line-height:16px}
+      @media (min-width:950px){
+        main:has(#compare) #steps>small:nth-of-type(2){grid-area:1/1/2/-1;justify-self:start;align-self:center;margin-inline:112px 200px}
+        main:has(#compare) #step-progress{line-height:19.6px}
+      }
       @media (max-width:800px){
         .detail-checks{grid-template-columns:minmax(0,1fr);row-gap:4px}
         .intro{display:grid;grid-template-columns:1fr auto}
