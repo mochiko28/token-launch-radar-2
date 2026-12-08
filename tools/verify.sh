@@ -394,8 +394,16 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
-  const portfolioSource = readFileSync(join(dashboard, '2-farm.js'), 'utf8').match(/^function portfolioPlan\(rows, settings\) \{[^]*?^\}/m);
-  assert(portfolioSource && projection.includes(portfolioSource[0]), 'Projection contains the complete portfolio plan');
+  const farmSource = readFileSync(join(dashboard, '2-farm.js'), 'utf8');
+  for (const name of ['portfolioPlan', 'compareProtocols']) {
+    const source = farmSource.match(new RegExp(`^function ${name}\\([^]*?^\\}`, 'm'));
+    assert(source && projection.includes(source[0]), 'Projection contains the complete ' + name);
+  }
+  const appSource = readFileSync(join(dashboard, 'app.js'), 'utf8');
+  for (const name of ['compareParts', 'compareInput']) {
+    const source = appSource.match(new RegExp(`^const ${name} = .+;`, 'm'));
+    assert(source && projection.includes(source[0]), 'Projection contains the complete ' + name);
+  }
   assert(projection.includes('const byYield = (a, b) => b.net / b.capital - a.net / a.capital;'),
     'Projection shows the capital budget ranking');
   assert.match(projection, /function planWaterfall\([^\n]+\n[^]*?expected_reward = cents\(launch_odds \* drop\), net = cents\(expected_reward - all_in\)/,
@@ -1707,22 +1715,59 @@ if (page.captures.detail) {
     const largest = gaps.slice().sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0];
     assert.deepEqual(actual.gaps, gaps, 'Comparison deltas subtract the left protocol');
     assert.deepEqual(actual.largest, largest, 'Largest comparison difference by magnitude');
-    const [term, delta] = largest;
-    const sentence = `The largest term gap is ${escapeHtml(term)} (${delta > 0 ? '+' : ''}${usdExact(delta).replace(/\.00$/, '')}).`;
     const html = pageView.innerHTML.match(/<section id=compare [^>]*>([\s\S]*?)<\/section>/)?.[1];
-    assert(html?.includes(`<small id=compare-driver>${sentence}</small>`), 'Largest-term sentence comes from the current pair');
+    assert(html, 'Comparison table is rendered');
     const headings = [...html.matchAll(/<th scope=col[^>]*>([^<]+)/g)].map(([, text]) => text);
     const expectedHeading = slug => {
       const { rank, p } = modelRows.get(slug);
       return escapeHtml(`#${rank} ${p.name}`);
     };
     assert.deepEqual(headings, ['Value &amp; plan', expectedHeading(first), expectedHeading(second) + ' (Δ)']);
-    for (const label of Object.keys(terms[0])) assert(html.includes(`<th scope=row>${escapeHtml(label)}<td>`));
+    const rendered = [...html.matchAll(/<tr><th scope=row>(.*?)<td>(.*?)<td>(.*?)(?=<tr|<\/tbody>)/gs)]
+      .map(row => row.slice(1).map(plain));
+    const [left, right] = entries;
+    const gap = right.implied - left.implied;
+    const whole = amount => usdExact(amount).replace(/\.00$/, '');
+    const withSign = amount => (amount > 0 ? '+' : '') + whole(amount);
+    const renderedParts = rendered.slice(0, gaps.length);
+    assert.deepEqual(renderedParts, gaps.map(([label, delta]) =>
+      [escapeHtml(label), whole(terms[0][label]), `${whole(terms[1][label])} (${withSign(delta)})`]));
+    assert.deepEqual(rendered[gaps.length], ['Implied value', whole(left.implied), `${whole(right.implied)} (${withSign(gap)})`]);
+    const renderedGap = renderedParts.reduce((sum, [, , cell]) =>
+      sum + Number(cell.match(/\(([^)]+)\)$/)[1].replace(/[$,]/g, '')), 0);
+    assert.equal(renderedGap, gap, 'Displayed comparison deltas sum exactly to the implied-value gap');
+
+    const signed = amount => withSign(amount).replace(/^-/, '−');
+    const gain = gaps.filter(([, delta]) => delta > 0).sort((a, b) => b[1] - a[1])[0];
+    const offset = gaps.filter(([, delta]) => delta < 0).reverse().sort((a, b) => a[1] - b[1])[0];
+    const drivers = [gain, offset].filter(Boolean).map(([label, delta]) => `${escapeHtml(label)} ${signed(delta)}`).join(' against ');
+    const value = gap === 0 ? 'Implied values match' : `${escapeHtml(modelRows.get(second).p.name)} is worth ${gap > 0 ? signed(gap) + ' more' : whole(-gap) + ' less'}`;
+    const notes = pageView.innerHTML.match(/<aside id=compare-notes [^>]*>(.*?)<\/aside>/s)?.[1];
+    assert(notes, 'Comparison notes are rendered');
+    const sentence = plain(notes.match(/<small id=compare-driver>(.*?)<\/small>/)[1]);
+    assert.equal(sentence, `${value}${drivers ? `, led by ${drivers}` : ''}. Deltas sum to ${signed(renderedGap)}.`);
+
+    const verdict = notes.match(/<small id=compare-verdict>(.*?)<\/small>/)?.[1];
+    if (left.plan.verdict === right.plan.verdict) assert.equal(verdict, undefined, 'Matching verdicts need no explanation');
+    else {
+      const plans = [left.plan, right.plan];
+      const skip = plans.some(plan => plan.verdict === 'skip');
+      const marginal = plans.findIndex(plan => plan.verdict === 'marginal');
+      const cutoff = skip ? 1 : config.target_cover;
+      const cover = plans.map(plan => {
+        const ratio = plan.expected_reward / plan.all_in, rounded = ratio.toFixed(2);
+        return +rounded === cutoff && ratio < cutoff ? `&lt;${cutoff}×` : `${rounded}×`;
+      });
+      const row = modelRows.get([first, second][marginal]);
+      const caution = !skip && row.v.caution && plans[marginal].expected_reward >= cutoff * plans[marginal].all_in;
+      assert.equal(verdict, caution ? `Caution blocks FARM for ${escapeHtml(row.p.name)}.` :
+        `Expected reward is ${cover.join(' vs ')} cost (${skip ? 'break-even 1×' : `FARM cutoff ${cutoff}×`}).`,
+      'Verdict reason follows the active reward-to-cost threshold or caution');
+    }
     for (const [label, key] of [['All-in cost', 'cost'], ['Expected reward', 'reward'], ['Expected net', 'net']]) {
       assert(html.includes(`<th scope=row>${label}<td>${usdExact(actual.left[key])}<td>${usdExact(actual.right[key])}`));
     }
-    return { headings, rows: [...html.matchAll(/<tr><th scope=row>(.*?)<td>(.*?)<td>(.*?)(?=<tr|<\/tbody>)/gs)]
-      .map(row => row.slice(1).map(plain)), sentence };
+    return { headings, rows: rendered, sentence, verdict };
   }
   assert.match(pageView.innerHTML, /Compare with<select data-field=compare>/);
   console.log('Rendered comparison:', JSON.stringify(verifyComparison(slug, target)));
@@ -1747,6 +1792,13 @@ if (page.captures.detail) {
   changeTarget('');
   context.events.get('hashchange')();
   assert(!pageView.innerHTML.includes('<section id=compare '), 'Clearing comparison removes the table');
+  assert(!pageView.innerHTML.includes('<aside id=compare-notes '), 'Clearing comparison removes the notes');
+  const sameVerdict = rows.find(row => row.slug !== slug && row.farm.verdict === selected.farm.verdict);
+  if (sameVerdict) {
+    changeTarget(sameVerdict.slug);
+    context.events.get('hashchange')();
+    verifyComparison(slug, sameVerdict.slug);
+  }
   context.location.hash = '#' + new URLSearchParams({ selected: target, compare: slug, deposit: '10000', hour: '40', odds: '65' });
   runInContext('render()', context);
   verifyComparison(target, slug, { deposit: 10000, hour: 40, odds: radar.launch.fitted ? undefined : .65 });

@@ -1,31 +1,31 @@
 (() => {
 'use strict';
 
-const data = radarData, model = RadarModel, page = data.page;
-const view = document.querySelector('#view');
-const {dollars,median,mins} = model;
+const data=radarData,model=RadarModel,page=data.page;
+const view=document.querySelector('#view');
+const {dollars,median,mins}=model;
 const { esc, capital, small, markup, populate, badge, radarLabels, sortRows, boardHeaders } = page;
 model.use(data.tables);
-const {snapshot,board: {rows: shipped},evidence,defaults,filters} = data,
+const {snapshot,board: {rows: shipped},evidence,defaults,filters}=data,
 	radar = model.build(snapshot);
-const ledger = RadarValue.coverageLedger(snapshot,radar);
-const {fit,rows,priced,families,model: config,valueCheck} = radar,
+const ledger=RadarValue.coverageLedger(snapshot,radar);
+const {fit,rows,priced,families,model: config,valueCheck}=radar,
 	{report,heldOut,plots,details,bands} = evidence;
-const table = page.table.bind(null,evidence.tableLayout);
-const bySlug = new Map(rows.map(r => [r.p.slug,r])),
+const table=page.table.bind(null,evidence.tableLayout);
+const bySlug=new Map(rows.map(r => [r.p.slug,r])),
 	familyLabels = Object.fromEntries(families), watch = snapshot.watchlist.length;
-const board = model.boardRows(radar), digest = model.digest(board);
-const checklist = RadarValue.watchlistChecklist(snapshot,shipped);
-const covered = checklist.filter(r => r.rank != null).length;
-const {mismatches,parity} = page.boardParity(board,shipped);
-const {total,ranked,watchRanked,tokens,products,noTvl} = ledger;
-const accountingOK = total === ranked + tokens + products + noTvl &&
+const board=model.boardRows(radar),digest=model.digest(board);
+const checklist=RadarValue.watchlistChecklist(snapshot,shipped);
+const covered=checklist.filter(r => r.rank!=null).length;
+const {mismatches,parity}=page.boardParity(board,shipped);
+const {total,ranked,watchRanked,tokens,products,noTvl}=ledger;
+const accountingOK=total===ranked+tokens+products+noTvl &&
 	ranked === shipped.length && watchRanked === covered &&
 	evidence.fitted === priced.reduce((n, t) => n + t.members,0);
-const values = shipped.map(r => r.implied_value_usd);
+const values=shipped.map(r => r.implied_value_usd);
 function inside(n, lo, hi) { return lo <= n && n <= hi; }
-const {diagnostics,holdoutOK,holdoutParity} = page.holdoutMetrics(heldOut,bands,median);
-const checks = [
+const {diagnostics,holdoutOK,holdoutParity}=page.holdoutMetrics(heldOut,bands,median);
+const checks=[
 	[holdoutOK],
 	[accountingOK && inside(board.length,100,4000),ranked + '/' + shipped.length],
 	[digest === data.digest && digest === model.digest(shipped),digest],
@@ -39,19 +39,19 @@ const checks = [
 		inside(steps.length,3,12) && steps.every(s => inside(s.trim().length,20,600)))],
 	[!mismatches.length && data.version === config.version]
 ];
-const passed = checks.filter(([ok]) => ok).length, checkCount = `${passed}/${checks.length}`;
-const {checkLine,walkLine} = page.valueEvidence(evidence,valueCheck);
-const {launch} = radar;
-const scenario = 'scenario (no dated history in snapshot)';
+const passed=checks.filter(([ok]) => ok).length,checkCount=`${passed}/${checks.length}`;
+const {checkLine,walkLine}=page.valueEvidence(evidence,valueCheck);
+const {launch}=radar;
+const scenario='scenario (no dated history in snapshot)';
 const launchLabel = launch.fitted ? 'fitted' : snapshot.history?.length ? 'scenario (fit unavailable)' : scenario;
-const launchLine = page.launchEvidence(launch,evidence);
-const status = ok => ok ? badge('PASS','farm') : badge('FAIL','skip');
-const signedUsd = page.signedUsd.bind(null,dollars);
-let state, settings, alerts, radarSettings, highlightsOpen;
-const disclosures = new Set();
-const wideBoard = window.matchMedia?.('(min-width: 1360px)');
-const cache = new Map();
-const validComparison = ({selected, compare}) => Boolean(selected && compare !== selected);
+const launchLine=page.launchEvidence(launch,evidence);
+const status=ok => ok ? badge('PASS','farm') : badge('FAIL','skip');
+const signedUsd=page.signedUsd.bind(null,dollars);
+let state,settings,alerts,radarSettings,highlightsOpen;
+const disclosures=new Set();
+const wideBoard=window.matchMedia?.('(min-width: 1360px)');
+const cache=new Map();
+const validComparison=({selected, compare}) => Boolean(selected&&compare!==selected);
 function viewToHash(state) {
  const params = Object.entries(state).filter(([key, value]) =>
   value != null && (key !== 'compare' || !value || validComparison(state)));
@@ -79,11 +79,11 @@ function hashToView(hash, defaults) {
  return {state,invalid: [...invalid]};
 }
 
-const url = changes => viewToHash(page.changedView(defaults,{...state,...changes}));
-const select = (key, label = data.filterLabels[key], options = filters[key]) =>
+const url=changes => viewToHash(page.changedView(defaults,{...state,...changes}));
+const select=(key, label = data.filterLabels[key], options = filters[key]) =>
  page.selectField(evidence.fieldLayout,key,label,options,state[key]);
 
-const oddsInput = value => launch.fitted ? '' : populate(evidence.oddsInput,{value});
+const oddsInput=value => launch.fitted ? '' : populate(evidence.oddsInput,{value});
 function planFor(row, { deposit = settings.deposit, share = config.drop_share, odds = settings.odds } = {}) {
 	const {p,v} = row, {hour} = settings, {chain} = state;
 	const launch_odds = odds ?? v.launch_odds;
@@ -100,11 +100,11 @@ function alertPlan(row, { watchOdds, watchShare } = {}) {
 	});
 }
 
-const net = r => planFor(r).net;
-const setupWhatIf = row => page.bindWhatIf(view,planFor(row).stake,config.drop_share,
+const net=r => planFor(r).net;
+const setupWhatIf=row => page.bindWhatIf(view,planFor(row).stake,config.drop_share,
  report.whatIfResult,(deposit, share) => farmFigures(planFor(row,{deposit,share})));
 
-const farmFigures = page.farmFigures.bind(null,model,fit,report.dropBand);
+const farmFigures=page.farmFigures.bind(null,model,fit,report.dropBand);
 
 const sorters = {
 	rank: r => r.rank, name: r => r.p.name, family: r => familyLabels[r.v.family],
@@ -114,14 +114,14 @@ const sorters = {
 	breakEven: r => page.reachableOdds(planFor(r).break_even_odds)
 };
 
-const link = (text, changes, active = false) =>
+const link=(text, changes, active = false) =>
 	`<a href="${esc(url(changes))}"${active ? ' aria-current=true' : ''}>${text}</a>`;
 const protocol = (r, text = esc(r.p.name), section = '') => link(text,{tab: 'board',selected: r.p.slug,compare: '',section});
-const planSteps = page.planSteps.bind(null,evidence.stepLayout,config,model);
+const planSteps=page.planSteps.bind(null,evidence.stepLayout,config,model);
 const planCost = plan => `${plan.research ? 'If run' : 'All-in'} ${dollars(plan.all_in)} · ${mins(plan.minutes)}`;
 const planHeader = plan => populate(evidence.stepLayout.header,{cost: planCost(plan),days: plan.days,net: signedUsd(plan.net)});
 
-const disclosure = page.disclosure.bind(null,evidence.optionsLayout,disclosures);
+const disclosure=page.disclosure.bind(null,evidence.optionsLayout,disclosures);
 
 function boardView() {
 	const {q = '',scope,chain,verdict,sort,dir,family} = state;
@@ -131,7 +131,7 @@ function boardView() {
 	const summary = unfiltered ? '' : populate(evidence.summaryLayout,{summary: model.filterSummary(filtered,planFor)});
 	const get = sorters[sort];
 	sortRows(filtered,get,dir);
-	const isFarm = r => planFor(r).verdict === 'farm';
+	const isFarm=r => planFor(r).verdict==='farm';
 	const farms = filtered.filter(isFarm)
 		.sort((a, b) => net(b) - net(a) || a.rank - b.rank);
 	const kpiFarms = rows.filter(r => (!chain || r.p.chains.includes(chain)) && isFarm(r)).map(r => planFor(r));
@@ -155,7 +155,7 @@ function boardView() {
 	}) : '';
 	const first = rows[0];
 	const featured = farms[0], plan = featured && planFor(featured);
-	const controls = keys => markup(keys,key => select(key));
+	const controls=keys => markup(keys,key => select(key));
 	const scenarioPercent = radarSettings.watchOdds ?? 75;
 	const movers = RadarFarm.growthSensitivity(filtered,{fit,asOf: snapshot.as_of,...settings,chain});
 	return populate(evidence.boardLayout,{
@@ -200,15 +200,16 @@ function modelView() {
  });
 }
 
-const compareInput = row => ({parts: details[row.p.slug].compareParts, implied: row.v.implied, plan: planFor(row)});
+const compareParts = row => details[row.p.slug].compareParts;
+const compareInput = r => ({parts: compareParts(r), implied: r.v.implied, plan: planFor(r)});
 const compareWith = (a, b) => RadarFarm.compareProtocols(compareInput(a), compareInput(b));
-const detail = r => page.detail(r,{
+const detail=r => page.detail(r,{
  evidence,model,config,planFor,planHeader,planSteps,farmFigures,oddsInput,compareWith,
  checkLine,launchLabel,priced,other: bySlug.get(state.compare),table,link,select,alerts,radarSettings
 });
 
-const tabs = page.views(evidence,table,slug => protocol(bySlug.get(slug)),boardView,modelView);
-const viewDefaults = page.viewDefaults(defaults,tabs,filters,bySlug);
+const tabs=page.views(evidence,table,slug => protocol(bySlug.get(slug)),boardView,modelView);
+const viewDefaults=page.viewDefaults(defaults,tabs,filters,bySlug);
 document.querySelector('#stamp').innerHTML = page.pageStamp(snapshot,config.version);
 function render() {
 	const parsed = hashToView(location.hash,viewDefaults);

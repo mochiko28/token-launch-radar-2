@@ -107,7 +107,8 @@ function reportLayout(name, width, height, { elements, ...layout }) {
           !movers?.visible || movers.total !== 4 || movers.singleLines !== 7)))) ||
       (name === '2-detail' && (layout.farmSteps !== 8 || !grid || grid.top < grid.stepsBottom ||
         grid.bottom > height || grid.rows !== 3 || layout.detailAlerts !== 1 || layout.valueBreakdownLines !== 2 ||
-        !comparison?.visible || comparison.rows !== 12 || !comparison.driver)) ||
+        !comparison?.visible || comparison.rows !== 12 || comparison.singleLineCells !== 36 ||
+        !comparison.notes || !comparison.driver || !comparison.verdict)) ||
       (name === '3-filtered' && (!sharedView.fragment || layout.checklist < 40 || layout.radarControls !== 4 || layout.radarNoteLines !== 1 ||
         layout.actNow !== 1 || (checkWraps && !layout.alerts.total) || layout.alerts.visible !== layout.alerts.total ||
         layout.alerts.singleLineActions !== layout.alerts.total || !portfolio || portfolio.top < portfolio.alertsBottom ||

@@ -113,6 +113,7 @@ export function measureLayout() {
   const steps = boxes.get(document.querySelector('#steps'));
   const sensitivity = boxes.get(document.querySelector('#sensitivity'));
   const comparison = boxes.get(document.querySelector('#compare'));
+  const comparisonNotes = boxes.get(document.querySelector('#compare-notes'));
   const portfolio = boxes.get(document.querySelector('#portfolio'));
   const stress = boxes.get(document.querySelector('#stress-result'));
   const schedule = boxes.get(document.querySelector('#schedule-result'));
@@ -167,7 +168,10 @@ export function measureLayout() {
     ...(comparison && {
       comparison: {
         visible: visible(comparison.rect), rows: count('#compare tbody tr'),
-        driver: singleLine('#compare-driver') === 1, bottom: round(comparison.rect.bottom)
+        bottom: round(comparison.rect.bottom), singleLineCells: singleLine('#compare tbody :is(th,td)'),
+        notes: count('#compare-notes') === 1 && comparisonNotes.rect.top >= (sensitivity?.rect.bottom ?? Infinity),
+        driver: count('#compare-driver') === 1 && singleLine('#compare-sum') === 1,
+        verdict: singleLine('#compare-verdict') === document.querySelectorAll('#compare-verdict').length
       }
     }),
     ...(portfolio && radar && {

@@ -547,7 +547,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
     <section class=panel id=steps><h2>Farm steps</h2>{planHeader}{steps}</section>
     <div class=detail-scenarios>
       <section class="panel plan" id=sensitivity><h3 title="Auto uses the selected launch odds, chain and hourly rate">Expected net by total capital</h3>
-        {sensitivityTable}</section>{compare}
+        {sensitivityTable}</section>{compareNotes}{compare}
     </div>
     <div class="detail columns"><section class=panel><h2>How rank value is built</h2><div class=eq>{equation}</div>{chart}
       <div class="build columns">{valueTable}${whatIf}</div>{peerBand}{scoreDrivers}
@@ -622,11 +622,16 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       #compare :is(th,td){padding:0 4px;line-height:14px}
       #compare .badge{font-size:13px}
       #compare tr>:not(:first-child){text-align:right}
-      #compare small{font-size:13px;line-height:16px}
+      #compare-notes{margin-top:4px;padding:4px 8px;overflow-wrap:anywhere}
+      #compare-notes small{font-size:13px;line-height:16px}
+      #compare-verdict{margin-top:4px}
       #compare .delta{color:var(--muted);white-space:nowrap}
       @media (max-width:540px){#compare table{table-layout:auto}#compare .delta{white-space:normal}}
       @media (min-width:900px){
-        .detail-scenarios:has(#compare){display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:8px;align-items:start}
+        .detail-scenarios:has(#compare){display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-rows:auto 1fr;column-gap:8px;align-items:start}
+        #compare{grid-area:1/2/span 2}
+        #compare-notes{grid-area:2/1}
+        #compare-sum{white-space:nowrap}
         .detail-scenarios:has(#compare) #sensitivity{padding-inline:8px}
         .detail-scenarios:has(#compare) #sensitivity :is(th,td,small){font-size:13px}
         main:has(#compare) .toolbar{margin-bottom:4px}
