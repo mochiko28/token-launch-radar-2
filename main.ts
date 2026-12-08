@@ -13,6 +13,7 @@ const accounting = require('./lib/accounting.js');
 const splitCapital = require('./lib/capital.js');
 const exitReading = require('./lib/exit-reading.js');
 const portfolioExits = require('./lib/portfolio-exits.js');
+const boardRow = require('./lib/board-row.js');
 const { weeklyActivity, riskLabels, planCopy, act, ...tableDefaults } =
   JSON.parse(readFileSync(join(root, 'lib', 'tables.json'), 'utf8'));
 const tables = { ...tableDefaults,
@@ -199,6 +200,7 @@ try {
     'globalThis.radarData.split = ' + splitCapital.toString() + ';\n' +
     'globalThis.radarData.exitReading = ' + exitReading.toString() + ';\n' +
     'globalThis.radarData.portfolioExits = ' + portfolioExits.toString() + ';\n' +
+    'globalThis.radarData.boardRow = ' + boardRow.toString() + ';\n' +
     'globalThis.radarData.page = ' + readFileSync(join(root, 'lib/page.js'), 'utf8') + '\n}\n');
   writeFileSync(join(stage, 'dossier.json'), buildDossier(stage, { text_max_bytes: 65536 }));
 
@@ -1014,6 +1016,8 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       #portfolio{padding-block:4px;margin-bottom:8px}
       #portfolio header{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
       #portfolio header a{margin-left:auto;color:var(--green);text-decoration:underline;text-underline-offset:3px}
+      .portfolio-proof{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px}
+      #value-backtest{color:var(--ink);font-size:13px;line-height:16px;overflow-wrap:anywhere}
       #portfolio :is(th,td){padding:2px 6px;white-space:nowrap}
       #portfolio tr>:not(:first-child){text-align:right}
       .portfolio-scroll{overflow-x:auto}

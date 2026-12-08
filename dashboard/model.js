@@ -150,12 +150,9 @@ rows.forEach(r=>{var d=r.draws.sort(asc);r.rlo=d[4];r.rhi=d[35];delete r.draws;}
 heldOut:heldOut.get(p),inSample:impliedValue(p,fit,asOf,medianAge,1).implied}))
 .sort((a,b)=>b.actual-a.actual||bySlug(a.p,b.p));return{model:M,fit,rows,priced,families:FAMILIES,valueCheck,termCheck:audit,launch};}
 function boardRows(radar) {
-return radar.rows.map(({rank,p:{slug,name},v,plan:pl,watch})=>{
-var{mechanism,risk,minutes,launch_odds,break_even_odds,farm_odds,days,stress,verdict}=pl;
-return{rank,slug,name,implied_value_usd:v.implied,farm_steps:pl.steps.map(stepText),token_status:'pre-token',on_watchlist:watch,implied_low_usd:v.low,implied_high_usd:v.high,
-farm:{mechanism,risk,round_trip_usd:cents(pl.round_trip),capital_usd:pl.stake,cost_usd:pl.cost,all_in_cost_usd:pl.all_in,minutes,drop_usd:pl.drop,net_usd:pl.net,
-launch_odds,expected_reward_usd:pl.expected_reward,net_if_rewarded_usd:pl.net_if_rewarded,break_even_odds,farm_odds,
-net_apr_if_launched:pl.conditional_apr,days,stress,stress_usd:cents(pl.stress_usd),verdict}};});}
+ var boardRow = typeof module === 'object' ? require('../lib/board-row.js') : radarData.boardRow;
+ return radar.rows.map(row => boardRow(row, stepText, cents));
+}
 function boardScope(row, scope) {
  return {all:true,watch:row.watch,outside:!row.watch,below:row.below,top:row.rank<=20}[scope];
 }

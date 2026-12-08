@@ -1,19 +1,8 @@
 var RadarValue=(()=>{
 'use strict';
 var inputs=typeof module==='object'?require('./4-value-inputs.js'):RadarInputs;
-var {M,family,hasToken,bySlug,trackedDays,productFlag,productOf}=inputs;
+var {M,family,hasToken,bySlug,trackedDays,productFlag,valueRange}=inputs;
 var {abs,exp,log,max,min,pow,round}=Math;
-function coverageLedger({protocols},{rows}) {
- const ranked=new Set(rows.map(r=>r.p));
- const watchRanked=rows.filter(r=>r.watch).length;
- const tokens=protocols.filter(hasToken).length;
- const rules=protocols.filter(p=>!ranked.has(p)&&!hasToken(p)).map(p=>productOf(p,true));
- const count=rule=>rules.filter(r=>r===rule).length,noTvl=count(null);
- return {total:protocols.length,ranked:ranked.size,watchRanked,outside:ranked.size-watchRanked,
-	tokens,products:rules.length-noTvl,noTvl,cex:count('exchange'),
-	bridge:rules.filter(r=>r?.includes('bridge')).length,wrapped:count('wrapped or staked'),
-	restaked:count('restaked btc'),exchange:count('exchange product')};
-}
 function watchlistChecklist({protocols,watchlist},rows) {
  const ranks=new Map(rows.map(r=>[r.slug,r.rank]));
  const watch=new Set(watchlist);
@@ -66,10 +55,6 @@ function impliedValue(p,fit,asOf,medianAge,haircut) {
 function blendValue(value,anchor,weight) {
  return exp((1-weight)*log(value)+weight*log(anchor));
 }
-function valueRange(implied,[lo,hi]=[1,1]) {
- return {low:round(implied*lo),high:round(implied*hi)};
-}
-
 function modelCheck(snap,{calibrate,valueMetrics,tickerFolds,residualBand},medianAge,dropped,bands=true) {
  const {folds,foldOf}=tickerFolds(snap.protocols);
  const score=(outer,test=outer)=>{
@@ -91,7 +76,21 @@ function modelCheck(snap,{calibrate,valueMetrics,tickerFolds,residualBand},media
  });
  return {...valueMetrics(tests,bandHits),total:snap.protocols.filter(hasToken).length,band:band(tests),folds,tests};
 }
-var api={...inputs,coverageLedger,watchlistChecklist,radarAlerts,modelCheck,impliedValue,blendValue,valueRange,rankByValue};
+function valueBacktest(pricedTokens, cutoff) {
+ var peers = pricedTokens.filter(function (p) {
+  return [p.actual, p.heldOut, p.tvl].every(function (n) { return n > 0 && Number.isFinite(n); });
+ });
+ if (peers.length <= cutoff) return null;
+ function top(key) {
+  return peers.sort(function (a, b) {
+   return b[key] - a[key] || bySlug(a.p, b.p);
+  }).slice(0, cutoff);
+ }
+ var actual = new Set(top('actual'));
+ function hits(key) { return top(key).filter(actual.has, actual).length; }
+ return { n: peers.length, modelHits: hits('heldOut'), tvlHits: hits('tvl') };
+}
+var api={...inputs,watchlistChecklist,radarAlerts,modelCheck,impliedValue,blendValue,rankByValue,valueBacktest};
 return api;
 })();
 if(typeof module==='object')module.exports=RadarValue;

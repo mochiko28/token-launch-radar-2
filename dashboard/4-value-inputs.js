@@ -10,6 +10,9 @@ function useFamilies(families) {
 FAMILIES=families;FAM_OF=Object.fromEntries(families.flatMap(([key,,cats])=>cats.map(c=>[c,key])));}
 function family(p) {return FAM_OF[p.category]||'infra';}
 function clamp(x,lo,hi) {return max(lo,min(hi,x));}
+function valueRange(implied,[lo,hi]=[1,1]) {
+ return {low:Math.round(implied*lo),high:Math.round(implied*hi)};
+}
 var sevenDayGrowth=p=>clamp(p.change_7d??0,M.growth_floor,M.growth_cap);
 function hasToken(p) {return p.gecko_id!=null||p.symbol!=null||p.mcap_usd!=null;}
 function snapshotTokenStatus(p) {
@@ -31,6 +34,17 @@ if(!forBoard&&VERSIONED.test(p.name))return'versioned pool';if(WRAPPED.test(p.na
 function productFlag(p) {
 if(LIQUID.test(p.category))return'liquid staking: check receipt and governance token status';
  var base=p.name.replace(VERSIONED,'');return base!==p.name?'version suffix: check for a shared token with '+base:'';}
+function coverageLedger({protocols},{rows}) {
+ const ranked=new Set(rows.map(r=>r.p));
+ const watchRanked=rows.filter(r=>r.watch).length;
+ const tokens=protocols.filter(hasToken).length;
+ const rules=protocols.filter(p=>!ranked.has(p)&&!hasToken(p)).map(p=>productOf(p,true));
+ const count=rule=>rules.filter(r=>r===rule).length,noTvl=count(null);
+ return {total:protocols.length,ranked:ranked.size,watchRanked,outside:ranked.size-watchRanked,
+	tokens,products:rules.length-noTvl,noTvl,cex:count('exchange'),
+	bridge:rules.filter(r=>/bridge/.test(r)).length,wrapped:count('wrapped or staked'),
+	restaked:count('restaked btc'),exchange:count('exchange product')};
+}
 function scoreInputs(p,age,families) {
 return[1,log(p.tvl_usd/M.ref_tvl),log(1+age/365),log(1+sevenDayGrowth(p)/100)].concat(families.map(([key])=>family(p)===key?1:0));}
 function solve(A,v,tolerance=0) {
@@ -52,5 +66,5 @@ function fitTokenScore(snap,dropped) {
  var w=fitLogit(pts,null,25,ridge),F=predict(w);
  var boot=rnd=>predict(fitLogit(pts.map(()=>pts[floor(rnd()*pts.length)]),w,4,ridge));
 return{boot,w,active,ridge,n:pts.length,with_token:pts.filter(q=>q.y).length,F};}
-var api={M,useFamilies,family,clamp,sevenDayGrowth,hasToken,snapshotTokenStatus,tokenKey,bySlug,trackedDays,LIQUID,firstWord,tokenWords,productOf,productFlag,scoreInputs,fitTokenScore,fitLogit,solve,sig,dot};
+var api={M,useFamilies,family,clamp,valueRange,sevenDayGrowth,hasToken,snapshotTokenStatus,tokenKey,bySlug,trackedDays,LIQUID,firstWord,tokenWords,productOf,productFlag,scoreInputs,fitTokenScore,fitLogit,solve,sig,dot,coverageLedger};
 return api;})();if(typeof module==='object')module.exports=RadarInputs;

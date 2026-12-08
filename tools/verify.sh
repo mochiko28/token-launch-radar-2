@@ -64,6 +64,17 @@ assert.equal(page.digest, model.digest(rows), 'Shipped board digest');
 model.use(page.tables);
 const radar = model.build(snapshot);
 assert.deepEqual(rows, model.boardRows(radar), 'Board model parity');
+{
+  const peer = (slug, actual, heldOut, tvl) => Object.freeze({ p: Object.freeze({ slug }), actual, heldOut, tvl });
+  const shared = Array.from({ length: 18 }, (_, i) => peer('shared-' + i, 100 + i, 100 + i, 100 + i));
+  const eligible = [...shared, peer('charlie', 30, 30, 10), peer('bravo', 30, 20, 30), peer('alpha', 40, 10, 20)];
+  const fixture = Object.freeze([...eligible, peer('no-holdout', 200, null, 200),
+    peer('no-cap', 0, 200, 200), peer('no-tvl', 200, 200, Infinity)]);
+  const expected = { n: 21, modelHits: 19, tvlHits: 20 };
+  assert.equal(value.valueBacktest(eligible.slice(1), 20), null, 'The sample must exceed the top-20 cutoff');
+  assert.deepEqual(value.valueBacktest(fixture, 20), expected, 'Counts top-20 overlap on common eligible peers, with slug tie-breaking');
+  assert.deepEqual(value.valueBacktest(Object.freeze(fixture.slice().reverse()), 20), expected, 'Input order does not affect top-20 hits');
+}
 const rankRecount = { hold: 0, challengers: 0 };
 for (const { slug, rank } of rows) {
   const [csvRank, low, high] = page.evidence.csv[slug];
@@ -632,7 +643,7 @@ const viewDir = join(dirname(output), 'view');
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'valueDrivers', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
     'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress', 'allocateCapital',
-    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'fundedWork', 'delayCost', 'radarSignals', 'farmTally', 'valueMix', 'rankStability']) {
+    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'fundedWork', 'delayCost', 'radarSignals', 'farmTally', 'valueMix', 'rankStability', 'valueBacktest']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -1832,9 +1843,9 @@ function checkPortfolio(html, settings, expected, allocation, stress) {
     'Portfolio capital budget defaults to $100,000 USD');
   const stressStart = '<section class=stress id=stress-result';
   verifyBudgetBlock(panel.split('<div id=budget-result>')[1].split(stressStart)[0], 100_000, allocation);
-  const watch = panel.match(/<\/header>\s*<small id=portfolio-exit-watch role=status[^>]*>(.*?)<\/small>/)?.[1];
+  const watch = panel.match(/<small id=portfolio-exit-watch role=status[^>]*>(.*?)<\/small>/)?.[1];
   verifyPortfolioExitSummary(watch, allocation.funded, settings);
-  const nextWeeks = panel.match(/id=portfolio-exit-watch[^>]*>.*?<\/small>\s*<small id=portfolio-schedule role=status>(.*?)<\/small>/)?.[1];
+  const nextWeeks = panel.match(/<small id=portfolio-schedule role=status>(.*?)<\/small>/)?.[1];
   verifyPortfolioScheduleLine(nextWeeks, allocation.funded, settings);
   const exposure = panel.match(/id=portfolio-schedule[^>]*>.*?<\/small>\s*<small id=portfolio-exposure role=status>(.*?)<\/small>/)?.[1];
   verifyPortfolioExposureLine(exposure, allocation.funded, settings);
@@ -2890,6 +2901,13 @@ if (page.captures.detail) {
   assert(changedPeers.includes('<b>Token-record score</b> 12.5%'), 'Detail recomputes peer table and score');
 }
 const [filteredCapture, filteredContext] = openPage(page, page.captures.filtered);
+{
+  const result = value.valueBacktest(radar.priced, 20);
+  const line = /<small id=value-backtest [^>]+><b>Cap holdout<\/b> · ([^<]+)<\/small>/;
+  const expected = result ? `Top 20 hits · ${result.modelHits} model, ${result.tvlHits} TVL (n=${result.n})` : undefined;
+  assert.equal(filteredCapture.innerHTML.match(line)?.[1], expected, 'Portfolio shows live top-20 holdout hits');
+  assert.doesNotMatch(cover.innerHTML, line, 'The ranked board does not duplicate the portfolio line');
+}
 assert.doesNotMatch(filteredCapture.innerHTML, /<small id=radar-signals\b/, 'Snapshot radar line is scoped to the unfiltered ranked board');
 {
   const panel = filteredCapture.innerHTML.match(/<section id=family-summary\b[^>]*>(.*?)<\/section>/s)?.[1];

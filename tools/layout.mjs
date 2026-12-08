@@ -209,8 +209,9 @@ export function measureLayout() {
         top: round(portfolio.rect.top), bottom: round(portfolio.rect.bottom), alertsBottom: round(radar.rect.bottom),
         pageHeight: document.documentElement.scrollHeight,
         cells: count('.portfolio-table :is(th,td)'), singleLineCells: singleLine('.portfolio-table :is(th,td)'),
-        exitWatch: singleLine('#portfolio > header + #portfolio-exit-watch') === 1,
-        nextWeeks: singleLine('#portfolio > #portfolio-exit-watch + #portfolio-schedule') === 1,
+        exitWatch: singleLine('#portfolio > .portfolio-proof > #portfolio-exit-watch') === 1,
+        nextWeeks: singleLine('#portfolio > .portfolio-proof + #portfolio-schedule') === 1,
+        valueBacktest: !document.querySelector('#value-backtest') || singleLine('#value-backtest') === 1,
         exposure: singleLine('#portfolio > #portfolio-schedule + #portfolio-exposure') === 1 &&
           document.querySelector('#portfolio-exposure').textContent,
         exports: count('#portfolio a[download="portfolio.csv"]'),
