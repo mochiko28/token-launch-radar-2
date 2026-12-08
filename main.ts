@@ -726,7 +726,7 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       @media (min-width:1440px){
         .cover-intro:has(#biggest-movers){position:relative;display:grid;grid-template-columns:minmax(0,1fr) 374px;gap:16px}
         .cover-intro:has(#biggest-movers) .board-proof{column-gap:10px}
-        .cover-intro:has(#biggest-movers) #capital-split[data-compact]{position:absolute;right:390px;top:0;width:192px;padding:4px 6px;margin:0}
+        .cover-intro:has(#biggest-movers) #capital-split[data-compact]{position:absolute;right:390px;top:0;width:192px;padding:4px 6px;margin:0;line-height:14px}
         .cover-intro:has(#biggest-movers):has(#capital-split[data-compact]) #board-summary>:is(h1,.formula,p){padding-right:198px}
         #capital-split[data-compact] :is(th,td){padding-block:0}
         #capital-split[data-compact] tbody span{width:70px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

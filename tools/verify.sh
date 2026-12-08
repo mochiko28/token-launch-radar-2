@@ -96,6 +96,22 @@ const exact = n => +n.toFixed(2) || 0;
     .allocation.map(({ slug, capital }) => [slug, capital]), [['alpha', 5000], ['beta', 0]], 'Unpinned FARM ties follow rank');
   assert.equal(allocateCapital(fixture, 100_000, { ...opts, price: () => ({ net: -1, all_in: 3 }) }).capital, 0);
 
+  const capped = subject('capped', 'farm', 58_512.80);
+  const marginal = subject('marginal', 'marginal', 61_420.72);
+  const explain = [capped, marginal];
+  const price = ({ p }, amount) => ({ net: exact(p.slug === 'capped' ? amount / 1000 : amount * .012 - 121.09), all_in: 3 });
+  marginal.plan.net = price(marginal, marginal.plan.autoCap).net;
+  assert(marginal.plan.net > 0);
+  const excluded = allocateCapital(explain, 100_000, { explain, price });
+  assert.deepEqual(excluded.allocation.map(({ slug, capital, stop }) => [slug, capital, stop]),
+    [['capped', 55_000, 'cap']], 'An unpinned MARGINAL plan stays outside the split despite positive net at Auto capital');
+  assert.equal(excluded.idle, 45_000);
+  assert.deepEqual(excluded.firstStep, { name: 'marginal', amount: 5000, net: -61.09, reason: 'pin' });
+  const pinned = allocateCapital(explain, 100_000, { explain, price, pins: new Set(['marginal']) });
+  assert.equal(pinned.allocation[0].capital, 0, 'A pin admits the plan, but its first increment loses money');
+  assert.deepEqual(pinned.firstStep, { ...excluded.firstStep, reason: 'net' });
+  assert.equal(pinned.idle, excluded.idle);
+
   const live = allocateCapital(radar.rows);
   assert(live.capital <= 100_000);
   for (const { slug, capital, expectedNet, allIn, cap } of live.allocation) {
@@ -106,7 +122,7 @@ const exact = n => +n.toFixed(2) || 0;
     const fixed = model.farmPlan(p, v, capital, plan.hour, plan.chain);
     assert.deepEqual([expectedNet, allIn], [fixed.net, fixed.all_in], 'Allocator reuses the capital sensitivity model');
   }
-  console.log('Capital split verified against budget, caps, exhaustive fixture, determinism and live plans.');
+  console.log('Capital split verified against budget, caps, exhaustive fixture, first-step exclusion, determinism and live plans.');
 }
 assert.equal(config.carry_rate, .0423, 'Pinned 13-week Treasury bill rate');
 function verdictOf(plan, caution) {
@@ -595,12 +611,23 @@ const [cover, coverContext, { stamp, tabs }] = openPage(page, '#tab=board');
   const split = () => view.innerHTML.match(/<section id=capital-split[^]*?<\/section>/)?.[0];
   assert.match(split(), /Split \$100K/);
   assert.match(split(), /type=number data-field=splitBudget aria-label="Split budget in USD"/);
+  const pins = new Set(new URLSearchParams(page.captures.board.slice(1)).get('pins').split(' '));
+  const { idle, expectedNet } = farmModel.allocateCapital(radar.rows, 100_000, { pins });
+  const carry = exact(idle * config.farm_days * config.carry_rate / 365);
+  const { capital: formatCapital } = browser.radarData.page;
+  assert.equal(split().includes('id=split-idle'), idle > 0);
+  if (idle > 0) {
+    assert(split().includes(`Idle ${formatCapital(idle)} · T-bills +${model.dollars(carry)}`));
+    assert(split().includes(`${config.farm_days}d/${(100 * config.carry_rate).toFixed(2)}%`));
+  }
+  const total = split().match(/<tfoot[^>]*>(.*?)<\/tfoot>/)?.[1];
+  assert(total.includes(model.dollars(exact(expectedNet + carry))), 'Total includes idle carry');
   const before = split();
   view.events.get('change')({ target: { dataset: { field: 'splitBudget' }, validity: { valid: true }, value: '5000' } });
   browser.events.get('hashchange')();
-  const pins = new Set(new URLSearchParams(page.captures.board.slice(1)).get('pins').split(' '));
   const { capital } = farmModel.allocateCapital(radar.rows, 5000, { pins });
-  assert(split().includes(`<th scope=row>Total</th><td>${browser.radarData.page.capital(capital)}</td>`));
+  assert(split().includes(`<th scope=row>Total</th><td>${formatCapital(capital)}</td>`));
+  assert.equal(split().includes('id=split-idle'), capital < 5000);
   assert.match(split(), /value="5000"/);
   assert.notEqual(split(), before, 'Editing the split budget recomputes the panel');
 }

@@ -181,7 +181,7 @@ function boardView() {
 	const scenarioPercent=radarSettings.watchOdds??75;
 	const movers=RadarFarm.growthSensitivity(filtered,{fit,asOf:snapshot.as_of,...settings,chain});
 	return populate(evidence.boardLayout,{
-		split:unfiltered?page.capitalSplit(rows,state,planFor,pins):'',
+		split:unfiltered?page.capitalSplit(rows,state,planFor,pins,alerts):'',
 		worked:unfiltered?`<p><b>${protocol(first,'#1 '+esc(first.p.name))}</b> · ${evidence.worked}</p>`:'',
 		covered,watch,parity,typicalFarm:small(typicalFarm),farmCount:kpiFarms.length,
 		holdout:page.valueMetrics(valueCheck,' / '),forward:page.valueMetrics(valueCheck.walkForward,' / '),launchLabel,
