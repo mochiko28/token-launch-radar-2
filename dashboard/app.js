@@ -96,30 +96,15 @@ function boardView() {
 	const body=page.boardBody(
 		shown,details,rules.matched,pins,data.tvlRange,{planFor,protocol,signedUsd,planCost,dollars}
 	);
-	const parityDetail=page.boardParityDetail(evidence.mismatchLayout,mismatches);
-	const first=rows[0];
-	const featured=farms[0],plan=featured&&planFor(featured);
 	const controls=fields=>markup(fields,key=>select(key));
 	const movers=RadarFarm.growthSensitivity(filtered,{fit,asOf:snapshot.as_of,...settings,chain});
-return populate(evidence.boardLayout,{split:unfiltered?page.capitalSplit(rows,state,planFor,pins,settings,radarSettings.watchOdds??data.portfolioWatchOdds):'',
-familySummary:page.familySummaryPanel(radar,model,slug=>protocol(bySlug.get(slug))),
-worked:unfiltered?`<p><b>${protocol(first,'#1 '+esc(first.p.name))}</b> · ${evidence.worked}</p>`:'',covered,watch,parity,typicalFarm:small(typicalFarm),farmCount,
-holdout:page.valueMetrics(valueCheck,' / '),forward:page.valueMetrics(valueCheck.walkForward,' / '),launchLabel,
-oddsBasis:launch.fitted?'fitted':`${settings.odds===undefined?50:+state.odds}% scenario`,status:status(passed===checks.length),checksLink:link(checkCount+' checks',{tab:'model',section:'checks'}),
-digest,holdoutCheck:`${status(holdoutOK)} ${holdoutParity}`,parityDetail,checkLine,walkLine,launchLine,...ledger,search:esc(q),
-equality:mismatches.length?'≠':'=',noTvl:noTvl?` + ${noTvl} without positive TVL`:'',
-...page.boardOptions(evidence.assumptionsLayout,filtered,settings,showRules,rules.panel,
-{controls,disclosure,disclosures:openPanels,select,oddsInput,planFor,model}),
-auditLinks:link('Model fit &amp; holdout checks',{tab:'model'})+' '+link(evidence.auditLink,{tab:'audit'}),
-csv:page.csvLink(data,model,planFor,shown,radarSettings,RadarFarm.rowDecision,movers,pins),open:wideMedia?.matches||highlightsOpen?' open':'',
-pinCount:pins.size,pinsOnly:!!state.pinnedOnly,copyButton:page.copyButton,fragment:showRules?page.fragmentCaption():'',
-featured:page.featuredPlan(evidence.featuredLayout,featured,plan,insights,
-	{protocol,planHeader,planSteps,dollars}),
-summary,headers:boardHeaders(data.columns,sort,dir,link),movers:unfiltered?page.biggestMovers(movers,protocol,fit.score.w[3]):'',
-...page.boardAlerts(unfiltered,alerts,protocol,radarSettings,rows,{...settings,chain},config,+state.capitalBudget,dollars),
-checklist:unfiltered?'':page.boardChecklist(evidence,watchRows,covered,watch,
-	slug=>planFor(bySlug.get(slug))),
-body:body||`<tr><td colspan=${data.columns.length}>No matches.`});
+	return page.boardMarkup(data, radar, state, settings, {
+		unfiltered, showRules, rules, filtered, shown, pins, movers, insights, featured: farms[0], summary, body,
+		open: wideMedia?.matches || highlightsOpen, radarSettings, alerts, headers: boardHeaders(data.columns, sort, dir, link)
+	}, {
+		covered, watch, watchRows, parity, mismatches, typicalFarm, farmCount, launchLabel, status, passed,
+		checkCount, checks, digest, holdoutOK, holdoutParity, checkLine, walkLine, launchLine, ledger, noTvl
+	}, { model, link, protocol, bySlug, controls, disclosure, openPanels, select, oddsInput, planFor, planHeader, planSteps });
 }
 function modelView() {
 return page.modelView(evidence,bySlug.get(evidence.farmTrap?.slug),planFor,protocol,{
