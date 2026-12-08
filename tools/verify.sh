@@ -277,10 +277,14 @@ const scripts = scriptTags(index).map(([, name]) => [name, readFileSync(join(das
 function pageContext(hash, name) {
   const view = { events: new Map(), addEventListener(type, listener) { this.events.set(type, listener); } };
   const stamp = {}, tabs = {};
+  const location = { hash, href: 'file:///dashboard/index.html' + hash };
+  const events = new Map();
   const context = createContext({
-    URLSearchParams, location: { hash },
-    document: { querySelector: selector => ({ '#stamp': stamp, '#tabs': tabs })[selector] || view, documentElement: { dataset: {} } },
-    window: { addEventListener() {} }
+    URL, URLSearchParams, location, history: { replaceState(state, title, hash) { location.hash = hash; } },
+    document: { querySelector: selector => ({ '#stamp': stamp, '#tabs': tabs })[selector] || view,
+      documentElement: { dataset: {} }, activeElement: { dataset: {} } },
+    window: { addEventListener(type, listener) { events.set(type, listener); } },
+    scrollTo() {}, events
   }, { name });
   return [view, context, { stamp, tabs }];
 }
@@ -385,7 +389,7 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
   for (const name of ['impliedValue', 'farmPlan', 'proRataReward', 'optimalCapital', 'planWaterfall', 'farmThreshold',
     'launchOddsModel', 'launchOddsCheck', 'modelCheck', 'walkForwardCheck', 'termCheck', 'coverageLedger', 'watchlistChecklist',
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
-    'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds']) {
+    'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   const portfolioSource = readFileSync(join(dashboard, '2-farm.js'), 'utf8').match(/^function portfolioPlan\(rows, settings\) \{[^]*?^\}/m);
@@ -433,6 +437,62 @@ function openPage(data, hash) {
   return [view, context, masthead];
 }
 const [pageView, context] = openPage(page, '#tab=model');
+const viewStates = [
+  page.defaults,
+  { ...page.defaults, q: 'A&B + 100% = 東京', scope: 'watch', verdict: 'marginal', dir: 'desc', sort: 'name' },
+  { ...page.defaults, q: '', selected: rows[0].slug, deposit: '25000', odds: '0', hour: '0', capitalBudget: '0' },
+  { ...page.defaults, selected: rows[0].slug, compare: rows[1].slug, section: 'steps', odds: '87.5', watchOdds: '0', watchShare: '100' },
+  { ...page.defaults, scope: 'top', family: page.filters.family[1][0], chain: page.filters.chain[1][0], budget: '25000', capitalBudget: '1234.56' },
+  { ...page.defaults, ...Object.fromEntries(new URLSearchParams(page.captures.filtered.slice(1))) }
+];
+for (const fixture of viewStates) {
+  context.viewFixture = Object.freeze(fixture);
+  const roundTrip = runInContext('JSON.stringify(hashToView(viewToHash(viewFixture), viewDefaults))', context);
+  assert.deepEqual(JSON.parse(roundTrip), { state: fixture, invalid: [] }, 'View hash round-trip');
+}
+{
+  const [view, test] = openPage(page, '#scope=watch');
+  const bad = ['scope=missing', 'verdict=missing', 'family=missing', 'sort=missing', 'dir=missing',
+    'selected=missing', 'compare=missing', 'deposit=NaN', 'odds=101', 'hour=-1', 'budget=1234',
+    'capitalBudget=1.001', 'watchOdds=Infinity', 'watchShare=0x10', 'farmWindow=-2', 'tvlMove=-3',
+    'tab=missing', 'section=missing', 'q=%E0%A4', 'chain=missing', 'extra=x', '__proto__=x'];
+  test.location.hash = '#' + bad.join('&');
+  const readView = () => JSON.parse(runInContext('JSON.stringify(hashToView(location.hash, viewDefaults))', test));
+  assert.deepEqual(readView(), { state: page.defaults, invalid: bad.map(pair => pair.split('=')[0]) });
+  test.location.hash = '#scope=watch&scope=below&odds=0&q=%25&extra=x';
+  assert.deepEqual(readView(), { state: { ...page.defaults, odds: '0', q: '%' }, invalid: ['scope', 'extra'] });
+  test.events.get('hashchange')();
+  assert.match(view.innerHTML, /Ignored link fields · scope, extra/);
+  assert.match(view.innerHTML, /data-field=q type=search value="%"/);
+  test.location.hash = page.captures.filtered;
+  test.events.get('hashchange')();
+  assert(!view.innerHTML.includes('Ignored link fields'), 'The next valid view clears the invalid-field report');
+  const shown = view.innerHTML.match(/<small id=view-fragment>View link · ([^<]+)<\/small>/)?.[1];
+  assert.equal(shown?.replaceAll('&amp;', '&'), test.location.hash, 'Rendered caption is the loaded fragment');
+  assert.match(view.innerHTML, /Export shown rows \(CSV\)<\/a><button type=button id=copy-view>Copy view link<\/button>/);
+
+  const feedback = { replaceChildren(field) { this.field = field; } };
+  const expectedHash = runInContext('url({})', test);
+  const expectedUrl = new URL(expectedHash, test.location.href).href;
+  view.querySelector = selector => selector === '#view-feedback' ? feedback : undefined;
+  let copied;
+  test.navigator = { clipboard: { async writeText(url) { copied = url; } } };
+  const click = () => view.onclick({ target: { id: 'copy-view' } });
+  await click();
+  assert.equal(copied, expectedUrl);
+  assert.equal(feedback.textContent, 'Link copied');
+  test.document.createElement = type => {
+    assert.equal(type, 'textarea');
+    return { setAttribute() {}, focus() { this.focused = true; }, select() { this.selected = true; } };
+  };
+  test.navigator.clipboard = { async writeText() { throw new Error('Clipboard denied'); } };
+  await click();
+  assert.equal(feedback.field.value, expectedUrl);
+  assert(feedback.field.readOnly && feedback.field.focused && feedback.field.selected, 'Fallback URL is visible and selected');
+  const [restoredBudget] = openPage(page, page.captures.filtered + '&capitalBudget=1234.56');
+  assert.match(restoredBudget.innerHTML, /id=capital-budget [^>]*value=1234\.56>/);
+  console.log('Verified six view hash round trips, invalid fields and duplicates, loading and hashchange, and both clipboard paths.');
+}
 checkMarkupCoverage(pageView.innerHTML, 'Model & checks');
 const modelOdds = JSON.parse(runInContext('JSON.stringify({ n: launch.n, ...launch.check })', context));
 assert.deepEqual(modelOdds, { n: radar.launch.n, ...radar.launch.check }, 'Live launch checks agree with the build');
@@ -1623,13 +1683,13 @@ if (page.captures.detail) {
   assert.match(changedPeers, /<\/thead>\s*<tr><td>Snapshot peer check<td>Test<td>[^<]+<td>[^<]+<td>×1\.0/);
   assert.match(changedPeers, /<b>Token-record score<\/b> 12\.5%/, 'Detail recomputes peer table and score');
 }
-const [filteredCapture, filteredContext] = openPage(page, '#' + page.captures.filtered);
+const [filteredCapture, filteredContext] = openPage(page, page.captures.filtered);
 assert(!filteredCapture.innerHTML.includes('held-out term checks'), 'Term audit stays off the filtered capture');
 checkMarkupCoverage(filteredCapture.innerHTML, 'Filtered board');
 assert.equal(renderedModelCheck(filteredCapture.innerHTML), expectedModelCheck, 'Filtered model check display');
 assert.equal(shownWalk(filteredCapture.innerHTML), walkDisplay, 'Filtered walk-forward and baseline display');
 assert(filteredCapture.innerHTML.includes(`<strong>${farmCount} FARM</strong>`), 'Filtered board-wide FARM total');
-const captureFilters = new URLSearchParams(page.captures.filtered);
+const captureFilters = new URLSearchParams(page.captures.filtered.slice(1));
 for (const [key, val] of Object.entries(captureRadar)) assert.equal(captureFilters.get(key), String(val), `Capture radar ${key}`);
 const filteredFamily = captureFilters.get('family'), filterVerdict = captureFilters.get('verdict');
 const filteredRows = radar.rows.filter(row => row.p.tvl_usd < snapshot.floor_usd && row.v.family === filteredFamily && (filterVerdict === 'any' || row.plan.verdict === filterVerdict))
@@ -1903,6 +1963,8 @@ for (const [i, { settings, view }] of portfolioCases.entries()) {
       const edited = recomputeBudget(budget, settings, expected);
       const stress = recomputeStress(edited.funded, settings);
       view.events.get('input')({ target: { id: 'capital-budget', value: String(budget), validity: { valid: true } } });
+      assert.equal(new URLSearchParams(filteredContext.location.hash.slice(1)).get('capitalBudget') ?? page.defaults.capitalBudget,
+        String(budget), 'Live portfolio budget updates the shareable hash');
       verifyBudgetBlock(result.innerHTML, budget, edited);
       verifyStressBlock(editedStress.innerHTML, stress);
       assert.deepEqual(decodeURIComponent(csv.href.split(',')[1]).trimEnd().split('\r\n').slice(3), [

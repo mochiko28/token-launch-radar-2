@@ -99,13 +99,15 @@ function reportLayout(name, width, height, { elements, ...layout }) {
   const fontSizes = Object.keys(layout.fonts).map(parseFloat);
   const grid = layout.sensitivity;
   const { alertStrip: strip, movers, portfolio, schedule, stress } = layout;
+  const sharedView = layout.sharedView;
   if (layout.overflows.length || !fontSizes.length || Math.min(...fontSizes) < 13 ||
+      !sharedView.copy || (name !== '2-detail' && !sharedView.besideExport) ||
       (name === '1-board' && (layout.boardRows < 15 || layout.boardDecisions !== layout.boardRows || layout.boardControls !== 4 ||
         (checkWraps && (!strip?.total || strip.visible !== strip.total || strip.lines !== 1 ||
           !movers?.visible || movers.total !== 4 || movers.singleLines !== 7)))) ||
       (name === '2-detail' && (layout.farmSteps !== 8 || !grid || grid.top < grid.stepsBottom ||
         grid.bottom > height || grid.rows !== 3 || layout.detailAlerts !== 1 || layout.valueBreakdownLines !== 2)) ||
-      (name === '3-filtered' && (layout.checklist < 40 || layout.radarControls !== 4 || layout.radarNoteLines !== 1 ||
+      (name === '3-filtered' && (!sharedView.fragment || layout.checklist < 40 || layout.radarControls !== 4 || layout.radarNoteLines !== 1 ||
         layout.actNow !== 1 || (checkWraps && !layout.alerts.total) || layout.alerts.visible !== layout.alerts.total ||
         layout.alerts.singleLineActions !== layout.alerts.total || !portfolio || portfolio.top < portfolio.alertsBottom ||
         portfolio.bottom > height || portfolio.cells !== 18 || portfolio.singleLineCells !== 18 ||
@@ -176,6 +178,7 @@ async function captureChrome() {
     for (const [name, hash, width, height, deviceScaleFactor, marker] of shots) {
       await page('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
       const url = pageUrl(hash);
+      if (name === '3-filtered') await page('Page.navigate', { url: 'about:blank' });
       const navigation = await page('Page.navigate', { url });
       if (navigation.errorText) throw new Error(navigation.errorText);
       const expression = `location.href === ${JSON.stringify(url)} &&

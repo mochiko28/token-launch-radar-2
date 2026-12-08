@@ -166,7 +166,6 @@ function farmThreshold(drop, cost, caution) {
  if (!qualifies(1)) return null;
  if (qualifies(0)) return 0;
  let low = 0, high = 1;
- // Keep high at a passing verdict.
  for (let mid; (mid = (low + high) / 2) > low && mid < high;) {
   if (qualifies(mid)) high = mid;
   else low = mid;

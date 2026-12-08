@@ -132,6 +132,9 @@ export function measureLayout() {
   const note = document.querySelector('#radar-parameters');
   const noteBox = boxes.get(note);
   const movers = boxes.get(document.querySelector('#biggest-movers'));
+  const copyButton = boxes.get(document.querySelector('#copy-view'))?.rect;
+  const exported = boxes.get(document.querySelector('.fields .export'))?.rect;
+  const fragment = document.querySelector('#view-fragment');
   return {
     viewport: [innerWidth, innerHeight], fonts, overflows,
     boardRows: count('.board tr[data-row]'), boardDecisions: singleLine('.board .decision'), farmSteps: count('#steps tbody tr'),
@@ -142,6 +145,12 @@ export function measureLayout() {
       radarNoteLines: visible(noteBox.rect) ? round(noteBox.rect.height / px(getComputedStyle(note).lineHeight)) : 0
     }),
     boardControls: count('.cover .formula,.board-proof,.export,[data-disclosure=assumptions]>summary'),
+    sharedView: {
+      copy: singleLine('#copy-view') === 1,
+      besideExport: Boolean(copyButton && exported && copyButton.left >= exported.right &&
+        Math.abs(copyButton.top - exported.top) <= tolerance),
+      fragment: singleLine('#view-fragment') === 1 && fragment.textContent === 'View link · ' + location.hash
+    },
     ...(stripBox && {
       alertStrip: {
         total: document.querySelectorAll(stripLinks).length, visible: count(stripLinks),

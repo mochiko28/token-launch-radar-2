@@ -51,8 +51,29 @@ let state, settings, alerts, radarSettings, highlightsOpen;
 const disclosures = new Set();
 const wideBoard = window.matchMedia?.('(min-width: 1360px)');
 const cache = new Map();
-const url = changes => '#' + (new URLSearchParams(Object.entries({ ...state, ...changes })
-	.filter(([k, v]) => v && v !== defaults[k])).toString() || 'tab=board');
+function viewToHash(state) {
+ const params = Object.entries(state).filter(([, value]) => value != null);
+ return '#' + (new URLSearchParams(params).toString() || 'tab=board');
+}
+
+function hashToView(hash, defaults) {
+ const state = { ...defaults.state }, invalid = new Set(), seen = new Set();
+ for (const pair of hash.replace(/^#/, '').split('&').filter(Boolean)) {
+  const [[key, value]] = new URLSearchParams('&' + pair);
+  let decoded = true;
+  try { decodeURIComponent(pair); } catch { decoded = false; }
+  if (decoded && !seen.has(key) && defaults.rules.get(key)?.(value)) state[key] = value;
+  else {
+   invalid.add(key);
+   if (Object.hasOwn(defaults.state, key)) state[key] = defaults.state[key];
+   else delete state[key];
+  }
+  seen.add(key);
+ }
+ return { state, invalid: [...invalid] };
+}
+
+const url = changes => viewToHash(page.changedView(defaults, { ...state, ...changes }));
 const select = (key, label = data.filterLabels[key], options = filters[key]) =>
  page.selectField(evidence.fieldLayout, key, label, options, state[key]);
 
@@ -145,6 +166,7 @@ function boardView() {
 			disclosures.has('assumptions') ? ' open' : '', select('deposit') + oddsInput(100 * (settings.odds ?? .5)), model),
 		auditLinks: link('Model fit &amp; holdout checks', { tab: 'model' }) + ' ' + link(evidence.auditLink, { tab: 'audit' }),
 		csv: page.csvLink(data, model, planFor, filtered, radarSettings, RadarFarm.rowDecision, movers), open: wideBoard?.matches || highlightsOpen ? ' open' : '',
+		copyButton: page.copyButton, fragment: unfiltered ? '' : page.fragmentCaption(),
 		featured: plan ? populate(evidence.featuredLayout, {
 			name: protocol(featured), header: planHeader(plan), capital: capital(plan.stake), chain: esc(plan.chain),
 			fees: dollars(plan.cost), steps: planSteps(plan, plan.steps, 4), insights,
@@ -154,7 +176,7 @@ function boardView() {
 		movers: unfiltered ? page.biggestMovers(movers, protocol, fit.score.w[3]) : '',
 		alertStrip: unfiltered ? page.alertStrip(alerts, protocol, radarSettings, config.drop_share * 100, dollars) : '',
 		alerts: unfiltered ? '' : page.alertPanel(alerts, protocol, radarSettings, dollars) +
-			page.portfolioBlock(rows, { ...settings, chain }, scenarioPercent, dollars, config.target_cover),
+			page.portfolioBlock(rows, { ...settings, chain }, scenarioPercent, dollars, config.target_cover, +state.capitalBudget),
 		checklist: unfiltered ? '' : populate(evidence.checklistLayout, {
 			covered, watch, items: markup(checklist, ({ slug, name, rank }) => populate(evidence.checklistItem, {
 				slug: esc(slug), name: esc(name), rank: rank ? '<span>✓</span>#' + rank : '—',
@@ -178,20 +200,19 @@ const detail = r => page.detail(r, {
 });
 
 const tabs = page.views(evidence, table, slug => protocol(bySlug.get(slug)), boardView, modelView);
+const viewDefaults = page.viewDefaults(defaults, tabs, filters, bySlug);
 document.querySelector('#stamp').innerHTML = page.pageStamp(snapshot, config.version);
 function render() {
-	state = page.routeState(defaults, tabs, filters);
-	const hour = state.hour?.trim() ? +state.hour : NaN;
-	const odds = state.odds?.trim() ? +state.odds / 100 : NaN;
-	settings = { hour: Number.isFinite(hour) && hour >= 0 ? hour : config.hour_usd,
-		deposit: +state.deposit, odds: !launch.fitted && odds >= 0 && odds <= 1 ? odds : undefined };
+	const parsed = hashToView(location.hash, viewDefaults);
+	state = parsed.state;
+	settings = page.planSettings(state, config.hour_usd, launch.fitted);
 	cache.clear();
 	if (state.tab === 'board') {
 		radarSettings = page.radarParameters(state, config.drop_share * 100);
 		alerts = RadarValue.radarAlerts(rows, alertPlan, radarSettings)
 			.map(alert => ({ ...alert, action: RadarFarm.alertAction(alert) }));
 	}
-	page.renderPage({ labels: evidence.tabs, state, views: tabs, view, link,
+	page.renderPage({ labels: evidence.tabs, state, invalid: parsed.invalid, views: tabs, view, link,
 		getSelected: slug => bySlug.get(slug), detail, setupWhatIf });
 }
 
@@ -200,6 +221,9 @@ page.bindNavigation(view, {
  setOpen: open => { highlightsOpen = open; }
 });
 page.bindPortfolio(view, rows, () => ({ ...settings, chain: state.chain,
- scenarioOdds: (radarSettings.watchOdds ?? 75) / 100 }), dollars);
+ scenarioOdds: (radarSettings.watchOdds ?? 75) / 100 }), dollars, value => {
+ state.capitalBudget = value;
+ return url({});
+});
 render();
 })();

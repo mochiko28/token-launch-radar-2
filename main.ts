@@ -114,7 +114,7 @@ const detailShot = rows.filter(row => row.farm.verdict === 'farm')
   rows.find(row => row.slug === 'keyrock' && row.on_watchlist) ?? rows.find(row => row.on_watchlist);
 const captures = {
   detail: new URLSearchParams(detailShot ? { selected: detailShot.slug } : {}).toString(),
-  filtered: new URLSearchParams(filterShot).toString()
+  filtered: '#' + new URLSearchParams(filterShot).toString()
 };
 
 const stage = mkdtempSync(join(out, '.radar-'));
@@ -133,7 +133,7 @@ try {
   writeFileSync(join(stage, 'board.json'), boardJson + '\n');
   cpSync(join(root, 'base.css'), join(stage, 'base.css'));
   // Classic script data works when index.html is opened directly from disk.
-  const defaults = { tab: 'board', scope: 'all', verdict: 'any', deposit: '0', budget: '50000', sort: 'rank', dir: 'asc' };
+  const defaults = { tab: 'board', scope: 'all', verdict: 'any', deposit: '0', budget: '50000', capitalBudget: '100000', sort: 'rank', dir: 'asc' };
   const filterLabels = { scope: 'Scope', verdict: 'Plan', family: 'Family', chain: 'Filter &amp; plan chain',
     budget: 'Basket cap', sort: 'Sort by', dir: 'Order', deposit: 'Capital' };
   const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), filterLabels, csvHeader: csvColumns(), digest: model.digest(rows),
@@ -513,7 +513,7 @@ function boardEvidence(radar) {
 
 function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatIf) {
   const billRate = (100 * carry_rate).toFixed(2) + '%';
-  return `<div class=toolbar>{back}<small id=detail-alerts><b>Radar alerts</b> · {alerts}</small>{comparePicker}</div>{radarNote}{header}<div class=detail-checks>{checkLine}{interval}{breakdown}</div>{compare}
+  return `<div class=toolbar>{back}<small id=detail-alerts><b>Radar alerts</b> · {alerts}</small>{comparePicker}{copyButton}</div>{radarNote}{header}<div class=detail-checks>{checkLine}{interval}{breakdown}</div>{compare}
     <div class="detail columns plan">
       <section class=closest><h3>Closest priced peers</h3>{peers}
         <small>{peerBasis}</small><small><b>Token-record score</b> {score} · ${oddsBasis}</small>
@@ -556,9 +556,11 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
     </div>
     <style>
       #detail-alerts{margin-right:auto}
-      .toolbar label{display:flex;align-items:center;gap:8px;white-space:nowrap}
+      .toolbar{flex-wrap:wrap}
+      .toolbar>a{white-space:nowrap}
+      .toolbar label{display:flex;align-items:center;gap:8px;white-space:nowrap;min-width:0;flex:0 1 38%}
       .toolbar select{margin:0}
-      @media (max-width:640px){.toolbar{flex-wrap:wrap}.toolbar label{width:100%}}
+      @media (max-width:640px){.toolbar label{flex-basis:100%}}
       .intro,.eq{display:flex;align-items:center;gap:8px}
       .intro{justify-content:space-between}
       .intro>:nth-child(2){flex:1}
@@ -636,8 +638,8 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
         <p>{outside} outside watchlist · ${below} with TVL below ${model.usd(snapshot.floor_usd)}</p>
         <p><strong>{farmCount} FARM</strong>{typicalFarm}</p><div class="audits legend">{auditLinks}</div>
         <details><summary>Model &amp; sensitivity</summary><p>${svgText(report.boardAssumptions)}</p></details>
-      </section></details>{csv}
-    </div>
+      </section></details>{csv}{copyButton}
+    </div>{fragment}
     <div class=board-grid>
       <details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>{featured}</details>
       {summary}{checklist}{alerts}<div class=scroll style="border-radius:8px"><table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div>
@@ -663,13 +665,20 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       main:has(.cover){padding-top:16px}
       main:has(#portfolio){padding:9px 10px}
       .fields{display:grid;align-items:end;position:relative;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:8px}
-      .fields>details>summary,.export{line-height:30px;padding-inline:8px;border:1px solid var(--line);border-radius:4px;white-space:nowrap}
-      .fields>.export{text-align:center}
-      @media (min-width:1400px){
-        .fields{grid-template-columns:minmax(135px,1fr) minmax(190px,1.25fr) minmax(152px,1fr) minmax(190px,1.3fr) repeat(4,auto)}
+      .fields>details>summary,.fields .export,.fields #copy-view{line-height:30px;padding:0 8px;border:1px solid var(--line);border-radius:4px;white-space:nowrap}
+      .fields .export{text-align:center}
+      .fields:has(+ #view-fragment){margin-bottom:0}
+      @media (min-width:721px) and (max-width:919px){.fields{grid-template-columns:repeat(3,minmax(0,1fr))}}
+      @media (min-width:920px){
         .fields>label{display:flex;align-items:center;gap:8px}
         .fields>label>*{margin:0}
-        .fields>details:first-of-type{margin-left:8px}
+      }
+      @media (min-width:920px) and (max-width:1439px){
+        .fields{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(190px,1fr) auto}
+        .fields>label:nth-child(4){grid-column:span 2}
+      }
+      @media (min-width:1440px){
+        .fields{grid-template-columns:minmax(120px,1fr) minmax(155px,1.25fr) minmax(154px,1fr) minmax(169px,1.3fr) repeat(5,auto)}
       }
       @media (max-width:1100px){
         .board td:first-child small,[data-rule=watch]>.next-action{font-size:13px}
@@ -678,9 +687,9 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       .board .decision{display:flex;justify-content:flex-end;font-size:13px;line-height:15px}
       .board .decision b{color:var(--ink)}
       @media (max-width:1280px){.scroll:not(.alerts~.scroll) .board td.value{padding-bottom:16px}}
-      @media (max-width:640px){
+      @media (max-width:720px){
         .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
-        .fields>details>summary,.export{line-height:18px;padding-block:6px;white-space:normal}
+        .fields>details>summary,.fields .export,.fields #copy-view{line-height:18px;padding-block:6px;white-space:normal}
       }
       .radar-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,174px),1fr));gap:8px 16px;margin-block:4px}
       .radar-fields input{margin-top:2px;height:26px}

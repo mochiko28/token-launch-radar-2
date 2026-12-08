@@ -1,7 +1,7 @@
 // This function runs in the captured page, after the dashboard and its fonts load.
 export function measureWraps() {
   const cells = 'th,td,.checklist li';
-  const blocks = 'address,article,aside,div,figcaption,figure,footer,form,h1,h2,h3,header,label,li,main,nav,output,p,section,small,strong,summary,text,tspan';
+  const blocks = 'address,article,aside,button,div,figcaption,figure,footer,form,h1,h2,h3,header,label,li,main,nav,output,p,section,small,strong,summary,text,tspan';
   const range = document.createRange();
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode: node => node.nodeType === Node.TEXT_NODE || node.localName === 'br' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP
