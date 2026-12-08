@@ -66,6 +66,48 @@ assert.deepEqual(rows, model.boardRows(radar), 'Board model parity');
 const modelRows = new Map(radar.rows.map(row => [row.p.slug, row]));
 const { model: config, fit: capFit } = radar;
 const exact = n => +n.toFixed(2) || 0;
+{
+  const subject = (slug, verdict, autoCap) => ({ p: { slug, name: slug }, plan: { verdict, autoCap } });
+  const fixture = [subject('alpha', 'farm', 15_000), subject('beta', 'farm', 12_400),
+    subject('gamma', 'marginal', 6_000), subject('skip', 'skip', 100_000)];
+  const gains = { alpha: [0, 12, 19, 20], beta: [0, 10, 18], gamma: [0, 9] };
+  const budget = 22_500;
+  const opts = { pins: new Set(['gamma', 'skip']), price: ({ p }, capital) => ({ net: gains[p.slug][capital / 5000], all_in: 3 }) };
+  const { allocateCapital } = farmModel;
+  const original = structuredClone(fixture);
+  const result = allocateCapital(fixture, budget, opts);
+  assert.deepEqual(result, allocateCapital(fixture, budget, opts), 'Capital allocation is deterministic');
+  assert.deepEqual(fixture, original, 'Allocation leaves the ranked input untouched');
+  assert.deepEqual(result.allocation.map(({ slug, capital }) => [slug, capital]),
+    [['gamma', 5000], ['alpha', 5000], ['beta', 10_000]], 'Eligible pins precede ranked FARM plans');
+  assert.equal(result.capital, result.allocation.reduce((sum, { capital }) => sum + capital, 0));
+  assert(result.capital <= budget && result.allocation.every(({ capital, cap }) => capital <= cap && capital % 5000 === 0));
+  assert.equal(result.allIn, 9);
+  let optimum = 0;
+  for (const [a, alpha] of gains.alpha.entries()) {
+    for (const [b, beta] of gains.beta.entries()) {
+      for (const [c, gamma] of gains.gamma.entries()) {
+        if ((a + b + c) * 5000 <= budget) optimum = Math.max(optimum, alpha + beta + gamma);
+      }
+    }
+  }
+  assert.equal(result.expectedNet, optimum, 'Greedy allocation matches the exhaustive concave fixture');
+  assert.deepEqual(allocateCapital(fixture, 5000, { ...opts, pins: new Set(), price: () => ({ net: 12, all_in: 3 }) })
+    .allocation.map(({ slug, capital }) => [slug, capital]), [['alpha', 5000], ['beta', 0]], 'Unpinned FARM ties follow rank');
+  assert.equal(allocateCapital(fixture, 100_000, { ...opts, price: () => ({ net: -1, all_in: 3 }) }).capital, 0);
+
+  const live = allocateCapital(radar.rows);
+  assert(live.capital <= 100_000);
+  for (const { slug, capital, expectedNet, allIn, cap } of live.allocation) {
+    const { p, v, plan } = modelRows.get(slug);
+    assert.equal(cap, plan.autoCap);
+    assert(capital <= cap);
+    if (!capital) continue;
+    const fixed = model.farmPlan(p, v, capital, plan.hour, plan.chain);
+    assert.deepEqual([expectedNet, allIn], [fixed.net, fixed.all_in], 'Allocator reuses the capital sensitivity model');
+  }
+  console.log('Capital split verified against budget, caps, exhaustive fixture, determinism and live plans.');
+}
 assert.equal(config.carry_rate, .0423, 'Pinned 13-week Treasury bill rate');
 function verdictOf(plan, caution) {
   if (plan.expected_reward < plan.all_in) return 'skip';
@@ -390,7 +432,7 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
     'launchOddsModel', 'launchOddsCheck', 'modelCheck', 'walkForwardCheck', 'termCheck', 'coverageLedger', 'watchlistChecklist',
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
-    'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress']) {
+    'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress', 'allocateCapital']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -548,6 +590,20 @@ for (const tab of ['audit', 'aside', 'trading']) {
 }
 
 const [cover, coverContext, { stamp, tabs }] = openPage(page, '#tab=board');
+{
+  const [view, browser] = openPage(page, page.captures.board);
+  const split = () => view.innerHTML.match(/<section id=capital-split[^]*?<\/section>/)?.[0];
+  assert.match(split(), /Split \$100K/);
+  assert.match(split(), /type=number data-field=splitBudget aria-label="Split budget in USD"/);
+  const before = split();
+  view.events.get('change')({ target: { dataset: { field: 'splitBudget' }, validity: { valid: true }, value: '5000' } });
+  browser.events.get('hashchange')();
+  const pins = new Set(new URLSearchParams(page.captures.board.slice(1)).get('pins').split(' '));
+  const { capital } = farmModel.allocateCapital(radar.rows, 5000, { pins });
+  assert(split().includes(`<th scope=row>Total</th><td>${browser.radarData.page.capital(capital)}</td>`));
+  assert.match(split(), /value="5000"/);
+  assert.notEqual(split(), before, 'Editing the split budget recomputes the panel');
+}
 const fetched = snapshot.source.match(/fetched (\S+)$/)?.[1];
 assert(fetched && new Date(fetched).toISOString() === fetched && fetched.startsWith(snapshot.as_of), 'Snapshot date and fetch timestamp');
 assert.equal(stamp.innerHTML, `<time datetime="${snapshot.as_of}" title="${snapshot.source}">Snapshot ${snapshot.as_of}</time><small>${config.version}</small>`,

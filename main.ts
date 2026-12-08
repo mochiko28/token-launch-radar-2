@@ -10,6 +10,7 @@ const model = require('./dashboard/model.js');
 const { LIQUID, productOf, scoreInputs: tokenFeatures, fitLogit, dot, sig } = require('./dashboard/1-value.js');
 const pooling = require('./lib/pooling.js');
 const accounting = require('./lib/accounting.js');
+const splitCapital = require('./lib/capital.js');
 const tables = JSON.parse(readFileSync(join(root, 'lib', 'tables.json'), 'utf8'));
 
 let input = '/input/snapshot.json';
@@ -136,7 +137,7 @@ try {
   writeFileSync(join(stage, 'board.json'), boardJson + '\n');
   cpSync(join(root, 'base.css'), join(stage, 'base.css'));
   // Classic script data works when index.html is opened directly from disk.
-  const defaults = { tab: 'board', scope: 'all', verdict: 'any', deposit: '0', budget: '50000', capitalBudget: '100000', sort: 'rank', dir: 'asc' };
+  const defaults = { tab: 'board', scope: 'all', verdict: 'any', deposit: '0', budget: '50000', capitalBudget: '100000', splitBudget: '100000', sort: 'rank', dir: 'asc' };
   const filterLabels = { scope: 'Scope', verdict: 'Plan', family: 'Family', chain: 'Filter &amp; plan chain',
     budget: 'Basket cap', sort: 'Sort by', dir: 'Order', deposit: 'Capital' };
   const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), filterLabels, csvHeader: csvColumns(), digest: model.digest(rows),
@@ -148,6 +149,7 @@ try {
     'Object.assign(globalThis.radarData, ' + JSON.stringify(data) + ');\n' +
     'globalThis.radarData.board = ' + boardJson + ';\n' +
     'if (typeof document === "object") {\n' +
+    'globalThis.radarData.split = ' + splitCapital.toString() + ';\n' +
     'globalThis.radarData.page = ' + readFileSync(join(root, 'lib/page.js'), 'utf8') + '\n}\n');
   writeFileSync(join(stage, 'dossier.json'), buildDossier(stage, { text_max_bytes: 65536 }));
 
@@ -684,7 +686,7 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
         <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b></span>
         <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Walk-forward <b>{forward}</b></span>
         <span title="{launchLabel}">${radar.model.farm_days}-day launch odds <b>{oddsBasis}</b></span>
-      </div></div>{movers}</div>{alertStrip}
+      </div></div>{movers}{split}</div>{alertStrip}
     </header>
     <div class="toolbar fields"><label>Search<input data-field=q type=search value="{search}"></label>{filters}
       <button type=button id=pinned-filter aria-pressed={pinsOnly}>Pinned {pinCount}</button>{moreFilters}{assumptions}
@@ -713,9 +715,21 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       #biggest-movers :is(h2,small){font-size:inherit;line-height:inherit}
       #biggest-movers ul{padding:0;list-style:none}
       #biggest-movers a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
+      #capital-split{grid-column:1/-1;justify-self:end;width:min(100%,440px);margin:0 0 8px auto;line-height:16px}
+      #capital-split header{display:flex;align-items:center;justify-content:space-between;gap:4px}
+      #capital-split h2{font-size:14px}
+      #capital-split input{width:86px;height:23px;padding-inline:4px}
+      #capital-split :is(th,td){padding:1px 0;font-size:13px}
+      #capital-split :is(th,td):not(:first-child){text-align:right}
+      #capital-split small{font-size:13px}
+      #capital-split tbody span{display:block;overflow-wrap:anywhere}
       @media (min-width:1440px){
-        .cover-intro:has(#biggest-movers){display:grid;grid-template-columns:minmax(0,1fr) 374px;gap:16px}
+        .cover-intro:has(#biggest-movers){position:relative;display:grid;grid-template-columns:minmax(0,1fr) 374px;gap:16px}
         .cover-intro:has(#biggest-movers) .board-proof{column-gap:10px}
+        .cover-intro:has(#biggest-movers) #capital-split[data-compact]{position:absolute;right:390px;top:0;width:192px;padding:4px 6px;margin:0}
+        .cover-intro:has(#biggest-movers):has(#capital-split[data-compact]) #board-summary>:is(h1,.formula,p){padding-right:198px}
+        #capital-split[data-compact] :is(th,td){padding-block:0}
+        #capital-split[data-compact] tbody span{width:70px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       }
       @media (max-width:1439px){#biggest-movers{margin-bottom:8px}}
       .board-proof b,.scope-summary b,#act-now b{color:var(--ink);font-weight:650}

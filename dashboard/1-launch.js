@@ -34,20 +34,20 @@ function oddsMetrics(tests) {
  const n=tests.length;
  if(!n)return null;
  const mean=(a,f)=>a.reduce((sum,q)=>sum+f(q),0)/a.length;
- const ranked = tests.sort((a, b) => a.p - b.p);
- let wins=0,positives=0,negatives=0;
- for(const group of Map.groupBy(ranked,q=>q.p).values()) {
+ tests.sort((a, b) => a.p - b.p);
+ let wins=0,negatives=0;
+ for(const [,group] of Map.groupBy(tests,q=>q.p)) {
 	const pos=group.filter(q=>q.y).length,neg=group.length-pos;
 	wins+=pos*(negatives+neg/2);
-	positives+=pos;
 	negatives+=neg;
  }
  const fifths=Array.from({length:5},(_,i)=>{
-	const bin=ranked.slice(Math.floor(i*n/5),Math.floor((i+1)*n/5));
+	const bin=tests.slice(Math.floor(i*n/5),Math.floor((i+1)*n/5));
 	return bin.length?{n:bin.length,predicted:mean(bin,q=>q.p),observed:mean(bin,q=>q.y)}:null;
  });
+ const positives=n-negatives,pairs=positives*negatives;
  return {n,positives,brier:mean(tests,q=>(q.p-q.y)**2),
-  baseline: mean(tests, q => (q.rate - q.y)**2), auc: positives && negatives ? wins / (positives * negatives) : null, fifths };
+  baseline: mean(tests, q => (q.rate - q.y)**2), auc:pairs?wins/pairs:null, fifths };
 }
 
 function launchOddsCheck(points) {

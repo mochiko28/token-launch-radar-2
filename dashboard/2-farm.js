@@ -369,7 +369,10 @@ function stepProgress(plan, doneIds, today) {
  return {steps,done:steps.length-pending.length,next:pending[0]??null,
 	remaining:cents(pending.reduce((n,s)=>n+s.deploy,0)),overdue:pending.filter(s=>s.status==='overdue').length};
 }
-var api={useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars,farmSensitivity,alertAction,rowDecision,thresholdOdds,portfolioPlan,allocateBudget,budgetSchedule,budgetStress,valueInterval,growthSensitivity,compareProtocols,addDays,calendarEvents,planToIcs,stepProgress};
+function allocateCapital(rows,budget,opts) {
+ return (typeof module==='object'?require('../lib/capital.js'):radarData.split)(rows,budget,{farmPlan,cents,...opts});
+}
+var api={useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars,farmSensitivity,alertAction,rowDecision,thresholdOdds,portfolioPlan,allocateBudget,budgetSchedule,budgetStress,valueInterval,growthSensitivity,compareProtocols,addDays,calendarEvents,planToIcs,stepProgress,allocateCapital};
 return api;
 })();
 if(typeof module==='object')module.exports=RadarFarm;
