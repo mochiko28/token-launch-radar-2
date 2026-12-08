@@ -105,7 +105,7 @@ evidence.assumptionsLayout = `<details data-disclosure=assumptions{open}><summar
   <div class="plan-fields panel columns"><small>Position {position} · FARM cutoff ${radar.model.target_cover}× all-in · Gas {costs} · Time \${hour}/h</small>
     {capital}<label>Time ($/hour)<input data-field=hour type=number min=0 step=any value={hour}></label></div></details>`;
 const filterShot = { scope: 'below', verdict: 'farm', family: 'vault', sort: 'net', dir: 'desc', budget: '100000',
-  farmWindow: '3', tvlMove: '200', watchOdds: '70', watchShare: '20' };
+  farmWindow: '3', tvlMove: '200', watchOdds: '70', watchShare: '20', rules: 'verdict=FARM,odds<30,odds<=30' };
 if (!radar.rows.some(({ below, v, plan }) => below && v.family === 'vault' && plan.verdict === 'farm')) {
   filterShot.verdict = 'any';
 }
@@ -409,7 +409,7 @@ function boardEvidence(radar) {
     const score = (100 * v.score).toFixed(1) + '%', apr = (100 * v.apr).toFixed(1) + '%';
     const watchMark = watch ? '<span class="badge watch">watch</span>' : '';
     const caution = v.caution ? `<b class=watch title="${boardText(v.caution)}" aria-label=Caution>⚠</b> ` : '';
-    const boardRow = `<tr data-row>
+    const boardRow = `<tr data-row{ruleMatch}>
   <td><b>${rank}</b><small>${rlo}–${rhi}</small>{pin}
   <td class=name title="${boardText(p.name)} · ${category} · ${chainList()}"><b>{protocol}</b><small style="display:flex;align-items:baseline;gap:1px">${watchMark}<span>${category} <span style="display:inline-block">· ${chainList(1)}</span></span></small>
   <td>${boardText(boardFamily[v.family])}<td class=tvl>${boardMoney(p.tvl_usd)}<small title="Time tracked: ${age}">${tracked}</small><td>${growthText}<td>{breakEvenOdds}
@@ -684,7 +684,7 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
         <p><strong>{farmCount} FARM</strong>{typicalFarm}</p><div class="audits legend">{auditLinks}</div>
         <details><summary>Model &amp; sensitivity</summary><p>${svgText(report.boardAssumptions)}</p></details>
       </section></details>{csv}{copyButton}
-    </div>{fragment}
+    </div>{fragment}{alertRules}
     <div class=board-grid>
       <details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>{featured}</details>
       {summary}{checklist}{alerts}<div class=scroll style="border-radius:8px"><table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div>
@@ -717,6 +717,21 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       :is(.pin,#pinned-filter):focus-visible{outline:2px solid var(--green);outline-offset:2px}
       .fields .export{text-align:center}
       .fields:has(+ #view-fragment){margin-bottom:0}
+      #alert-rules{display:grid;gap:4px 12px;margin-block:2px;padding:3px 8px;background:var(--wash);border-radius:4px}
+      .plan-fields #alert-rules{grid-column:1/-1;margin:0}
+      #rule-form{display:flex;align-items:center;gap:6px}
+      #rule-form label{color:var(--ink);font-weight:700;white-space:nowrap}
+      #rule-form input{height:24px}
+      #rule-form button{font:inherit;color:var(--green);background:var(--card);border:1px solid var(--line);border-radius:4px;padding:2px 8px;cursor:pointer}
+      #alert-rules small,.rule-results{line-height:16px;overflow-wrap:anywhere}
+      .rule-results a{display:block;color:var(--green);text-decoration:underline;text-underline-offset:3px}
+      .rule-results [aria-current]{font-weight:700}
+      .board [data-rule-match] td{background:var(--gain)}
+      .board [data-rule-match] td:first-child{box-shadow:inset 3px 0 var(--green)}
+      @media (min-width:920px){
+        #view>#alert-rules{grid-template-columns:minmax(0,400px) minmax(0,1fr) auto;align-items:center}
+        .rule-errors{max-width:170px}
+      }
       @media (min-width:721px) and (max-width:919px){.fields{grid-template-columns:repeat(3,minmax(0,1fr))}}
       @media (min-width:920px){
         .fields>label{display:flex;align-items:center;gap:8px}
@@ -772,6 +787,15 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       .schedule-positions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:4px 16px}
       @media (min-width:980px) and (max-width:1100px){
         main:has(#stress-result){padding-top:5px}
+        #alert-rules+.board-grid:has(.highlights:not([open]) + .scope-summary){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px;align-items:center}
+        #alert-rules+.board-grid:has(.highlights:not([open]) + .scope-summary)>:nth-child(n+3){grid-column:1/-1}
+        main:has(> #alert-rules) .fields{margin-bottom:0}
+        #view-fragment:has(.rule-fragment){line-height:15px}
+        #view>#alert-rules{margin-block:0}
+        #alert-rules+.board-grid .checklist{margin-block:2px;padding-block:4px}
+        #alert-rules+.board-grid :is(.alerts,#portfolio){margin-bottom:4px}
+        #alert-rules+.board-grid .alerts{padding-block:5px}
+        #alert-rules+.board-grid .scope-summary{padding-block:2px}
         main:has(#stress-result) :is(.formula,.board-proof,.fields,.highlights){margin-block:4px}
         main:has(#stress-result) .scope-summary{padding-block:4px}
         main:has(#stress-result) .checklist li{padding-block:0;line-height:15px}

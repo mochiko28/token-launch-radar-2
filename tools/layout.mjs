@@ -1,6 +1,6 @@
 // Runs inside the dashboard at the capture viewport after its fonts have loaded.
 export function measureLayout() {
-  const panels = '.panel,.closest,.checklist,.scroll,.proof,.basket,.callout,.what-if,#biggest-movers';
+  const panels = '.panel,.closest,.checklist,.scroll,.proof,.basket,.callout,.what-if,#biggest-movers,#alert-rules';
   const boxes = new Map();
   const overflows = [];
   const fonts = {};
@@ -137,6 +137,7 @@ export function measureLayout() {
   const copyButton = boxes.get(document.querySelector('#copy-view'))?.rect;
   const exported = boxes.get(document.querySelector('.fields .export'))?.rect;
   const fragment = document.querySelector('#view-fragment');
+  const rulePanel = boxes.get(document.querySelector('#alert-rules'));
   return {
     viewport: [innerWidth, innerHeight], fonts, overflows,
     boardRows: count('.board tr[data-row]'), boardDecisions: singleLine('.board .decision'), farmSteps: count('#steps tbody tr'),
@@ -155,8 +156,19 @@ export function measureLayout() {
       copy: singleLine('#copy-view') === 1,
       besideExport: Boolean(copyButton && exported && copyButton.left >= exported.right &&
         Math.abs(copyButton.top - exported.top) <= tolerance),
-      fragment: singleLine('#view-fragment') === 1 && fragment.textContent === 'View link · ' + location.hash
+      fragment: Boolean(fragment && fragment.textContent === 'View link · ' + location.hash &&
+        (fragment.children.length ? singleLine('#view-fragment span') === 2 : singleLine('#view-fragment') === 1))
     },
+    ...(rulePanel && {
+      userRules: {
+        input: count('#rule-text'),
+        results: singleLine('.rule-results a'), errors: singleLine('#alert-rules .loss'),
+        highlighted: count('.board [data-rule-match]'),
+        panelBottom: rulePanel.rect.bottom, fragmentHeight: fragment?.getBoundingClientRect().height,
+        boardBottom: document.querySelector('.board')?.getBoundingClientRect().bottom,
+        lines: [...document.querySelectorAll('.rule-results a,#alert-rules .loss')].map(node => node.textContent)
+      }
+    }),
     ...(stripBox && {
       alertStrip: {
         total: document.querySelectorAll(stripLinks).length, visible: count(stripLinks),

@@ -54,7 +54,8 @@ const validComparison=({selected,compare})=>Boolean(selected&&compare!==selected
 function viewToHash(state) {
  const params=Object.entries(state).filter(([key,value])=>
 	value!=null&&(key!=='compare'||!value||validComparison(state))&&
-	(key!=='pins'||viewDefaults.rules.get(key)(value)));
+	(!['pins','rules','rule'].includes(key)||viewDefaults.rules.get(key)(value))&&
+	(key!=='rule'||page.ruleIn(state.rules,value)));
  return'#'+(new URLSearchParams(params).toString()||'tab=board');
 }
 function hashToView(hash,defaults) {
@@ -75,7 +76,34 @@ function hashToView(hash,defaults) {
 	invalid.add('compare');
 	delete state.compare;
  }
+ if(state.rule&&!page.ruleIn(state.rules,state.rule)) {
+	invalid.add('rule');
+	delete state.rule;
+ }
  return {state,invalid:[...invalid]};
+}
+function parseRule(text) {
+ if (typeof text !== 'string' || /[\x00-\x1f\x7f]/.test(text)) return null;
+ const match = /^(odds|7d|value|verdict|family)\s*([<>=])\s*(.+)$/i.exec(text.trim());
+ if (!match) return null;
+ const [, rawField, op, raw] = match;
+ const field = rawField.toLowerCase();
+ if (field === 'verdict' || field === 'family') {
+	const valid = field === 'verdict' ? /^(farm|marginal|skip)$/i : /^[a-z][a-z &-]*$/i;
+	return op === '=' && valid.test(raw) ? { field, op, value: raw.toLowerCase() } : null;
+ }
+ const number = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))([kmb]?)$/i.exec(raw);
+ if (!number || (number[2] && field !== 'value')) return null;
+ const value = +number[1] * ({ k: 1e3, m: 1e6, b: 1e9 }[number[2].toLowerCase()] ?? 1);
+ return Number.isFinite(value) ? { field, op, value } : null;
+}
+function evaluateRules(rows,rules) {
+ return rules.map(({ field, op, value }) => rows.filter(row => {
+	const actual = row[field];
+	if (field === 'family') return actual === value || row.familyLabel === value;
+	if (actual == null) return false;
+	return op === '<' ? actual < value : op === '>' ? actual > value : actual === value;
+ }));
 }
 const url=changes=>viewToHash(page.changedView(defaults,{...state,...changes}));
 const select=(key,label=data.filterLabels[key],options=filters[key])=>
@@ -115,9 +143,11 @@ const planHeader=plan=>populate(evidence.stepLayout.header,{cost:planCost(plan),
 const disclosure=page.disclosure.bind(null,evidence.optionsLayout,disclosures);
 function boardView() {
 	const {q='',scope,chain,verdict,sort,dir,family}=state;
+	const rules=page.alertRules(rows,state,parseRule,evaluateRules,planFor,familyLabels,url);
 	const scoped=model.boardScope(rows,state,details,planFor);
-	const filtered=scoped.filter(r=>!family||r.v.family===family);
-	const unfiltered=scope==='all'&&verdict==='any'&&!family&&!chain&&!q.trim();
+	const filtered=scoped.filter(r=>(!family||r.v.family===family)&&(!rules.active||rules.active.has(r)));
+	const unfiltered=scope==='all'&&verdict==='any'&&!family&&!chain&&!q.trim()&&!state.rule;
+	const showRules=!unfiltered||!!state.rules;
 	const summary=unfiltered?'':populate(evidence.summaryLayout,{summary:model.filterSummary(filtered,planFor)});
 	const get=sorters[sort];
 	sortRows(filtered,get,dir);
@@ -135,6 +165,7 @@ function boardView() {
 	const body=markup(shown,r=>{
 		const plan=planFor(r);
 		return populate(details[r.p.slug].boardRow,{
+			ruleMatch:rules.matched.has(r)?' data-rule-match':'',
 			protocol:protocol(r),pin:page.pinButton(r,pins),verdict:badge(plan.verdict),net:signedUsd(plan.net),
 			risk:esc(plan.risk),trip:planCost(plan),breakEvenOdds:page.thresholdOdds(plan.break_even_odds),
 			planCapital:dollars(plan.capital),
@@ -158,13 +189,14 @@ function boardView() {
 		digest,holdoutCheck:`${status(holdoutOK)} ${holdoutParity}`,parityDetail,checkLine,walkLine,launchLine,...ledger,search:esc(q),
 		equality:mismatches.length?'≠':'=',
 		noTvl:noTvl?` + ${noTvl} without positive TVL`:'',
-		filters:controls(['scope','verdict','family']),moreFilters:disclosure('filters','More filters',controls(['chain','budget','sort','dir'])),
+		filters:controls(['scope','verdict','family']),moreFilters:disclosure('filters','More filters',controls(['chain','budget','sort','dir'])+(showRules?'':rules.panel)),
+		alertRules:showRules?rules.panel:'',
 		assumptions:page.planAssumptions(evidence.assumptionsLayout,filtered.map(r=>planFor(r)),settings,
 			disclosures.has('assumptions')?' open':'',select('deposit')+oddsInput(100*(settings.odds??.5)),model),
 		auditLinks:link('Model fit &amp; holdout checks',{tab:'model'})+' '+link(evidence.auditLink,{tab:'audit'}),
 		csv:page.csvLink(data,model,planFor,shown,radarSettings,RadarFarm.rowDecision,movers,pins),open:wideBoard?.matches||highlightsOpen?' open':'',
 		pinCount:pins.size,pinsOnly:!!state.pinnedOnly,
-		copyButton:page.copyButton,fragment:unfiltered?'':page.fragmentCaption(),
+		copyButton:page.copyButton,fragment:showRules?page.fragmentCaption():'',
 		featured:plan?populate(evidence.featuredLayout,{
 			name:protocol(featured),header:planHeader(plan),capital:capital(plan.stake),chain:esc(plan.chain),
 			fees:dollars(plan.cost),steps:planSteps(plan,plan.steps,4),insights,
@@ -199,11 +231,13 @@ const detail=r=>page.detail(r,{
 });
 const tabs=page.views(evidence,table,slug=>protocol(bySlug.get(slug)),boardView,modelView);
 const viewDefaults=page.viewDefaults(defaults,tabs,filters,bySlug);
+page.bindAlertRules(view,viewDefaults.rules,parseRule,url);
 document.querySelector('#stamp').innerHTML=page.pageStamp(snapshot,config.version);
 function render() {
 	const parsed=hashToView(location.hash,viewDefaults);
 	state=parsed.state;
 	state.pins??=page.savedPins(viewDefaults.rules.get('pins'));
+	page.restoreAlertRules(state);
 	settings=page.planSettings(state,config.hour_usd,launch.fitted);
 	cache.clear();
 	if(state.tab==='board') {

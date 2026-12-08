@@ -29,26 +29,26 @@ function planWaterfall(drop, cost, minutes, hour, capital, days, launch_odds) {
  return {drop,launch_odds,expected_reward,cost,labor,carry,all_in,net_if_rewarded,net,break_even_odds,net_per_hour:cents(net/(minutes/60))};
 }
 function portfolioPlan(rows, settings) {
- const {deposit = 0,hour,chain,odds,scenarioOdds}=settings;
+ const {deposit=0,hour,chain,odds,scenarioOdds}=settings;
  const farm=[],watch=[];
  for (const row of rows) {
   const {p,v,plan:{autoCap}}=row;
-  const run=(launch_odds, capital = min(deposit,autoCap)) => farmPlan(p,{...v,launch_odds},capital,hour,chain);
+  const run=(launch_odds,capital=min(deposit,autoCap))=>farmPlan(p,{...v,launch_odds},capital,hour,chain);
   const active=odds??v.launch_odds;
   const [decision]=rowDecision(row,run(active,deposit)).split(' ');
-  if (decision==='Farm') farm.push([row,run(active)]);
-  if (decision==='Watch'&&scenarioOdds!==active) {
+  if(decision==='Farm') farm.push([row,run(active)]);
+  if(decision==='Watch'&&scenarioOdds!==active) {
    const scenario=run(scenarioOdds);
-   if (rowDecision(row,scenario).startsWith('Farm ')) watch.push([row,scenario]);
+   if(rowDecision(row,scenario).startsWith('Farm ')) watch.push([row,scenario]);
   }
  }
  return {farm:totals(farm),watch:totals(watch)};
  function totals(positions) {
-  const sum=field => positions.reduce((n, [,plan]) => n+plan[field],0);
+  const sum=field=>positions.reduce((n,[,plan])=>n+plan[field],0);
   const allIn=cents(sum('all_in'));
-  return {slugs:positions.map(([r]) => r.p.slug),capital:cents(sum('capital')),allIn,
+  return {slugs:positions.map(([r])=>r.p.slug),capital:cents(sum('capital')),allIn,
    hours:sum('minutes')/60,noDropLoss:allIn,
-   modelNet:cents(positions.reduce((n, [r,p]) => n+cents(r.v.launch_odds*p.drop)-p.all_in,0))};
+   modelNet:cents(positions.reduce((n,[r,p])=>n+cents(r.v.launch_odds*p.drop)-p.all_in,0))};
  }
 }
 function proRataReward(pool, eligibleDays, tvlDays) {
@@ -70,13 +70,13 @@ function farmSensitivity(p, v, hour, chain) {
   farmPlan(p, { ...v, launch_odds }, capital * scale, hour, chain)));
 }
 function compareProtocols(a, b) {
- const side=({parts:[base,tvl,growth,age,family,chains,haircut,neutral],implied,plan}) => ({
+ const side=({parts:[base,tvl,growth,age,family,chains,haircut,neutral],implied,plan})=>({
   terms:{'Base & other':base+family+chains+haircut,TVL:tvl,'7d growth':growth,Age:age,'Token score':implied-neutral},
   implied,verdict:plan.verdict,odds:plan.break_even_odds,cost:plan.all_in,reward:plan.expected_reward,net:plan.net
  });
  const left=side(a),right=side(b);
- const gaps=Object.keys(left.terms).map(term => [term,right.terms[term]-left.terms[term]]);
- const largest=gaps.reduce((best, gap) => abs(gap[1])>abs(best[1])?gap:best);
+ const gaps=Object.keys(left.terms).map(term=>[term,right.terms[term]-left.terms[term]]);
+ const largest=gaps.reduce((best,gap)=>abs(gap[1])>abs(best[1])?gap:best);
  return {left,right,gaps,largest};
 }
 function farmPlan(p,v,dep,hour,on,share=M.drop_share) {

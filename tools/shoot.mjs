@@ -100,6 +100,7 @@ function reportLayout(name, width, height, { elements, ...layout }) {
   const grid = layout.sensitivity;
   const { alertStrip: strip, movers, portfolio, schedule, stress, comparison } = layout;
   const sharedView = layout.sharedView;
+  const userRules = layout.userRules;
   if (layout.overflows.length || !fontSizes.length || Math.min(...fontSizes) < 13 ||
       !sharedView.copy || (name !== '2-detail' && !sharedView.besideExport) ||
       (name === '1-board' && (layout.boardRows < 15 || layout.boardDecisions !== layout.boardRows || layout.boardControls !== 4 ||
@@ -110,7 +111,8 @@ function reportLayout(name, width, height, { elements, ...layout }) {
         grid.bottom > height || grid.rows !== 3 || layout.detailAlerts !== 1 || layout.valueBreakdownLines !== 2 ||
         !comparison?.visible || comparison.rows !== 12 || comparison.singleLineCells !== 36 ||
         !comparison.notes || !comparison.driver || !comparison.verdict)) ||
-      (name === '3-filtered' && (!sharedView.fragment || layout.checklist < 40 || layout.radarControls !== 4 || layout.radarNoteLines !== 1 ||
+      (name === '3-filtered' && (!sharedView.fragment || !userRules?.input || userRules.results !== 2 || userRules.errors !== 1 ||
+        (checkWraps && userRules.highlighted < 1) || layout.checklist < 40 || layout.radarControls !== 4 || layout.radarNoteLines !== 1 ||
         layout.actNow !== 1 || (checkWraps && !layout.alerts.total) || layout.alerts.visible !== layout.alerts.total ||
         layout.alerts.singleLineActions !== layout.alerts.total || !portfolio || portfolio.top < portfolio.alertsBottom ||
         portfolio.bottom > height || portfolio.cells !== 18 || portfolio.singleLineCells !== 18 ||

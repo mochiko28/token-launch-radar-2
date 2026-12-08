@@ -390,7 +390,7 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
     'launchOddsModel', 'launchOddsCheck', 'modelCheck', 'walkForwardCheck', 'termCheck', 'coverageLedger', 'watchlistChecklist',
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
-    'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs']) {
+    'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -499,8 +499,9 @@ for (const fixture of viewStates) {
   test.location.hash = page.captures.filtered;
   test.events.get('hashchange')();
   assert(!view.innerHTML.includes('Ignored link fields'), 'The next valid view clears the invalid-field report');
-  const shown = view.innerHTML.match(/<small id=view-fragment>View link · ([^<]+)<\/small>/)?.[1];
-  assert.equal(shown?.replaceAll('&amp;', '&'), test.location.hash, 'Rendered caption is the loaded fragment');
+  const shown = view.innerHTML.match(/<small id=view-fragment>(.*?)<\/small>/)?.[1];
+  assert.equal(shown?.replace(/<[^>]+>/g, '').replaceAll('&amp;', '&'), 'View link · ' + test.location.hash,
+    'Rendered caption is the loaded fragment');
   assert.match(view.innerHTML, /Export shown rows \(CSV\)<\/a><button type=button id=copy-view>Copy view link<\/button>/);
 
   const feedback = { replaceChildren(field) { this.field = field; } };
@@ -1947,6 +1948,89 @@ const filteredFamily = captureFilters.get('family'), filterVerdict = captureFilt
 const filteredRows = radar.rows.filter(row => row.p.tvl_usd < snapshot.floor_usd && row.v.family === filteredFamily && (filterVerdict === 'any' || row.plan.verdict === filterVerdict))
   .sort((a, b) => exact(b.plan.net) - exact(a.plan.net) || a.rank - b.rank);
 verifyCSV(filteredCapture.innerHTML, filteredRows.map(({ p, plan }) => [p.slug, plan]), captureRadar);
+{
+  const parse = text => JSON.parse(runInContext(`JSON.stringify(parseRule(${JSON.stringify(text)}))`, filteredContext));
+  for (const [text, field, op, value] of [
+    ['odds<30', 'odds', '<', 30], ['7d<-10', '7d', '<', -10],
+    ['value>50M', 'value', '>', 50e6], ['value<2.5K', 'value', '<', 2500],
+    ['VALUE = .5b', 'value', '=', 5e8], ['value=1000', 'value', '=', 1000],
+    ['verdict=FARM', 'verdict', '=', 'farm'], ['family=Yield', 'family', '=', 'yield'],
+    ['family=Vaults & curators', 'family', '=', 'vaults & curators']
+  ]) assert.deepEqual(parse(text), { field, op, value }, text);
+  for (const text of [null, 123, '', 'stake>50', 'odds<=30', 'odds==30', 'odds<30K',
+    'odds<NaN', '7d<1e2', 'value>1T', 'value>' + '9'.repeat(308) + 'B',
+    'verdict>FARM', 'verdict=BUY', 'family>yield', 'family=<script>', 'odds<3\n0', 'odds<30,7d<-5']) {
+    assert.equal(parse(text), null, String(text));
+  }
+  const family = new Map(radar.families);
+  filteredContext.ruleInputs = rows.map(({ slug, implied_value_usd, farm }) => ({
+    slug, odds: farm.break_even_odds == null ? null : farm.break_even_odds * 100,
+    '7d': protocols.get(slug).change_7d, value: implied_value_usd, verdict: farm.verdict,
+    family: modelRows.get(slug).v.family, familyLabel: family.get(modelRows.get(slug).v.family).toLowerCase()
+  }));
+  const matches = [
+    ['odds<30', rows.filter(({ farm }) => farm.break_even_odds != null && farm.break_even_odds < .3)],
+    ['7d<-10', rows.filter(({ slug }) => protocols.get(slug).change_7d < -10)],
+    ['value>50M', rows.filter(row => row.implied_value_usd > 50e6)],
+    ['verdict=FARM', rows.filter(row => row.farm.verdict === 'farm')],
+    ['family=Vaults & curators', rows.filter(({ slug }) => modelRows.get(slug).v.family === 'vault')]
+  ];
+  filteredContext.ruleTexts = matches.map(([text]) => text);
+  const actual = JSON.parse(runInContext(
+    'JSON.stringify(evaluateRules(ruleInputs, ruleTexts.map(parseRule)).map(group => group.map(row => row.slug)))', filteredContext));
+  assert.deepEqual(actual, matches.map(([, found]) => found.map(row => row.slug)), 'Rule matches against shipped rows');
+  assert.equal(runInContext(`evaluateRules([{odds:null},{odds:30},{odds:31}], [parseRule('odds=30')])[0].length`, filteredContext), 1);
+  const readView = () => JSON.parse(runInContext('JSON.stringify(hashToView(location.hash, viewDefaults))', filteredContext));
+  const initial = readView();
+  assert.deepEqual(initial.invalid, []);
+  assert.equal(initial.state.rules, captureFilters.get('rules'));
+  const roundTrip = runInContext('viewToHash(hashToView(location.hash, viewDefaults).state)', filteredContext);
+  filteredContext.location.hash = roundTrip;
+  assert.deepEqual(readView(), initial, 'Rule draft and syntax error round trip through the hash');
+  assert.match(filteredCapture.innerHTML, /Invalid rule · odds&lt;=30/);
+  assert.equal((filteredCapture.innerHTML.match(/<tr data-row data-rule-match>/g) || []).length,
+    filteredRows.filter(row => row.plan.verdict === 'farm' || (row.plan.break_even_odds != null && row.plan.break_even_odds < .3)).length);
+  const storage = new Map();
+  filteredContext.localStorage = { getItem: key => storage.get(key), setItem: (key, draft) => storage.set(key, draft) };
+  for (const [text, found] of [matches[3], matches[0]]) {
+    const link = [...filteredCapture.innerHTML.matchAll(/<a href="([^"]+)" title="Filter board to these matches"><b>([^<]+)<\/b>/g)]
+      .find(([, , label]) => label === escapeHtml(text));
+    assert(link, text + ': one-click match filter');
+    filteredContext.location.hash = link[1].replaceAll('&amp;', '&');
+    const active = readView();
+    assert.equal(active.state.rule, text);
+    assert.deepEqual(active.invalid, []);
+    filteredContext.events.get('hashchange')();
+    assert.equal(+scopeSummary(filteredCapture.innerHTML).matched, found.length);
+    assert.deepEqual(new Set([...filteredCapture.innerHTML.matchAll(/data-pin="([^"]+)"/g)].map(match => match[1])),
+      new Set(found.map(row => row.slug)), text + ': row filter parity');
+    assert.match(filteredCapture.innerHTML, /aria-current=true><b>[^<]+<\/b> → [^<]+Clear filter/);
+  }
+  filteredContext.location.hash = '#tab=board';
+  filteredContext.events.get('hashchange')();
+  assert.equal(runInContext('state.rules', filteredContext), initial.state.rules, 'Bare hash restores rules from storage');
+  let prevented = false;
+  filteredCapture.events.get('submit')({ preventDefault: () => { prevented = true; },
+    target: { id: 'rule-form', elements: { rules: { value: '   ' } } } });
+  assert(prevented);
+  assert.equal(readView().state.rules, '', 'Clearing rules is explicit in the hash');
+  filteredContext.events.get('hashchange')();
+  assert.equal(storage.get('radar-alert-rules'), '');
+  filteredContext.localStorage = { getItem() { throw Error(); }, setItem() { throw Error(); } };
+  for (const [hash, rejected] of [
+    ['#rules=%E0%A4', ['rules']], ['#rules=odds%3C30&rules=verdict%3DFARM', ['rules']],
+    ['#rules=' + 'a'.repeat(241), ['rules']], ['#rules=odds%3C30&rule=odds%3C20', ['rule']],
+    ['#rules=odds%3C%3D30&rule=odds%3C%3D30', ['rule']]
+  ]) {
+    filteredContext.location.hash = hash;
+    assert.deepEqual(readView().invalid, rejected, hash);
+  }
+  assert.equal(runInContext(`viewToHash({rules: 1, rule: 'odds<30'})`, filteredContext), '#tab=board');
+  filteredContext.location.hash = page.captures.filtered;
+  filteredContext.events.get('hashchange')();
+  console.log('User alert rules verified:', matches.map(([text, found]) => `${text} → ${found.length}`).join(', '),
+    'with highlight, click filter, hash validation and storage.');
+}
 const featuredFarm = filteredRows.find(row => row.plan.verdict === 'farm');
 if (featuredFarm) verifyFeatured(filteredCapture.innerHTML, featuredFarm);
 const chain = (featuredFarm ?? filteredRows[0] ?? radar.rows[0]).p.chains[0], hours = 50, capital = 25000;
@@ -1967,7 +2051,7 @@ const expected = runInContext(`rows.filter(row => row.below && row.v.family === 
     return sum + planFor(row).net;
   }, 0)`, filteredContext);
 const filteredCost = filteredRows.reduce((sum, { plan }) => sum + plan.all_in, 0);
-const shown = (filteredCapture.innerHTML.match(/<tr data-row>/g) || []).length;
+const shown = (filteredCapture.innerHTML.match(/<tr data-row\b/g) || []).length;
 assert.equal(shown, filteredRows.length);
 const summaryByLabel = scopeSummary(filteredCapture.innerHTML);
 assert.equal(summaryByLabel['all-in cost'], model.dollars(filteredCost), 'Filtered all-in cost');
