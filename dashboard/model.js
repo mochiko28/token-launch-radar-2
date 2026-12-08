@@ -158,7 +158,7 @@ rows.forEach(function (row){
 group.count++;
 group.value+=row.v.implied;
 total+=row.v.implied;});
- var ranked=Object.keys(groups).map(function (family){return groups[family];});
+ var ranked=Object.values(groups);
 ranked.sort(function (a,b){return b.value-a.value||(a.family>b.family)-(a.family<b.family);});
 return{total:total,groups:ranked};}
 function rankStability(rows, cutoff) {

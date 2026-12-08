@@ -2976,6 +2976,17 @@ const [filteredCapture, filteredContext] = openPage(page, page.captures.filtered
   assert.equal(cover.innerHTML.match(biasLine)?.[1], expectedBias, 'Ranked board shows the direct held-out cap bias recount');
   assert.doesNotMatch(filteredCapture.innerHTML, biasLine);
   console.log('Cap bias holdout verified:', expectedBias);
+  const medianFactor = predict => {
+    const factors = peers.map(p => Math.exp(Math.abs(Math.log(predict(p) / p.actual)))).sort((a, b) => a - b);
+    return ((factors[Math.floor((factors.length - 1) / 2)] + factors[Math.floor(factors.length / 2)]) / 2).toFixed(2);
+  };
+  const missLine = /<small id=cap-error-holdout [^>]+><b>Cap holdout<\/b> · ([^<]+)<\/small>/;
+  const expectedMiss = peers.length
+    ? `Median miss ${medianFactor(p => p.heldOut)}× vs ${medianFactor(p => 0.25 * p.tvl)}× TVL/4 (n=${peers.length})`
+    : undefined;
+  assert.equal(cover.innerHTML.match(missLine)?.[1], expectedMiss, 'Ranked board shows the direct held-out median cap miss recount');
+  assert.doesNotMatch(filteredCapture.innerHTML, missLine);
+  console.log('Cap error holdout verified:', expectedMiss);
   const wins = peers.filter(({ actual, heldOut, tvl }) =>
     Math.abs(Math.log(heldOut / actual)) < Math.abs(Math.log(tvl / (4 * actual)))).length;
   const comparison = /<span id=cap-comparison [^>]+> · <b>Cap holdout<\/b> · ([^<]+)<\/span>/;

@@ -127,8 +127,8 @@ evidence.checklistLayout = `<section class=checklist><h2>WATCHLIST CHECKLIST · 
 evidence.checklistItem = `<li data-watch="{slug}" title="{verdict}"><b class=gain>{rank}</b> {name}</li>`;
 evidence.exportLink = `<a class=export download=radar.csv href="data:text/csv;charset=utf-8,{csv}">Export shown rows (CSV)</a>`;
 const planPreview = '<div class=preview>{steps}</div>';
-evidence.featuredLayout = `<section class="panel wash inset featured"><div><h2>Top FARM by net · {name}</h2>
-  <small>{capital} capital · {chain} · {fees} fees</small>{header}{more}{verdicts}{bias}{insights}</div>${planPreview}</section>`;
+evidence.featuredLayout = `<section class="panel wash inset featured{missClass}"><div><h2>Top FARM by net · {name}</h2>
+  <small>{capital} capital · {chain} · {fees} fees</small>{header}{more}{verdicts}{bias}{miss}{insights}</div>${planPreview}</section>`;
 evidence.insightsLayout = `<details class=insights><summary>FARM basket &amp; launch radar</summary><div class="detail columns">
   <div class="basket panel wash"><h2>FARM basket by net</h2><p>{basket}</p>{basketTotals}<small>Excludes cautioned rows.</small></div>
   <figure class=radar><h2>Launch radar</h2>{chart}${chartPlots.radar.legend}</figure></div></details>
@@ -1088,14 +1088,18 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       #farm-verdicts{display:inline-block;color:var(--ink);font-size:13px}
       .featured a + #farm-verdicts{margin-left:12px}
       #cap-rank-holdout{display:block;color:var(--ink);line-height:16px}
-      #cap-bias-holdout{display:block;color:var(--ink);font-size:13px}
-      #cap-bias-holdout + .insights{margin-top:2px}
+      #cap-bias-holdout,#cap-error-holdout{display:block;color:var(--ink);font-size:13px}
+      #cap-bias-holdout + .insights,#cap-error-holdout + .insights{margin-top:2px}
       .preview .steps{
         margin:0;line-height:16px;
         :is(th,td){padding-block:2px}
         tbody tr:last-child>*{border:0}
       }
       @media (min-width: 1360px) { .highlights > summary { display: none; } }
+      @media (min-width: 1440px) {
+        .featured.with-cap-miss{padding-block:2px}
+        .featured.with-cap-miss h2{margin-bottom:0}
+      }
       @media (max-width: 800px) {
         .featured { grid-template-columns: minmax(0,1fr); }
       }</style>`;
