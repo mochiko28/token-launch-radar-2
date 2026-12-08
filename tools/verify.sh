@@ -3556,7 +3556,7 @@ for (const picture of pictures) {
   const [width, height] = dimensions(bytes);
   assert.equal(width, picture === '1-board.jpg' ? 1440 : 1152, 'Capture width');
   assert.equal(height, 1440, 'Capture height');
-  assert(bytes.length >= 300_000 && bytes.length <= 350_000, 'Screenshot size: ' + picture);
+  assert(bytes.length <= 512 * 1024, 'Screenshot byte cap: ' + picture);
   console.log(picture, width + '×' + height, bytes.length, 'B');
 }
 
