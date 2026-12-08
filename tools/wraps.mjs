@@ -2,12 +2,12 @@
 export function measureWraps() {
   const cells = 'th,td,.checklist li';
   const blocks = 'address,article,aside,button,div,figcaption,figure,footer,form,h1,h2,h3,header,label,li,main,nav,output,p,section,small,strong,summary,text,tspan';
-  const range = document.createRange();
+  const textRange = document.createRange();
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode: node => node.nodeType === Node.TEXT_NODE || node.localName === 'br' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP
   });
   const groups = new Map();
-  const round = n => Math.round(n * 100) / 100;
+  const round = value => Math.round(100 * value) / 100;
 
   function key(element) {
     if (element.id) return '#' + element.id;
@@ -47,16 +47,18 @@ export function measureWraps() {
 
   while (walker.nextNode()) {
     const node = walker.currentNode;
-    const parent = node.parentElement;
+    const { parentElement: parent } = node;
     if ((node.nodeType === Node.TEXT_NODE && !node.data.trim()) || parent.closest('script,style,option,title,.sr-only')) continue;
     let hidden = false;
-    for (let closed = parent.closest('details:not([open])'); closed; closed = closed.parentElement.closest('details:not([open])')) {
+    const closedDetails = 'details:not([open])';
+    for (let closed = parent.closest(closedDetails); closed; closed = closed.parentElement.closest(closedDetails)) {
       if (closed.querySelector(':scope > summary')?.contains(parent)) continue;
       hidden = true;
       break;
     }
     if (hidden) continue;
-    if (getComputedStyle(parent).visibility !== 'visible') continue;
+    const { visibility } = getComputedStyle(parent);
+    if (visibility !== 'visible') continue;
     let flow = parent.closest(blocks) || parent;
     if (flow.matches('small,strong') && getComputedStyle(flow).display === 'inline') flow = flow.parentElement.closest(blocks) || flow;
     const element = parent.closest('.pin,.decision,' + cells) || (flow.matches('strong') ? flow.parentElement : flow);
@@ -67,9 +69,9 @@ export function measureWraps() {
     const flowId = group.flows.get(flow);
 
     for (const { 0: token, index } of node.data.matchAll(/\S+/gu)) {
-      range.setStart(node, index);
-      range.setEnd(node, index + token.length);
-      const rects = [...range.getClientRects()].filter(rect => rect.width && rect.height);
+      textRange.setStart(node, index);
+      textRange.setEnd(node, index + token.length);
+      const rects = [...textRange.getClientRects()].filter(rect => rect.width && rect.height);
       if (!rects.length) continue;
       const space = index ? /\s/u.test(node.data[index - 1]) : /\s$/u.test(group.last?.data ?? '') || /\s$/u.test(node.previousSibling?.textContent ?? '');
       if (rects.length === 1) {
@@ -79,9 +81,9 @@ export function measureWraps() {
         if (space) put(group, flowId, rects[0], ' ');
         for (let start = index; start < index + token.length;) {
           const end = start + (node.data.codePointAt(start) > 0xffff ? 2 : 1);
-          range.setStart(node, start);
-          range.setEnd(node, end);
-          const rect = range.getBoundingClientRect();
+          textRange.setStart(node, start);
+          textRange.setEnd(node, end);
+          const rect = textRange.getBoundingClientRect();
           if (rect.width && rect.height) put(group, flowId, rect, node.data.slice(start, end));
           start = end;
         }

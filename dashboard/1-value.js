@@ -14,12 +14,12 @@ function coverageLedger({protocols},{rows}) {
 	bridge:rules.filter(r=>r?.includes('bridge')).length,wrapped:count('wrapped or staked'),
 	restaked:count('restaked btc'),exchange:count('exchange product')};
 }
-function watchlistChecklist({watchlist,protocols},board) {
- const ranks=new Map(board.map(({slug,rank})=>[slug,rank]));
- const required=new Set(watchlist);
- return protocols.filter(p=>required.has(p.slug)).sort((a, b) => b.tvl_usd - a.tvl_usd || bySlug(a, b))
-	.map(({slug,name})=>({slug,name,rank:ranks.get(slug)}));
-}
+function watchlistChecklist({protocols,watchlist},rows) {
+ const rank=new Map(rows.map(r=>[r.slug,r.rank]));
+ const watch=new Set(watchlist);
+ return protocols.filter(({slug})=>watch.has(slug)).sort((a, b) => b.tvl_usd - a.tvl_usd || bySlug(a, b))
+  .map(({slug,name})=>({slug,name,rank:rank.get(slug)}));
+};
 function radarAlerts(rows,getPlan,{farmWindow,tvlMove,watchOdds,watchShare}) {
  const groups={farm:[],watch:[],tvl:[],age:[]};
  for(const row of rows) {
@@ -39,18 +39,18 @@ function radarAlerts(rows,getPlan,{farmWindow,tvlMove,watchOdds,watchShare}) {
  return Object.values(groups).flatMap(group=>group
   .sort((a, b) => a.priority - b.priority || bySlug(a.row.p, b.row.p)).slice(0, 2));
 }
-function rankByValue(rows) {
- rows.sort((a, b) => b.v.implied - a.v.implied || bySlug(a.p, b.p));
- rows.forEach((r,i)=>{r.rank=i+1;});
-}
+function rankByValue(entries) {
+ const rows=entries; rows.sort((a, b) => b.v.implied - a.v.implied || bySlug(a.p, b.p));
+ rows.forEach((row,i)=>{row.rank=1+i;});
+};
 function impliedValue(p,fit,asOf,medianAge,haircut) {
  var fam=fit.families[family(p)];
  var growth=fit.growth(p);
  var drift=1+growth/100,tvl=p.tvl_usd*drift;
  var size=pow(tvl/M.ref_tvl,fit.slope);
  var fitted=tvl*fam.multiple*size;
- var age=trackedDays(asOf,p.listed_at),ageUsed=age??medianAge;
- var score=fit.score.F(p,ageUsed);
+ const age=trackedDays(asOf,p.listed_at);
+ const ageUsed=age??medianAge,score=fit.score.F(p,ageUsed);
  var rankScale=fit.rankScale(fam.key,p);
  if(fit.dropped.includes('haircut'))haircut=1;
  var raw=fitted*score*rankScale*haircut;
@@ -81,16 +81,16 @@ function modelCheck(snap,{calibrate,valueMetrics,tickerFolds,residualBand},media
  };
  if(!bands)return valueMetrics(folds.flatMap((_,i)=>score(i)));
  const band=points=>residualBand(points.map(p=>log(p.actual/p.implied)));
- let hits=0;
+ let inBand=0;
  const tests=folds.flatMap((_,i)=>{
 	const bounds=band(folds.flatMap((_,j)=>j===i?[]:score(i,j)));
 	return score(i).map(p=>{
 	 const {low,high}=valueRange(p.implied,bounds);
-	 hits+=low<=p.actual&&p.actual<=high;
+	 inBand+=low<=p.actual&&p.actual<=high;
 	 return p;
 	});
  });
- return {...valueMetrics(tests,hits),total:snap.protocols.filter(hasToken).length,band:band(tests),folds,tests};
+ return {...valueMetrics(tests,inBand),total:snap.protocols.filter(hasToken).length,band:band(tests),folds,tests};
 }
 
 var api={...inputs,coverageLedger,watchlistChecklist,radarAlerts,modelCheck,impliedValue,blendValue,valueRange,rankByValue};

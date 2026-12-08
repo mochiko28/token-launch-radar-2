@@ -35,7 +35,7 @@ export function measureLayout() {
     const rect = element.getBoundingClientRect();
     if (!rect.width || !rect.height) continue;
     const style = getComputedStyle(element);
-    if (style.visibility !== 'visible') continue;
+    if (style.visibility === 'hidden' || style.visibility === 'collapse') continue;
     const innerLeft = rect.left + px(style.borderLeftWidth);
     const innerRight = rect.right - px(style.borderRightWidth);
     boxes.set(element, {
@@ -72,16 +72,15 @@ export function measureLayout() {
     }
   }
 
-  const runs = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  const range = document.createRange();
-  while (runs.nextNode()) {
-    const node = runs.currentNode;
-    const element = node.parentElement;
+  const text = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const measure = document.createRange();
+  for (let node = text.nextNode(); node; node = text.nextNode()) {
+    const { parentElement: element } = node;
     const value = node.textContent.trim();
     const box = boxes.get(element);
     if (!value || !box || element.matches('details:not([open])') || element.closest('script,style,option,title')) continue;
-    range.selectNodeContents(node);
-    const rects = [...range.getClientRects()].filter(rect => rect.width && rect.height);
+    measure.selectNodeContents(node);
+    const rects = [...measure.getClientRects()].filter(rect => rect.width && rect.height);
     if (rects.some(visible)) fonts[box.font] = (fonts[box.font] || 0) + 1;
     const decision = element.closest('.decision');
     const container = element.closest('th,td,' + panels);
@@ -94,8 +93,8 @@ export function measureLayout() {
       checkEdges(element, rect, container, left, innerRight, value);
       if (rect.left >= innerLeft) continue;
       for (const cell of metrics) {
-        range.selectNodeContents(cell);
-        for (const textRect of range.getClientRects()) {
+        measure.selectNodeContents(cell);
+        for (const textRect of measure.getClientRects()) {
           if (rect.top < textRect.bottom && rect.bottom > textRect.top && rect.left < textRect.right && rect.right > textRect.left) {
             overflows.push({ element: identify(decision), container: identify(cell), check: 'decision overlaps metric', text: value });
           }
@@ -201,7 +200,7 @@ export function measureLayout() {
         bottom: round(comparison.rect.bottom), singleLineCells: singleLine('#compare tbody :is(th,td)'),
         notes: count('#compare-notes') === 1 && comparisonNotes.rect.top >= (sensitivity?.rect.bottom ?? Infinity),
         driver: count('#compare-driver') === 1 && singleLine('#compare-sum') === 1,
-        verdict: singleLine('#compare-verdict') === document.querySelectorAll('#compare-verdict').length
+        verdict: document.querySelectorAll('#compare-verdict').length === singleLine('#compare-verdict')
       }
     }),
     ...(portfolio && radar && {

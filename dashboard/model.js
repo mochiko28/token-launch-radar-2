@@ -127,12 +127,14 @@ return pricedTokens.map(({p,actual,heldOut,inSample})=>{const outOfFold=heldOut>
 return{slug:p.slug,name:p.name,actual,implied:outOfFold?heldOut:inSample,basis:outOfFold?'grouped five-fold out-of-fold':'in-sample'};});}
 function build(snap) {
  var watch=new Set(snap.watchlist);var words=tokenWords(snap);var pre=rankedProtocols(snap.protocols,watch);
- var ages=pre.filter(p=>watch.has(p.slug)||!productOf(p)).map(p=>trackedDays(snap.as_of,p.listed_at)).filter(a=>a!=null).sort(asc);
+ const ages=pre.filter(p=>watch.has(p.slug)||!productOf(p))
+  .map(({listed_at})=>trackedDays(snap.as_of,listed_at)).filter(age=>age!=null).sort(asc);
  var medianAge=ages.length?ages[ages.length>>1]:365;var audit=termCheck(snap,medianAge),fit=calibrate(snap,medianAge);
  const launch=odds.launchOddsModel(snap,FAMILIES);var{folds,tests,...valueCheck}=audit.after.grouped;var heldOut=new Map(folds.flat().map((p,i)=>[p,tests[i]?.implied]));
  valueCheck.baseline=checkPredictions(folds.map(fold=>[fold,folds.filter(other=>other!==fold).flat()]));valueCheck.walkForward=audit.after.forward;fit.valueBand=valueCheck.band;var rows=pre.map(p=>{
 	var flag=productFlag(p),wordMatch=words[firstWord(p.name)],v=impliedValue(p,fit,snap.as_of,medianAge,flag?M.product_haircut:1);v.launch_odds=launch.predict(p);
-if(wordMatch||flag)v.caution=wordMatch?'Shares first name word with '+wordMatch+', check token status':LIQUID.test(p.category)?'Liquid staking: check token status':flag;
+if(wordMatch)v.caution=`Shares first name word with ${wordMatch}, check token status`;
+else if(flag)v.caution=LIQUID.test(p.category)?'Liquid staking: check token status':flag;
 else if(/[Vv]\d+(?:\.\d+)?$/.test(p.name))v.caution='Version suffix: check for a shared token';return{p,v,plan:farmPlan(p,v),watch:watch.has(p.slug),below:p.tvl_usd<snap.floor_usd,wordMatch,flag};
 });rankByValue(rows);var seed=7,rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};rows.forEach(r=>{r.draws=[];});for(var d=0;d<M.rank_refits;d++){
 	var bs=fit.points.map(()=>fit.points[floor(rnd()*fit.points.length)]),bf=fitCurve(bs,fit.k,true),Fb=fit.score.boot(rnd);

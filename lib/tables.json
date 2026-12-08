@@ -197,8 +197,7 @@
    "Sell or let open shares resolve, then withdraw the balance",
    "{N} is open to your region, accepts USDC on {C}, and states that trading volume or holding positions counts for its rewards",
    [
-    "loss of 10% of one week's share amount if markets resolve against open positions",
-    0.10,
+    "loss of 10% of one week's share amount if markets resolve against open positions", 0.10,
     "side"
    ]
   ],
@@ -218,8 +217,7 @@
    "Request issuer redemption (check T+1 to T+3 settlement) or sell on its secondary market",
    "{N} onboards retail investors from your country, its minimum subscription is at or under your deposit, redemption terms are published, and holders are named as eligible for rewards",
    [
-    "a 1% redemption fee. Allow for a week of settlement delay at exit",
-    0.01
+    "a 1% redemption fee. Allow for a week of settlement delay at exit", 0.01
    ]
   ],
   "stake": [

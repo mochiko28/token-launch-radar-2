@@ -16,11 +16,11 @@ MAKEFUN_OUTPUT_DIR="$build" node main.ts --input "$input"
 
 node --input-type=module - "$build" <<'JS'
 import { readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join as pathJoin } from 'node:path';
 const root = process.argv[2];
-const file = join(root, 'dossier.json');
+const file = pathJoin(root, 'dossier.json');
 const { images, text } = JSON.parse(readFileSync(file, 'utf8'));
-for (const image of images) console.log(image.name, statSync(join(root, 'screenshots', image.name)).size, 'B');
+for (const { name } of images) console.log(name, statSync(pathJoin(root, 'screenshots', name)).size, 'B');
 const cut = text.match(/\[Cut at \d+ bytes: (\d+) files? and (\d+) bytes left out\.\]/);
 console.log('dossier.json', statSync(file).size, 'B');
 console.log('Dossier text', Buffer.byteLength(text), 'B;', cut?.[1] || 0, 'files and', cut?.[2] || 0, 'B cut');

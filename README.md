@@ -1,7 +1,12 @@
 # Launch Radar
-[![token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01) [![rank](https://make.fun/badge/token-radar-01/mochiko28/token-launch-radar-2/rank.svg)](https://make.fun/bounty/token-radar-01) [![reward](https://make.fun/badge/token-radar-01/mochiko28/token-launch-radar-2/reward.svg)](https://make.fun/bounty/token-radar-01)
+[![token-radar-01][competition-badge]][competition] [![rank][rank-badge]][competition] [![reward][reward-badge]][competition]
 
-Launch Radar ranks eligible protocols with no token record in the sealed DefiLlama snapshot.
+[competition]: https://make.fun/bounty/token-radar-01
+[competition-badge]: https://make.fun/badge/token-radar-01.svg
+[rank-badge]: https://make.fun/badge/token-radar-01/mochiko28/token-launch-radar-2/rank.svg
+[reward-badge]: https://make.fun/badge/token-radar-01/mochiko28/token-launch-radar-2/reward.svg
+
+Launch Radar uses the sealed DefiLlama snapshot to rank eligible protocols without a token record.
 
 ## Dashboard guide
 
@@ -14,7 +19,8 @@ Launch Radar ranks eligible protocols with no token record in the sealed DefiLla
 Use Node 22.18 or later in the Node 22 series. The entrypoint defaults to `/input/snapshot.json` and `/output`.
 
 ```sh
-MAKEFUN_OUTPUT_DIR=./out node main.ts --input /input/snapshot.json
+MAKEFUN_OUTPUT_DIR=./out \
+  node main.ts --input /input/snapshot.json
 ```
 
 Open `./out/dashboard/index.html` from disk with `data.js` beside the dashboard directory. The URL hash preserves the view, comparison, filters and sort.
@@ -56,8 +62,8 @@ The dashboard can fit launch odds offline when the input includes a `history` ar
 ## Capture and verify
 
 ```sh
-tools/render.sh /input/snapshot.json
-tools/verify.sh /input/snapshot.json
+bash tools/render.sh /input/snapshot.json
+bash tools/verify.sh /input/snapshot.json
 ```
 
 Render captures the board, protocol detail and filtered board, then rebuilds the dossier. Verify checks byte parity across two builds and tests the shipped rows, metrics, exports and capture constraints. Set `VERIFY_PROJECTOR` to the local kit projector script if it is outside `/work/.tmp/judge/project.mjs`. Verify uses its reported token figures to check the escaped text budget and checks which source is visible.

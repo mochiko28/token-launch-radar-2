@@ -255,7 +255,8 @@ async function checkFirefox() {
     writeFileSync(index, html + `<script>
       addEventListener('load', async () => {
         try {
-          await document.fonts.ready;
+          const fontLoads = document.fonts.ready;
+          await fontLoads;
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           if (document.documentElement.dataset.ready !== 'true' ||
               !document.querySelector('#view').innerText.toLowerCase().includes(${JSON.stringify(marker.toLowerCase())})) {
@@ -269,15 +270,19 @@ async function checkFirefox() {
     </script>`);
     const profile = join(scratch, name);
     mkdirSync(profile);
-    writeFileSync(join(profile, 'user.js'), `user_pref("browser.dom.window.dump.enabled", true);
-user_pref("layout.css.devPixelsPerPx", "1");\n`);
+    const prefs = [
+      'user_pref("browser.dom.window.dump.enabled", true);',
+      'user_pref("layout.css.devPixelsPerPx", "1");', ''
+    ];
+    writeFileSync(join(profile, 'user.js'), prefs.join('\n'));
     const url = frameUrl(name, pageUrl(hash, build), width, height, scale);
     const browser = spawn(firefox, ['--headless', '--no-remote', '--profile', profile,
       '--window-size', width * scale + ',' + height * scale, url], {
       env: firefoxEnv(profile), detached: true, stdio: ['ignore', 'pipe', 'pipe']
     });
     const layout = await new Promise((resolveLayout, rejectLayout) => {
-      let stdout = '', stderr = '';
+      let probeOutput = '';
+      let stderr = '';
       let payload;
       const stop = () => {
         if (!browser.pid) return;
@@ -287,14 +292,14 @@ user_pref("layout.css.devPixelsPerPx", "1");\n`);
       const timer = setTimeout(stop, 30000);
       browser.stdout.setEncoding('utf8').on('data', chunk => {
         if (payload) return;
-        stdout += chunk;
-        payload = stdout.match(/^RADAR_LAYOUT (.+)\n/m)?.[1];
+        probeOutput += chunk;
+        payload = probeOutput.match(/^RADAR_LAYOUT (.+)\n/m)?.[1];
         if (payload) stop();
       });
       browser.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
       browser.on('error', rejectLayout);
       browser.on('close', () => {
-        clearTimeout(timer);
+        clearTimeout(timer); // The child exited before another probe is needed.
         if (!payload) {
           rejectLayout(new Error('Firefox layout probe failed for ' + name + ': ' + stderr.trim()));
           return;
@@ -332,8 +337,9 @@ async function captureFirefox() {
     const jpg = join(scratch, name + '.jpg');
     const pixelsWide = width * scale, pixelsHigh = height * scale;
     mkdirSync(profile);
-    writeFileSync(join(profile, 'user.js'), `user_pref("toolkit.shutdown.fastShutdownStage", 1);
-user_pref("layout.css.devPixelsPerPx", "1");\n`);
+    writeFileSync(join(profile, 'user.js'),
+      'user_pref("toolkit.shutdown.fastShutdownStage", 1);\n' +
+      'user_pref("layout.css.devPixelsPerPx", "1");\n');
     let url = pageUrl(hash);
     if (scale !== 1) {
       url = frameUrl(name, url, width, height, scale);
