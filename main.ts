@@ -725,6 +725,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .detail.plan{margin-top:0}
       .detail.plan>section{padding-block:6px}
       .net-waterfall th{background:none;text-wrap:balance}
+      .net-waterfall tbody tr:nth-child(2) th{line-height:1.2}
       #steps tbody tr:nth-child(2) td:last-child{text-wrap:balance}
       @media (max-width:1000px){#steps tbody tr:is(:nth-child(2),:nth-child(4)) td:last-child{font-size:13px}}
       #sensitivity{margin-top:6px;padding-block:4px}
@@ -737,6 +738,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       #compare thead th:first-child{width:29%}
       #compare thead th:nth-child(2){width:24%}
       #compare :is(th,td){padding:0 4px;line-height:14px}
+      #compare thead th{line-height:1.2}
       #compare .badge{font-size:13px}
       #compare tr>:not(:first-child){text-align:right}
       #compare-notes{margin-top:4px;padding:4px 8px;overflow-wrap:anywhere}
@@ -758,10 +760,11 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         main:has(#compare) .toolbar{margin-bottom:3px}
         main:has(#compare) .detail-checks{padding-bottom:0}
         main:has(#compare) .detail.plan>section{padding-block:2px}
+        main:has(#compare) .detail.plan th,main:has(#compare) .detail.plan td{padding-block:0}
         main:has(#compare) .farm-risk{margin-top:4px;padding-block:3px}
-        main:has(#compare) #steps{margin-top:0;padding-block:2px}
+        main:has(#compare) #steps{margin-top:0;padding:2px 4px}
         main:has(#compare) #steps :is(th,td){padding-block:0}
-        main:has(#compare) #steps .steps{margin-top:2px;line-height:13.4px}
+        main:has(#compare) #steps .steps{margin-top:2px;line-height:1.2}
       }
       .sensitivity tr>*{text-align:right}
       .sensitivity td:not(:first-child) span{position:relative;display:inline-block;padding-right:1.25em}

@@ -243,12 +243,12 @@ for (const row of rows) {
     ? `at most ${model.dollars(trip)} (modeled fees before claim)`
     : `below ${model.dollars(quote)} (10% of modeled drop if rewarded)`;
   assert(execution[1].includes(`Quote entry, upkeep and exit ${lead}`), row.slug + ': preflight fee threshold');
-  assert(execution[1].includes('Stop before funding if any check fails.'));
+  assert(execution[1].startsWith('Fund only if '));
   assert(execution.at(-2).includes(`Exit early if TVL < ${model.usd(protocols.get(row.slug).tvl_usd * .75)}`));
   assert(execution.at(-2).includes('or the team reports an incident'));
   assert(execution.at(-1).includes("Use only the protocol's own app."));
-  assert(execution.at(-1).includes(`Fitted conditional market cap ${model.usd(v.fitted)}`));
-  assert(execution.at(-1).includes(`Sell if opening circulating market cap exceeds ${model.usd(v.cap_high)} (${100 * config.cap_coverage}% diagnostic cap band upper bound)`));
+  assert(execution.at(-1).includes(`Fitted conditional cap ${model.usd(v.fitted)}`));
+  assert(execution.at(-1).includes(`Sell if opening circulating market cap exceeds ${model.usd(v.cap_high)} (${100 * config.cap_coverage}% diagnostic band high)`));
 }
 console.log('Verified pro-rata rewards, exact capital splits and grid optimality for', rows.length, 'plans.', verdictCounts);
 function previousFloat(value) {
