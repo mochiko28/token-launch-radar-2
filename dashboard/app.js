@@ -39,7 +39,7 @@ const status=ok=>ok?badge('PASS','farm'):badge('FAIL','skip');
 const signedUsd=page.signedUsd.bind(null,dollars);
 let state,settings,alerts,radarSettings,highlightsOpen;
 const disclosures=new Set();
-const wideBoard=window.matchMedia?.('(min-width: 1360px)');
+const wideBoard = window.matchMedia?.('(width >= 1360px)');
 const cache=new Map();
 const validComparison=({selected,compare})=>Boolean(selected&&compare!==selected);
 function viewToHash(state) {

@@ -13,7 +13,15 @@ const accounting = require('./lib/accounting.js');
 const splitCapital = require('./lib/capital.js');
 const exitReading = require('./lib/exit-reading.js');
 const portfolioExits = require('./lib/portfolio-exits.js');
-const tables = JSON.parse(readFileSync(join(root, 'lib', 'tables.json'), 'utf8'));
+const { weeklyActivity, riskLabels, planCopy, act, ...tableDefaults } =
+  JSON.parse(readFileSync(join(root, 'lib', 'tables.json'), 'utf8'));
+const tables = {
+  ...tableDefaults,
+  weekly: Object.fromEntries(weeklyActivity.map(({ family, share, transactions }) => [family, [share, transactions]])),
+  mechanisms: Object.fromEntries(riskLabels.map(({ family, tag, risk }) => [family, [tag, risk]])),
+  plan_text: planCopy,
+  act,
+};
 
 let input = '/input/snapshot.json';
 const args = process.argv.slice(2);
@@ -263,7 +271,9 @@ function chartEvidence({ rows, priced, families, fit, model: config }, { capTick
       ${label(axisX + ' · log', (right + left) / 2, bottom + 34)}
       <g transform="translate(14 ${bottom / 2}) rotate(-90)">${label(axisY + ' · log', 0, 0)}</g>`;
   }
-  const radar = plot(340, 223, [1, ...time.keys(), 2100], [.001, .003, .01, .03, .1, .3, 1],
+  const trackedDayTicks = [1, ...time.keys(), 2100];
+  const dropAprTicks = [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1];
+  const radar = plot(340, 223, trackedDayTicks, dropAprTicks,
     'Time tracked', 'Drop APR if rewarded', days => time.get(days) || `${days}d`, percent);
   radar.axes.xTicks = radar.axes.xTicks.slice(1, -1);
   function labelOptions({ cx, cy, name }) {
@@ -690,9 +700,10 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
 }
 
 function boardLayout({ equation, accountingBar, below, report }, count) {
+  const heading = `${count} without token records, by implied value`;
   return `<header class=cover>
     <div class=cover-intro><div id=board-summary>
-      <h1>${count} without token records, by implied value</h1><small class=formula>${equation}</small>{worked}
+      <h1>${heading}</h1><small class=formula>${equation}</small>{worked}
       <div class="board-proof caption">
         <span>Watchlist <b>{covered}/{watch}</b></span><span>Board parity <b>{parity}</b></span>
         <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b></span>
@@ -713,7 +724,7 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
         <details><summary>Model &amp; sensitivity</summary><p>${svgText(report.boardAssumptions)}</p></details>
       </section></details>{csv}{copyButton}
     </div>{fragment}{alertRules}
-    <div class=board-grid>
+    <div class="board-grid">
       <details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>{featured}</details>
       {summary}{checklist}{alerts}<div class=scroll style="border-radius:8px"><table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div>
     </div>{familySummary}

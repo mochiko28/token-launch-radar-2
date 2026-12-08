@@ -34,8 +34,8 @@ small,caption,.caption,figcaption,label,th{color:var(--muted)}
 .portfolio-table .exit-pill{margin-inline-start:4px;padding-inline:6px;border-radius:99px;font-size:13px;background:var(--gain);color:var(--green)}
 .portfolio-table .exit-pill.near{background:#f9efd9;color:var(--amber)}
 .portfolio-table .exit-pill.hit{background:#f9eae6;color:var(--loss)}
-.proof b,.board th,.steps tbody th{color:var(--ink)}
-.intro .quote strong, .checklist b {
+.proof b,.board th,.steps tbody th,.checklist b,
+.intro .quote strong {
   color: var(--ink);
 }
 sup{font-size:inherit;line-height:0}
@@ -129,9 +129,7 @@ th,td{padding:8px;text-align:left}
   background-size: var(--bar) 32px;
   background-repeat: no-repeat;
 }
-.board td.value {
-  --muted: #54615a;
-}
+.board td.value { --muted: rgb(84 97 90); }
 .board tr:has(.decision-Farm) { --verdict-accent: var(--green); }
 .board tr:has(.decision-Watch) { --verdict-accent: var(--amber); }
 .board tr[data-row] > td:first-child {

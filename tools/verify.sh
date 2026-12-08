@@ -444,8 +444,8 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
     assert(projection.includes(sort), 'Projection shows baseline sort: ' + sort);
   }
   assert(projection.includes(guide), 'Projection contains the README captions');
-  assert(projection.includes(' if (on && chains.includes(on)) chain = on;\n'),
-    'Projection contains the supported-chain override');
+  assert.match(projection, /^ if \(on && chains\.includes\(on\)\) chain = on;$/m,
+    'Projection shows the override for supported chains');
   assert.match(projection, /function rowDecision\(row, plan\) \{\n[^]*?thresholdOdds\(plan\.break_even_odds\)[^]*?return `\$\{verb\} · \$\{threshold\} · \$\{cue\}`;\n\}/,
     'Projection contains the complete row decision and its fixed-capital break-even input');
   for (const name of ['impliedValue', 'farmPlan', 'proRataReward', 'optimalCapital', 'planWaterfall', 'farmThreshold',
@@ -2875,7 +2875,7 @@ const dossier = readFileSync(join(output, 'dossier.json'));
 assert(dossier.equals(Buffer.from(buildDossier(output, { text_max_bytes: 65536 }))), 'Canonical dossier mismatch');
 assert(dossier.length <= 1.5 * 1024 * 1024, 'Dossier byte cap');
 const { text } = JSON.parse(dossier);
-assert(Buffer.byteLength(text) < 65_450, 'Dossier text byte budget');
+assert(Buffer.byteLength(text, 'utf8') <= 65_449, 'Dossier text exceeds 65,449 UTF-8 bytes');
 assert(!/^\[Cut at \d+ bytes:/m.test(text), 'Dossier text was cut');
 console.log('Verified byte-identical builds,', rows.length, 'model rows,', snapshot.watchlist.length + '/' + snapshot.watchlist.length,
   'watchlist coverage,', sourceBytes, 'source bytes,', Buffer.byteLength(text), 'dossier text bytes and', dossier.length, 'dossier bytes.');
