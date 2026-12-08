@@ -113,6 +113,15 @@ export function measureLayout() {
   const steps = boxes.get(document.querySelector('#steps'));
   const sensitivity = boxes.get(document.querySelector('#sensitivity'));
   const calibration = boxes.get(document.querySelector('#value-calibration'));
+  const chart = document.querySelector('#calibration-chart');
+  const plot = chart?.querySelector('svg');
+  const legend = boxes.get(document.querySelector('#calibration-key'))?.rect;
+  const chartLabels = [...chart?.querySelectorAll('text') ?? []];
+  const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const labelRects = chartLabels.map(label => label.getBoundingClientRect());
+  const labelOverlaps = labelRects.flatMap((rect, i) => labelRects.slice(i + 1).flatMap((other, j) =>
+    overlaps(rect, other) ? [[chartLabels[i].textContent, chartLabels[i + j + 1].textContent]] : []));
+  const plotSize = plot && [round(plot.width.baseVal.value), round(plot.height.baseVal.value)];
   const comparison = boxes.get(document.querySelector('#compare'));
   const comparisonNotes = boxes.get(document.querySelector('#compare-notes'));
   const portfolio = boxes.get(document.querySelector('#portfolio'));
@@ -187,7 +196,10 @@ export function measureLayout() {
     ...(calibration && { calibration: {
       visible: visible(calibration.rect), top: round(calibration.rect.top), bottom: round(calibration.rect.bottom),
       captionLines: singleLine('#calibration-stats'),
-      minLabelSize: Math.min(...[...document.querySelectorAll('#calibration-chart text')].map(node => px(getComputedStyle(node).fontSize)))
+      chartSize: [round(boxes.get(chart).rect.width), round(boxes.get(chart).rect.height)], plotSize, labelOverlaps,
+      tickLabels: chartLabels.filter(label => label.hasAttribute('data-tick')).length,
+      legendClear: Boolean(legend && legend.bottom <= boxes.get(chart).rect.top),
+      minLabelSize: Math.min(...chartLabels.map(node => px(getComputedStyle(node).fontSize)))
     } }),
     ...(comparison && {
       comparison: {

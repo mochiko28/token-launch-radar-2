@@ -99,6 +99,7 @@ function reportLayout(name, width, height, { elements, ...layout }) {
   const fontSizes = Object.keys(layout.fonts).map(parseFloat);
   const grid = layout.sensitivity;
   const { alertStrip: strip, movers, portfolio, schedule, stress, comparison, calibration } = layout;
+  const minimumPlotArea = 2 * 199.17 * 55; // Twice the rw102 plot area in CSS pixels.
   const sharedView = layout.sharedView;
   const userRules = layout.userRules;
   if (layout.overflows.length || !fontSizes.length || Math.min(...fontSizes) < 13 ||
@@ -111,7 +112,9 @@ function reportLayout(name, width, height, { elements, ...layout }) {
         grid.bottom > height || grid.rows !== 3 || layout.detailAlerts !== 1 || layout.valueBreakdownLines !== 2 ||
         !comparison?.visible || comparison.rows !== 12 || comparison.singleLineCells !== 36 ||
         !comparison.notes || !comparison.driver || !comparison.verdict || !calibration?.visible ||
-        calibration.top < grid.bottom || calibration.captionLines !== 1 || calibration.minLabelSize < 13)) ||
+        calibration.top < grid.stepsBottom || calibration.bottom > grid.top || calibration.captionLines !== 1 ||
+        calibration.minLabelSize < 13 || calibration.tickLabels < 3 || calibration.labelOverlaps.length ||
+        !calibration.legendClear || calibration.plotSize[0] * calibration.plotSize[1] < minimumPlotArea)) ||
       (name === '3-filtered' && (!sharedView.fragment || !userRules?.input || userRules.results !== 2 || userRules.errors !== 1 ||
         (checkWraps && userRules.highlighted < 1) || layout.checklist < 40 || layout.radarControls !== 4 || layout.radarNoteLines !== 1 ||
         layout.actNow !== 1 || (checkWraps && !layout.alerts.total) || layout.alerts.visible !== layout.alerts.total ||

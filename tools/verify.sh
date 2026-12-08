@@ -1929,7 +1929,7 @@ if (page.captures.detail) {
   assert(figure, 'Detail capture includes calibration');
   assert.match(figure, /role=img\s+aria-label="Grouped 5-fold out-of-fold implied value by observed market cap, log-log\./);
   assert.match(figure, /<title>Implied value vs observed market cap<\/title>/);
-  assert(figure.includes('Pooled board band'), 'Coverage definition identifies the displayed band');
+  assert(figure.includes('pooled board band'), 'Coverage definition identifies the displayed band');
   assert.equal(figure.match(/<figcaption id=calibration-stats>([^<]+)/)?.[1], caption, 'Independent chart caption statistics');
   const axisValues = chartRecords.flatMap(p => [p.actual, p.implied]).concat(selected.implied_value_usd);
   const axisLo = Math.floor(Math.log10(Math.min(...axisValues)));
@@ -1944,12 +1944,12 @@ if (page.captures.detail) {
   for (const { slug, actual, implied } of chartRecords) {
     const [peer, x, y] = marked.get(escapeHtml(slug)) ?? [];
     assert.equal(peer, peersOnTable.has(escapeHtml(fitTokens.get(slug)[0])), slug + ': closest-peer highlight');
-    assert(Math.abs(x - (22 + 72 * normalized(actual))) < 1e-9, slug + ': observed cap log coordinate');
-    assert(Math.abs(y - (61 - 55 * normalized(implied))) < 1e-9, slug + ': implied value log coordinate');
+    assert(Math.abs(x - (13 + 86 * normalized(actual))) < 1e-9, slug + ': observed cap log coordinate');
+    assert(Math.abs(y - (63 - 56 * normalized(implied))) < 1e-9, slug + ': implied value log coordinate');
   }
   assert.equal(chartMarks.filter(([, , peer]) => peer).length, peerRows.length, 'Each listed peer is highlighted');
   const selectedTick = figure.match(/<line data-selected[^>]*y1="([^"]+)" y2="([^"]+)"/);
-  const tickY = 61 - 55 * normalized(selected.implied_value_usd);
+  const tickY = 63 - 56 * normalized(selected.implied_value_usd);
   assert(selectedTick && selectedTick.slice(1).every(value => Math.abs(+value - tickY) < 1e-9), 'Horizontal tick shows the selected protocol value');
   console.log('Value calibration independently verified:', caption, '· USD axes', 10 ** axisLo, 'to', 10 ** axisHi);
 
