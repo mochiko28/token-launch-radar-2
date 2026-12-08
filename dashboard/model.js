@@ -4,7 +4,7 @@ var value=typeof module==='object'?require('./1-value.js'):RadarValue;
 var farm=typeof module==='object'?require('./2-farm.js'):RadarFarm;
 var odds=typeof module==='object'?require('./1-launch.js'):RadarLaunch;
 var {modelCheck,fitTokenScore,M,useFamilies,family,clamp,sevenDayGrowth,trackedDays,impliedValue,solve,dot,
-hasToken,snapshotTokenStatus,tokenKey,bySlug,rankByValue,productOf,productFlag,tokenWords,firstWord,LIQUID,valueRange,blendValue}=value;
+hasToken,tokenKey,bySlug,rankByValue,productOf,productFlag,tokenWords,firstWord,LIQUID,valueRange,blendValue}=value;
 var {useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars}=farm;
 var {abs,ceil,exp,floor,imul,log,max,min,round}=Math;
 var FAMILIES=[],asc=(a,b)=>a-b;
@@ -44,7 +44,7 @@ function tickerFolds(protocols) {
  const foldOf=p=>hasToken(p)?groups.get(key(p)):-1;
  const folds=Array.from({length:5},(_,i)=>protocols.filter(p=>foldOf(p)===i&&p.mcap_usd>0));return{folds,foldOf};}
 function rankedProtocols(protocols,watch) {
-return protocols.filter(p=>snapshotTokenStatus(p)==='pre-token'&&p.tvl_usd>0&&(watch.has(p.slug)||!productOf(p,true)));}
+return protocols.filter(p=>!hasToken(p)&&p.tvl_usd>0&&(watch.has(p.slug)||!productOf(p,true)));}
 function groupedTrainingFolds(protocols) {
  const{folds,foldOf}=tickerFolds(protocols);return folds.map((test,i)=>[test,protocols.filter(p=>foldOf(p)!==i)]);}
 function useFamilyMultiples(pts,slope) {
@@ -97,8 +97,10 @@ if(!errors.length)return[1,1];const center=median(errors);const distances=errors
 function checkPredictions(windows,predictValue=p=>max(1,round(.25*p.tvl_usd))) {
  const tests=[];let hits=0,start,end;for(const[test,earlier]of windows){if(!earlier.length)continue;
 	const band=residualBand(earlier.map(p=>log(p.mcap_usd/predictValue(p))));for(const p of test){const implied=predictValue(p),{low,high}=valueRange(implied,band);
-hits+=low<=p.mcap_usd&&p.mcap_usd<=high;tests.push({actual:p.mcap_usd,implied});if(p.listed_at&&(!start||p.listed_at<start))start=p.listed_at;
-if(p.listed_at&&(!end||p.listed_at>end))end=p.listed_at;}}return{...valueMetrics(tests,hits),start,end};}
+ const{mcap_usd:actual,listed_at:date}=p;
+hits+=low<=actual&&actual<=high;tests.push({actual,implied});
+if(date&&(!start||date<start))start=date;
+if(date&&(!end||date>end))end=date;}}return{...valueMetrics(tests,hits),start,end};}
 const tokenIds=p=>[tokenKey(p),p.symbol?.toLowerCase()].filter(Boolean);
 function datedFolds(protocols) {
  const dated=protocols.filter(p=>p.listed_at);const priced=dated.filter(p=>p.mcap_usd>0&&p.tvl_usd>0);
@@ -120,42 +122,48 @@ const valueTerms=[
 function termCheck(snap,medianAge) {
  const measure=(dropped,bands)=>({
 grouped:modelCheck(snap,{calibrate,valueMetrics,tickerFolds,residualBand},medianAge,dropped,bands),forward:walkForwardCheck(snap,dropped)});const after=measure([],true);
- const terms=valueTerms.map(([id,label])=>{const without=measure([id],false);const deltas=['grouped','forward'].map(split=>['miss','rho'].map(metric=>
-without[split][metric]==null||after[split][metric]==null?null:without[split][metric]-after[split][metric]));return{id,label,deltas};});return{terms,after};}
+ const terms=valueTerms.map(([id,label])=>{const without=measure([id],false);const deltas=['grouped','forward'].map(split=>['miss','rho'].map(metric=>{
+ const a=without[split][metric],b=after[split][metric];return a==null||b==null?null:a-b;}));return{id,label,deltas};});return{terms,after};}
 function calibrationPoints(pricedTokens) {
 return pricedTokens.map(({p,actual,heldOut,inSample})=>{const outOfFold=heldOut>0&&Number.isFinite(heldOut);
 return{slug:p.slug,name:p.name,actual,implied:outOfFold?heldOut:inSample,basis:outOfFold?'grouped five-fold out-of-fold':'in-sample'};});}
 function build(snap) {
+ var asOf=snap.as_of;
  var watch=new Set(snap.watchlist);var words=tokenWords(snap);var pre=rankedProtocols(snap.protocols,watch);
  const ages=pre.filter(p=>watch.has(p.slug)||!productOf(p))
-  .map(({listed_at})=>trackedDays(snap.as_of,listed_at)).filter(age=>age!=null).sort(asc);
+  .map(({listed_at})=>trackedDays(asOf,listed_at)).filter(age=>age!=null).sort(asc);
  var medianAge=ages.length?ages[ages.length>>1]:365;var audit=termCheck(snap,medianAge),fit=calibrate(snap,medianAge);
+ var {points,blendWeight}=fit;
  const launch=odds.launchOddsModel(snap,FAMILIES);var{folds,tests,...valueCheck}=audit.after.grouped;var heldOut=new Map(folds.flat().map((p,i)=>[p,tests[i]?.implied]));
  valueCheck.baseline=checkPredictions(folds.map(fold=>[fold,folds.filter(other=>other!==fold).flat()]));valueCheck.walkForward=audit.after.forward;fit.valueBand=valueCheck.band;var rows=pre.map(p=>{
-	var flag=productFlag(p),wordMatch=words[firstWord(p.name)],v=impliedValue(p,fit,snap.as_of,medianAge,flag?M.product_haircut:1);v.launch_odds=launch.predict(p);
+	var flag=productFlag(p),wordMatch=words[firstWord(p.name)],v=impliedValue(p,fit,asOf,medianAge,flag?M.product_haircut:1);v.launch_odds=launch.predict(p);
 if(wordMatch)v.caution=`Shares first name word with ${wordMatch}, check token status`;
 else if(flag)v.caution=LIQUID.test(p.category)?'Liquid staking: check token status':flag;
-else if(/[Vv]\d+(?:\.\d+)?$/.test(p.name))v.caution='Version suffix: check for a shared token';return{p,v,plan:farmPlan(p,v),watch:watch.has(p.slug),below:p.tvl_usd<snap.floor_usd,wordMatch,flag};
-});rankByValue(rows);var seed=7,rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};rows.forEach(r=>{r.draws=[];});for(var d=0;d<M.rank_refits;d++){
-	var bs=fit.points.map(()=>fit.points[floor(rnd()*fit.points.length)]),bf=fitCurve(bs,fit.k,true),Fb=fit.score.boot(rnd);
-	var scale=fitRankScale(bs,bf,Fb,snap.as_of,medianAge,[]),ridge=fit.blendWeight&&fitTvlRidge(bs,snap.as_of,medianAge);
-rows.map(r=>{var{family:f,drift,age_used,haircut}=r.v,tc=r.p.tvl_usd*drift;const base=predict(bf,{f,tc,x:log(tc/M.ref_tvl)})*Fb(r.p,age_used)*scale(f,r.p)*haircut;
-return{r,s:ridge?blendValue(base,ridge(r.p,haircut),fit.blendWeight):base};}).sort((a,b)=>b.s-a.s||bySlug(a.r.p,b.r.p)).forEach((o,i)=>{o.r.draws.push(i+1);});}
+else if(/[Vv]\d+(?:\.\d+)?$/.test(p.name))v.caution='Version suffix: check for a shared token';return{p,v,plan:farmPlan(p,v),watch:watch.has(p.slug),below:p.tvl_usd<snap.floor_usd,wordMatch,flag,draws:[]};
+});rankByValue(rows);var seed=7,rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};for(var d=0;d<M.rank_refits;d++){
+	var bs=points.map(()=>points[floor(rnd()*points.length)]),bf=fitCurve(bs,fit.k,true),Fb=fit.score.boot(rnd);
+	var scale=fitRankScale(bs,bf,Fb,asOf,medianAge,[]),ridge=blendWeight&&fitTvlRidge(bs,asOf,medianAge);
+rows.map(r=>{var{p,v:{family:f,drift,age_used,haircut}}=r,tc=p.tvl_usd*drift;const base=predict(bf,{f,tc,x:log(tc/M.ref_tvl)})*Fb(p,age_used)*scale(f,p)*haircut;
+return{r,s:ridge?blendValue(base,ridge(p,haircut),blendWeight):base};}).sort((a,b)=>b.s-a.s||bySlug(a.r.p,b.r.p)).forEach((o,i)=>{o.r.draws.push(i+1);});}
 rows.forEach(r=>{var d=r.draws.sort(asc);r.rlo=d[4];r.rhi=d[35];delete r.draws;});
- var priced=fit.points.map(q=>({p:q.p,tvl:q.tvl,members:q.members,family:q.f,fit:q.fit,loo:round(q.loo),actual:q.mcap,
-heldOut:heldOut.get(q.p),inSample:impliedValue(q.p,fit,snap.as_of,medianAge,1).implied}))
+ var priced=points.map(({p,tvl,members,f:fam,fit:fitted,loo,mcap})=>({p,tvl,members,family:fam,fit:fitted,loo:round(loo),actual:mcap,
+heldOut:heldOut.get(p),inSample:impliedValue(p,fit,asOf,medianAge,1).implied}))
 .sort((a,b)=>b.actual-a.actual||bySlug(a.p,b.p));return{model:M,fit,rows,priced,families:FAMILIES,valueCheck,termCheck:audit,launch};}
 function boardRows(radar) {
-return radar.rows.map(({rank,p,v,plan:pl,watch})=>{var{mechanism,risk,minutes,stress,verdict}=pl;
-return{rank,slug:p.slug,name:p.name,implied_value_usd:v.implied,farm_steps:pl.steps.map(stepText),token_status:'pre-token',on_watchlist:watch,implied_low_usd:v.low,implied_high_usd:v.high,
+return radar.rows.map(({rank,p:{slug,name},v,plan:pl,watch})=>{
+var{mechanism,risk,minutes,launch_odds,break_even_odds,farm_odds,days,stress,verdict}=pl;
+return{rank,slug,name,implied_value_usd:v.implied,farm_steps:pl.steps.map(stepText),token_status:'pre-token',on_watchlist:watch,implied_low_usd:v.low,implied_high_usd:v.high,
 farm:{mechanism,risk,round_trip_usd:cents(pl.round_trip),capital_usd:pl.stake,cost_usd:pl.cost,all_in_cost_usd:pl.all_in,minutes,drop_usd:pl.drop,net_usd:pl.net,
-launch_odds:pl.launch_odds,expected_reward_usd:pl.expected_reward,net_if_rewarded_usd:pl.net_if_rewarded,break_even_odds:pl.break_even_odds,farm_odds:pl.farm_odds,
-net_apr_if_launched:pl.conditional_apr,days:pl.days,stress,stress_usd:cents(pl.stress_usd),verdict}};});}
+launch_odds,expected_reward_usd:pl.expected_reward,net_if_rewarded_usd:pl.net_if_rewarded,break_even_odds,farm_odds,
+net_apr_if_launched:pl.conditional_apr,days,stress,stress_usd:cents(pl.stress_usd),verdict}};});}
+function boardScope(row, scope) {
+ return {all:true,watch:row.watch,outside:!row.watch,below:row.below,top:row.rank<=20}[scope];
+}
 function band(v,peers=[]) {
  const tick=(tag,n)=>`<${tag} style="left:${min(100,100*n/(v.high||1))}%"></${tag}>`;
 return`<span class=band aria-hidden=true>${tick('i',v.low)}${tick('b',v.implied)}${peers.map(cap=>tick('em',cap)).join('')}</span>`;}
 function filterSummary(rows,planFor) {
- let farms=0,cost=0,expected=0;for(const row of rows){const plan=planFor(row);farms+=Number(plan.verdict==='farm');cost+=plan.all_in;expected+=plan.net;}
+ let farms=0,cost=0,expected=0;for(const row of rows){const{verdict,all_in,net}=planFor(row);farms+=verdict==='farm';cost+=all_in;expected+=net;}
  const value=rows.length?usd(median(rows.map(r=>r.v.implied))):'—';return[[rows.length,'matched'],[value,'median rank value'],[farms,'FARM'],
 [dollars(cost),'all-in cost'],[dollars(expected),'expected net']].map(([n,label])=>`<span><b>${n}</b> ${label}</span>`).join(' ');}
 function closestPeers(priced,{p,v}) {
@@ -207,4 +215,4 @@ function valueMix(rows) {
  ranked.sort(function (a, b) { return b.value - a.value || (a.family > b.family) - (a.family < b.family); });
  return { total: total, groups: ranked };
 }
-return{closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,calibrationPoints,familySummary,valueBreakdown,valueDrivers,radarSignals,farmTally,valueMix};})();if(typeof module==='object')module.exports=RadarModel;
+return{closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,boardScope,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,calibrationPoints,familySummary,valueBreakdown,valueDrivers,radarSignals,farmTally,valueMix};})();if(typeof module==='object')module.exports=RadarModel;

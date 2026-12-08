@@ -83,8 +83,9 @@ const disclosure=page.disclosure.bind(null,evidence.optionsLayout,openPanels);
 function boardView() {
 	const { chain, sort, dir } = state;
 	const rules=page.alertRules(rows,state,parseRule,evaluateRules,planFor,familyLabels,url);
-	const { filtered, unfiltered, showRules } = page.boardSelection(rows, state, details, rules, planFor);
-	const get=sorters[sort];sortRows(filtered,get,dir);const pins=new Set(page.pinIds(state.pins));const shown=pinnedFirst(state.pinnedOnly?filtered.filter(r=>pins.has(r.p.slug)):filtered,pins);
+	const selection = page.boardSelection(rows, state, details, rules, planFor, model.boardScope);
+	const { filtered } = selection;
+	sortRows(filtered,sorters[sort],dir);const pins=new Set(page.pinIds(state.pins));const shown=pinnedFirst(state.pinnedOnly?filtered.filter(r=>pins.has(r.p.slug)):filtered,pins);
 	const isFarm=r=>planFor(r).verdict==='farm';
 	const farms=filtered.filter(isFarm).sort((a,b)=>net(b)-net(a)||a.rank-b.rank);
 	const {typicalFarm,farmCount}=page.farmKpis(rows,chain,isFarm,planFor,{median,capital,mins});
@@ -92,7 +93,7 @@ function boardView() {
 		page.farmBasket(farms,+state.budget,planFor,protocol,model),radarLabels);
 	const controls=fields=>markup(fields,key=>select(key));
 	return page.boardMarkup(data, radar, state, settings, {
-		unfiltered, showRules, rules, filtered, shown, pins, insights, featured: farms[0],
+		...selection, rules, shown, pins, insights, featured: farms[0],
 		highlightsOpen, radarSettings, alerts, headers: boardHeaders(data.columns, sort, dir, link)
 	}, {
 		covered, watch, watchRows, parity, mismatches, typicalFarm, farmCount, launchLabel, status, passed,
