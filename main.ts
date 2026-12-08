@@ -12,6 +12,7 @@ const pooling = require('./lib/pooling.js');
 const accounting = require('./lib/accounting.js');
 const splitCapital = require('./lib/capital.js');
 const exitReading = require('./lib/exit-reading.js');
+const portfolioExits = require('./lib/portfolio-exits.js');
 const tables = JSON.parse(readFileSync(join(root, 'lib', 'tables.json'), 'utf8'));
 
 let input = '/input/snapshot.json';
@@ -154,6 +155,7 @@ try {
     'if (typeof document === "object") {\n' +
     'globalThis.radarData.split = ' + splitCapital.toString() + ';\n' +
     'globalThis.radarData.exitReading = ' + exitReading.toString() + ';\n' +
+    'globalThis.radarData.portfolioExits = ' + portfolioExits.toString() + ';\n' +
     'globalThis.radarData.page = ' + readFileSync(join(root, 'lib/page.js'), 'utf8') + '\n}\n');
   writeFileSync(join(stage, 'dossier.json'), buildDossier(stage, { text_max_bytes: 65536 }));
 
@@ -850,14 +852,14 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       #schedule-result b{color:var(--ink)}
       .schedule-positions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:4px 16px}
       @media (min-width:980px) and (max-width:1100px){
-        main:has(#stress-result){padding-top:5px}
+        main:has(#stress-result){padding-block:5px 1px}
         #alert-rules+.board-grid:has(.highlights:not([open]) + .scope-summary){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px;align-items:center}
         #alert-rules+.board-grid:has(.highlights:not([open]) + .scope-summary)>:nth-child(n+3){grid-column:1/-1}
         main:has(> #alert-rules) .fields{margin-bottom:0}
         #view-fragment:has(.rule-fragment){line-height:15px}
         #view>#alert-rules{margin-block:0}
-        #alert-rules+.board-grid .checklist{margin-block:2px;padding-block:4px}
-        #alert-rules+.board-grid :is(.alerts,#portfolio){margin-bottom:4px}
+        #alert-rules+.board-grid .checklist{margin-block:1px;padding-block:4px}
+        #alert-rules+.board-grid :is(.alerts,#portfolio){margin-bottom:1px}
         #alert-rules+.board-grid .alerts{padding-block:5px}
         #alert-rules+.board-grid .scope-summary{padding-block:2px}
         main:has(#stress-result) :is(.formula,.board-proof,.fields,.highlights){margin-block:4px}

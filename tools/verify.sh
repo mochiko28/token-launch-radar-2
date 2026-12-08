@@ -453,7 +453,7 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
     'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress', 'allocateCapital',
-    'familySummary', 'exitTriggers']) {
+    'familySummary', 'exitTriggers', 'portfolioExitWatch']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -1468,6 +1468,9 @@ function checkPortfolio(html, settings, expected, allocation, stress) {
     'Portfolio capital budget defaults to $100,000 USD');
   const stressStart = '<section class=stress id=stress-result';
   verifyBudgetBlock(panel.split('<div id=budget-result>')[1].split(stressStart)[0], 100_000, allocation);
+  const watch = panel.match(/<\/header>\s*<small id=portfolio-exit-watch role=status[^>]*>(.*?)<\/small>/)?.[1];
+  verifyPortfolioExitSummary(watch, allocation.funded, settings);
+  verifyPortfolioExitPills(panel, allocation.funded, settings, groups);
   verifyStressBlock(panel.split(stressStart)[1].split('</section>')[0], stress);
   assert.deepEqual(decodeURIComponent(encoded).trimEnd().split('\r\n'), [
     'group,protocols,scenario_launch_odds_pct,capital_usd,all_in_cost_usd,hands_on_hours,expected_net_at_model_odds_usd,no_airdrop_loss_usd,protocol,budget_usd,unfunded_usd,stress_odds_basis,stress_launch_odds_pct,airdrop_token_price_change_pct,stress_expected_net_usd,base_price_break_even_odds_pct',
@@ -1477,6 +1480,42 @@ function checkPortfolio(html, settings, expected, allocation, stress) {
     ...budgetCSV(100_000, allocation), ...stressCSV(stress)
   ], 'Portfolio CSV and rendered numbers agree with the independent sums');
   return trs;
+}
+
+function verifyPortfolioExitSummary(html, funded, settings) {
+  const plans = new Map(funded.map(({ row: { p, v }, capital }) =>
+    [p.slug, farmModel.farmPlan(p, v, capital, settings.hour, settings.chain)]));
+  const fundedRows = funded.map(({ row }) => row);
+  const watch = farmModel.portfolioExitWatch(plans, fundedRows, snapshot);
+  const { ok, near, hit } = watch.counts;
+  assert(html?.startsWith(`<b>Exit watch</b> · ${funded.length} funded ${funded.length === 1 ? 'plan' : 'plans'} · ${ok} ok · ${near} near · ${hit} hit`),
+    'The portfolio line shows counts for the funded positions');
+  for (const { slug, triggers } of watch.positions) {
+    const row = fundedRows.find(({ p }) => p.slug === slug);
+    assert.deepEqual(triggers, farmModel.exitTriggers(plans.get(slug), row, snapshot), `${slug}: funded thresholds match exitTriggers`);
+  }
+  if (watch.nearest) {
+    const { slug, protocol, trigger: { name } } = watch.nearest;
+    assert(html.includes(` · nearest ${escapeHtml(protocol)} ${name === 'tvl' ? 'TVL' : name} `));
+    assert(html.includes(` vs ${plans.get(slug).exit[name]} `), 'The line shows the nearest funded plan’s published threshold');
+  } else {
+    assert(!html.includes('nearest'), 'An empty watch has no nearest reading');
+  }
+}
+
+function verifyPortfolioExitPills(html, funded, settings, groups) {
+  const statuses = funded.map(({ row, capital }) => {
+    const { p, v } = row;
+    const plan = farmModel.farmPlan(p, v, capital, settings.hour, settings.chain);
+    return { slug: p.slug, readings: farmModel.exitTriggers(plan, row, snapshot) };
+  });
+  for (const [i, { slugs }] of groups.entries()) {
+    const match = html.match(new RegExp(`<span data-exit-group=${i}>(?: <span class="exit-pill (ok|near|hit)"[^>]*>\\1</span>)?</span>`));
+    assert(match, 'The group pill is scoped to the portfolio table');
+    const readings = statuses.filter(({ slug }) => slugs.includes(slug)).flatMap(({ readings }) => readings);
+    const worst = ['hit', 'near', 'ok'].find(status => readings.some(reading => reading.status === status));
+    assert.equal(match[1], worst, 'The pill shows the worst funded status for its group');
+  }
 }
 function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare } = defaultRadar, deposit = 0, pins = new Set()) {
   const csv = decodeURIComponent(html.match(/href="data:text\/csv;charset=utf-8,([^"]+)"/)?.[1] ?? '');
@@ -1960,6 +1999,43 @@ console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ 
   assert.deepEqual(status(watch(tvl.threshold - 1, odds.threshold - .0001, cap.threshold + 1)), ['hit', 'hit', 'hit']);
   assert.equal(watch(tvl.threshold, odds.threshold, cap.threshold + 1)[2].headroom, -1);
   console.log('Verified exit watch threshold parity, missing cap, and ok, near and hit for each trigger.');
+}
+
+{
+  const specs = [
+    ['delta', 1250, .5, null], ['excluded', 1000, .25, 500], ['charlie', 980, .5, 400],
+    ['beta', 1200, .2525, null], ['alpha', 1050, .5, null]
+  ];
+  const rows = specs.map(([slug, , launch_odds]) => Object.freeze({
+    p: Object.freeze({ slug, name: slug }), v: Object.freeze({ launch_odds })
+  }));
+  const snapshot = Object.freeze({ protocols: Object.freeze(specs.map(([slug, tvl_usd, , mcap_usd]) =>
+    Object.freeze({ slug, tvl_usd, mcap_usd }))) });
+  const plan = Object.freeze({ exit: Object.freeze({ tvl: '$1,000', odds: '25.00%', cap: '$500' }) });
+  const plans = new Map(['beta', 'charlie', 'delta', 'alpha'].map(slug => [slug, plan]));
+  Object.freeze(rows);
+  const watch = farmModel.portfolioExitWatch(plans, rows, snapshot);
+  assert.deepEqual(watch.counts, { ok: 1, near: 2, hit: 1 });
+  assert.deepEqual(watch.positions.map(({ slug, status }) => [slug, status]),
+    [['alpha', 'near'], ['beta', 'near'], ['charlie', 'hit'], ['delta', 'ok']]);
+  for (const { slug, triggers } of watch.positions) {
+    assert.deepEqual(triggers, farmModel.exitTriggers(plans.get(slug), rows.find(({ p }) => p.slug === slug), snapshot));
+  }
+  assert.deepEqual(watch.nearest, { slug: 'beta', protocol: 'beta', trigger: watch.positions[1].triggers[1] },
+    'Compare normalized distance across dollars and odds and skip missing marks');
+  const tied = rows.map(row => row.p.slug === 'alpha' ? { ...row, v: { launch_odds: .2525 } } : row);
+  assert.equal(farmModel.portfolioExitWatch(plans, tied, snapshot).nearest.slug, 'alpha', 'Equal distances break by slug');
+  const crossed = { protocols: snapshot.protocols.map(p => p.slug === 'charlie' ? { ...p, mcap_usd: 503 } : p) };
+  const { nearest } = farmModel.portfolioExitWatch(plans, rows, crossed);
+  assert.equal(nearest.slug, 'charlie');
+  assert.equal(nearest.trigger.name, 'cap');
+  assert.equal(nearest.trigger.status, 'hit', 'A crossed threshold can be the nearest');
+  assert.deepEqual(farmModel.portfolioExitWatch(new Map(), rows, snapshot),
+    { counts: { ok: 0, near: 0, hit: 0 }, nearest: null, positions: [] });
+  assert.deepEqual(farmModel.portfolioExitWatch(plans, rows, snapshot), watch);
+  assert.deepEqual(farmModel.portfolioExitWatch(new Map([...plans].reverse()), [...rows].reverse(), snapshot), watch);
+  assert.deepEqual([...plans.keys()], ['beta', 'charlie', 'delta', 'alpha']);
+  console.log('Portfolio exit counts, nearest trigger, ties, per-plan parity, empty portfolio and determinism verified.');
 }
 
 {
@@ -2603,9 +2679,11 @@ for (const [i, { settings, view }] of portfolioCases.entries()) {
     console.log('Capital budget capture ($100,000):', JSON.stringify({ ...allocation, funded: allocation.funded.map(({ row, ...position }) => position) }));
     console.log('Schedule capture:', JSON.stringify({ actions: schedule.actions.length, weeks: schedule.weeks }));
     console.log('Budget stress capture:', JSON.stringify(stress));
-    const result = {}, editedStress = {}, editedSchedule = {}, csv = { dataset: { base: view.innerHTML.match(/data-base="([^"]+)"/)[1] } };
+    const result = {}, editedStress = {}, editedSchedule = {}, exitWatch = {}, farmPill = {}, watchPill = {};
+    const csv = { dataset: { base: view.innerHTML.match(/data-base="([^"]+)"/)[1] } };
     view.querySelector = selector => ({
-      '#budget-result': result, '#stress-result': editedStress, '#schedule-result': editedSchedule, '.portfolio-export': csv
+      '#budget-result': result, '#stress-result': editedStress, '#schedule-result': editedSchedule, '.portfolio-export': csv,
+      '#portfolio-exit-watch': exitWatch, '[data-exit-group="0"]': farmPill, '[data-exit-group="1"]': watchPill
     })[selector];
     for (const budget of [0, .01, 50_000, 1_000_000, 100_000]) {
       const edited = recomputeBudget(budget, settings, expected);
@@ -2614,6 +2692,9 @@ for (const [i, { settings, view }] of portfolioCases.entries()) {
       assert.equal(new URLSearchParams(filteredContext.location.hash.slice(1)).get('capitalBudget') ?? page.defaults.capitalBudget,
         String(budget), 'Live portfolio budget updates the shareable hash');
       verifyBudgetBlock(result.innerHTML, budget, edited);
+      verifyPortfolioExitSummary(exitWatch.innerHTML, edited.funded, settings);
+      verifyPortfolioExitPills(`<span data-exit-group=0>${farmPill.innerHTML}</span><span data-exit-group=1>${watchPill.innerHTML}</span>`,
+        edited.funded, settings, [expected.farm, expected.watch]);
       verifyStressBlock(editedStress.innerHTML, stress);
       assert.deepEqual(decodeURIComponent(csv.href.split(',')[1]).trimEnd().split('\r\n').slice(3), [
         ...budgetCSV(budget, edited), ...stressCSV(stress)

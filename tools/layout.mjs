@@ -207,7 +207,9 @@ export function measureLayout() {
     ...(portfolio && radar && {
       portfolio: {
         top: round(portfolio.rect.top), bottom: round(portfolio.rect.bottom), alertsBottom: round(radar.rect.bottom),
+        pageHeight: document.documentElement.scrollHeight,
         cells: count('.portfolio-table :is(th,td)'), singleLineCells: singleLine('.portfolio-table :is(th,td)'),
+        exitWatch: singleLine('#portfolio > header + #portfolio-exit-watch') === 1,
         exports: count('#portfolio a[download="portfolio.csv"]'),
         budgetInputs: count('#capital-budget'), budgetTotals: singleLine('#budget-result>small'),
         budgetLines: singleLine('#budget-result>div small')

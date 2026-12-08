@@ -226,7 +226,11 @@ function exitTriggers(plan, row, snapshot) {
  return [['tvl', p?.tvl_usd], ['odds', row.v.launch_odds], ['cap', p?.mcap_usd]]
   .map(([name, current]) => read(name, plan.exit[name], current));
 }
+function portfolioExitWatch(plans, rows, snapshot) {
+ const summarize = typeof module === 'object' ? require('../lib/portfolio-exits.js') : radarData.portfolioExits;
+ return summarize(plans, rows, snapshot, exitTriggers, bySlug);
+}
 return {useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars,farmSensitivity,alertAction,rowDecision,thresholdOdds,
  portfolioPlan,allocateBudget,budgetSchedule,budgetStress,valueInterval,growthSensitivity,compareProtocols,addDays,calendarEvents,
- planToIcs,stepProgress,allocateCapital,exitTriggers};
+ planToIcs,stepProgress,allocateCapital,exitTriggers,portfolioExitWatch};
 })();if(typeof module==='object')module.exports=RadarFarm;
