@@ -46,6 +46,20 @@ nav [aria-current]{background:var(--gain);color:var(--green)}
 .brand,nav [aria-current],.featured a{font-weight:700}
 .stamp{text-align:right}
 .cover>:is(p,.formula),.steps,.detail p{margin-top:8px}
+.board-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+}
+#trading-cohort {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: #e7edf2;
+  color: #254963;
+  font-size: 14px;
+}
 .panel,.board,input,select{background:var(--card)}
 .panel{padding:16px;border-radius:8px}
 .proof,.evidence{margin-block:16px}

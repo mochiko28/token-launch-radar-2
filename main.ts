@@ -73,7 +73,7 @@ evidence.plots = chartPlots;
 Object.assign(evidence, { report: modelReport(evidence, radar) });
 evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model, evidence.report.whatIf);
 const holdoutGloss = 'Lower median miss means closer cap estimates. Band hits count caps inside the range. Higher Spearman means the predicted ranking is closer to the actual cap ranking.';
-evidence.boardLayout = buildBoardLayout(evidence, rows.length);
+evidence.boardLayout = buildBoardLayout(evidence);
 evidence.checkLine = `<small title="Ticker groups. Median-centered bands use inner holdouts. Miss = median of max(implied/cap, cap/implied). ${holdoutGloss}"><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho} · ${calibrationLabel}</small>`;
 const forecastLine = (title: string, content: string) => `<small class=walk-check tabindex=0 title="${title}">${content}</small>`;
 evidence.walkLine = forecastLine(`{n} priced records ordered by DefiLlama first-tracked date. ${holdoutGloss}`,
@@ -868,8 +868,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
     </style>`.trimEnd();
 } // detailLayout
 // The board shares the model equation and assumptions with the detail view.
-function buildBoardLayout({ equation, accountingBar, below, report }, count) {
-  const scopeHeading = count + ' without token records, by implied value';
+function buildBoardLayout({ equation, accountingBar, below, report }) {
   const coverage = '{total} protocols = {ranked} ranked ({watchRanked} watchlist + {outside} others)';
   const screenTypes = 'CEX {cex} · bridge {bridge} · staked/wrapped {wrapped} · Restaked BTC {restaked} · exchange product {exchange}';
   const reportAssumptions = svgText(report.boardAssumptions);
@@ -879,7 +878,8 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
   const valueChecks = '{checkLine}{walkLine}{launchLine}';
   const cover = `<header class=cover>
     <div class=cover-intro><div id=board-summary>
-      <h1>${scopeHeading}</h1><small class=formula>${equation}{valueMix}{capComparison}</small>{worked}
+      <section class=board-heading><h1>{ranked} pre-token protocols</h1>{tradingCohort}</section>
+      <small class=formula>${equation}{valueMix}{capComparison}</small>{worked}
       <div class="board-proof caption">
         ${boardParityProof}
         ${['Holdout', 'Walk-forward'].map((name, index) =>
@@ -969,7 +969,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         ${captureSelector('movers')} #biggest-movers{padding-block:2px;line-height:14px}
         .cover-intro:has(#biggest-movers) #capital-split[data-compact]{position:absolute;right:390px;top:0;width:192px;padding:4px 6px;margin:0}
         .cover-intro:has(#biggest-movers) #capital-split[data-watch-note][data-compact] { top: -16px; }
-        .cover-intro:has(#biggest-movers):has(#capital-split[data-compact]) #board-summary>:is(h1,.formula,p){padding-right:198px}
+        .cover-intro:has(#biggest-movers):has(#capital-split[data-compact]) #board-summary>:is(.board-heading,.formula,p){padding-right:198px}
         #capital-split[data-compact] :is(th,td){padding-block:0}
         #capital-split[data-compact] tbody span{width:70px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         #cap-rank-holdout{float:right;margin-inline-start:8px;font-size:13px}

@@ -4,7 +4,7 @@ var value=typeof module==='object'?require('./1-value.js'):RadarValue;
 var farm=typeof module==='object'?require('./2-farm.js'):RadarFarm;
 var odds=typeof module==='object'?require('./1-launch.js'):RadarLaunch;
 var {modelCheck,fitTokenScore,M,useFamilies,family,clamp,sevenDayGrowth,trackedDays,impliedValue,solve,dot,
-hasToken,tokenKey,bySlug,rankByValue,productOf,productFlag,tokenWords,firstWord,LIQUID,valueRange,blendValue}=value;
+hasToken,tokenKey,bySlug,rankByValue,classifyTokenStatus,productOf,productFlag,tokenWords,firstWord,LIQUID,valueRange,blendValue}=value;
 var {useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars}=farm;
 var {abs,ceil,exp,floor,imul,log,max,min,round}=Math;
 var FAMILIES=[],asc=(a,b)=>a-b;
@@ -12,7 +12,7 @@ function use(t){
 FAMILIES=t.families;useFamilies(FAMILIES);useFarm(t);M.hour_usd=t.hour_usd;M.drop_share=t.drop_share;}
 function byDate({p:a},{p:b}){
 return a.listed_at<b.listed_at?-1:a.listed_at>b.listed_at?1:bySlug(a,b);}
-const pricedPeer=p=>p.mcap_usd>0&&p.tvl_usd>0&&!productOf(p);
+const pricedPeer=p=>classifyTokenStatus(p)==='trading'&&p.tvl_usd>0&&!productOf(p);
 function calibrateBase(snap,medianAge,dropped,diagnostics){
  var growth=dropped.includes('drift')?()=>0:sevenDayGrowth;var slope=!dropped.includes('slope');var eligible=snap.protocols.filter(pricedPeer);var pts=Array.from(Map.groupBy(eligible,tokenKey).values(),peers=>{var p=peers.reduce((a,b)=>b.tvl_usd>a.tvl_usd?b:a);var tvl=peers.reduce((s,q)=>s+q.tvl_usd,0),mcap=max(...peers.map(q=>q.mcap_usd));var tc=tvl*(1+growth(p)/100);return{p,tvl,tc,mcap,members:peers.length,f:family(p),x:log(tc/M.ref_tvl),y:log(clamp(mcap/tc,M.ratio_floor,M.ratio_cap)),
 sx:log(tvl/M.ref_tvl),sy:log(clamp(mcap/tvl,M.ratio_floor,M.ratio_cap))};});var k=!dropped.includes('capFamily')&&useFamilyMultiples(pts,slope)?M.family_prior:Infinity;var full=fitCurve(pts,k,slope);var sorted=diagnostics?pts.map((q,i)=>{q.fit=round(predict(full,q));q.loo=predict(fitCurve(pts.filter((_,j)=>j!==i),k,slope),q);return log(q.mcap/q.loo);}).sort(asc):[0];var tail=(1-M.cap_coverage)/2;var score=fitTokenScore(snap,dropped);return{dropped,growth,k,slope:full.b,base:exp(full.all),families:full.fams,n:pts.length,points:pts,score,
@@ -31,8 +31,8 @@ function tickerFolds(protocols){
  const groups=new Map([...new Set(protocols.filter(hasToken).map(key))].map((ticker,i)=>[ticker,i%5]));
  const foldOf=p=>hasToken(p)?groups.get(key(p)):-1;
  const folds=Array.from({length:5},(_,i)=>protocols.filter(p=>foldOf(p)===i&&p.mcap_usd>0));return{folds,foldOf};}
-function rankedProtocols(protocols,watch){
-return protocols.filter(p=>!hasToken(p)&&p.tvl_usd>0&&(watch.has(p.slug)||!productOf(p,true)));}
+const rankedProtocols = (all, watch) => all.filter(p => classifyTokenStatus(p) === 'pre-token'
+ && p.tvl_usd > 0 && (watch.has(p.slug) || !productOf(p, true)));
 function groupedTrainingFolds(protocols){
  const{folds,foldOf}=tickerFolds(protocols);return folds.map((test,i)=>[test,protocols.filter(p=>foldOf(p)!==i)]);}
 function useFamilyMultiples(pts,slope){
@@ -124,10 +124,12 @@ function closestPeers(priced,{p,v}) {
 	const distance=t=>Math.abs(Math.log(t.tvl/p.tvl_usd));
 return[...priced].sort((a,b)=>(a.family!==v.family)-(b.family!==v.family)||distance(a)-distance(b)).slice(0,4);}
 function valueBreakdown(row,opts) {
-	const{p,v}=row,{fit,asOf}=opts;const reference={...p,tvl_usd:M.ref_tvl,change_7d:0,listed_at:asOf,category:'',chains:p.chains.slice(0,1)};
-	const variants=[reference];for(const key of['tvl_usd','change_7d','listed_at','category','chains']){variants.push({...variants.at(-1),[key]:p[key]});}variants.push(p);
+	const{p,v}=row,{fit,asOf}=opts;
+	const variants=[{...p,tvl_usd:M.ref_tvl,change_7d:0,listed_at:asOf,category:'',chains:p.chains.slice(0,1)}];
+	for(const key of['tvl_usd','change_7d','listed_at','category','chains'])variants.push({...variants.at(-1),[key]:p[key]});
+	variants.push(p);
 	const stages=variants.map(q=>impliedValue(q,fit,asOf,v.age_used,q===p?v.haircut:1).implied);const parts=stages.map((amount,i)=>i?amount-stages[i-1]:amount);
-	const total=parts.reduce((sum,amount)=>sum+amount,0);return{parts,total};}
+	return{parts,total:parts.reduce((sum,amount)=>sum+amount,0)};}
 function valueDrivers(row, model) {
  const{parts,total}=valueBreakdown(row,model);
  let positive=null,negative=null;

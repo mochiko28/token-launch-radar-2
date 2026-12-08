@@ -13,8 +13,6 @@ function valueRange(implied,[lo,hi]=[1,1]) {
  return{low:Math.round(implied*lo),high:Math.round(implied*hi)};}
 var sevenDayGrowth=p=>clamp(p.change_7d??0,M.growth_floor,M.growth_cap);
 function hasToken(p) {return p.gecko_id!=null||p.symbol!=null||p.mcap_usd!=null;}
-function snapshotTokenStatus(p) {
-if(p.mcap_usd>0)return'trading';return hasToken(p)?'recorded':'pre-token';}
 function tokenKey(p) {return p.gecko_id||p.symbol||p.slug;}
 function bySlug(a,b) {return a.slug<b.slug?-1:a.slug>b.slug?1:0;}
 function trackedDays(asOf,listed) {
@@ -54,5 +52,5 @@ function fitTokenScore(snap,dropped) {
  var w=fitLogit(pts,null,25,ridge),F=predict(w);
  var boot=rnd=>predict(fitLogit(pts.map(()=>pts[floor(rnd()*pts.length)]),w,4,ridge));
 return{boot,w,active,ridge,n:pts.length,with_token:pts.filter(q=>q.y).length,F};}
-var api={M,useFamilies,family,clamp,valueRange,sevenDayGrowth,hasToken,snapshotTokenStatus,tokenKey,bySlug,trackedDays,LIQUID,firstWord,tokenWords,productOf,productFlag,scoreInputs,fitTokenScore,fitLogit,solve,sig,dot,coverageLedger};
+var api={M,useFamilies,family,clamp,valueRange,sevenDayGrowth,hasToken,tokenKey,bySlug,trackedDays,LIQUID,firstWord,tokenWords,productOf,productFlag,scoreInputs,fitTokenScore,fitLogit,solve,sig,dot,coverageLedger};
 return api;})();if(typeof module==='object')module.exports=RadarInputs;

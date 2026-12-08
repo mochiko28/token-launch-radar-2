@@ -659,6 +659,13 @@ const viewDir = join(dirname(output), 'view');
   assert.deepEqual(stylesheetPaths, ['../base.css', 'style.css'], 'Both stylesheet links are visible in cascade order');
   assert.match(projection, /function impliedValue\([^]*?\n const age=trackedDays\(asOf,p\.listed_at\);\n const ageUsed=age\?\?medianAge;\n const score=fit\.score\.F\(p,ageUsed\);/,
     'Projection shows the immutable age and score bindings');
+  const valueSource = readFileSync(join(dashboard, '1-value.js'), 'utf8');
+  const classifier = valueSource.match(/^function classifyTokenStatus\([^]*?^\}/m);
+  assert(classifier && projection.includes(classifier[0]), 'Projection contains the complete classifyTokenStatus');
+  assert.match(projection, /^const rankedProtocols = .*classifyTokenStatus\(p\) === 'pre-token'/m,
+    'Projection shows the classifier gating the ranked board');
+  assert(projection.includes("const pricedPeer=p=>classifyTokenStatus(p)==='trading'"),
+    'Projection shows the classifier gating trading fit peers');
   for (const sort of ['[...dates].sort(([a], [b]) => a - b)', 'tests.sort((a, b) => a.p - b.p)',
     'points.map(q => q.group))].sort()', '.sort((a, b) => b.tvl_usd - a.tvl_usd || bySlug(a, b))',
     '.sort((a, b) => a.priority - b.priority || bySlug(a.row.p, b.row.p))',
@@ -860,12 +867,17 @@ function screenProtocol(p, token) {
   if (/\b(wrapped|staked|staking)\b/i.test(p.name)) return 'Wrapped or staked';
   if (/^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/.test(p.name)) return 'Exchange product';
 }
+const tradingKeys = new Set();
 const accounted = (() => {
   const watchlist = new Set(snapshot.watchlist);
   const counted = new Map([['Watchlist ranked', 0], ['Outside list ranked', 0], ['Trading fit', 0], ['Tokens left out', 0]]);
   for (const p of snapshot.protocols) {
     const token = [p.gecko_id, p.symbol, p.mcap_usd].some(field => field != null);
     const watch = watchlist.has(p.slug), reason = screenProtocol(p, token);
+    const trading = p.mcap_usd > 0;
+    assert.equal(value.classifyTokenStatus(p), trading ? 'trading' : token ? 'recorded' : 'pre-token',
+      `${p.slug}: snapshot token classification`);
+    if (trading && p.tvl_usd > 0 && !reason) tradingKeys.add(p.gecko_id || p.symbol || p.slug);
     const ranked = !token && p.tvl_usd > 0 && (watch || !reason);
     assert.equal(seen.has(p.slug), ranked, `${p.slug}: rank eligibility independently recounted`);
     const label = ranked ? (watch ? 'Watchlist ranked' : 'Outside list ranked') : reason ||
@@ -887,6 +899,19 @@ const accounted = (() => {
   assert.equal(total, snapshot.protocols.length);
   return total;
 })();
+assert.deepEqual(new Set(radar.priced.map(({ p }) => p.gecko_id || p.symbol || p.slug)), tradingKeys,
+  'Priced trading peers match the independently screened and deduplicated snapshot');
+function verifyTokenCohorts(html) {
+  const heading = /<section class=board-heading>(.*?)<\/section>/s.exec(html)?.[1];
+  assert(heading, 'Board shows token status cohorts at the heading');
+  assert(heading.includes(`<h1>${seen.size} pre-token protocols</h1>`), 'Title identifies the ranked cohort');
+  assert.match(heading, /<a href="#tab=trading(?:&amp;[^"]*)?"><span id=trading-cohort>/,
+    'Trading cohort links to the priced tokens view');
+  assert(heading.includes(`<b>${tradingKeys.size} trading tokens</b> in cap holdouts`),
+    'Trading cohort count matches the independent recount');
+}
+verifyTokenCohorts(cover.innerHTML);
+console.log(`Token status independently recounted: ${seen.size} pre-token protocols ranked, ${tradingKeys.size} trading tokens in cap holdouts.`);
 {
   const [view, browser] = openPage(page, page.captures.board);
   function summary() {
@@ -3108,6 +3133,7 @@ if (page.captures.detail) {
   assert(changedPeers.includes('<b>Token-record score</b> 12.5%'), 'Detail recomputes peer table and score');
 }
 const [filteredCapture, filteredContext] = openPage(page, page.captures.filtered);
+verifyTokenCohorts(filteredCapture.innerHTML);
 {
   const peers = radar.priced.filter(p => [p.actual, p.heldOut, p.tvl].every(x => x > 0 && Number.isFinite(x)));
   const medianRatio = predict => {

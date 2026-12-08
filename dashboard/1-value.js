@@ -3,6 +3,10 @@ var RadarValue=(()=>{
 var inputs=typeof module==='object'?require('./4-value-inputs.js'):RadarInputs;
 var{M,family,hasToken,bySlug,trackedDays,productFlag,valueRange}=inputs;
 var{abs,exp,log,max,min,pow,round}=Math;
+function classifyTokenStatus(p) {
+ if (p.mcap_usd > 0) return 'trading';
+ return hasToken(p) ? 'recorded' : 'pre-token';
+}
 function watchlistChecklist({protocols,watchlist},rows) {
  const ranks=new Map(rows.map(r=>[r.slug,r.rank]));
  const watch=new Set(watchlist);
@@ -91,6 +95,6 @@ function valueBacktest(pricedTokens, cutoff) {
  function hits(key) { return top(key).filter(actual.has, actual).length; }
  return { n: peers.length, modelHits: hits('heldOut'), tvlHits: hits('tvl') };
 }
-return{...inputs,watchlistChecklist,radarAlerts,modelCheck,impliedValue,blendValue,rankByValue,valueBacktest};
+return{...inputs,classifyTokenStatus,watchlistChecklist,radarAlerts,modelCheck,impliedValue,blendValue,rankByValue,valueBacktest};
 })();
 if(typeof module==='object')module.exports=RadarValue;
