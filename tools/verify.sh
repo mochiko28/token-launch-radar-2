@@ -64,6 +64,28 @@ assert.equal(page.digest, model.digest(rows), 'Shipped board digest');
 model.use(page.tables);
 const radar = model.build(snapshot);
 assert.deepEqual(rows, model.boardRows(radar), 'Board model parity');
+const rankRecount = { hold: 0, challengers: 0 };
+for (const { slug, rank } of rows) {
+  const [csvRank, low, high] = page.evidence.csv[slug];
+  assert.equal(csvRank, rank, 'Refit CSV rank matches the shipped board');
+  if (rank <= 20 && high <= 20) rankRecount.hold++;
+  if (rank >= 21 && low <= 20) rankRecount.challengers++;
+}
+{
+  const { rankStability } = model;
+  const ranked = (rank, rlo, rhi) => Object.freeze({ rank, rlo, rhi });
+  const fixture = Object.freeze([ranked(19, 12, 21), ranked(20, 13, 20), ranked(21, 20, 25), ranked(22, 21, 33)]);
+  const expected = { hold: 1, challengers: 1 };
+  assert.deepEqual(rankStability([], 20), { hold: 0, challengers: 0 });
+  assert.deepEqual(rankStability([fixture[1]], 20), { hold: 1, challengers: 0 });
+  assert.deepEqual(rankStability(fixture, 20), expected, 'Rank and band endpoints at the cutoff count as inside');
+  assert.deepEqual(rankStability(fixture, 20), expected, 'Repeated calls with frozen inputs');
+  assert.deepEqual(rankStability(fixture.slice().reverse(), 20), expected, 'Rank stability is independent of row order');
+  assert.deepEqual(rankStability(fixture, 0), { hold: 0, challengers: 0 });
+  assert.deepEqual(rankStability(fixture, 33), { hold: 4, challengers: 0 });
+  assert.deepEqual(rankStability(radar.rows, 20), rankRecount, 'Direct recount from board ranks and exported refit bands');
+  console.log('Top 20 cutoff, determinism and direct recount:', rankRecount.hold, 'hold and', rankRecount.challengers, 'in reach.');
+}
 const mixRecount = new Map();
 for (const { slug, implied_value_usd } of rows) {
   const { category } = protocols.get(slug);
@@ -610,7 +632,7 @@ const viewDir = join(dirname(output), 'view');
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'valueDrivers', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
     'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress', 'allocateCapital',
-    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'fundedWork', 'delayCost', 'radarSignals', 'farmTally', 'valueMix']) {
+    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'fundedWork', 'delayCost', 'radarSignals', 'farmTally', 'valueMix', 'rankStability']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -785,6 +807,28 @@ for (const auditTab of auditTabs) {
 
 const [cover, coverContext, masthead] = openPage(page, '#tab=board');
 const { stamp, tabs } = masthead;
+{
+  const [view, browser] = openPage(page, page.captures.board);
+  function summary() {
+    const match = view.innerHTML.match(/<small id=rank-stability [^>]*><b>Top 20<\/b> · ([^<]+)<\/small>/);
+    return match ? match[1] : undefined;
+  }
+  const { hold, challengers } = rankRecount;
+  const expected = hold >= 2 && challengers >= 2 ? `${hold} hold · ${challengers} in reach` : undefined;
+  assert.equal(summary(), expected, 'Rank stability uses both qualifying counts');
+  browser.location.hash = page.captures.board + '&pinnedOnly=1';
+  refresh(browser);
+  assert.equal(summary(), expected, 'The rank-band line retains the whole-board basis with pins');
+  browser.location.hash = page.captures.filtered;
+  refresh(browser);
+  assert.equal(summary(), undefined, 'The filtered view omits the whole-board rank-band line');
+  browser.location.hash = page.captures.board;
+  for (const sparse of [{ hold: 1, challengers: 2 }, { hold: 2, challengers: 1 }]) {
+    browser.RadarModel.rankStability = () => sparse;
+    refresh(browser);
+    assert.equal(summary(), undefined, 'A singleton suppresses the paired rank-band summary');
+  }
+}
 {
   const [view, browser] = openPage(page, page.captures.board);
   const line = () => view.innerHTML.match(/<span id=value-mix\b[^>]*><b>Value mix<\/b> · ([^<]+)<\/span>/)?.[1];

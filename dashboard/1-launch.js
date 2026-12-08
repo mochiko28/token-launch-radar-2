@@ -21,10 +21,10 @@ function launchSamples(snap,families) {
 }
 const launchInputs=(p,asOf,families)=>scoreInputs(p,trackedDays(asOf,p.listed_at)??365,families);
 function fitLaunchOdds(points) {
- const positives=points.filter(q=>q.y).length;
- if(!positives||positives===points.length)return null;
+ const rate=points.filter(q=>q.y).length/points.length;
+ if(!rate||rate===1)return null;
  const w=fitLogit(points);
- return {rate:positives/points.length,predict:x=>sig(dot(w,x))};
+ return {rate,predict:x=>sig(dot(w,x))};
 }
 function oddsMetrics(tests) {
  const n=tests.length;
@@ -38,7 +38,7 @@ function oddsMetrics(tests) {
 	negatives+=neg;
  }
  const fifths=Array.from({length:5},(_,i)=>{
-	const bin=tests.slice(Math.floor(i*n/5),Math.floor((i+1)*n/5));
+	const bin=tests.slice(i*n/5,(i+1)*n/5);
 	return bin.length?{n:bin.length,predicted:mean(bin,q=>q.p),observed:mean(bin,q=>q.y)}:null;
  });
  const positives=n-negatives,pairs=positives*negatives;

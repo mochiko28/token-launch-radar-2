@@ -864,7 +864,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b></span>
         <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Walk-forward <b>{forward}</b></span>
         <span title="{launchLabel}">${radar.model.farm_days}-day launch odds <b>{oddsBasis}</b></span>
-      </div></div>{movers}{split}</div><div class=cover-bottom><div>{alertStrip}</div>{radarLine}</div>
+      </div></div>{movers}{split}</div><div class=cover-bottom><div>{alertStrip}</div>{radarLine}</div>{rankStability}
     </header>`;
   return `${cover}
     <div class="toolbar fields"><label>Search<input data-field=q type=search value="{search}"></label>{filters}
@@ -890,6 +890,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       .cover-bottom>div{max-width:100%}
       #radar-signals{color:var(--ink);font-size:13px;line-height:16px}
       #value-mix{display:inline-block;margin-left:12px;color:var(--ink);font-size:13px}
+      #rank-stability{display:none;color:var(--ink);font-size:13px;line-height:16px}
       #alert-strip a,.alerts a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
       .board-proof{line-height:16px;margin-block:8px}
       #board-summary>:is(.formula,p){margin-top:8px}
@@ -933,6 +934,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       }
       @media (min-width: 1440px) {
         html[data-board-movers=true] .topbar{min-height:46px}
+        #rank-stability{display:block;position:absolute;top:15px;left:159px;white-space:nowrap}
         html[data-board-movers=true] #view{padding-top:4px}
         html[data-board-movers=true] #view .fields{margin-block:4px 2px}
         html[data-board-movers=true] #view .highlights{margin-bottom:0}
