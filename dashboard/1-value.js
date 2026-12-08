@@ -65,16 +65,17 @@ implied:impliedValue(p,fit,snap.as_of,medianAge,productFlag(p)?M.product_haircut
 };
 if(!bands)return valueMetrics(folds.flatMap((_,i)=>score(i)));
  const band=points=>residualBand(points.map(p=>log(p.actual/p.implied)));
- let bandHits=0;
+ let hits=0;
  const tests=folds.flatMap((_,i)=>{
 	const bounds=band(folds.flatMap((_,j)=>j===i?[]:score(i,j)));
 return score(i).map(p=>{
  const{low,high}=valueRange(p.implied,bounds);
-bandHits+=low<=p.actual&&p.actual<=high;
+p.hit=low<=p.actual&&p.actual<=high;
+hits+=p.hit;
 return p;
 });
 });
-return{...valueMetrics(tests,bandHits),total:snap.protocols.filter(hasToken).length,band:band(tests),folds,tests};
+return{...valueMetrics(tests,hits),total:snap.protocols.filter(hasToken).length,band:band(tests),folds,tests};
 }
 function valueBacktest(pricedTokens, cutoff) {
  var peers = pricedTokens.filter(function (p) {
@@ -90,7 +91,6 @@ function valueBacktest(pricedTokens, cutoff) {
  function hits(key) { return top(key).filter(actual.has, actual).length; }
  return { n: peers.length, modelHits: hits('heldOut'), tvlHits: hits('tvl') };
 }
-var api={...inputs,watchlistChecklist,radarAlerts,modelCheck,impliedValue,blendValue,rankByValue,valueBacktest};
-return api;
+return{...inputs,watchlistChecklist,radarAlerts,modelCheck,impliedValue,blendValue,rankByValue,valueBacktest};
 })();
 if(typeof module==='object')module.exports=RadarValue;

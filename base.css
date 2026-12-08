@@ -53,6 +53,10 @@ nav [aria-current]{background:var(--gain);color:var(--green)}
 .wash,.badge,.board tr:hover td,th{background:var(--wash)}
 .inset{padding:8px 16px}
 .callout,nav a,input,select,.plan-fields{border-radius:4px}
+.audit-strip{padding:1px 8px;border-radius:4px;background:var(--wash);color:var(--muted);font-size:13px;line-height:15px}
+.audit-strip b{color:var(--heading)}
+.audit-strip>div{display:flex;flex-wrap:wrap;gap:0 12px}
+.audit-strip span{white-space:nowrap}
 .legend{display:flex;gap:8px 16px;flex-wrap:wrap}
 .stack{height:8px;display:flex;margin-block:8px;gap:1px}
 .legend i,figcaption p i{

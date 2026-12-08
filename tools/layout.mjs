@@ -163,6 +163,8 @@ export const measureLayout = function layoutReport() {
   const copyButton = boxes.get(document.querySelector('#copy-view'))?.rect;
   const exported = boxes.get(document.querySelector('.fields .export'))?.rect;
   const fragment = document.querySelector('#view-fragment');
+  const audit = document.querySelector('#rank-audit,#filter-audit');
+  const auditBox = boxes.get(audit);
   const rulePanel = boxes.get(document.querySelector('#alert-rules'));
   let featuredTable;
   if (featuredCard && previewTable) {
@@ -204,7 +206,7 @@ export const measureLayout = function layoutReport() {
       besideExport: Boolean(copyButton && exported && copyButton.left >= exported.right &&
         Math.abs(copyButton.top - exported.top) <= slop),
       fragment: Boolean(fragment && fragment.textContent === 'View link · ' + location.hash &&
-        (fragment.children.length ? singleLine('#view-fragment span') === 2 : singleLine('#view-fragment') === 1))
+        singleLine('.filter-context details summary') === 1)
     },
     ...(rulePanel && {
       userRules: {
@@ -217,6 +219,10 @@ export const measureLayout = function layoutReport() {
       }
     }),
     ...(stripMetrics ? { alertStrip: stripMetrics } : {}),
+    ...(auditBox && { auditStrip: {
+      visible: fullyInView(auditBox.rect) && audit.scrollWidth <= audit.clientWidth,
+      lines: singleLine('.audit-strip > div')
+    } }),
     ...(validationMetrics ? { validationStrip: validationMetrics } : {}),
     ...(movers && { movers: {
       visible: fullyInView(movers.rect), total: document.querySelectorAll('#biggest-movers li').length,

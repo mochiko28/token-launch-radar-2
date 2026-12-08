@@ -452,7 +452,7 @@ function chartEvidence(ranking, { capTicks, details }) {
   } // sizeCurve
   for (const row of rows.values()) {
     const { p, v } = row;
-    const { rank, rlo, rhi, watch } = row;
+    const { rank, watch } = row;
     const detail = details[p.slug];
     const peers = model.closestPeers(priced, row);
     const peerCurve = sizeCurve(row, peers);
@@ -462,15 +462,13 @@ function chartEvidence(ranking, { capTicks, details }) {
     const peerCaps = peers.map(({actual}) => actual);
     detail.peerBand = `<p title="Rank-value band = round(implied value × residual multiplier). Exact multipliers ${multipliers}.">${100 * config.value_coverage}% residual band · ${bounds} rank value · blue peer caps clip at upper bound${model.band(v, peerCaps)}`;
     const { usd: money } = model;
-    const refit = `Refit ranks ${rlo}–${rhi} · ${config.rank_refits} draws`;
     const watchBadge = watch ? '<span class="badge watch">On the watchlist</span>' : '';
     const range = `${money(v.low)} – ${money(v.high)} · ${100 * config.value_coverage}% residual band`;
     const tvlMultiple = `×${v.multiple.toFixed(2)} snapshot TVL`;
     const listed = svgText(p.listed_at || 'unreported');
     const chains = svgText(p.chains.join(', ') || 'Chain unreported');
     // Plan edits leave the snapshot and original ranking intact.
-    detail.header = `<div class=intro><div><strong>${`#${rank}`}</strong><small>of ${rows.length}</small>
-      <b title="Central 80% of seeded bootstrap refit ranks">${refit}</b></div>
+    detail.header = `<div class=intro><div><strong>${`#${rank}`}</strong><small>of ${rows.length}</small></div>
       <div><h1>${svgText(p.name)}</h1><p>${[fit.families[v.family].label, p.category].map(svgText).join(' · ')}</p>
       <span class=badge>No token record</span> ${watchBadge}
       <small style="display:inline">Tracked since ${listed}</small>
@@ -577,15 +575,18 @@ function boardEvidence(ranking) {
       const multiplier = index === 4 ? '×' : '';
       return `<div><small>${label}</small><b>${multiplier}${input}</b></div>`;
     }).join('');
+    const auditLabels = ['TVL', '7d drift', 'Fit', 'Size', 'Token-record score', 'Calibration', 'Haircut'];
+    const auditInputs = waterfall.map(([, input], i) => `<span>${auditLabels[i]} <b>${input}</b></span>`);
     const capRow = waterfall[3];
     capRow[2] += '<small>Conditional market cap</small>';
     if (v.anchor != null) {
       waterfall.push(['TVL ridge estimate', (100 * fit.blendWeight) + '% log weight', model.usd(v.anchor)]);
+      auditInputs.push(`<span>TVL ridge <b>${model.usd(v.anchor)} at ${100 * fit.blendWeight}% log weight</b></span>`);
     }
     const rankValue = `$${v.implied.toLocaleString('en-US')}`;
     waterfall.push(['Implied rank value', 'Round, then floor at $1', rankValue]);
     const valueTable = tableMarkup('Factor|Input|Running value', waterfall, 'waterfall');
-    return [p.slug, { search, scoreDrivers, poolValue, metrics, equation, valueTable, peerBasis, boardRow, breakdown,
+    return [p.slug, { search, scoreDrivers, poolValue, metrics, equation, auditInputs: auditInputs.join(''), valueTable, peerBasis, boardRow, breakdown,
       valueParts: [...parts, total], compareParts: [...neutral.parts, neutral.total] }];
   });
   const details = Object.fromEntries(detailEntries);
@@ -708,7 +709,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
   const stressHeading = '<h3>Net if rewarded under stress</h3>';
   const endColumns = `</section>
     </div>`;
-  return `<div class=toolbar>{back}<small id=detail-alerts><b>Radar alerts</b> · {alerts}</small>{comparePicker}{copyButton}</div>{radarNote}{header}<div class=detail-checks>{checkLine}{interval}{breakdown}</div>
+  return `<div class=toolbar>{back}<small id=detail-alerts><b>Radar alerts</b> · {alerts}</small>{comparePicker}{copyButton}</div>{radarNote}{header}<div class=detail-checks>{rankAudit}{interval}{breakdown}</div>
     <div class="detail columns plan">
       <section class=closest>${closestHeading}{peers}
         <small>{peerBasis}</small><small><b>Token-record score</b> {score} · ${oddsBasis}</small>
@@ -739,7 +740,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       <section class="panel plan" id=sensitivity><h3 title="Auto uses the selected launch odds, chain and hourly rate">Expected net by total capital</h3>
         {sensitivityTable}</section>{calibration}{compareNotes}{compare}
     </div>
-    <div class="detail columns"><section class=panel><h2>How rank value is built</h2><div class=eq>{equation}</div>{chart}
+    <div class="detail columns"><section class=panel><h2>How rank value is built</h2>{checkLine}<div class=eq>{equation}</div>{chart}
       <div class="build columns">{valueTable}${whatIf}</div>{peerBand}{scoreDrivers}
       ${stressHeading}{stressTable}
       <h3>Plan assumptions</h3><p>Gas {gas}/tx · Time \${hour}/h · Fees before claim {fees}</p>{oddsInput}
@@ -760,11 +761,10 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .intro>:nth-child(2){flex:1}
       .intro strong{display:block;font-size:32px;line-height:1.15}
       .quote{text-align:right}
-      .detail-checks{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);column-gap:12px;line-height:16px;padding-bottom:4px}
-      .detail-checks>small{text-wrap:balance}
-      #value-interval{display:contents;text-align:right}
-      #value-interval>div:last-child{grid-column:1/-1}
-      #value-breakdown { grid-column-start: 1; grid-column-end: -1; }
+      #rank-audit{padding-block:0;margin-bottom:1px}
+      #rank-audit>div{column-gap:8px}
+      .detail-checks{line-height:15px;padding-bottom:4px}
+      #value-interval{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px}
       #value-breakdown small { font-size: 13px; } /* Use the capture label size for both value lines. */
       #value-breakdown span { white-space: nowrap; /* Keep each labeled term together. */ }
       .quote strong{color:var(--green)}
@@ -807,7 +807,6 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         main:has(#compare) #step-progress{line-height:19.6px}
       }
       @media (max-width: 800px) {
-        .detail-checks{grid-template-columns:minmax(0,1fr);row-gap:4px}
         .intro{grid-template-columns:1fr auto;display:grid}
         .intro>:nth-child(2){grid-area:1/1}
         .intro .quote{grid-area:1/2/span 2}
@@ -845,13 +844,13 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         #compare{grid-area:1 / 2 / span 2;}
         :is(#compare,#sensitivity){margin-top:2px}
         #value-calibration{grid-area:2/1;margin-top:0}
-        #compare-notes{grid-area:3 / 1 / auto / -1;padding-block:2px;margin-top:1px}
+        #compare-notes{grid-area:3 / 1 / auto / -1;padding-block:1px;margin-top:1px}
         #compare-verdict{margin-top:0}
         #compare-sum{white-space:nowrap;}
         .detail-scenarios:has(#compare) #sensitivity{padding-inline:8px}
         .detail-scenarios:has(#compare) #sensitivity :is(th,td,small){font-size:13px}
         main:has(#compare){padding-top:3px}
-        main:has(#compare) .toolbar{margin-bottom:3px}
+        main:has(#compare) .toolbar{margin-bottom:2px}
         main:has(#compare) .detail-checks{padding-bottom:0}
         main:has(#compare) .detail.plan>section{padding-block:2px}
         ${captureSelector('comparison')} .detail.plan th,
@@ -900,7 +899,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         <p><strong>{farmCount} FARM</strong>{typicalFarm}</p><div class="audits legend">{auditLinks}</div>
         <details><summary>Model &amp; sensitivity</summary><p>${reportAssumptions}</p></details>
       </section></details>{csv}{copyButton}
-    </div>{fragment}{alertRules}
+    </div>{filterContext}{alertRules}
     <div class='board-grid'>
       <details class=highlights{open}>${topFarm}</details>
       {summary}{checklist}{alerts}<div class=scroll style="border-radius:8px"><table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div>
@@ -988,7 +987,11 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       :is(.pin,#pinned-filter)[aria-pressed=true]{background:var(--gain);border-color:var(--green);font-weight:700}
       :is(.pin,#pinned-filter):focus-visible{outline:2px solid var(--green);outline-offset:2px}
       .fields .export{text-align:center}
-      .fields:has(+ #view-fragment){margin-bottom:0}
+      .fields:has(+ .filter-context #view-fragment){margin-bottom:0}
+      .filter-context{display:flex;flex-wrap:wrap;align-items:start;gap:0 8px;font-size:13px;line-height:15px}
+      .filter-context details{max-width:100%;color:var(--muted)}
+      #filter-audit{padding-block:0}
+      #filter-audit span:last-child{white-space:normal}
       #alert-rules{display:grid;gap:4px 12px;margin-block:2px;padding:3px 8px;background:var(--wash);border-radius:4px}
       .plan-fields #alert-rules{grid-column:1/-1;margin:0}
       #rule-form{display:flex;align-items:center;gap:6px}
@@ -1146,7 +1149,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
       'Chance-level AUC is 0.5. Baseline Brier uses each fold’s training rate.',
     holdoutNote: 'Browser checks recompute the saved diagnostic metrics.',
     fitNotes: [ // Cap fit, pooling and rank-value calibration.
-      `${fitBasis} at ${model.usd(config.ref_tvl)} · exponent ${decimal(fit.slope)} · elasticity ${decimal(fit.elasticity)}.`,
+      `${fitBasis} at ${model.usd(config.ref_tvl)} · exponent ${decimal(fit.slope)} · elasticity ${decimal(1 + fit.slope)}.`,
       `Cap/TVL fit clips to ${config.ratio_floor}×…${config.ratio_cap}×. Family pooling uses ${config.family_prior}/(peers + ${config.family_prior}) prior weight after three internal checks.`,
       `Conditional-cap LOO multipliers · ${bandMultipliers.join(' · ')}.`,
       `Shrinkage τ ${shrinkageTau} · unseen families get zero adjustment.`,

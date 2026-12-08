@@ -1217,6 +1217,7 @@ function midpoint(values) {
 let hits = 0;
 const caps = [], predictions = [], misses = [], residuals = [];
 const groupedForecasts = new Map();
+const bandResults = new Map();
 for (const [i, fold] of partitions.entries()) {
   const fit = refit(fold);
   const errors = partitions.flatMap((inner, j) => {
@@ -1235,7 +1236,9 @@ for (const [i, fold] of partitions.entries()) {
     groupedForecasts.set(p.slug, implied);
     residuals.push(Math.log(p.mcap_usd) - Math.log(implied));
     misses.push(implied >= p.mcap_usd ? implied / p.mcap_usd : p.mcap_usd / implied);
-    if (p.mcap_usd >= low && p.mcap_usd <= high) hits++;
+    const hit = p.mcap_usd >= low && p.mcap_usd <= high;
+    bandResults.set(p.slug, hit);
+    hits += Number(hit);
   }
 }
 function midranks(values) {
@@ -1283,6 +1286,45 @@ const chartHits = chartRecords.filter(({ actual, implied }) =>
   actual >= Math.round(implied * bounds[0]) && actual <= Math.round(implied * bounds[1])).length;
 const caption = `n=${fitTokens.size} · median |log10 miss| ${chartMiss.toFixed(3)} · ${(100 * chartHits / fitTokens.size).toFixed(1)}% inside the ${valueCoveragePercent}% band`;
 const fullFit = refit(new Set());
+const refitRanks = (() => {
+  // Reuse the fitting primitives and replay sampling, scoring and rank cutoffs outside the board builder.
+  const sandbox = createContext({ RadarValue: value, RadarFarm: farmModel, RadarLaunch: { launchOddsModel } });
+  const source = readFileSync(join(dashboard, 'model.js'), 'utf8');
+  runInContext(source.replace('return{closestPeers,use,', 'return{fitCurve,fitRankScale,closestPeers,use,'), sandbox);
+  const { fitCurve, fitRankScale, use } = sandbox.RadarModel;
+  use(page.tables);
+  const { fit, weight } = fullFit;
+  const candidates = radar.rows.map(({ p }) => {
+    const { family, haircut } = factors(p, fit, undefined, medianAge);
+    const drift = 1 + Math.max(-30, Math.min(50, p.change_7d ?? 0)) / 100;
+    return { p, family, haircut, tvl: p.tvl_usd * drift, tracked: age(p) ?? medianAge, places: [] };
+  });
+  let seed = 7;
+  const random = () => {
+    seed = (16_807 * seed) % 2_147_483_647;
+    return seed / 2_147_483_647;
+  };
+  for (let draw = 0; draw < config.rank_refits; draw++) {
+    const sample = Array.from(fit.points, () => fit.points[Math.floor(random() * fit.points.length)]);
+    const curve = fitCurve(sample, fit.k, true);
+    const score = fit.score.boot(random);
+    const scale = fitRankScale(sample, curve, score, snapshot.as_of, medianAge, []);
+    const ridge = weight ? independentRidge(sample, medianAge) : null;
+    const ranked = candidates.map(candidate => {
+      const { p, family, haircut, tvl, tracked } = candidate;
+      const cap = tvl * curve.fams[family].multiple * (tvl / config.ref_tvl) ** curve.b;
+      const base = cap * score(p, tracked) * scale(family, p) * haircut;
+      const implied = weight ? Math.exp((1 - weight) * Math.log(base) + weight * Math.log(ridge(p, haircut))) : base;
+      return { candidate, implied };
+    }).sort((a, b) => b.implied - a.implied || value.bySlug(a.candidate.p, b.candidate.p));
+    ranked.forEach(({ candidate }, i) => candidate.places.push(i + 1));
+  }
+  return new Map(candidates.map(({ p, places }) => {
+    places.sort((a, b) => a - b);
+    const tail = Math.floor(places.length * .1);
+    return [p.slug, [places[tail], places[places.length - tail - 1]]];
+  }));
+})();
 const valuePartsBySlug = new Map();
 const compareTerms = new Map();
 function strongest(parts, sign) {
@@ -2257,6 +2299,31 @@ function mountScenarioForm(selector) {
 }
 pageView.querySelector = mountScenarioForm;
 const plain = markup => markup.replace(/<[^>]+>/g, '').trim();
+function auditItems(html, id) {
+  const block = html.match(new RegExp(`<div id=${id} [^>]*>(.*?)</div>\\s*</div>`, 's'))?.[1];
+  assert(block, `Rendered audit ${id}`);
+  return [...block.matchAll(/<span\b[^>]*>(.*?)<\/span>/gs)].map(([, text]) => plain(text));
+}
+function verifyRankAudit(html, { p, plan }) {
+  const { family, score, haircut } = factors(p, fullFit.fit, undefined, fullFit.fallback);
+  const drift = 1 + Math.max(-30, Math.min(50, p.change_7d ?? 0)) / 100;
+  const multiplier = value => `×${value.toFixed(3)}`;
+  const [low, high] = refitRanks.get(p.slug);
+  const { cost, odds } = verifyWaterfall(plan);
+  const shown = auditItems(html, 'rank-audit');
+  assert.deepEqual(shown, [
+    'Why this rank', `TVL ${model.usd(p.tvl_usd)}`, `7d drift ${multiplier(drift)}`,
+    `Fit ${multiplier(fullFit.fit.families[family].multiple)}`,
+    `Size ${multiplier((p.tvl_usd * drift / config.ref_tvl) ** fullFit.fit.slope)}`,
+    `Token-record score ${(100 * score).toFixed(1)}%`,
+    `Calibration ${multiplier(rankFactor(p, family, fullFit))}`, `Haircut ${multiplier(haircut)}`,
+    ...(fullFit.weight ? [`TVL ridge ${model.usd(fullFit.ridge(p, haircut))} at ${100 * fullFit.weight}% log weight`] : []),
+    `Refit ranks ${low}–${high} · ${config.rank_refits} draws`,
+    `Held-out ${valueCoveragePercent}% band hits ${n ? `${(100 * hits / n).toFixed(1)}% (${hits}/${n})` : 'unavailable'}`,
+    `Break-even odds ${oddsText(odds)}`, `All-in cost ${usdExact(cost)}`
+  ], `${p.slug}: rank audit reconciles with the snapshot, refits, grouped bands and active plan`);
+  return shown;
+}
 function verifyIntervalBlock(html, row, plan) {
   const expected = verifyValueInterval(row, plan);
   const money = value => '$' + value.toLocaleString('en-US');
@@ -2271,7 +2338,7 @@ function verifyIntervalBlock(html, row, plan) {
     return verdict === plan.verdict ? [] : [`Flips to ${verdict.toUpperCase()} at the ${end} end`];
   }).join(' · ') || 'Decision holds across the range';
   const window = `First-tracked ${forwardDates[0]} to ${forwardDates.at(-1)} · ${decision}`;
-  assert.equal(plain(block).replace(/\s+/g, ' '), `${values} ${basis} ${window}`, `${row.p.slug}: rendered value interval`);
+  assert.equal(plain(block).replace(/\s+/g, ' '), `${values} · ${basis} ${window}`, `${row.p.slug}: rendered value interval`);
   return { values, basis, window };
 }
 const stepHead = '<th>Action<th>Amount<th>When<th>Fee<th>Condition';
@@ -2327,6 +2394,7 @@ for (const entry of rows) {
   const row = modelRows.get(slug);
   const interval = verifyIntervalBlock(pageView.innerHTML, row, row.plan);
   const detailHtml = pageView.innerHTML;
+  const rankAudit = verifyRankAudit(detailHtml, row);
   const breakdown = /<div id=value-breakdown[^>]*><small>(.*?)<\/small>\s*<small>(.*?)<\/small><\/div>/s.exec(detailHtml);
   assert(breakdown, `${slug}: missing rendered value breakdown`);
   const [reference, tvl, growth, tracked, family, chainDelta, haircut, total] = valuePartsBySlug.get(slug);
@@ -2358,6 +2426,7 @@ for (const entry of rows) {
   if (detailSlug === slug) {
     console.log('Detail range:', interval);
     console.log('Detail drivers:', drivers, '\n' + reconciliation);
+    console.log('Detail rank audit verified:', rankAudit.join(' · '));
   } // Record the captured detail's decomposition.
   checkPageCoverage(result.innerHTML, `${slug} what-if`);
   farm_steps.forEach(step => checkValueCoverage(step, `${slug} exported farm step`));
@@ -2367,8 +2436,7 @@ for (const entry of rows) {
   const { drop_usd, net_usd, all_in_cost_usd } = farm;
   const { p, v, plan, rlo, rhi } = modelRows.get(slug);
   assert.equal(netApr, (100 * plan.conditional_apr).toFixed(1) + '%');
-  const rankDraws = `Refit ranks ${rlo}–${rhi} · ${config.rank_refits} draws`;
-  assert(pageView.innerHTML.includes(rankDraws));
+  assert.deepEqual([rlo, rhi], refitRanks.get(slug), slug + ': board refit ranks agree with the replay');
   const trackedSince = p.listed_at || 'unreported';
   assert(pageView.innerHTML.includes(`Tracked since ${trackedSince}</small>`), slug + ': tracking date');
   const chainNames = p.chains.join(', ');
@@ -2962,7 +3030,7 @@ if (page.captures.detail) {
   assert(!pageView.innerHTML.includes('held-out term checks'), 'Term audit stays off the detail capture');
   assert.equal(renderedModelCheck(pageView.innerHTML), expectedModelCheck, 'Detail model check display');
   assert.equal(stepRows(pageView.innerHTML.match(/<section class=panel id=steps>(.*?)<\/section>/s)[1]).length, 8, 'Detail capture step count');
-  const detailRange = pageView.innerHTML.match(/([\d.]+)% residual band<small>[^<]+<\/small><\/div><\/div><div class=detail-checks><small[^>]*><b>HOLDOUT CHECK<\/b>/)?.[1];
+  const detailRange = pageView.innerHTML.match(/([\d.]+)% residual band<small>[^<]+<\/small><\/div><\/div><div class=detail-checks>/)?.[1];
   assert.equal(+detailRange, valueCoveragePercent, 'Detail and model check use the same value range');
   const peerSection = pageView.innerHTML.match(/<section class=closest>(.*?)<\/section>/s)?.[1];
   assert.ok(peerSection, 'Detail shows the closest priced peers section');
@@ -3018,6 +3086,11 @@ if (page.captures.detail) {
   context.location.hash = '#' + new URLSearchParams({ selected: target, compare: slug, deposit: '10000', hour: '40', odds: '65' });
   refresh(context);
   verifyComparison(target, slug, { deposit: 10000, hour: 40, odds: radar.launch.fitted ? undefined : .65 });
+  {
+    const row = modelRows.get(target);
+    const v = radar.launch.fitted ? row.v : { ...row.v, launch_odds: .65 };
+    verifyRankAudit(pageView.innerHTML, { ...row, plan: model.farmPlan(row.p, v, 10000, 40) });
+  }
   context.location.hash = '#' + page.captures.detail;
   refresh(context);
 
@@ -3217,6 +3290,24 @@ const expected = runInContext(`rows.filter(row => row.below && row.v.family === 
 const filteredCost = filteredRows.reduce((sum, row) => sum + row.plan.all_in, 0);
 const shown = (filteredCapture.innerHTML.match(/<tr data-row\b/g) || []).length;
 assert.equal(shown, filteredRows.length, 'One visible table row per filtered result');
+{
+  const familyLabel = new Map(radar.families).get(filteredFamily);
+  const cohort = [...bandResults].filter(([slug]) =>
+    (familyByCategory.get(protocols.get(slug).category) || 'infra') === filteredFamily);
+  const familyHits = cohort.filter(([, hit]) => hit).length;
+  const bandSummary = cohort.length
+    ? `${familyHits}/${cohort.length} observed caps inside the ${valueCoveragePercent}% value band`
+    : 'No scored caps';
+  const audit = auditItems(filteredCapture.innerHTML, 'filter-audit');
+  assert.deepEqual(audit, ['Filter audit', `${filteredRows.length}/${rows.length} ranked shown`,
+    `${escapeHtml(familyLabel)} holdout · ${bandSummary}`], 'Filter audit matches table selection and independent family holdout');
+  assert.doesNotMatch(cover.innerHTML, /<div id=filter-audit\b/);
+  const [alternate] = openPage(page, '#scope=watch&q=absent-from-snapshot');
+  assert.deepEqual(auditItems(alternate.innerHTML, 'filter-audit'), ['Filter audit', `0/${rows.length} ranked shown`,
+    `All families holdout · ${hits}/${n} observed caps inside the ${valueCoveragePercent}% value band`],
+    'Filter audit follows search and uses all priced records without a family filter');
+  console.log('Filter audit verified:', audit.join(' · '));
+}
 const expectedSummary = {
   matched: String(shown),
   FARM: String(filteredRows.filter(({ plan }) => plan.verdict === 'farm').length),

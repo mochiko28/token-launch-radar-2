@@ -121,11 +121,13 @@ function reportLayout(capture, measurement) {
         layout.farmProgress.checked !== 2 || !layout.farmProgress.statusAboveTable || !layout.farmProgress.exitWatch || !layout.farmProgress.delayCost ||
         !layout.calendar || !grid || grid.top < grid.stepsBottom ||
         grid.bottom > height || grid.rows !== 3 || layout.detailAlerts !== 1 || layout.valueBreakdownLines !== 2 ||
+        (checkWraps && (!layout.auditStrip?.visible || layout.auditStrip.lines !== 2)) ||
         !comparison?.visible || comparison.rows !== 12 || comparison.singleLineCells !== 36 ||
         !comparison.notes || !comparison.driver || !comparison.verdict || !calibration?.visible ||
         calibration.top < grid.bottom || calibration.captionLines !== 1 || calibration.minLabelSize < 13)) ||
       (name === '3-filtered' && (!sharedView.fragment || !userRules?.input || userRules.results !== 2 || userRules.errors !== 1 ||
-        (checkWraps && userRules.highlighted < 1) || layout.checklist < 40 || layout.radarControls !== 4 || layout.radarNoteLines !== 1 ||
+        (checkWraps && (userRules.highlighted < 1 || !layout.auditStrip?.visible || layout.auditStrip.lines !== 1)) ||
+        layout.checklist < 40 || layout.radarControls !== 4 || layout.radarNoteLines !== 1 ||
         layout.actNow !== 1 || (checkWraps && !layout.alerts.total) || layout.alerts.visible !== layout.alerts.total ||
         layout.alerts.singleLineActions !== layout.alerts.total || !portfolio || portfolio.top < portfolio.alertsBottom ||
         portfolio.bottom > height || portfolio.cells !== 18 || portfolio.singleLineCells !== 18 ||
