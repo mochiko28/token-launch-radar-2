@@ -30,7 +30,7 @@ small,.badge{font-size:14px}
 small,input,select,.scatter,.band{display:block}
 small,caption,.caption,figcaption,label,th{color:var(--muted)}
 .proof b,.board th,.steps tbody th{color:var(--ink)}
-.board td.value, .intro .quote strong, .checklist b {
+.intro .quote strong, .checklist b {
   color: var(--ink);
 }
 sup{font-size:inherit;line-height:0}
@@ -117,6 +117,9 @@ th,td{padding:8px;text-align:left}
 }
 .board tbody tr:nth-child(even):not(:hover, [data-rule-match]) td {
   background-color: var(--stripe);
+}
+.board td.value {
+  --muted: #54615a;
 }
 .board tr:has(.decision-Farm) { --verdict-accent: var(--green); }
 .board tr:has(.decision-Watch) { --verdict-accent: var(--amber); }
