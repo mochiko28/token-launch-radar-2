@@ -405,6 +405,8 @@ function boardEvidence(radar) {
     const search = [p.name, p.slug, p.category, labels[v.family], ...p.chains].join(' ').toLowerCase();
     const poolValue = model.dollars(v.fitted);
     const growthText = p.change_7d == null ? '—' : `${p.change_7d >= .05 ? '+' : ''}${p.change_7d.toFixed(1)}%`;
+    const roundedGrowth = parseFloat(growthText);
+    const growthTone = roundedGrowth > 0 ? 'gain' : roundedGrowth < 0 ? 'loss' : '';
     const chainList = (limit = p.chains.length) => boardText(p.chains.slice(0, limit).join(', ') || 'Chain unreported') +
       (p.chains.length > limit ? ` +${p.chains.length - limit}` : '');
     const category = boardText(p.category), age = v.age == null ? '—' : `${v.age}d`;
@@ -415,7 +417,7 @@ function boardEvidence(radar) {
     const boardRow = `<tr data-row{ruleMatch}>
   <td><b>${rank}</b><small>${rlo}–${rhi}</small>{pin}
   <td class=name title="${boardText(p.name)} · ${category} · ${chainList()}"><b>{protocol}</b><small style="display:flex;align-items:baseline;gap:1px">${watchMark}<span>${category} <span style="display:inline-block">· ${chainList(1)}</span></span></small>
-  <td>${boardText(boardFamily[v.family])}<td class=tvl>${boardMoney(p.tvl_usd)}<small title="Time tracked: ${age}">${tracked}</small><td>${growthText}<td>{breakEvenOdds}
+  <td>${boardText(boardFamily[v.family])}<td class=tvl>${boardMoney(p.tvl_usd)}<small title="Time tracked: ${age}">${tracked}</small><td class="${growthTone}">${growthText}<td>{breakEvenOdds}
   <td class=value title="${100 * config.value_coverage}% residual band · ${model.dollars(v.low)}–${model.dollars(v.high)}"><b>${boardMoney(v.implied)}</b>${model.band(v)}<small>${model.usd(v.low)}–${boardMoney(v.high)}</small>
   <td>${score}<td>${apr}
   <td>${caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small><small class=decision title="{planCapital} plan capital"><span>{decision}</span></small>`;
@@ -535,9 +537,9 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
           <tr><th scope=row>Reward value if received<td>{drop}
           <tr><th scope=row title="New token record within {days} days. Receipt depends on depositor eligibility.">× Launch odds · {oddsLabel}<td>{launchOdds}
           <tr><th scope=row>Expected reward<td>{expectedReward}
-          <tr><th scope=row>Gas &amp; fees<td>{planFees}
-          <tr><th scope=row>Hands-on time<td>{labor}
-          <tr><th scope=row title="{planCapital} × {days} days × ${billRate} ÷ 365">Capital carry · T-bill ${billRate}/yr<td>{carry}
+          <tr><th scope=row>Gas &amp; fees{planFees}
+          <tr><th scope=row>Hands-on time{labor}
+          <tr><th scope=row title="{planCapital} × {days} days × ${billRate} ÷ 365">Capital carry · T-bill ${billRate}/yr{carry}
           <tr><th scope=row>Net if rewarded<td>{conditionalNet}
           <tr><th scope=row>Expected net<td>{net}
           <tr><th scope=row>Expected net per hands-on hour<td>{netHour}

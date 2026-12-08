@@ -1558,7 +1558,7 @@ for (const [i, [, html]] of bodyRows.entries()) {
   const compact = html.replace(/<span class=unit>([BMK])<\/span>/g, '$1');
   const days = v.age == null ? '—' : `${v.age}d`;
   const age = v.age >= 365 ? `${(v.age / 365).toFixed(1)}y` : days;
-  assert(compact.includes(`<td class=tvl>${model.usd(p.tvl_usd)}<small title="Time tracked: ${days}">${age}</small><td>`),
+  assert(compact.includes(`<td class=tvl>${model.usd(p.tvl_usd)}<small title="Time tracked: ${days}">${age}</small><td class="`),
     slug + ': compact board TVL and tracked age');
   const waterfall = verifyWaterfall(plan);
   assert(html.includes(`<td>${oddsText(waterfall.odds)}\n  <td class=value`), slug + ': board break-even odds');
@@ -1568,7 +1568,7 @@ for (const [i, [, html]] of bodyRows.entries()) {
     slug + ': board all-in cost and time');
   const decision = expectedDecision(plan, v, waterfall);
   const [verb, ...cue] = decision.split(' · ');
-  assert(html.includes(`<small class=decision title="${usdExact(plan.capital)} plan capital"><span><b>${verb}</b> · ${escapeHtml(cue.join(' · '))}</span></small>`),
+  assert(html.includes(`<small class=decision title="${usdExact(plan.capital)} plan capital"><span><b class=decision-${verb}>${verb}</b> · ${escapeHtml(cue.join(' · '))}</span></small>`),
     slug + ': board decision, threshold, fixed capital and verb emphasis');
   if (waterfall.odds != null && waterfall.odds <= 1) {
     const displayed = Number.parseFloat(oddsText(waterfall.odds)) / 100;
@@ -1741,7 +1741,7 @@ for (const { slug, farm, farm_steps } of rows) {
     farm.verdict === 'skip', slug + ': SKIP reward needed to break even');
   const waterfall = pageView.innerHTML.match(/<table class=net-waterfall[^>]*><tbody>(.*?)<\/tbody>/s)?.[1];
   assert(waterfall, 'Missing waterfall for ' + slug);
-  const waterfallRows = [...waterfall.matchAll(/<tr><th[^>]*>([^<]+)<td>(.+)/g)]
+  const waterfallRows = [...waterfall.matchAll(/<tr><th[^>]*>([^<]+)<td(?: class="(?:gain|loss)?")?>(.+)/g)]
     .map(([, label, amount]) => [label, plain(amount)]);
   assert.deepEqual(waterfallRows, [
     ['Reward value if received', usdExact(farm.drop_usd)],
@@ -2052,7 +2052,7 @@ if (page.captures.detail) {
       return escapeHtml(`#${rank} ${p.name}`);
     };
     assert.deepEqual(headings, ['Value &amp; plan', expectedHeading(first), expectedHeading(second) + ' (Δ)']);
-    const rendered = [...html.matchAll(/<tr><th scope=row>(.*?)<td>(.*?)<td>(.*?)(?=<tr|<\/tbody>)/gs)]
+    const rendered = [...html.matchAll(/<tr><th scope=row>(.*?)<td(?: class="(?:gain|loss)?")?>(.*?)<td(?: class="(?:gain|loss)?")?>(.*?)(?=<tr|<\/tbody>)/gs)]
       .map(row => row.slice(1).map(plain));
     const [left, right] = entries;
     const gap = right.implied - left.implied;
@@ -2094,7 +2094,9 @@ if (page.captures.detail) {
       'Verdict reason follows the active reward-to-cost threshold or caution');
     }
     for (const [label, key] of [['All-in cost', 'cost'], ['Expected reward', 'reward'], ['Expected net', 'net']]) {
-      assert(html.includes(`<th scope=row>${label}<td>${usdExact(actual.left[key])}<td>${usdExact(actual.right[key])}`));
+      const row = rendered.find(([name]) => name === label);
+      assert.equal(row?.[1], usdExact(actual.left[key]));
+      assert(row?.[2].startsWith(usdExact(actual.right[key]) + ' ('));
     }
     return { headings, rows: rendered, sentence, verdict };
   }
