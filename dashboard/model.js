@@ -239,6 +239,13 @@ function termCheck(snap,medianAge) {
  });
  return {terms,after};
 }
+function calibrationPoints(pricedTokens) {
+ return pricedTokens.map(({p,actual,heldOut,inSample})=>{
+	const outOfFold=heldOut>0&&Number.isFinite(heldOut);
+	return {slug:p.slug,name:p.name,actual,implied:outOfFold?heldOut:inSample,
+	 basis:outOfFold?'grouped five-fold out-of-fold':'in-sample'};
+ });
+}
 function build(snap) {
  var watch=new Set(snap.watchlist);
  var words=tokenWords(snap);
@@ -247,7 +254,8 @@ function build(snap) {
  var medianAge=ages.length?ages[ages.length>>1]:365;
  var audit=termCheck(snap,medianAge),fit=calibrate(snap,medianAge);
  const launch=odds.launchOddsModel(snap,FAMILIES);
- var {folds,...valueCheck}=audit.after.grouped;
+ var {folds,tests,...valueCheck}=audit.after.grouped;
+ var heldOut=new Map(folds.flat().map((p,i)=>[p,tests[i]?.implied]));
  valueCheck.baseline=checkPredictions(folds.map(fold=>[fold,folds.filter(other=>other!==fold).flat()]));
  valueCheck.walkForward=audit.after.forward;
  fit.valueBand=valueCheck.band;
@@ -272,7 +280,8 @@ function build(snap) {
 	 .sort((a,b)=>b.s-a.s||bySlug(a.r.p,b.r.p)).forEach((o,i)=>{o.r.draws.push(i+1);});
  }
  rows.forEach(r=>{var d=r.draws.sort(asc);r.rlo=d[4];r.rhi=d[35];delete r.draws;});
- var priced=fit.points.map(q=>({p:q.p,tvl:q.tvl,members:q.members,family:q.f,fit:q.fit,loo:round(q.loo),actual:q.mcap}))
+ var priced=fit.points.map(q=>({p:q.p,tvl:q.tvl,members:q.members,family:q.f,fit:q.fit,loo:round(q.loo),actual:q.mcap,
+	heldOut:heldOut.get(q.p),inSample:impliedValue(q.p,fit,snap.as_of,medianAge,1).implied}))
 	.sort((a,b)=>b.actual-a.actual||bySlug(a.p,b.p));
  return {model:M,fit,rows,priced,families:FAMILIES,valueCheck,termCheck:audit,launch};
 }
@@ -322,7 +331,7 @@ function closestPeers(priced,{p,v}) {
 	return[...priced].sort((a,b)=>(a.family!==v.family)-(b.family!==v.family)||
 		distance(a)-distance(b)).slice(0,4);
 }
-var api={closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,boardScope,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,
+var api={closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,boardScope,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,calibrationPoints,
  valueBreakdown(row,opts) {
 	const {p,v}=row,{fit,asOf}=opts;
 	const reference={...p,tvl_usd:M.ref_tvl,change_7d:0,listed_at:asOf,category:'',chains:p.chains.slice(0,1)};

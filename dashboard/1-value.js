@@ -17,7 +17,7 @@ function coverageLedger({protocols},{rows}) {
 function watchlistChecklist({watchlist,protocols},board) {
  const ranks=new Map(board.map(({slug,rank})=>[slug,rank]));
  const required=new Set(watchlist);
- return protocols.filter(p => required.has(p.slug)).sort((a, b) => b.tvl_usd - a.tvl_usd || bySlug(a, b))
+ return protocols.filter(p=>required.has(p.slug)).sort((a, b) => b.tvl_usd - a.tvl_usd || bySlug(a, b))
 	.map(({slug,name})=>({slug,name,rank:ranks.get(slug)}));
 }
 function radarAlerts(rows,getPlan,{farmWindow,tvlMove,watchOdds,watchShare}) {
@@ -27,14 +27,14 @@ function radarAlerts(rows,getPlan,{farmWindow,tvlMove,watchOdds,watchShare}) {
 	const base=getPlan(row),{farm_odds:cutoff,launch_odds:odds}=base;
 	const add=(rule,value,priority,plan=base)=>groups[rule].push({row,rule,value,priority,plan});
 	const gap=odds-cutoff;
-  if (cutoff!=null&&abs(gap)<=farmWindow/100+Number.EPSILON) add('farm',gap,abs(gap));
+  if(cutoff!=null&&abs(gap)<=farmWindow/100+Number.EPSILON)add('farm',gap,abs(gap));
 	if(watch) {
-   const scenario = getPlan(row, { watchOdds, watchShare });
+   const scenario=getPlan(row, { watchOdds, watchShare });
 	 const {break_even_odds:cost,launch_odds:chance}=scenario;
-   if (cost!=null&&cost<chance) add('watch',cost,cost-chance,scenario);
+   if(cost!=null&&cost<chance)add('watch',cost,cost-chance,scenario);
 	}
-  if (Number.isFinite(move)&&move&&abs(move)>=tvlMove) add('tvl',move,-abs(move));
-  if (age!=null) add('age',age,age);
+  if(Number.isFinite(move)&&move&&abs(move)>=tvlMove)add('tvl',move,-abs(move));
+  if(age!=null)add('age',age,age);
  }
  return Object.values(groups).flatMap(group=>group
   .sort((a, b) => a.priority - b.priority || bySlug(a.row.p, b.row.p)).slice(0, 2));
@@ -90,7 +90,7 @@ function modelCheck(snap,{calibrate,valueMetrics,tickerFolds,residualBand},media
 	 return p;
 	});
  });
- return {...valueMetrics(tests,hits),total:snap.protocols.filter(hasToken).length,band:band(tests),folds};
+ return {...valueMetrics(tests,hits),total:snap.protocols.filter(hasToken).length,band:band(tests),folds,tests};
 }
 
 var api={...inputs,coverageLedger,watchlistChecklist,radarAlerts,modelCheck,impliedValue,blendValue,valueRange,rankByValue};

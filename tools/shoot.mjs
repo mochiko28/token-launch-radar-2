@@ -98,7 +98,7 @@ function reportLayout(name, width, height, { elements, ...layout }) {
   console.log(JSON.stringify({ shot: name, ...layout }));
   const fontSizes = Object.keys(layout.fonts).map(parseFloat);
   const grid = layout.sensitivity;
-  const { alertStrip: strip, movers, portfolio, schedule, stress, comparison } = layout;
+  const { alertStrip: strip, movers, portfolio, schedule, stress, comparison, calibration } = layout;
   const sharedView = layout.sharedView;
   const userRules = layout.userRules;
   if (layout.overflows.length || !fontSizes.length || Math.min(...fontSizes) < 13 ||
@@ -110,7 +110,8 @@ function reportLayout(name, width, height, { elements, ...layout }) {
       (name === '2-detail' && (layout.farmSteps !== 8 || !layout.calendar || !grid || grid.top < grid.stepsBottom ||
         grid.bottom > height || grid.rows !== 3 || layout.detailAlerts !== 1 || layout.valueBreakdownLines !== 2 ||
         !comparison?.visible || comparison.rows !== 12 || comparison.singleLineCells !== 36 ||
-        !comparison.notes || !comparison.driver || !comparison.verdict)) ||
+        !comparison.notes || !comparison.driver || !comparison.verdict || !calibration?.visible ||
+        calibration.top < grid.bottom || calibration.captionLines !== 1 || calibration.minLabelSize < 13)) ||
       (name === '3-filtered' && (!sharedView.fragment || !userRules?.input || userRules.results !== 2 || userRules.errors !== 1 ||
         (checkWraps && userRules.highlighted < 1) || layout.checklist < 40 || layout.radarControls !== 4 || layout.radarNoteLines !== 1 ||
         layout.actNow !== 1 || (checkWraps && !layout.alerts.total) || layout.alerts.visible !== layout.alerts.total ||

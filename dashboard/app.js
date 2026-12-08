@@ -227,7 +227,7 @@ const compareInput = r => ({parts: compareParts(r), implied: r.v.implied, plan: 
 const compareWith = (a, b) => RadarFarm.compareProtocols(compareInput(a), compareInput(b));
 const detail=r=>page.detail(r,{
  evidence,model,config,planFor,planHeader,planSteps,farmFigures,oddsInput,compareWith,
- checkLine,launchLabel,priced,other:bySlug.get(state.compare),table,link,select,alerts,radarSettings,asOf:snapshot.as_of
+ checkLine,launchLabel,priced,valueCheck,other:bySlug.get(state.compare),table,link,select,alerts,radarSettings,asOf:snapshot.as_of
 });
 const tabs=page.views(evidence,table,slug=>protocol(bySlug.get(slug)),boardView,modelView);
 const viewDefaults=page.viewDefaults(defaults,tabs,filters,bySlug);

@@ -390,7 +390,7 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
     'launchOddsModel', 'launchOddsCheck', 'modelCheck', 'walkForwardCheck', 'termCheck', 'coverageLedger', 'watchlistChecklist',
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
-    'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules']) {
+    'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -747,6 +747,7 @@ function midpoint(values) {
 }
 let hits = 0;
 const caps = [], predictions = [], misses = [], residuals = [];
+const groupedForecasts = new Map();
 for (const [i, fold] of partitions.entries()) {
   const fit = refit(fold);
   const errors = partitions.flatMap((inner, j) => {
@@ -762,6 +763,7 @@ for (const [i, fold] of partitions.entries()) {
     assert(Number.isFinite(implied) && implied > 0 && low <= high, `Held-out value and range for ${p.slug}`);
     caps.push(p.mcap_usd);
     predictions.push(implied);
+    groupedForecasts.set(p.slug, implied);
     residuals.push(Math.log(p.mcap_usd) - Math.log(implied));
     misses.push(implied >= p.mcap_usd ? implied / p.mcap_usd : p.mcap_usd / implied);
     if (p.mcap_usd >= low && p.mcap_usd <= high) hits++;
@@ -791,6 +793,25 @@ for (const [metric, expected] of Object.entries({ miss: medianMiss, inside: shar
 }
 const bounds = multipliers(residuals);
 assert(bounds.every((bound, i) => Math.abs(computed.band[i] - bound) < 1e-12), 'Live range multipliers');
+const calibration = model.calibrationPoints(radar.priced);
+const fitTokens = new Map(capFit.points.map(({ p, mcap }) => [p.slug, [p.name, mcap]]));
+assert.equal(calibration.length, fitTokens.size, 'One point per priced fit token');
+assert.equal(new Set(calibration.map(p => p.slug)).size, fitTokens.size, 'Unique calibration points');
+const outOfFoldLabel = 'grouped five-fold out-of-fold';
+for (const { slug, name, actual, implied, basis } of calibration) {
+  assert.deepEqual([name, actual], fitTokens.get(slug), slug + ': fit token observed cap');
+  assert(implied > 0 && Number.isFinite(implied), slug + ': positive model value');
+  assert.equal(implied, groupedForecasts.get(slug), slug + ': independently refitted grouped prediction');
+  assert.equal(basis, outOfFoldLabel, slug + ': explicit prediction basis');
+}
+const unscored = Object.freeze({ p: Object.freeze({ slug: 'sample', name: 'Sample' }), actual: 20, inSample: 15 });
+assert.deepEqual(model.calibrationPoints(Object.freeze([unscored])),
+  [{ slug: 'sample', name: 'Sample', actual: 20, implied: 15, basis: 'in-sample' }], 'Pure, labelled fallback');
+const chartRecords = [...fitTokens].map(([slug, [, actual]]) => ({ slug, actual, implied: groupedForecasts.get(slug) }));
+const chartMiss = midpoint(chartRecords.map(({ actual, implied }) => Math.abs(Math.log10(implied) - Math.log10(actual))));
+const chartHits = chartRecords.filter(({ actual, implied }) =>
+  actual >= Math.round(implied * bounds[0]) && actual <= Math.round(implied * bounds[1])).length;
+const caption = `n=${fitTokens.size} · median |log10 miss| ${chartMiss.toFixed(3)} · ${(100 * chartHits / fitTokens.size).toFixed(1)}% inside the ${valuePercent}% band`;
 const fullFit = refit(new Set());
 const breakdowns = new Map();
 const compareTerms = new Map();
@@ -1904,6 +1925,33 @@ if (page.captures.detail) {
   assert.match(peerSection, /<small>Same family first, then nearest TVL\./);
   const odds = modelRows.get(slug).v.score;
   assert(peerSection.includes(`<b>Token-record score</b> ${(100 * odds).toFixed(1)}%`), 'Token-record score matches model');
+  const figure = pageView.innerHTML.match(/<figure id=value-calibration>(.*?)<\/figure>/s)?.[1];
+  assert(figure, 'Detail capture includes calibration');
+  assert.match(figure, /role=img\s+aria-label="Grouped 5-fold out-of-fold implied value by observed market cap, log-log\./);
+  assert.match(figure, /<title>Implied value vs observed market cap<\/title>/);
+  assert(figure.includes('Pooled board band'), 'Coverage definition identifies the displayed band');
+  assert.equal(figure.match(/<figcaption id=calibration-stats>([^<]+)/)?.[1], caption, 'Independent chart caption statistics');
+  const axisValues = chartRecords.flatMap(p => [p.actual, p.implied]).concat(selected.implied_value_usd);
+  const axisLo = Math.floor(Math.log10(Math.min(...axisValues)));
+  const axisHi = Math.max(axisLo + 1, Math.ceil(Math.log10(Math.max(...axisValues))));
+  assert.deepEqual(figure.match(/data-low="([^"]+)" data-high="([^"]+)"/)?.slice(1).map(Number),
+    [10 ** axisLo, 10 ** axisHi], 'Shared decade-rounded log axis bounds include every point and the selected value');
+  const chartMarks = [...figure.matchAll(/<circle data-token="([^"]+)"( data-peer)? cx="([^%]+)%" cy="([^"]+)"/g)];
+  assert.equal(chartMarks.length, fitTokens.size, 'Rendered scatter point count');
+  const marked = new Map(chartMarks.map(([, slug, peer, x, y]) => [slug, [Boolean(peer), +x, +y]]));
+  const peersOnTable = new Set(peerRows.map(tr => tr.split('<td>')[1]));
+  const normalized = value => (Math.log10(value) - axisLo) / (axisHi - axisLo);
+  for (const { slug, actual, implied } of chartRecords) {
+    const [peer, x, y] = marked.get(escapeHtml(slug)) ?? [];
+    assert.equal(peer, peersOnTable.has(escapeHtml(fitTokens.get(slug)[0])), slug + ': closest-peer highlight');
+    assert(Math.abs(x - (22 + 72 * normalized(actual))) < 1e-9, slug + ': observed cap log coordinate');
+    assert(Math.abs(y - (61 - 55 * normalized(implied))) < 1e-9, slug + ': implied value log coordinate');
+  }
+  assert.equal(chartMarks.filter(([, , peer]) => peer).length, peerRows.length, 'Each listed peer is highlighted');
+  const selectedTick = figure.match(/<line data-selected[^>]*y1="([^"]+)" y2="([^"]+)"/);
+  const tickY = 61 - 55 * normalized(selected.implied_value_usd);
+  assert(selectedTick && selectedTick.slice(1).every(value => Math.abs(+value - tickY) < 1e-9), 'Horizontal tick shows the selected protocol value');
+  console.log('Value calibration independently verified:', caption, '· USD axes', 10 ** axisLo, 'to', 10 ** axisHi);
 
   const changeTarget = value => pageView.events.get('change')({ target: { dataset: { field: 'compare' }, value, validity: { valid: true } } });
   changeTarget(rows[0].slug);

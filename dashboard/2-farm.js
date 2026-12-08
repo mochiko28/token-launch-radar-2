@@ -8,7 +8,7 @@ function gas(chain) {return tables.gas[chain]??tables.gas_default;}
 function text(key,fields) {return tables.plan_text[key].replace(/\{(\w+)\}/g,(_,field)=>fields[field]);}
 function rowDecision(row, plan) {
  const {kind,caution,gap}=alertAction({row,plan});
- if (kind==='farm') return `Farm · ${dollars(plan.capital)} at ${+(100*plan.launch_odds).toFixed(2)}%`;
+ if(kind==='farm')return `Farm · ${dollars(plan.capital)} at ${+(100*plan.launch_odds).toFixed(2)}%`;
  const verb=!caution&&gap==null&&plan.net<0?'Skip':'Watch';
  const odds=thresholdOdds(plan.break_even_odds);
  const threshold=odds==='never'?'never at 100%':`${odds} to break even`;
@@ -20,26 +20,26 @@ function thresholdOdds(odds) {
  const percent=(100*odds).toFixed(2);
  return(+percent/100<odds?(+percent+.01).toFixed(2):percent)+'%';
 }
-function planWaterfall(drop, cost, minutes, hour, capital, days, launch_odds) {
- drop=cents(drop); cost=cents(cost);
+function planWaterfall(drop,cost,minutes,hour,capital,days,launch_odds) {
+ drop=cents(drop);cost=cents(cost);
  const labor=cents(minutes/60*hour),carry=cents(capital*M.carry_rate*days/365);
  const all_in=cents(cost+labor+carry),net_if_rewarded=cents(drop-all_in);
  const expected_reward = cents(launch_odds * drop), net = cents(expected_reward - all_in);
  const break_even_odds = drop > 0 ? all_in / drop : null;
  return {drop,launch_odds,expected_reward,cost,labor,carry,all_in,net_if_rewarded,net,break_even_odds,net_per_hour:cents(net/(minutes/60))};
 }
-function portfolioPlan(rows, settings) {
+function portfolioPlan(rows,settings) {
  const {deposit=0,hour,chain,odds,scenarioOdds}=settings;
  const farm=[],watch=[];
- for (const row of rows) {
+ for(const row of rows) {
   const {p,v,plan:{autoCap}}=row;
   const run=(launch_odds,capital=min(deposit,autoCap))=>farmPlan(p,{...v,launch_odds},capital,hour,chain);
   const active=odds??v.launch_odds;
   const [decision]=rowDecision(row,run(active,deposit)).split(' ');
-  if(decision==='Farm') farm.push([row,run(active)]);
-  if(decision==='Watch'&&scenarioOdds!==active) {
+  if(decision==='Farm')farm.push([row,run(active)]);
+  if(decision==='Watch'&&scenarioOdds!==active){
    const scenario=run(scenarioOdds);
-   if(rowDecision(row,scenario).startsWith('Farm ')) watch.push([row,scenario]);
+   if(rowDecision(row,scenario).startsWith('Farm '))watch.push([row,scenario]);
   }
  }
  return {farm:totals(farm),watch:totals(watch)};
@@ -51,25 +51,25 @@ function portfolioPlan(rows, settings) {
    modelNet:cents(positions.reduce((n,[r,p])=>n+cents(r.v.launch_odds*p.drop)-p.all_in,0))};
  }
 }
-function proRataReward(pool, eligibleDays, tvlDays) {
+function proRataReward(pool,eligibleDays,tvlDays) {
  return pool * eligibleDays / (tvlDays + eligibleDays);
 }
-function optimalCapital(cap, evaluate) {
- if (cap<=500) return evaluate(cap);
+function optimalCapital(cap,evaluate) {
+ if(cap<=500)return evaluate(cap);
  let best=evaluate(500);
- for (let capital=2500; capital<cap; capital+=2500) {
+ for(let capital=2500;capital<cap;capital+=2500){
   const plan=evaluate(capital);
-  if (plan.net > best.net) best = plan;
+  if(plan.net > best.net)best=plan;
  }
  const end=evaluate(cap);
  return end.net > best.net ? end : best;
 }
-function farmSensitivity(p, v, hour, chain) {
+function farmSensitivity(p,v,hour,chain) {
  const { capital } = farmPlan(p, v, 0, hour, chain);
  return [.5, 1, 2].map(scale => [.25, .5, .75].map(launch_odds =>
   farmPlan(p, { ...v, launch_odds }, capital * scale, hour, chain)));
 }
-function compareProtocols(a, b) {
+function compareProtocols(a,b) {
  const side=({parts:[base,tvl,growth,age,family,chains,haircut,neutral],implied,plan})=>({
   terms:{'Base & other':base+family+chains+haircut,TVL:tvl,'7d growth':growth,Age:age,'Token score':implied-neutral},
   implied,verdict:plan.verdict,odds:plan.break_even_odds,cost:plan.all_in,reward:plan.expected_reward,net:plan.net
@@ -89,14 +89,14 @@ function farmPlan(p,v,dep,hour,on,share=M.drop_share) {
  const tvlDays=tvl*v.drift*(min(v.age_used,M.season_days)+days);
  const pool=v.apr*tvlDays/(365*M.drop_share);
  const autoCap = max(.01, floor(min(10_000_000, tvl))/100);
- const selected = dep > 0 && Number.isFinite(dep) ? position(max(.01, cents(dep))) : optimalCapital(autoCap, position);
+ const selected=dep>0&&Number.isFinite(dep)?position(max(.01,cents(dep))) : optimalCapital(autoCap, position);
  function position(capital) {
 	const side=round(capital*100/5)/100,stake=cents(capital-side);
 	const tranches=kind==='vault'?[[stake,0],[side,1]]:[[stake,kind==='rwa'?2:0]];
 	const eligibleDays=tranches.reduce((a,[n,d])=>a+n*(days-d),0);
 	const reward=proRataReward(pool,eligibleDays,tvlDays);
 	const st=steps(capital,stake,side),{cost,min:minutes}=total(st,reviewMinutes);
-  return { ...planWaterfall(share*reward, cost, minutes, hr, capital, days, launch_odds),
+  return {...planWaterfall(share*reward, cost, minutes, hr, capital, days, launch_odds),
 	 st,minutes,capital,stake,side,tranches,eligibleDays,reward};
  }
  var {st,minutes,capital,stake,side,tranches,eligibleDays,reward,...waterfall}=selected;

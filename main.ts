@@ -550,7 +550,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       <small id=calendar-preview>{calendar}</small></div>{steps}</section>
     <div class=detail-scenarios>
       <section class="panel plan" id=sensitivity><h3 title="Auto uses the selected launch odds, chain and hourly rate">Expected net by total capital</h3>
-        {sensitivityTable}</section>{compareNotes}{compare}
+        {sensitivityTable}</section>{calibration}{compareNotes}{compare}
     </div>
     <div class="detail columns"><section class=panel><h2>How rank value is built</h2><div class=eq>{equation}</div>{chart}
       <div class="build columns">{valueTable}${whatIf}</div>{peerBand}{scoreDrivers}
@@ -628,6 +628,10 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       #steps tbody tr:nth-child(2) td:last-child{text-wrap:balance}
       @media (max-width:1000px){#steps tbody tr:is(:nth-child(2),:nth-child(4)) td:last-child{font-size:13px}}
       #sensitivity{margin-top:6px;padding-block:4px}
+      #value-calibration{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 8px;margin-top:1px;padding-inline:8px;font-size:13px;line-height:15px}
+      #calibration-chart{display:block;fill:var(--muted)}
+      #calibration-stats{grid-column:1/-1;text-align:left}
+      @media (max-width:520px){#value-calibration{grid-template-columns:1fr}}
       #compare{margin-top:6px;padding:3px 8px;font-size:13px;overflow-wrap:anywhere}
       #compare table{table-layout:fixed}
       #compare thead th:first-child{width:29%}
@@ -641,15 +645,21 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       #compare .delta{color:var(--muted);white-space:nowrap}
       @media (max-width:540px){#compare table{table-layout:auto}#compare .delta{white-space:normal}}
       @media (min-width:900px){
-        .detail-scenarios:has(#compare){display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-rows:auto 1fr;column-gap:8px;align-items:start}
+        .detail-scenarios:has(#compare){display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-rows:auto 1fr auto;column-gap:8px;align-items:start}
         #compare{grid-area:1/2/span 2}
-        #compare-notes{grid-area:2/1}
+        :is(#compare,#sensitivity){margin-top:4px}
+        #value-calibration{grid-area:2/1}
+        #compare-notes{grid-area:3/1/auto/-1;margin-top:2px;padding-block:3px}
+        #compare-verdict{margin-top:0}
         #compare-sum{white-space:nowrap}
         .detail-scenarios:has(#compare) #sensitivity{padding-inline:8px}
         .detail-scenarios:has(#compare) #sensitivity :is(th,td,small){font-size:13px}
-        main:has(#compare) .toolbar{margin-bottom:4px}
-        main:has(#compare) .detail.plan>section{padding-block:4px}
-        main:has(#compare) #steps{margin-top:3px;padding-block:3px}
+        main:has(#compare){padding-top:5px}
+        main:has(#compare) .toolbar{margin-bottom:3px}
+        main:has(#compare) .detail-checks{padding-bottom:2px}
+        main:has(#compare) .detail.plan>section{padding-block:2px}
+        main:has(#compare) .farm-risk{margin-top:4px;padding-block:3px}
+        main:has(#compare) #steps{margin-top:0;padding-block:3px}
         main:has(#compare) #steps :is(th,td){padding-block:0}
         main:has(#compare) #steps .steps{margin-top:4px;line-height:14px}
       }

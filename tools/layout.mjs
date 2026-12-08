@@ -112,6 +112,7 @@ export function measureLayout() {
   const table = boxes.get(document.querySelector('.featured .steps'));
   const steps = boxes.get(document.querySelector('#steps'));
   const sensitivity = boxes.get(document.querySelector('#sensitivity'));
+  const calibration = boxes.get(document.querySelector('#value-calibration'));
   const comparison = boxes.get(document.querySelector('#compare'));
   const comparisonNotes = boxes.get(document.querySelector('#compare-notes'));
   const portfolio = boxes.get(document.querySelector('#portfolio'));
@@ -183,6 +184,11 @@ export function measureLayout() {
     calendar: singleLine('#plan-calendar') === 1 && singleLine('#calendar-preview') === 1 &&
       boxes.get(document.querySelector('#plan-calendar')).rect.bottom <= boxes.get(document.querySelector('#calendar-preview')).rect.top,
     valueBreakdownLines: singleLine('#value-breakdown>small'),
+    ...(calibration && { calibration: {
+      visible: visible(calibration.rect), top: round(calibration.rect.top), bottom: round(calibration.rect.bottom),
+      captionLines: singleLine('#calibration-stats'),
+      minLabelSize: Math.min(...[...document.querySelectorAll('#calibration-chart text')].map(node => px(getComputedStyle(node).fontSize)))
+    } }),
     ...(comparison && {
       comparison: {
         visible: visible(comparison.rect), rows: count('#compare tbody tr'),
