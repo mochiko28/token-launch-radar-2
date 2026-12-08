@@ -139,8 +139,7 @@ return farmVerdict(cents(cents(odds*drop)-cost),cost,caution)==='farm';}if(!qual
 function alertAction({row,rule,plan}) {
 if(rule==='tvl'||rule==='age')return{kind:'recheck'};const{verdict,net,launch_odds,break_even_odds,farm_odds}=plan;if(verdict==='farm')return{kind:'farm'};if(row.v.caution)return{kind:'watch',caution:true};const cutoff=net<0?break_even_odds:farm_odds;if(cutoff!=null&&cutoff<=1)return{kind:'watch',gap:cutoff-launch_odds};return{kind:'watch',cover:M.target_cover};}
 function thresholdOdds(odds) {
- if(odds==null||odds>1)return'never';const percent=(100*odds).toFixed(2);
-return(+percent/100<odds?(+percent+.01).toFixed(2):percent)+'%';}
+ if(odds==null||odds>1)return'never';const percent=(100*odds).toFixed(2);return(+percent/100<odds?(+percent+.01).toFixed(2):percent)+'%';}
 function planText(template,name,chain,stake,side) {
  const asset=/^(Bitcoin|Lightning)/.test(chain)?'BTC':'USDC';const fields={S:dollars(stake),s:dollars(side),N:name,C:chain};return template.replace(/USDC/g,asset).replace(/\{([SsNC])\}/g,(_,key)=>fields[key]);}
 function total(steps,min) {
@@ -148,8 +147,7 @@ function total(steps,min) {
 function stepText({action,amount,when,min,usd,condition}) {
 return`${action} | ${amount} | ${when} · ${mins(min)} | ${dollars(usd)} fee | ${condition}`;}
 function mins(minutes) {
- const hours=floor(minutes/60),rest=minutes%60;
-return hours?`${hours}h${rest?` ${rest}m`:''}`:`${rest}m`;}
+ const hours=floor(minutes/60),rest=minutes%60;return hours?`${hours}h${rest?` ${rest}m`:''}`:`${rest}m`;}
 function step(action,amount,when,usd,min,condition,preview) {
 return{action,amount,when,usd,min,condition,preview};}
 function stressRate(kind) {
@@ -183,8 +181,8 @@ function growthSensitivity(rows,settings) {
 zeroDecision,changed,transition:changed?`${action} → ${zeroAction}`:''};}).sort((a,b)=>abs(b.delta)-abs(a.delta)||bySlug(a.row.p,b.row.p));}
 function addDays(date,days) {
 return new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10);}
-const escapeIcs = text => text.replace(/[\\,;]/g, '\\$&').replace(/\r\n?|\n/g, '\\n');
-const weeklyRule = count => `RRULE:FREQ=WEEKLY;COUNT=${count}`;
+const escapeIcs = text =>text.replace(/[\\,;]/g,'\\$&').replace(/\r\n?|\n/g,'\\n');
+const weeklyRule = count =>`RRULE:FREQ=WEEKLY;COUNT=${count}`;
 function calendarEvents({execution,days},startDate,includePreflight) {
 return execution.filter(({action})=>(includePreflight||action!=='Preflight')&&action!=='Claim').map(step=>{const{when}=step;const weeks=when.startsWith('Weeks ')?round(days/7):0;const day=weeks?days-(weeks-1)*7:when==='Pre-fund'?-1:parseInt(when.split(' ')[1],10);return{...step,date:addDays(startDate,day),weeks};});}
 function foldIcsLine(line) {

@@ -966,6 +966,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         .cover-intro:has(#biggest-movers):has(#capital-split[data-compact]) #board-summary>:is(h1,.formula,p){padding-right:198px}
         #capital-split[data-compact] :is(th,td){padding-block:0}
         #capital-split[data-compact] tbody span{width:70px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        #cap-rank-holdout{float:right;margin-inline-start:8px;font-size:13px}
       } /* wide board */
       @media (max-width:1439px){#biggest-movers{margin-bottom:8px}}
       #act-now b, .scope-summary b, .board-proof b { font-weight: 650; color: var(--ink); }
@@ -1085,6 +1086,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       }
       #farm-verdicts{display:inline-block;color:var(--ink);font-size:13px}
       .featured a + #farm-verdicts{margin-left:12px}
+      #cap-rank-holdout{display:block;color:var(--ink);line-height:16px}
       .preview .steps{
         margin:0;line-height:16px;
         :is(th,td){padding-block:2px}

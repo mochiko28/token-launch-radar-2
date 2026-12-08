@@ -1,7 +1,7 @@
 var RadarLaunch=(()=>{
 'use strict';
 const{M,hasToken,productOf,firstWord,scoreInputs,trackedDays,fitLogit,dot,sig}=
- typeof module==='object'?require('./1-value.js'):RadarValue;
+typeof module==='object'?require('./1-value.js'):RadarValue;
 function launchSamples(snap,families) {
  const snapshots=[...(snap.history??[]).filter(s=>s.as_of<snap.as_of),snap];
  const dates=new Map(snapshots.map(s=>[Date.parse(s.as_of),s]));
