@@ -157,3 +157,69 @@ th,td{text-align:left;padding:8px}
 .steps tr>:is(:nth-last-child(2),:nth-last-child(4)),
 .board tr>:not([colspan],:nth-child(2),:nth-child(3)),
 :is(.evidence,.detail) tr>:not(:first-child){text-align:right}
+
+@media (min-width: 1440px) {
+  [data-board-unfiltered=true] .topbar { background: var(--card); }
+
+  [data-board-unfiltered=true] #view .cover h1 {
+    color: var(--heading);
+    letter-spacing: -.025em;
+  }
+  [data-board-unfiltered=true] #view #board-summary .formula {
+    font-size: 13px;
+    line-height: 18px;
+  }
+  [data-board-unfiltered=true] #view .board-proof {
+    padding-top: 4px;
+    font-size: 13px;
+  }
+  [data-board-unfiltered=true] #view .board-proof b { font-size: 14px; }
+  [data-board-unfiltered=true] #view #biggest-movers,
+  [data-board-unfiltered=true] #view #capital-split[data-compact] {
+    background: var(--card);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  [data-board-unfiltered=true] #view #biggest-movers h2 { font-size: 14px; line-height: 16px; }
+  [data-board-unfiltered=true] #view .cover-bottom { margin-block: 2px; }
+  [data-board-unfiltered=true] #view #validation-strip {
+    justify-content: space-between;
+    padding: 4px 12px;
+    background: var(--gain);
+  }
+  [data-board-unfiltered=true] #view #validation-strip > span + span {
+    padding-left: 12px;
+    border-left: 1px solid #c4d3c8;
+  }
+  [data-board-unfiltered=true] #view .fields > label input[type=search] { flex: 1; }
+  [data-board-unfiltered=true] #view .featured {
+    background: var(--card);
+    box-shadow: inset 0 0 0 1px var(--line), inset 3px 0 var(--green);
+  }
+  [data-board-unfiltered=true] #view .featured.with-cap-miss { padding-block: 4px; }
+  [data-board-unfiltered=true] #view .featured h2 { font-size: 19px; }
+  [data-board-unfiltered=true] #view .preview thead th { background: var(--gain); }
+  [data-board-unfiltered=true] #view .preview .steps th,
+  [data-board-unfiltered=true] #view .preview .steps td { padding-block: 1px; }
+  [data-board-unfiltered=true] #view .board {
+    --stripe: #f5f7f2;
+    line-height: 1.2;
+  }
+  [data-board-unfiltered=true] #view .board thead th {
+    padding-block: 4px;
+    background: var(--gain);
+    border-bottom-color: #adbdaf;
+  }
+  [data-board-unfiltered=true] #view .board td {
+    vertical-align: top;
+    padding-block: 2px 0;
+    border-bottom-color: var(--divider);
+  }
+  [data-board-unfiltered=true] #view .board td small { font-size: 13px; line-height: 1.2; }
+  [data-board-unfiltered=true] #view .board td.name > b,
+  [data-board-unfiltered=true] #view .board td.value > b { font-size: 15px; }
+  [data-board-unfiltered=true] #view .board tr[data-row] > td[style^="--bar:"] {
+    --bar-fill: #17624712;
+    --bar-height: 16px;
+    background-position: right top 2px;
+  }
+}
