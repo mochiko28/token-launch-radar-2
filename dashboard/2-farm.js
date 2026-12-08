@@ -3,9 +3,9 @@ var RadarFarm=(()=>{
 var {M,bySlug,impliedValue}=typeof module==='object'?require('./1-value.js'):RadarValue;
 var {abs,floor,max,min,round,sqrt}=Math;
 var tables;
-function useFarm(t) { tables=t; }
-function gas(chain) { return tables.gas[chain]??tables.gas_default; }
-function text(key, fields) { return tables.plan_text[key].replace(/\{(\w+)\}/g,(_, field)=>fields[field]); }
+function useFarm(t) {tables=t;}
+function gas(chain) {return tables.gas[chain]??tables.gas_default;}
+function text(key,fields) {return tables.plan_text[key].replace(/\{(\w+)\}/g,(_,field)=>fields[field]);}
 function rowDecision(row, plan) {
  const {kind,caution,gap}=alertAction({row,plan});
  if (kind==='farm') return `Farm · ${dollars(plan.capital)} at ${+(100*plan.launch_odds).toFixed(2)}%`;
@@ -16,9 +16,9 @@ function rowDecision(row, plan) {
  return `${verb} · ${threshold} · ${cue}`;
 }
 function thresholdOdds(odds) {
- if (odds==null||odds>1) return 'never';
+ if(odds==null||odds>1)return'never';
  const percent=(100*odds).toFixed(2);
- return (+percent/100<odds?(+percent+.01).toFixed(2):percent)+'%';
+ return(+percent/100<odds?(+percent+.01).toFixed(2):percent)+'%';
 }
 function planWaterfall(drop, cost, minutes, hour, capital, days, launch_odds) {
  drop=cents(drop); cost=cents(cost);
@@ -79,11 +79,11 @@ function compareProtocols(a, b) {
  const largest=gaps.reduce((best, gap) => abs(gap[1])>abs(best[1])?gap:best);
  return {left,right,gaps,largest};
 }
-function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
+function farmPlan(p,v,dep,hour,on,share=M.drop_share) {
  var hr=hour??M.hour_usd,{target_cover:target,farm_days:days}=M,reviewMinutes=5;
  var {name,category,chains,tvl_usd:tvl}=p,{caution,launch_odds}=v;
  var main=chains[0],chain=main||'its main chain';
- chains.slice(0,3).forEach(c=>{ if (gas(c)<gas(chain)) chain=c; });
+ chains.slice(0,3).forEach(c=>{if(gas(c)<gas(chain))chain=c;});
  if (on && chains.includes(on)) chain = on;
  var kind=category==='Prediction Market'?'predict':/^(Liquid )?Restaking$/.test(category)?'restake':v.family;
  const tvlDays=tvl*v.drift*(min(v.age_used,M.season_days)+days);
@@ -91,282 +91,274 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  const autoCap = max(.01, floor(min(10_000_000, tvl))/100);
  const selected = dep > 0 && Number.isFinite(dep) ? position(max(.01, cents(dep))) : optimalCapital(autoCap, position);
  function position(capital) {
-  const side=round(capital*100/5)/100,stake=cents(capital-side);
-  const tranches=kind==='vault'?[[stake,0],[side,1]]:[[stake,kind==='rwa'?2:0]];
-  const eligibleDays=tranches.reduce((a, [n,d])=>a+n*(days-d),0);
-  const reward=proRataReward(pool,eligibleDays,tvlDays);
-  const st=steps(capital,stake,side),{cost,min:minutes}=total(st,reviewMinutes);
+	const side=round(capital*100/5)/100,stake=cents(capital-side);
+	const tranches=kind==='vault'?[[stake,0],[side,1]]:[[stake,kind==='rwa'?2:0]];
+	const eligibleDays=tranches.reduce((a,[n,d])=>a+n*(days-d),0);
+	const reward=proRataReward(pool,eligibleDays,tvlDays);
+	const st=steps(capital,stake,side),{cost,min:minutes}=total(st,reviewMinutes);
   return { ...planWaterfall(share*reward, cost, minutes, hr, capital, days, launch_odds),
-   st,minutes,capital,stake,side,tranches,eligibleDays,reward};
+	 st,minutes,capital,stake,side,tranches,eligibleDays,reward};
  }
  var {st,minutes,capital,stake,side,tranches,eligibleDays,reward,...waterfall}=selected;
- const [tag,risk]=tables.mechanisms[kind],[, , ,checks,stressCase]=tables.act[kind];
- const mechanism=category==='Derivatives' ? 'PERP' : /bridge/i.test(category) ? 'BRIDGE' : tag;
- const preflight=checks+(mechanism==='PERP' ? ' and the market is perpetual' : '');
+ const[tag,risk]=tables.mechanisms[kind],[,,,checks,stressCase]=tables.act[kind];
+ const mechanism=category==='Derivatives'?'PERP':/bridge/i.test(category)?'BRIDGE':tag;
+ const preflight=checks+(mechanism==='PERP'?' and the market is perpetual':'');
  const day0='Day 0';
  const eligibility=planText(preflight,name,chain,stake,side);
  var {cost,all_in:all,drop,net,expected_reward}=waterfall;
  const claim=st.at(-1),trip=cost-claim.usd;
  claim.amount=`${dollars(drop)} est.`;
  var quote=cents(0.1*drop);
- var limit=quote<=cents(trip) ? text('tripLimit',{fee:dollars(trip)}) : text('quoteLimit',{fee:dollars(quote)});
+ var limit=quote<=cents(trip)?text('tripLimit',{fee:dollars(trip)}):text('quoteLimit',{fee:dollars(quote)});
  st[0].condition=text('preflight',{checks:eligibility,limit});
  var verdict=farmVerdict(net,all,caution),ratio=expected_reward/all;
- var need=reward*launch_odds>0 ? target*all/(reward*launch_odds) : null;
- var needed=need==null ? 'unavailable' : `${(need*100).toFixed(1)}%`;
- var beforeTime=caution||verdict==='farm' ? '' : text('beforeTime',{net:dollars(net+waterfall.labor)});
- var next=text(verdict,{chain})+(caution ? ' '+tables.plan_text.caution : '');
+ var need=reward*launch_odds>0?target*all/(reward*launch_odds):null;
+ var needed=need==null?'unavailable':`${(need*100).toFixed(1)}%`;
+ var beforeTime=caution||verdict==='farm'?'':text('beforeTime',{net:dollars(net+waterfall.labor)});
+ var next=text(verdict,{chain})+(caution?' '+tables.plan_text.caution:'');
  st.unshift(step('Review',`${dollars(capital)} plan`,'Pre-fund',0,reviewMinutes,text('decide',{
-  caution:caution ? `${verdict.toUpperCase()} — ${caution}. ` : '',odds:(launch_odds*100).toFixed(1),
-  expected:dollars(expected_reward),net:dollars(net),
-  drop:dollars(drop),all:dollars(all),beforeTime,target,need:needed,
-  share:share*100,halfShare:share*50,halfCover:(ratio/2).toFixed(2),doubleShare:share*200,doubleCover:(ratio*2).toFixed(2),next
+	caution:caution?`${verdict.toUpperCase()} — ${caution}. `:'',odds:(launch_odds*100).toFixed(1),
+	expected:dollars(expected_reward),net:dollars(net),
+	drop:dollars(drop),all:dollars(all),beforeTime,target,need:needed,
+	share:share*100,halfShare:share*50,halfCover:(ratio/2).toFixed(2),doubleShare:share*200,doubleCover:(ratio*2).toFixed(2),next
  }),'Share cut'));
  var research=null,execution=st;
- if (verdict==='skip') {
-  const steps=[st[0],
-   step('Research','$0 funded',day0,0,15,text('research',{checks:eligibility})),
-   step('Check share',`${share*100}% model`,day0,0,15,text('allocation',{name})),
-   step('Set triggers',`${dollars(target*all)} expected`,day0,0,5,text('trigger',{target,capital:dollars(capital)})),
-   step('Revisit',`${dollars(capital)} plan`,'Day 30',0,10,text('revisit',{target,
-    confirmation:caution ? ' and rewards are confirmed' : '',fees:dollars(cost),time:mins(minutes)}))];
-  const {cost:fees,min}=total(steps,0);
-  research={cost:fees,min,all:fees+min/60*hr};
-  st=steps;
+ if(verdict==='skip') {
+	const steps=[st[0],
+	 step('Research','$0 funded',day0,0,15,text('research',{checks:eligibility})),
+	 step('Check share',`${share*100}% model`,day0,0,15,text('allocation',{name})),
+	 step('Set triggers',`${dollars(target*all)} expected`,day0,0,5,text('trigger',{target,capital:dollars(capital)})),
+	 step('Revisit',`${dollars(capital)} plan`,'Day 30',0,10,text('revisit',{target,
+		confirmation:caution?' and rewards are confirmed':'',fees:dollars(cost),time:mins(minutes)}))];
+	const {cost:fees,min}=total(steps,0);
+	research={cost:fees,min,all:fees+min/60*hr};
+	st=steps;
  }
- var [stress, ,base]=stressCase;
+ var[stress,,base]=stressCase;
  var loss={capital,side,stake}[base||'stake']*stressRate(kind);
  return {...waterfall,capital,autoCap,stake:capital,mechanism,risk,round_trip:trip,stress,stress_usd:loss,hour:hr,chain,gas:gas(chain),
-  unroundedDrop:share*reward,
-  eligible:cents(tranches.reduce((a,t) => a+t[0],0)),eligibleDays,tvlDays,tranches,steps:st,execution,minutes,days,
-  conditional_apr:waterfall.net_if_rewarded/capital*(365/days),need_share:need,verdict,research,
-  farm_odds:farmThreshold(drop,all,caution)};
- function steps(capital, stake, side) {
-  const [enter,follow,unwind]=tables.act[kind];
-  const asset=/^(Bitcoin|Lightning)/.test(chain) ? 'BTC' : 'USDC';
-  const tx=gas(chain),weeks=round(days/7),week='Weeks 1-'+weeks,start='Day 0';
-  const w=tables.weekly[kind],rwa=v.family==='rwa';
-  const fill=t=>planText(t,name,chain,stake,side);
-  var [entry,position,route,entryRule]=enter,[followUp,followAmount,followRule]=follow;
-  var positionAmount=n=>`${dollars(n)} ${position.replace('USDC',asset)}`;
-  return [
-   step('Preflight','$0 funded',start,0,15,'','Stop if checks fail'),
-   step('Fund',`${dollars(capital)} ${asset}`,start,1+tx,15,
-    text('fund',{chain,chainNote:tx<gas(main) ? text('cheaper',{main}) : ''}),'Farm only'),
-   step(entry,positionAmount(stake),rwa ? 'Days 0-2' : start,2*tx,rwa ? 30 : 10,fill(entryRule),route),
-   step(followUp,fill(followAmount),w ? week : 'Day 1',
-    w ? weeks*(side*w[0]+w[1]*tx) : kind==='restake' ? 0 : 2*tx,w ? weeks*10 : 10,fill(followRule)),
-   step('Monitor','1 check/wk',week,weeks*tx,weeks*5,tables.plan_text.weekly),
-   step('Exit',kind==='vault' ? `${dollars(capital)} basis` : positionAmount(stake),'Day '+days,2*tx,15,
-    text('unwind',{action:fill(unwind),threshold:usd(tvl*0.75),tvl:usd(tvl)})),
-   step('Claim','','If rewarded',2*tx,15,
-    text('claim',{fitted:usd(v.fitted),high:usd(v.cap_high),coverage:100*M.cap_coverage}))
-  ];
+	unroundedDrop:share*reward,
+	eligible:cents(tranches.reduce((a,t)=>a+t[0],0)),eligibleDays,tvlDays,tranches,steps:st,execution,minutes,days,
+	conditional_apr:waterfall.net_if_rewarded/capital*(365/days),need_share:need,verdict,research,
+	farm_odds:farmThreshold(drop,all,caution)};
+ function steps(capital,stake,side) {
+	const[enter,follow,unwind]=tables.act[kind];
+	const asset=/^(Bitcoin|Lightning)/.test(chain)?'BTC':'USDC';
+	const tx=gas(chain),weeks=round(days/7),week='Weeks 1-'+weeks,start='Day 0';
+	const w=tables.weekly[kind],rwa=v.family==='rwa';
+	const fill=t=>planText(t,name,chain,stake,side);
+	var[entry,position,route,entryRule]=enter,[followUp,followAmount,followRule]=follow;
+	var positionAmount=n=>`${dollars(n)} ${position.replace('USDC',asset)}`;
+	return[
+	 step('Preflight','$0 funded',start,0,15,'','Stop if checks fail'),
+	 step('Fund',`${dollars(capital)} ${asset}`,start,1+tx,15,
+		text('fund',{chain,chainNote:tx<gas(main)?text('cheaper',{main}):''}),'Farm only'),
+	 step(entry,positionAmount(stake),rwa?'Days 0-2':start,2*tx,rwa?30:10,fill(entryRule),route),
+	 step(followUp,fill(followAmount),w?week:'Day 1',
+		w?weeks*(side*w[0]+w[1]*tx):kind==='restake'?0:2*tx,w?weeks*10:10,fill(followRule)),
+	 step('Monitor','1 check/wk',week,weeks*tx,weeks*5,tables.plan_text.weekly),
+	 step('Exit',kind==='vault'?`${dollars(capital)} basis`:positionAmount(stake),'Day '+days,2*tx,15,
+		text('unwind',{action:fill(unwind),threshold:usd(tvl*0.75),tvl:usd(tvl)})),
+	 step('Claim','','If rewarded',2*tx,15,
+		text('claim',{fitted:usd(v.fitted),high:usd(v.cap_high),coverage:100*M.cap_coverage}))
+	];
  }
 }
-function farmVerdict(net, cost, caution) {
- if (net<0) return 'skip';
- return !caution&&net>=(M.target_cover-1)*cost ? 'farm' : 'marginal';
+function farmVerdict(net,cost,caution) {
+ if(net<0)return'skip';
+ return!caution&&net>=(M.target_cover-1)*cost?'farm':'marginal';
 }
-function farmThreshold(drop, cost, caution) {
+function farmThreshold(drop,cost,caution) {
  function qualifies(odds) {
-  return farmVerdict(cents(cents(odds*drop)-cost),cost,caution)==='farm';
+	return farmVerdict(cents(cents(odds*drop)-cost),cost,caution)==='farm';
  }
- if (!qualifies(1)) return null;
- if (qualifies(0)) return 0;
+ if(!qualifies(1))return null;
+ if(qualifies(0))return 0;
  let low=0,high=1;
- for (let mid; (mid=(low+high)/2)>low&&mid<high;) {
-  if (qualifies(mid)) high=mid;
-  else low=mid;
+ for(let mid;(mid=(low+high)/2)>low&&mid<high;) {
+	if(qualifies(mid))high=mid;
+	else low=mid;
  }
  return high;
 }
 function alertAction({row,rule,plan}) {
- if (rule==='tvl'||rule==='age') return {kind:'recheck'};
+ if(rule==='tvl'||rule==='age')return {kind:'recheck'};
  const {verdict,net,launch_odds,break_even_odds,farm_odds}=plan;
- if (verdict==='farm') return {kind:'farm'};
- if (row.v.caution) return {kind:'watch',caution:true};
- const cutoff=net<0 ? break_even_odds : farm_odds;
- if (cutoff!=null&&cutoff<=1) return {kind:'watch',gap:cutoff-launch_odds};
+ if(verdict==='farm')return {kind:'farm'};
+ if(row.v.caution)return {kind:'watch',caution:true};
+ const cutoff=net<0?break_even_odds:farm_odds;
+ if(cutoff!=null&&cutoff<=1)return {kind:'watch',gap:cutoff-launch_odds};
  return {kind:'watch',cover:M.target_cover};
 }
-function planText(template, name, chain, stake, side) {
- const asset=/^(Bitcoin|Lightning)/.test(chain) ? 'BTC' : 'USDC';
+function planText(template,name,chain,stake,side) {
+ const asset=/^(Bitcoin|Lightning)/.test(chain)?'BTC':'USDC';
  const fields={S:dollars(stake),s:dollars(side),N:name,C:chain};
- return template.replace(/USDC/g,asset).replace(/\{([SsNC])\}/g,(_, key) => fields[key]);
+ return template.replace(/USDC/g,asset).replace(/\{([SsNC])\}/g,(_,key)=>fields[key]);
 }
-function total(steps, min) {
+function total(steps,min) {
  let cost=0;
- for (const step of steps) { cost+=step.usd; min+=step.min; }
+ for(const step of steps) {cost+=step.usd;min+=step.min;}
  return {cost,min};
 }
 function stepText({action,amount,when,min,usd,condition}) {
- return `${action} | ${amount} | ${when} · ${mins(min)} | ${dollars(usd)} fee | ${condition}`;
+ return`${action} | ${amount} | ${when} · ${mins(min)} | ${dollars(usd)} fee | ${condition}`;
 }
 function mins(m) {
  const h=floor(m/60),rest=m%60;
- return h ? `${h}h${rest ? ` ${rest}m` : ''}` : `${rest}m`;
+ return h?`${h}h${rest?` ${rest}m`:''}`:`${rest}m`;
 }
-function step(action, amount, when, usd, min, condition, preview) {
+function step(action,amount,when,usd,min,condition,preview) {
  return {action,amount,when,usd,min,condition,preview};
 }
 function stressRate(kind) {
  var rate=tables.act[kind][4][1];
- if (kind==='dex') return 1-2*sqrt(1+rate)/(2+rate);
- return kind==='deriv' ? rate*M.farm_days : rate;
+ if(kind==='dex')return 1-2*sqrt(1+rate)/(2+rate);
+ return kind==='deriv'?rate*M.farm_days:rate;
 }
-
 function usd(n) {
- const a=abs(n),sign=n<0 ? '-$' : '$';
- if (a>=999_950_000) return sign+round(a/1e7)/100+'B';
- if (a>=999_500) return sign+round(a/1e5)/10+'M';
- if (a>=1e4) return sign+round(a/1e3)+'K';
- return sign+(a>=100 ? round(a).toLocaleString('en-US') : a.toFixed(2));
+ const a=abs(n),sign=n<0?'-$':'$';
+ if(a>=999_950_000)return sign+round(a/1e7)/100+'B';
+ if(a>=999_500)return sign+round(a/1e5)/10+'M';
+ if(a>=1e4)return sign+round(a/1e3)+'K';
+ return sign+(a>=100?round(a).toLocaleString('en-US'):a.toFixed(2));
 }
 const cents=n=>+n.toFixed(2)||0;
 const currency=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format;
 const dollars=n=>currency(cents(n));
-function allocateBudget(rows, budget, settings) {
- let unfunded=Number.isFinite(budget) ? max(0,cents(budget)) : 0;
+function allocateBudget(rows,budget,settings) {
+ let unfunded=Number.isFinite(budget)?max(0,cents(budget)):0;
  const funded=[];
  let expectedNet=0,noDropLoss=0;
- if (!unfunded) return {funded,unfunded,expectedNet,noDropLoss};
-
+ if(!unfunded)return {funded,unfunded,expectedNet,noDropLoss};
  const {farm,watch}=portfolioPlan(rows,settings);
  const byYield = (a, b) => b.net / b.capital - a.net / a.capital;
- for (const group of [farm,watch]) {
-  const ranked=rows.filter(row => group.slugs.includes(row.p.slug)).map(row => {
-   const capital=min(settings.deposit||row.plan.autoCap,row.plan.autoCap);
-   return {row,...price(row,capital)};
-  }).sort(byYield);
-  for (const position of ranked) {
-   if (!unfunded) break;
-   const {row,capital}=position;
-   const plan=capital<=unfunded ? position : price(row,unfunded);
-   const odds=group===farm ? settings.odds??row.v.launch_odds : settings.scenarioOdds;
-   if (plan.net<=0||farmVerdict(cents(cents(odds*plan.drop)-plan.all_in),plan.all_in,row.v.caution)!=='farm') continue;
-   funded.push({protocol:row.p.name,capital:plan.capital,expectedNet:plan.net,row});
-   unfunded=cents(unfunded-plan.capital);
-   expectedNet+=plan.unroundedDrop*plan.launch_odds-plan.all_in;
-   noDropLoss+=plan.all_in;
-  }
+ for(const group of[farm,watch]) {
+	const ranked=rows.filter(row=>group.slugs.includes(row.p.slug)).map(row=>{
+	 const capital=min(settings.deposit||row.plan.autoCap,row.plan.autoCap);
+	 return {row,...price(row,capital)};
+	}).sort(byYield);
+	for(const position of ranked) {
+	 if(!unfunded)break;
+	 const {row,capital}=position;
+	 const plan=capital<=unfunded?position:price(row,unfunded);
+	 const odds=group===farm?settings.odds??row.v.launch_odds:settings.scenarioOdds;
+	 if(plan.net<=0||farmVerdict(cents(cents(odds*plan.drop)-plan.all_in),plan.all_in,row.v.caution)!=='farm')continue;
+	 funded.push({protocol:row.p.name,capital:plan.capital,expectedNet:plan.net,row});
+	 unfunded=cents(unfunded-plan.capital);
+	 expectedNet+=plan.unroundedDrop*plan.launch_odds-plan.all_in;
+	 noDropLoss+=plan.all_in;
+	}
  }
  return {funded,unfunded,expectedNet:cents(expectedNet),noDropLoss:cents(noDropLoss)};
- function price({p,v}, capital) {
-  return farmPlan(p,v,capital,settings.hour,settings.chain);
+ function price({p,v},capital) {
+	return farmPlan(p,v,capital,settings.hour,settings.chain);
  }
 }
-function budgetSchedule(funded, settings) {
- const byDay=(a, b)=>(a.day??Infinity)-(b.day??Infinity);
- const actions = funded.flatMap(schedulePosition).sort(byDay);
- const weeks=Array.from(Map.groupBy(actions,a => a.week),([week,entries]) => ({
-  week,cost:cents(entries.reduce((sum, a) => sum+a.cost,0)),
-  hours:entries.reduce((sum, a) => sum+a.minutes,0)/60
+function budgetSchedule(funded,settings) {
+ const byDay=(a,b)=>(a.day??Infinity)-(b.day??Infinity);
+ const actions=funded.flatMap(schedulePosition).sort(byDay);
+ const weeks=Array.from(Map.groupBy(actions,a=>a.week),([week,entries])=>({
+	week,cost:cents(entries.reduce((sum,a)=>sum+a.cost,0)),
+	hours:entries.reduce((sum,a)=>sum+a.minutes,0)/60
  }));
  return {actions,weeks};
  function schedulePosition(position) {
-  const {protocol,capital,row:{p,v}}=position;
-  const plan=farmPlan(p,v,capital,settings.hour,settings.chain);
-  return plan.execution.flatMap(({action,amount,when,usd,min}) => {
-   const recurring=/^Weeks 1-(\d+)$/.exec(when);
-   const count=recurring ? +recurring[1] : 1;
-   const costCents=round(cents(usd)*100);
-   let checkpoint='';
-   if (action==='Review') checkpoint=`Fund at ≥${thresholdOdds(plan.farm_odds)} launch odds`;
-   if (action==='Monitor') checkpoint=`Exit review below ${thresholdOdds(plan.break_even_odds)} odds`;
-   return Array.from({length:count},(_, i) => {
-    const day=recurring ? Math.min(7*i+6,plan.days) : when==='If rewarded' ? null : +(when.match(/\d+/)?.[0]??0);
-    const cost=(floor(costCents/count)+Number(i<costCents%count))/100;
-    return {protocol,slug:p.slug,action,amount,when,day,week:day==null ? null : floor(day/7)+1,
-     cost,minutes:min/count,checkpoint};
-   });
-  });
+	const {protocol,capital,row:{p,v}}=position;
+	const plan=farmPlan(p,v,capital,settings.hour,settings.chain);
+	return plan.execution.flatMap(({action,amount,when,usd,min})=>{
+	 const recurring=/^Weeks 1-(\d+)$/.exec(when);
+	 const count=recurring?+recurring[1]:1;
+	 const costCents=round(cents(usd)*100);
+	 let checkpoint='';
+	 if(action==='Review')checkpoint=`Fund at ≥${thresholdOdds(plan.farm_odds)} launch odds`;
+	 if(action==='Monitor')checkpoint=`Exit review below ${thresholdOdds(plan.break_even_odds)} odds`;
+	 return Array.from({length:count},(_,i)=>{
+		const day=recurring?Math.min(7*i+6,plan.days):when==='If rewarded'?null:+(when.match(/\d+/)?.[0]??0);
+		const cost=(floor(costCents/count)+Number(i<costCents%count))/100;
+		return {protocol,slug:p.slug,action,amount,when,day,week:day==null?null:floor(day/7)+1,
+		 cost,minutes:min/count,checkpoint};
+	 });
+	});
  }
 }
-function budgetStress(funded, settings) {
+function budgetStress(funded,settings) {
  const prices=[-50,0,50],odds=[25,null,75];
- const base=funded.map(({capital,row:{p,v}}) => farmPlan(p,v,capital,settings.hour,settings.chain));
- const grid=odds.map(pct => prices.map(price => cents(base.reduce((sum, {unroundedDrop,launch_odds,all_in}) => {
-  const factor=(pct==null ? launch_odds : pct/100)*(1+price/100);
-  return sum+(unroundedDrop*factor-all_in);
+ const base=funded.map(({capital,row:{p,v}})=>farmPlan(p,v,capital,settings.hour,settings.chain));
+ const grid=odds.map(pct=>prices.map(price=>cents(base.reduce((sum,{unroundedDrop,launch_odds,all_in})=>{
+	const factor=(pct==null?launch_odds:pct/100)*(1+price/100);
+	return sum+(unroundedDrop*factor-all_in);
  },0))));
- const cost=cents(base.reduce((sum, plan) => sum+plan.all_in,0));
- const gross=base.reduce((sum, plan) => sum+plan.unroundedDrop,0);
- const breakEvenOdds=base.length&&gross>=cost ? (cost ? cost/gross : 0) : null;
+ const cost=cents(base.reduce((sum,plan)=>sum+plan.all_in,0));
+ const gross=base.reduce((sum,plan)=>sum+plan.unroundedDrop,0);
+ const breakEvenOdds=base.length&&gross>=cost?(cost?cost/gross:0):null;
  return {prices,odds,grid,breakEvenOdds};
 }
-function valueInterval(row, settings) {
+function valueInterval(row,settings) {
  const {error,plan}=settings,base=row.v.implied;
- if (error==null) return {low:null,base,high:null};
+ if(error==null)return {low:null,base,high:null};
  const low=max(1,round(base/error)),high=round(base*error);
- const [lowDecision,highDecision]=[low,high].map(value => {
-  const drop=cents(plan.unroundedDrop*(value/base));
-  const net=cents(cents(plan.launch_odds*drop)-plan.all_in);
-  return farmVerdict(net,plan.all_in,row.v.caution);
+ const[lowDecision,highDecision]=[low,high].map(value=>{
+	const drop=cents(plan.unroundedDrop*(value/base));
+	const net=cents(cents(plan.launch_odds*drop)-plan.all_in);
+	return farmVerdict(net,plan.all_in,row.v.caution);
  });
  return {low,base,high,lowDecision,highDecision};
 }
-function growthSensitivity(rows, settings) {
+function growthSensitivity(rows,settings) {
  const {fit,asOf,deposit,hour,chain,odds}=settings;
- return rows.filter(({p}) => Number.isFinite(p.change_7d)).map(row => {
-  const {p,v}=row;
-  const flat={...p,change_7d:0};
-  const launch_odds=odds??v.launch_odds;
-  const zero={...impliedValue(flat,fit,asOf,v.age_used,v.haircut),launch_odds,caution:v.caution};
-  const active=farmPlan(p,{...v,launch_odds},deposit,hour,chain);
-  const plan=farmPlan(flat,zero,deposit,hour,chain);
-  const decision=rowDecision(row,active),zeroDecision=rowDecision({...row,p:flat,v:zero,plan},plan);
-  const [action]=decision.split(' · '),[zeroAction]=zeroDecision.split(' · ');
-  const changed=action!==zeroAction;
-  const delta=v.implied-zero.implied;
-  return {row,zero:zero.implied,delta,percent:100*delta/zero.implied,
-   zeroDecision,changed,transition:changed ? `${action} → ${zeroAction}` : ''};
- }).sort((a, b) => abs(b.delta) - abs(a.delta) || bySlug(a.row.p, b.row.p));
+ return rows.filter(({p})=>Number.isFinite(p.change_7d)).map(row=>{
+	const {p,v}=row;
+	const flat={...p,change_7d:0};
+	const launch_odds=odds??v.launch_odds;
+	const zero={...impliedValue(flat,fit,asOf,v.age_used,v.haircut),launch_odds,caution:v.caution};
+	const active=farmPlan(p,{...v,launch_odds},deposit,hour,chain);
+	const plan=farmPlan(flat,zero,deposit,hour,chain);
+	const decision=rowDecision(row,active),zeroDecision=rowDecision({...row,p:flat,v:zero,plan},plan);
+	const[action]=decision.split(' · '),[zeroAction]=zeroDecision.split(' · ');
+	const changed=action!==zeroAction;
+	const delta=v.implied-zero.implied;
+	return {row,zero:zero.implied,delta,percent:100*delta/zero.implied,
+	 zeroDecision,changed,transition:changed?`${action} → ${zeroAction}`:''};
+ }).sort((a,b)=>abs(b.delta)-abs(a.delta)||bySlug(a.row.p,b.row.p));
 }
-function addDays(date, days) {
- return new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10);
+function addDays(date,days) {
+ return new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10);
 }
 const escapeIcs = text => text.replace(/[\\,;]/g, '\\$&').replace(/\r\n?|\n/g, '\\n');
 const weeklyRule = count => `RRULE:FREQ=WEEKLY;COUNT=${count}`;
-
-function calendarEvents({execution, days}, startDate) {
- return execution.filter(({action}) => action !== 'Preflight' && action !== 'Claim').map(step => {
-  const {when} = step;
-  const weeks = when.startsWith('Weeks ') ? round(days / 7) : 0;
-  // End the last weekly check on exit day.
-  const day = weeks ? days - (weeks - 1) * 7 : when === 'Pre-fund' ? -1 : parseInt(when.split(' ')[1], 10);
-  return {...step, date: addDays(startDate, day), weeks};
+function calendarEvents({execution,days},startDate) {
+ return execution.filter(({action})=>action!=='Preflight'&&action!=='Claim').map(step=>{
+	const {when}=step;
+	const weeks=when.startsWith('Weeks ')?round(days/7):0;
+	const day=weeks?days-(weeks-1)*7:when==='Pre-fund'?-1:parseInt(when.split(' ')[1],10);
+	return {...step,date:addDays(startDate,day),weeks};
  });
 }
-
 function foldIcsLine(line) {
- const encoder = new TextEncoder();
- let folded = '', bytes = 0;
- for (const character of line) {
-  const size = encoder.encode(character).length;
-  if (bytes + size > 75) {
-   folded += '\r\n ';
-   bytes = 1;
-  }
-  folded += character;
-  bytes += size;
+ const encoder=new TextEncoder();
+ let folded='',bytes=0;
+ for(const character of line) {
+	const size=encoder.encode(character).length;
+	if(bytes+size>75) {
+	 folded+='\r\n ';
+	 bytes=1;
+	}
+	folded+=character;
+	bytes+=size;
  }
  return folded;
 }
-
-function planToIcs(plan, protocol, startDate) {
- // Day 0 is one day after the snapshot.
- const stamp = addDays(startDate, -1).replaceAll('-', '') + 'T000000Z';
- const uid = `${encodeURIComponent(protocol.slug)}-${startDate}`;
- return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Launch Radar//Farm Plan//EN',
-  ...calendarEvents(plan, startDate).flatMap(({action, date, weeks, amount, condition}, i) => [
-   'BEGIN:VEVENT', `UID:${uid}-${i}@launch-radar`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${date.replaceAll('-', '')}`,
-   `SUMMARY:${escapeIcs(`${protocol.name} · ${action}`)}`, `DESCRIPTION:${escapeIcs(`${amount} · ${condition}`)}`,
-   ...(weeks ? [weeklyRule(weeks)] : []), 'END:VEVENT'
-  ]), 'END:VCALENDAR', ''].map(foldIcsLine).join('\r\n');
+function planToIcs(plan,protocol,startDate) {
+ const stamp=addDays(startDate,-1).replaceAll('-','')+'T000000Z';
+ const uid=`${encodeURIComponent(protocol.slug)}-${startDate}`;
+ return['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Launch Radar//Farm Plan//EN',
+	...calendarEvents(plan,startDate).flatMap(({action,date,weeks,amount,condition},i)=>[
+	 'BEGIN:VEVENT',`UID:${uid}-${i}@launch-radar`,`DTSTAMP:${stamp}`,`DTSTART;VALUE=DATE:${date.replaceAll('-','')}`,
+	 `SUMMARY:${escapeIcs(`${protocol.name} · ${action}`)}`,`DESCRIPTION:${escapeIcs(`${amount} · ${condition}`)}`,
+	 ...(weeks?[weeklyRule(weeks)]:[]),'END:VEVENT'
+	]),'END:VCALENDAR',''].map(foldIcsLine).join('\r\n');
 }
-
 var api={useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars,farmSensitivity,alertAction,rowDecision,thresholdOdds,portfolioPlan,allocateBudget,budgetSchedule,budgetStress,valueInterval,growthSensitivity,compareProtocols,addDays,calendarEvents,planToIcs};
 return api;
 })();
-if (typeof module==='object') module.exports=RadarFarm;
+if(typeof module==='object')module.exports=RadarFarm;
