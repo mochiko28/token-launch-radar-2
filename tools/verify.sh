@@ -363,6 +363,9 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
 if (existsSync(projectionFile)) {
   const projection = readFileSync(projectionFile, 'utf8');
   assert(Buffer.byteLength(projection) <= 24_800, 'Projection byte budget');
+  assert.match(projection, /^valueBreakdown\(row, \w+\) \{/m, 'Projection shows the value breakdown');
+  assert(projection.includes('<link rel=stylesheet href=../base.css>\n<link rel=stylesheet href=style.css>\n'),
+    'Both stylesheet links are visible in cascade order');
   assert(projection.includes('const sorters = {') && projection.includes('sortRows'), 'Projection shows the board sorters');
   assert.equal(projection.split('\n').filter(line => /sort/i.test(line)).length, 10, 'All ten baseline sort lines');
   assert(projection.includes(guide), 'Projection contains the README captions');
@@ -685,12 +688,33 @@ for (const [metric, expected] of Object.entries({ miss: medianMiss, inside: shar
 const bounds = multipliers(residuals);
 assert(bounds.every((bound, i) => Math.abs(computed.band[i] - bound) < 1e-12), 'Live range multipliers');
 const fullFit = refit(new Set());
+const breakdowns = new Map();
 for (const row of rows) {
-  const point = predict(protocols.get(row.slug), fullFit);
+  const p = protocols.get(row.slug);
+  const point = predict(p, fullFit);
   assert.equal(row.implied_value_usd, point, row.slug + ': point value');
   assert.equal(row.implied_low_usd, Math.round(point * bounds[0]), row.slug + ': range low');
   assert.equal(row.implied_high_usd, Math.round(point * bounds[1]), row.slug + ': range high');
+
+  const reference = { ...p, tvl_usd: 100_000_000, change_7d: 0, listed_at: snapshot.as_of, category: '', chains: [] };
+  const tvl = { ...reference, tvl_usd: p.tvl_usd };
+  const growth = { ...tvl, change_7d: p.change_7d };
+  const tracked = { ...growth, listed_at: p.listed_at };
+  const family = { ...tracked, category: p.category };
+  const stages = [reference, tvl, growth, tracked, family, p].map(q => {
+    const { fit, fallback, ridge, weight } = fullFit;
+    const { family, cap, score } = factors(q, fit, undefined, fallback);
+    const base = cap * score * rankFactor(q, family, fullFit);
+    return weight ? roundValue(base, ridge(q, 1), weight) : Math.max(1, Math.round(base));
+  });
+  const parts = [...stages, point].map((amount, i) => amount - (stages[i - 1] ?? 0));
+  assert(parts.every(Number.isSafeInteger), row.slug + ': integer USD parts');
+  assert.equal(parts.reduce((sum, amount) => sum + amount, 0), point, row.slug + ': independently reconciled total');
+  assert.deepEqual(model.valueBreakdown(modelRows.get(row.slug), { fit: capFit, asOf: snapshot.as_of }),
+    { parts, total: point }, row.slug + ': individual value contributions and total');
+  breakdowns.set(row.slug, [...parts, point]);
 }
+console.log('Value breakdown independently reconciled to the board implied value for', breakdowns.size, 'rows.');
 assert(cover.innerHTML.includes('token-record score × rank calibration × haircut'), 'Board formula includes rank calibration');
 const expectedModelCheck = `<b>HOLDOUT CHECK</b> · 5 folds · ${n} priced / ${recorded} token records · ${medianMiss?.toFixed(1) ?? '—'}× median miss · ` +
   `${share == null ? '—' : (100 * share).toFixed(1) + '%'} hit (${valuePercent}% band) · Spearman ${rho?.toFixed(2) ?? '—'} · TVL ridge blend · inner median log miss`;
@@ -842,7 +866,8 @@ const csvFields = ('rank,rank_range_low,rank_range_high,protocol,slug,on_watchli
   'verdict,capital_usd,net_if_rewarded_usd,net_apr_fraction,drop_if_rewarded_usd,all_in_cost_usd,mechanism,risk,' +
   'round_trip_usd,plan_chain,hour_value_usd_per_hour,gas_and_fees_usd,hands_on_cost_usd,opportunity_cost_usd,net_usd_per_hands_on_hour,launch_odds,break_even_odds,expected_reward_usd,expected_net_usd,' +
   'radar_farm_window_pp,radar_min_7d_tvl_move_pct,radar_watch_launch_odds_pct,radar_watch_depositor_share_pct,decision,' +
-  'walk_forward_value_low_usd,walk_forward_value_high_usd').split(',');
+  'walk_forward_value_low_usd,walk_forward_value_high_usd,value_reference_usd,value_tvl_delta_usd,value_growth_delta_usd,value_age_delta_usd,' +
+  'value_family_delta_usd,value_chains_delta_usd,value_token_separation_delta_usd,value_reconciled_usd').split(',');
 function unroundedReward(p, v, plan) {
   const eligible = plan.tranches.reduce((days, [amount, start]) => days + amount * (plan.days - start), 0);
   const others = p.tvl_usd * v.drift * (Math.min(v.age_used, config.season_days) + plan.days);
@@ -1146,7 +1171,8 @@ function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare }
       format(plan.round_trip), plan.chain, plan.hour,
       ...[plan.cost, plan.labor, plan.carry, plan.net_per_hour].map(format),
       plan.launch_odds, waterfall.odds, format(plan.expected_reward), format(plan.net), farmWindow, tvlMove,
-      watchOdds ?? 100 * plan.launch_odds, watchShare, expectedDecision(plan, v, waterfall), low, high].map(value => value == null ? '' : String(value));
+      watchOdds ?? 100 * plan.launch_odds, watchShare, expectedDecision(plan, v, waterfall), low, high,
+      ...breakdowns.get(slug)].map(value => value == null ? '' : String(value));
     assert.deepEqual(records[i], fields, slug + ': CSV order and values at exported precision');
   }
 }
@@ -1314,7 +1340,19 @@ for (const { slug, farm, farm_steps } of rows) {
   checkMarkupCoverage(pageView.innerHTML, slug + ' detail');
   const row = modelRows.get(slug);
   const interval = verifyIntervalBlock(pageView.innerHTML, row, row.plan);
-  if (slug === new URLSearchParams(page.captures.detail).get('selected')) console.log('Rendered value interval:', interval);
+  const breakdown = pageView.innerHTML.match(/<div id=value-breakdown[^>]*><small>(.*?)<\/small>\s*<small>(.*?)<\/small><\/div>/s);
+  assert(breakdown, slug + ': rendered value breakdown');
+  const [reference, tvl, growth, tracked, family, chainDelta, haircut, total] = breakdowns.get(slug);
+  const money = n => '$' + Math.abs(n).toLocaleString('en-US');
+  const delta = n => (n > 0 ? '+' : n < 0 ? '−' : '') + money(n);
+  const drivers = `Reference ${money(reference)} · TVL ${delta(tvl)} · 7d growth ${delta(growth)} · Age ${delta(tracked)} · ` +
+    `Family ${delta(family)} · Chains ${delta(chainDelta)} · Token separation ${delta(haircut)}`;
+  const reconciliation = `Parts reconcile to ${money(total)} · Inputs applied in order from $100M TVL, 0% growth, 0d age, infrastructure, single-chain.`;
+  assert.deepEqual(breakdown.slice(1).map(plain), [drivers, reconciliation], slug + ': value contributions match CSV and the board');
+  if (slug === new URLSearchParams(page.captures.detail).get('selected')) {
+    console.log('Rendered value interval:', interval);
+    console.log('Rendered value breakdown:', drivers, '\n' + reconciliation);
+  }
   checkMarkupCoverage(result.innerHTML, slug + ' what-if');
   for (const step of farm_steps) checkCoverage(step, slug + ' exported farm step');
   const decision = pageView.innerHTML.match(/<h2>From value to farm decision<\/h2>\s*<p>([^<]+)<small>([^<]+)<\/small><\/p>\s*<p>Net APR if rewarded <b>([^<]+)<\/b><\/p>/);

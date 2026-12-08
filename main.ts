@@ -167,7 +167,9 @@ function csvColumns() {
     'gas_and_fees_usd', 'hands_on_cost_usd', 'opportunity_cost_usd', 'net_usd_per_hands_on_hour',
     'launch_odds', 'break_even_odds', 'expected_reward_usd', 'expected_net_usd',
     'radar_farm_window_pp', 'radar_min_7d_tvl_move_pct', 'radar_watch_launch_odds_pct', 'radar_watch_depositor_share_pct', 'decision',
-    'walk_forward_value_low_usd', 'walk_forward_value_high_usd'
+    'walk_forward_value_low_usd', 'walk_forward_value_high_usd',
+    'value_reference_usd', 'value_tvl_delta_usd', 'value_growth_delta_usd', 'value_age_delta_usd',
+    'value_family_delta_usd', 'value_chains_delta_usd', 'value_token_separation_delta_usd', 'value_reconciled_usd'
   ].join(',');
 }
 
@@ -373,7 +375,14 @@ function boardEvidence(radar) {
   const boardText = (value: string) => svgText(value).replaceAll('"', '&quot;').replaceAll('{', '&#123;');
   const boardFamily = { ...labels, infra: 'Chains, bridges and infrastructure' };
   const csv = Object.create(null);
-  const details = Object.fromEntries(rows.map(({ p, v, rank, rlo, rhi, watch }) => {
+  const details = Object.fromEntries(rows.map(row => {
+    const { p, v, rank, rlo, rhi, watch } = row;
+    const { parts, total } = model.valueBreakdown(row, { fit, asOf: snapshot.as_of });
+    const money = value => '$' + Math.abs(value).toLocaleString('en-US');
+    const driverLabels = ['Reference', 'TVL', '7d growth', 'Age', 'Family', 'Chains', 'Token separation'];
+    const terms = parts.map((amount, i) => `<span>${driverLabels[i]} <b>${i && amount ? (amount < 0 ? '−' : '+') : ''}${money(amount)}</b></span>`).join(' · ');
+    const breakdown = `<div id=value-breakdown title="Each input changes the preceding fit by the amount shown. Each fit rounds to whole USD with a $1 floor."><small>${terms}</small>
+      <small><b>Parts reconcile to ${money(total)}</b> · Inputs applied in order from ${model.usd(config.ref_tvl)} TVL, 0% growth, 0d age, infrastructure, single-chain.</small></div>`;
     const features = [1, Math.log(p.tvl_usd / config.ref_tvl), Math.log(1 + v.age_used / 365), Math.log(v.drift),
       ...families.slice(0, -1).map(([key]) => Number(v.family === key))];
     const contributions = fit.score.w.map((weight, i) => [scoreInputs[i], weight * features[i]])
@@ -421,7 +430,7 @@ function boardEvidence(radar) {
     }
     waterfall.push(['Implied rank value', 'Round, then floor at $1', '$' + v.implied.toLocaleString('en-US')]);
     const valueTable = tableMarkup('Factor|Input|Running value', waterfall, 'waterfall');
-    return [p.slug, { search, scoreDrivers, poolValue, metrics, equation, valueTable, peerBasis, boardRow }];
+    return [p.slug, { search, scoreDrivers, poolValue, metrics, equation, valueTable, peerBasis, boardRow, breakdown, valueParts: [...parts, total] }];
   }));
   const cuts = [0, 1e7, 3e7, 1e8, 1e15];
   const peerBands = cuts.slice(0, -1).map((lo, i) => {
@@ -502,7 +511,7 @@ function boardEvidence(radar) {
 
 function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatIf) {
   const billRate = (100 * carry_rate).toFixed(2) + '%';
-  return `<div class=toolbar>{back}<small id=detail-alerts><b>Radar alerts</b> · {alerts}</small>{comparePicker}</div>{radarNote}{header}<div class=detail-checks>{checkLine}{interval}</div>{compare}
+  return `<div class=toolbar>{back}<small id=detail-alerts><b>Radar alerts</b> · {alerts}</small>{comparePicker}</div>{radarNote}{header}<div class=detail-checks>{checkLine}{interval}{breakdown}</div>{compare}
     <div class="detail columns plan">
       <section class=closest><h3>Closest priced peers</h3>{peers}
         <small>{peerBasis}</small><small><b>Token-record score</b> {score} · ${oddsBasis}</small>
@@ -557,6 +566,9 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .detail-checks>small{text-wrap:balance}
       #value-interval{display:contents;text-align:right}
       #value-interval>div:last-child{grid-column:1/-1}
+      #value-breakdown{grid-column:1/-1}
+      #value-breakdown small{font-size:13px}
+      #value-breakdown span{white-space:nowrap}
       .quote strong{color:var(--green)}
       .quote small>b,.closest>small>b{color:var(--ink)}
       .eq{flex-wrap:wrap}
@@ -575,7 +587,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .waterfall tr:last-child,.net-waterfall tr:nth-child(8){background:var(--gain);font-weight:700}
       #steps{margin-top:6px;padding:6px 16px}
       #steps .steps{line-height:16px}
-      #steps :is(th,td){padding:3px 4px}
+      #steps :is(th,td){padding:2px 4px}
       #steps tr>:nth-child(-n+4){width:1%}
       @media (max-width:800px){
         .detail-checks{grid-template-columns:minmax(0,1fr);row-gap:4px}
@@ -586,13 +598,13 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         .intro>:first-child strong{font-size:18px}
         .detail>.closest,#steps{padding:8px}
       }
-      main:has(#sensitivity){padding-top:12px}
+      main:has(#sensitivity){padding-top:10px}
       .detail.plan{margin-top:0}
-      .detail.plan>section{padding-block:8px}
+      .detail.plan>section{padding-block:6px}
       .net-waterfall th{background:none;text-wrap:balance}
       #steps tbody tr:nth-child(2) td:last-child{text-wrap:balance}
       @media (max-width:1000px){#steps tbody tr:is(:nth-child(2),:nth-child(4)) td:last-child{font-size:13px}}
-      #sensitivity{margin-top:8px;padding-block:4px}
+      #sensitivity{margin-top:6px;padding-block:4px}
       .sensitivity tr>*{text-align:right}
       .sensitivity td:not(:first-child) span{position:relative;display:inline-block;padding-right:1.25em}
       .sensitivity span i{position:absolute;right:0;font-style:normal}

@@ -347,7 +347,21 @@ function closestPeers(priced, { p, v }) {
 		distance(a) - distance(b)).slice(0, 4);
 }
 
-var api = { closestPeers, use, digest, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, cents, dollars, quantile, median, valueMetrics, tickerFolds, residualBand, farmSensitivity: farm.farmSensitivity };
+var api = { closestPeers, use, digest, farmPlan, stressRate, calibrate, build, boardRows, boardScope, filterSummary, band, usd, mins, cents, dollars, quantile, median, valueMetrics, tickerFolds, residualBand, farmSensitivity: farm.farmSensitivity,
+ valueBreakdown(row, opts) {
+  const { p, v } = row, { fit, asOf } = opts;
+  const reference = { ...p, tvl_usd: M.ref_tvl, change_7d: 0, listed_at: asOf, category: '', chains: p.chains.slice(0, 1) };
+  const variants = [reference];
+  for (const key of ['tvl_usd', 'change_7d', 'listed_at', 'category', 'chains']) {
+   variants.push({ ...variants.at(-1), [key]: p[key] });
+  }
+  variants.push(p);
+  const stages = variants.map(q => impliedValue(q, fit, asOf, v.age_used, q === p ? v.haircut : 1).implied);
+  const parts = stages.map((amount, i) => i ? amount - stages[i - 1] : amount);
+  const total = parts.reduce((sum, amount) => sum + amount, 0);
+  return { parts, total };
+ }
+};
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarModel;

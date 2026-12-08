@@ -148,6 +148,7 @@ export function measureLayout() {
       }
     }),
     detailAlerts: count('#detail-alerts'),
+    valueBreakdownLines: singleLine('#value-breakdown>small'),
     ...(portfolio && radar && {
       portfolio: {
         top: round(portfolio.rect.top), bottom: round(portfolio.rect.bottom), alertsBottom: round(radar.rect.bottom),
