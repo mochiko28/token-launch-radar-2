@@ -1,6 +1,6 @@
 var RadarLaunch=(()=>{
 'use strict';
-const {M,hasToken,productOf,firstWord,scoreInputs,trackedDays,fitLogit,dot,sig}=
+const{M,hasToken,productOf,firstWord,scoreInputs,trackedDays,fitLogit,dot,sig}=
  typeof module==='object'?require('./1-value.js'):RadarValue;
 function launchSamples(snap,families) {
  const snapshots=[...(snap.history??[]).filter(s=>s.as_of<snap.as_of),snap];
@@ -22,10 +22,10 @@ function launchSamples(snap,families) {
 }
 const launchInputs=(p,asOf,families)=>scoreInputs(p,trackedDays(asOf,p.listed_at)??365,families);
 function fitLaunchOdds(points) {
- const hits=points.filter(q=>q.y).length;
- if (hits === 0 || hits === points.length) return null;
- const w=fitLogit(points);
- return {rate:hits/points.length,predict:x=>sig(dot(w,x))};
+const hits=points.filter(q=>q.y).length;
+if (hits===0||hits===points.length) return null;
+const w=fitLogit(points);
+return{rate:hits/points.length,predict:x=>sig(dot(w,x))};
 }
 function oddsMetrics(tests) {
  const n=tests.length;
@@ -47,27 +47,26 @@ function oddsMetrics(tests) {
   baseline: mean(tests, q => (q.rate - q.y)**2), auc:pairs?wins/pairs:null, fifths };
 }
 function launchOddsCheck(points) {
- const groups = new Map([...new Set(points.map(q => q.group))].sort().map((g, i) => [g, i % 5]));
+ const groups=new Map([...new Set(points.map(q => q.group))].sort().map((g,i)=>[g,i%5]));
  const folds=Map.groupBy(points,q=>groups.get(q.group));
  const predict=(train,test)=>{
 	const fit=fitLaunchOdds(train);
-	return fit?test.map(q=>({y:q.y,p:fit.predict(q.x),rate:fit.rate})):[];
+return fit?test.map(q=>({y:q.y,p:fit.predict(q.x),rate:fit.rate})):[];
  };
  const holdout=[...folds].flatMap(([fold,test])=>
-	predict(points.filter(q=>groups.get(q.group)!==fold),test));
+predict(points.filter(q=>groups.get(q.group)!==fold),test));
  const forward=[...Map.groupBy(points,q=>q.date)].flatMap(([date,test])=>{
 	const held=new Set(test.map(q=>q.group));
-  return predict(points.filter(q => q.end <= date && !held.has(q.group)), test);
+ return predict(points.filter(q => q.end <= date && !held.has(q.group)), test);
  });
- return {holdout:oddsMetrics(holdout),forward:oddsMetrics(forward)};
+ return{holdout:oddsMetrics(holdout),forward:oddsMetrics(forward)};
 }
-
 function launchOddsModel(snap,families) {
- const points=launchSamples(snap,families);
- const fit=fitLaunchOdds(points);
- return {n:points.length,fitted:!!fit,check:launchOddsCheck(points),
-  predict: p => fit ? fit.predict(launchInputs(p, snap.as_of, families)) : .5 };
+const points=launchSamples(snap,families);
+const fit=fitLaunchOdds(points);
+return{n:points.length,fitted:!!fit,check:launchOddsCheck(points),
+ predict: p => fit ? fit.predict(launchInputs(p, snap.as_of, families)) : .5 };
 }
-if (typeof module === 'object') module.exports = { launchOddsModel };
-return {launchOddsModel};
+if (typeof module==='object') module.exports={launchOddsModel};
+return{launchOddsModel};
 })();

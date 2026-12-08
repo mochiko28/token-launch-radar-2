@@ -879,7 +879,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
   const valueChecks = '{checkLine}{walkLine}{launchLine}';
   const cover = `<header class=cover>
     <div class=cover-intro><div id=board-summary>
-      <h1>${scopeHeading}</h1><small class=formula>${equation}{valueMix}</small>{worked}
+      <h1>${scopeHeading}</h1><small class=formula>${equation}{valueMix}{capComparison}</small>{worked}
       <div class="board-proof caption">
         ${boardParityProof}
         ${['Holdout', 'Walk-forward'].map((name, index) =>

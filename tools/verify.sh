@@ -69,6 +69,15 @@ model.use(page.tables);
 const radar = model.build(snapshot);
 assert.deepEqual(rows, model.boardRows(radar), 'Board model parity');
 {
+  const peer = (actual, heldOut, tvl = 400) => Object.freeze({ actual, heldOut, tvl });
+  const fixture = Object.freeze([peer(200, 160), peer(200, 50), peer(200, 400),
+    peer(200, null), peer(0, 100), peer(200, 160, Infinity)]);
+  assert.deepEqual(model.capWins(fixture), { n: 3, wins: 1 },
+    'Count smaller fold errors, keep ties in the denominator, and skip unscored peers');
+  assert.deepEqual(model.capWins(fixture.slice().reverse()), { n: 3, wins: 1 });
+  assert.deepEqual(model.capWins([]), { n: 0, wins: 0 });
+}
+{
   const peer = (slug, actual, heldOut, tvl) => Object.freeze({ p: Object.freeze({ slug }), actual, heldOut, tvl });
   const shared = Array.from({ length: 18 }, (_, i) => peer('shared-' + i, 100 + i, 100 + i, 100 + i));
   const eligible = [...shared, peer('charlie', 30, 30, 10), peer('bravo', 30, 20, 30), peer('alpha', 40, 10, 20)];
@@ -2953,6 +2962,15 @@ if (page.captures.detail) {
   assert(changedPeers.includes('<b>Token-record score</b> 12.5%'), 'Detail recomputes peer table and score');
 }
 const [filteredCapture, filteredContext] = openPage(page, page.captures.filtered);
+{
+  const peers = radar.priced.filter(p => [p.actual, p.heldOut, p.tvl].every(x => x > 0 && Number.isFinite(x)));
+  const wins = peers.filter(({ actual, heldOut, tvl }) =>
+    Math.abs(Math.log(heldOut / actual)) < Math.abs(Math.log(tvl / (4 * actual)))).length;
+  const comparison = /<span id=cap-comparison [^>]+> · <b>Cap holdout<\/b> · ([^<]+)<\/span>/;
+  assert.equal(filteredCapture.innerHTML.match(comparison)?.[1],
+    peers.length ? `${wins}/${peers.length} closer than 0.25× TVL` : undefined, 'Filtered board shows the direct holdout recount');
+  assert.doesNotMatch(cover.innerHTML, comparison);
+}
 {
   const result = value.valueBacktest(radar.priced, 20);
   const line = /<small id=value-backtest [^>]+><b>Cap holdout<\/b> · ([^<]+)<\/small>/;

@@ -10,6 +10,7 @@ radar=model.build(snapshot);
 const ledger=RadarValue.coverageLedger(snapshot,radar);
 const {fit,rows,priced,families,model:config,valueCheck}=radar,
 {report,heldOut,details,bands}=evidence;
+const capWins=model.capWins(priced);
 const table=page.table.bind(null,evidence.tableLayout);
 const bySlug=new Map(rows.map(r=>[r.p.slug,r])),
 familyLabels=Object.fromEntries(families),watch=snapshot.watchlist.length;
@@ -31,7 +32,7 @@ const {checkLine,walkLine}=page.valueEvidence(evidence,valueCheck);
 const {launch}=radar;
 const scenario='scenario (no dated history in snapshot)';
 const launchLabel=launch.fitted ? 'fitted' :
- (snapshot.history && snapshot.history.length ? 'scenario (fit unavailable)' : scenario);
+ (snapshot.history&&snapshot.history.length?'scenario (fit unavailable)':scenario);
 const launchLine=page.launchEvidence(launch,evidence);
 const status=pass=>pass?badge('PASS','farm'):badge('FAIL','skip');
 const signedUsd=page.signedUsd.bind(null,dollars);
@@ -81,17 +82,16 @@ const planCost=({research,all_in,minutes})=>`${research?'If run':'All-in'} ${dol
 const planHeader=plan=>populate(evidence.stepLayout.header,{cost:planCost(plan),days:plan.days,net:signedUsd(plan.net)});
 const disclosure=page.disclosure.bind(null,evidence.optionsLayout,openPanels);
 function boardView() {
-	const {sort,dir}=state;
+	const{sort,dir}=state;
 	const rules=page.alertRules(rows,state,parseRule,evaluateRules,planFor,familyLabels,url);
-	const selection = page.boardSelection(rows, state, details, rules, planFor, model.boardScope);
-	sortRows(selection.filtered,sorters[sort],dir);
+	const selection=page.boardSelection(rows,state,details,rules,planFor,model.boardScope);
+sortRows(selection.filtered,sorters[sort],dir);
 	const isFarm=r=>planFor(r).verdict==='farm';
 	const results=page.boardResults(rows,selection,state,evidence,{pinnedFirst,isFarm,net,planFor,protocol,model,radarLabels});
 	const controls=fields=>markup(fields,key=>select(key));
 	const facts={covered,watch,watchRows,parity,mismatches,launchLabel,status,passed,
-		checkCount,checks,digest,holdoutOK,holdoutParity,checkLine,walkLine,launchLine,ledger};
-	return page.boardMarkup(data,radar,state,settings,{...results,rules,highlightsOpen,radarSettings,alerts},facts,{model,link,protocol,bySlug,controls,disclosure,openPanels,select,oddsInput,planFor,planHeader,planSteps,signedUsd,planCost,boardHeaders});
-}
+		checkCount,checks,digest,holdoutOK,holdoutParity,checkLine,walkLine,launchLine,ledger,capWins};
+	return page.boardMarkup(data,radar,state,settings,{...results,rules,highlightsOpen,radarSettings,alerts},facts,{model,link,protocol,bySlug,controls,disclosure,openPanels,select,oddsInput,planFor,planHeader,planSteps,signedUsd,planCost,boardHeaders});}
 function modelView() {
 return page.modelView(evidence,bySlug.get(evidence.farmTrap?.slug),planFor,protocol,{
 status,checks,checkCount,checkLine,walkLine,launchLine,holdoutOK,holdoutParity,diagnostics,table,termCheck:radar.termCheck,valueCheck});}

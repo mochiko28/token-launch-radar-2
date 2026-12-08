@@ -1,8 +1,8 @@
 var RadarValue=(()=>{
 'use strict';
 var inputs=typeof module==='object'?require('./4-value-inputs.js'):RadarInputs;
-var {M,family,hasToken,bySlug,trackedDays,productFlag,valueRange}=inputs;
-var {abs,exp,log,max,min,pow,round}=Math;
+var{M,family,hasToken,bySlug,trackedDays,productFlag,valueRange}=inputs;
+var{abs,exp,log,max,min,pow,round}=Math;
 function watchlistChecklist({protocols,watchlist},rows) {
  const ranks=new Map(rows.map(r=>[r.slug,r.rank]));
  const watch=new Set(watchlist);
@@ -11,19 +11,19 @@ function watchlistChecklist({protocols,watchlist},rows) {
 }
 function radarAlerts(rows,getPlan,{farmWindow,tvlMove,watchOdds,watchShare}) {
  const groups={farm:[],watch:[],tvl:[],age:[]};
- for(const row of rows) {
-	const {p:{change_7d:move},v:{age},watch}=row;
+ for(const row of rows){
+	const{p:{change_7d:move},v:{age},watch}=row;
 	const base=getPlan(row),{farm_odds:cutoff,launch_odds:odds}=base;
 	const add=(rule,value,priority,plan=base)=>groups[rule].push({row,rule,value,priority,plan});
 	const gap=odds-cutoff;
-  if(cutoff!=null&&abs(gap)<=farmWindow/100+Number.EPSILON)add('farm',gap,abs(gap));
-	if(watch) {
+ if(cutoff!=null&&abs(gap)<=farmWindow/100+Number.EPSILON)add('farm',gap,abs(gap));
+	if(watch){
    const scenario=getPlan(row, { watchOdds, watchShare });
-	 const {break_even_odds:cost,launch_odds:chance}=scenario;
-   if(cost!=null&&cost<chance)add('watch',cost,cost-chance,scenario);
+	 const{break_even_odds:cost,launch_odds:chance}=scenario;
+  if(cost!=null&&cost<chance)add('watch',cost,cost-chance,scenario);
 	}
-  if(Number.isFinite(move)&&move&&abs(move)>=tvlMove)add('tvl',move,-abs(move));
-  if(age!=null)add('age',age,age);
+ if(Number.isFinite(move)&&move&&abs(move)>=tvlMove)add('tvl',move,-abs(move));
+ if(age!=null)add('age',age,age);
  }
  return Object.values(groups).flatMap(group=>group
   .sort((a, b) => a.priority - b.priority || bySlug(a.row.p, b.row.p)).slice(0, 2));
@@ -56,12 +56,12 @@ function blendValue(value,anchor,weight) {
  return exp((1-weight)*log(value)+weight*log(anchor));
 }
 function modelCheck(snap,{calibrate,valueMetrics,tickerFolds,residualBand},medianAge,dropped,bands=true) {
- const {folds,foldOf}=tickerFolds(snap.protocols);
+ const{folds,foldOf}=tickerFolds(snap.protocols);
  const score=(outer,test=outer)=>{
 	const protocols=snap.protocols.filter(p=>![outer,test].includes(foldOf(p)));
 	const fit=calibrate({...snap,protocols},medianAge,dropped,false);
 	return folds[test].map(p=>({actual:p.mcap_usd,
-	 implied:impliedValue(p,fit,snap.as_of,medianAge,productFlag(p)?M.product_haircut:1).implied}));
+ implied:impliedValue(p,fit,snap.as_of,medianAge,productFlag(p)?M.product_haircut:1).implied}));
  };
  if(!bands)return valueMetrics(folds.flatMap((_,i)=>score(i)));
  const band=points=>residualBand(points.map(p=>log(p.actual/p.implied)));
@@ -69,12 +69,12 @@ function modelCheck(snap,{calibrate,valueMetrics,tickerFolds,residualBand},media
  const tests=folds.flatMap((_,i)=>{
 	const bounds=band(folds.flatMap((_,j)=>j===i?[]:score(i,j)));
 	return score(i).map(p=>{
-	 const {low,high}=valueRange(p.implied,bounds);
-	 bandHits+=low<=p.actual&&p.actual<=high;
-	 return p;
+ const{low,high}=valueRange(p.implied,bounds);
+ bandHits+=low<=p.actual&&p.actual<=high;
+ return p;
 	});
  });
- return {...valueMetrics(tests,bandHits),total:snap.protocols.filter(hasToken).length,band:band(tests),folds,tests};
+ return{...valueMetrics(tests,bandHits),total:snap.protocols.filter(hasToken).length,band:band(tests),folds,tests};
 }
 function valueBacktest(pricedTokens, cutoff) {
  var peers = pricedTokens.filter(function (p) {
