@@ -6,7 +6,7 @@ function launchSamples(snap,families) {
  const snapshots=[...(snap.history??[]).filter(s=>s.as_of<snap.as_of),snap];
  const dates=new Map(snapshots.map(s=>[Date.parse(s.as_of),s]));
  const seen = [...dates].sort(([a], [b]) => a - b);
- const groups=new Map(seen.slice().reverse().flatMap(([,s])=>s.protocols.map(p=>[p.slug,firstWord(p.name)])));
+ const groups=new Map(seen.toReversed().flatMap(([,s])=>s.protocols.map(p=>[p.slug,firstWord(p.name)])));
  return seen.flatMap(([date,{as_of,protocols}],i)=>{
 	const end=date+M.farm_days*86400000;
 	if(!dates.has(end))return[];
@@ -22,7 +22,7 @@ function launchSamples(snap,families) {
 const launchInputs=(p,asOf,families)=>scoreInputs(p,trackedDays(asOf,p.listed_at)??365,families);
 function fitLaunchOdds(points) {
  const positives=points.filter(q=>q.y).length;
- if(positives===0||positives===points.length)return null;
+ if(!positives||positives===points.length)return null;
  const w=fitLogit(points);
  return {rate:positives/points.length,predict:x=>sig(dot(w,x))};
 }

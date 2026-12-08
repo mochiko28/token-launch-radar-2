@@ -295,7 +295,15 @@ function portfolioExposure(plans, rows) {
  return { capital: total / 100, chains: chainShares, families: familyShares, protocols,
   largest, cap, concentrated: Boolean(largest && largest.share > cap) };
 }
+function fundedWork(plans,net) {
+ var minutes = 0, feeCents = 0;
+ plans.forEach(function (plan) {
+  minutes += plan.minutes;
+  feeCents += round(plan.cost * 100);
+ });
+ return { minutes: minutes, fees: feeCents / 100, netPerHour: minutes ? cents(net * 60 / minutes) : null };
+}
 return {useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars,farmSensitivity,alertAction,rowDecision,thresholdOdds,
  portfolioPlan,allocateBudget,budgetSchedule,budgetStress,valueInterval,growthSensitivity,compareProtocols,addDays,calendarEvents,
- planToIcs,stepProgress,allocateCapital,exitTriggers,portfolioExitWatch,portfolioSchedule,portfolioExposure,delayCost};
+ planToIcs,stepProgress,allocateCapital,exitTriggers,portfolioExitWatch,portfolioSchedule,portfolioExposure,fundedWork,delayCost};
 })();if(typeof module==='object')module.exports=RadarFarm;

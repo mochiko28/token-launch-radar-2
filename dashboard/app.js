@@ -3,13 +3,13 @@
 const data=radarData,model=RadarModel,page=data.page;
 const view=document.querySelector('#view');
 const {dollars,median,mins}=model;
-const { esc, capital, small, markup, populate, badge, radarLabels, sortRows, boardHeaders } = page;
+const {esc, markup, populate, badge, radarLabels, sortRows, boardHeaders}=page;
 model.use(data.tables);
 const {snapshot,board:{rows:shipped},evidence,defaults,filters}=data,
 radar=model.build(snapshot);
 const ledger=RadarValue.coverageLedger(snapshot,radar);
 const {fit,rows,priced,families,model:config,valueCheck}=radar,
-{report,heldOut,plots,details,bands}=evidence;
+{report,heldOut,details,bands}=evidence;
 const table=page.table.bind(null,evidence.tableLayout);
 const bySlug=new Map(rows.map(r=>[r.p.slug,r])),
 familyLabels=Object.fromEntries(families),watch=snapshot.watchlist.length;
@@ -38,7 +38,7 @@ const signedUsd=page.signedUsd.bind(null,dollars);
 let state,settings,alerts,radarSettings,highlightsOpen;
 const openPanels=new Set();
 const cache=new Map();
-const validComparison=({selected,compare})=>Boolean(selected&&compare!==selected);
+const validComparison=({selected,compare})=>!!(selected&&compare!==selected);
 function viewToHash(state) {
  const params=Object.entries(state).filter(([key,value])=>value!=null&&(key!=='compare'||!value||validComparison(state))&&
 page.validViewField(state,key,value,viewDefaults.rules,bySlug));return'#'+(new URLSearchParams(params).toString()||'tab=board');}
@@ -81,16 +81,13 @@ const planCost=({research,all_in,minutes})=>`${research?'If run':'All-in'} ${dol
 const planHeader=plan=>populate(evidence.stepLayout.header,{cost:planCost(plan),days:plan.days,net:signedUsd(plan.net)});
 const disclosure=page.disclosure.bind(null,evidence.optionsLayout,openPanels);
 function boardView() {
-	const { chain, sort, dir } = state;
+	const {sort,dir}=state;
 	const rules=page.alertRules(rows,state,parseRule,evaluateRules,planFor,familyLabels,url);
 	const selection = page.boardSelection(rows, state, details, rules, planFor, model.boardScope);
-	const { filtered } = selection;
-	sortRows(filtered,sorters[sort],dir);const pins=new Set(page.pinIds(state.pins));const shown=pinnedFirst(state.pinnedOnly?filtered.filter(r=>pins.has(r.p.slug)):filtered,pins);
+	sortRows(selection.filtered,sorters[sort],dir);
 	const isFarm=r=>planFor(r).verdict==='farm';
-	const farms=filtered.filter(isFarm).sort((a,b)=>net(b)-net(a)||a.rank-b.rank);
-	const {typicalFarm,farmCount}=page.farmKpis(rows,chain,isFarm,planFor,{median,capital,mins});
-	const insights=page.farmInsights(evidence.insightsLayout,plots.radar,filtered,
-		page.farmBasket(farms,+state.budget,planFor,protocol,model),radarLabels);
+	const {shown,pins,farms,insights,typicalFarm,farmCount}=
+		page.boardResults(rows,selection.filtered,state,evidence,{pinnedFirst,isFarm,net,planFor,protocol,model,radarLabels});
 	const controls=fields=>markup(fields,key=>select(key));
 	const results={...selection,rules,shown,pins,insights,featured:farms[0],
 		highlightsOpen,radarSettings,alerts,headers:boardHeaders(data.columns,sort,dir,link)};
