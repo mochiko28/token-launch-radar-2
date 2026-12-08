@@ -84,26 +84,20 @@ function boardView() {
 	const{q='',scope,chain,verdict,sort,dir,family}=state;const rules=page.alertRules(rows,state,parseRule,evaluateRules,planFor,familyLabels,url);
 	const scoped=model.boardScope(rows,state,details,planFor);const filtered=scoped.filter(r=>(!family||r.v.family===family)&&(!rules.active||rules.active.has(r)));
 	const unfiltered=scope==='all'&&verdict==='any'&&!family&&!chain&&!q.trim()&&!state.rule;const showRules=!unfiltered||!!state.rules;
-	const summary=unfiltered?'':page.scopeSummary(evidence,model,filtered,planFor);
 	const get=sorters[sort];sortRows(filtered,get,dir);const pins=new Set(page.pinIds(state.pins));const shown=pinnedFirst(state.pinnedOnly?filtered.filter(r=>pins.has(r.p.slug)):filtered,pins);
 	const isFarm=r=>planFor(r).verdict==='farm';
 	const farms=filtered.filter(isFarm).sort((a,b)=>net(b)-net(a)||a.rank-b.rank);
-	const {stake,minutes,farmCount}=page.farmKpis(rows,chain,isFarm,planFor,median);
-	const typicalFarm=farmCount&&`Median ${capital(stake)} capital<br>${mins(minutes)} hands-on`;
+	const {typicalFarm,farmCount}=page.farmKpis(rows,chain,isFarm,planFor,{median,capital,mins});
 	const insights=page.farmInsights(evidence.insightsLayout,plots.radar,filtered,
 		page.farmBasket(farms,+state.budget,planFor,protocol,model),radarLabels);
-	const body=page.boardBody(
-		shown,details,rules.matched,pins,data.tvlRange,{planFor,protocol,signedUsd,planCost,dollars}
-	);
 	const controls=fields=>markup(fields,key=>select(key));
-	const movers=RadarFarm.growthSensitivity(filtered,{fit,asOf:snapshot.as_of,...settings,chain});
 	return page.boardMarkup(data, radar, state, settings, {
-		unfiltered, showRules, rules, filtered, shown, pins, movers, insights, featured: farms[0], summary, body,
-		open: page.wideMedia?.matches || highlightsOpen, radarSettings, alerts, headers: boardHeaders(data.columns, sort, dir, link)
+		unfiltered, showRules, rules, filtered, shown, pins, insights, featured: farms[0],
+		highlightsOpen, radarSettings, alerts, headers: boardHeaders(data.columns, sort, dir, link)
 	}, {
 		covered, watch, watchRows, parity, mismatches, typicalFarm, farmCount, launchLabel, status, passed,
-		checkCount, checks, digest, holdoutOK, holdoutParity, checkLine, walkLine, launchLine, ledger, noTvl
-	}, { model, link, protocol, bySlug, controls, disclosure, openPanels, select, oddsInput, planFor, planHeader, planSteps });
+		checkCount, checks, digest, holdoutOK, holdoutParity, checkLine, walkLine, launchLine, ledger
+	}, { model, link, protocol, bySlug, controls, disclosure, openPanels, select, oddsInput, planFor, planHeader, planSteps, signedUsd, planCost });
 }
 function modelView() {
 return page.modelView(evidence,bySlug.get(evidence.farmTrap?.slug),planFor,protocol,{

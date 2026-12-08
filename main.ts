@@ -846,7 +846,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b></span>
         <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Walk-forward <b>{forward}</b></span>
         <span title="{launchLabel}">${radar.model.farm_days}-day launch odds <b>{oddsBasis}</b></span>
-      </div></div>{movers}{split}</div>{alertStrip}
+      </div></div>{movers}{split}</div><div class=cover-bottom><div>{alertStrip}</div>{radarLine}</div>
     </header>`;
   return `${cover}
     <div class="toolbar fields"><label>Search<input data-field=q type=search value="{search}"></label>{filters}
@@ -868,6 +868,9 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
     <style type=text/css>
       #alert-strip,.board-proof,.scope-summary{display:flex;flex-wrap:wrap;gap:0 16px}
       #alert-strip{overflow-wrap:anywhere;color:var(--muted);line-height:16px}
+      .cover-bottom{display:flex;flex-wrap:wrap;gap:0 8px}
+      .cover-bottom>div{max-width:100%}
+      #radar-signals{color:var(--ink);font-size:13px;line-height:16px}
       #alert-strip a,.alerts a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
       .board-proof{line-height:16px;margin-block:8px}
       #board-summary>:is(.formula,p){margin-top:8px}

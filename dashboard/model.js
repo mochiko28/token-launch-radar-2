@@ -179,4 +179,18 @@ function valueDrivers(row, model) {
  }
  return { parts, total, positive, negative };
 }
-return{closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,boardScope,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,calibrationPoints,familySummary,valueBreakdown,valueDrivers};})();if(typeof module==='object')module.exports=RadarModel;
+function radarSignals(rows, snapshotDate) {
+ const asOf = Date.parse(snapshotDate);
+ let recent = 0, up = 0, down = 0;
+ for (const row of rows) {
+  const p = row.p;
+  const days = (asOf - Date.parse(p.listed_at)) / 86400000;
+  if (days >= 0 && days <= 30) recent++;
+  if (Number.isFinite(p.change_7d)) {
+   if (p.change_7d >= 25) up++;
+   if (p.change_7d <= -25) down++;
+  }
+ }
+ return { recent, up, down };
+}
+return{closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,boardScope,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,calibrationPoints,familySummary,valueBreakdown,valueDrivers,radarSignals};})();if(typeof module==='object')module.exports=RadarModel;
