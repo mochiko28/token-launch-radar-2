@@ -151,10 +151,6 @@ return{rank,slug:p.slug,name:p.name,implied_value_usd:v.implied,farm_steps:pl.st
 farm:{mechanism,risk,round_trip_usd:cents(pl.round_trip),capital_usd:pl.stake,cost_usd:pl.cost,all_in_cost_usd:pl.all_in,minutes,drop_usd:pl.drop,net_usd:pl.net,
 launch_odds:pl.launch_odds,expected_reward_usd:pl.expected_reward,net_if_rewarded_usd:pl.net_if_rewarded,break_even_odds:pl.break_even_odds,farm_odds:pl.farm_odds,
 net_apr_if_launched:pl.conditional_apr,days:pl.days,stress,stress_usd:cents(pl.stress_usd),verdict}};});}
-function boardScope(rows,{scope,chain,verdict,q=''},details,planFor) {
-q=q.trim().toLowerCase();return rows.filter(row=>{const{p,rank,watch}=row;const inScope={all:true,watch,outside:!watch,below:row.below,top:rank<=20}[scope];
-if(!inScope||!details[p.slug].search.includes(q)||(chain&&!p.chains.includes(chain)))return false;
-if(verdict==='any')return true;const{verdict:result,net}=planFor(row);return verdict==='profitable'?result==='farm'&&net>0:result===verdict;});}
 function band(v,peers=[]) {
  const tick=(tag,n)=>`<${tag} style="left:${min(100,100*n/(v.high||1))}%"></${tag}>`;
 return`<span class=band aria-hidden=true>${tick('i',v.low)}${tick('b',v.implied)}${peers.map(cap=>tick('em',cap)).join('')}</span>`;}
@@ -198,4 +194,17 @@ function farmTally(plans) {
  for (const plan of plans) counts[plan.verdict]++;
  return counts;
 }
-return{closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,boardScope,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,calibrationPoints,familySummary,valueBreakdown,valueDrivers,radarSignals,farmTally};})();if(typeof module==='object')module.exports=RadarModel;
+function valueMix(rows) {
+ var groups = Object.create(null), total = 0;
+ rows.forEach(function (row) {
+  var family = row.v.family;
+  var group = groups[family] || (groups[family] = { family: family, count: 0, value: 0 });
+  group.count++;
+  group.value += row.v.implied;
+  total += row.v.implied;
+ });
+ var ranked = Object.keys(groups).map(function (family) { return groups[family]; });
+ ranked.sort(function (a, b) { return b.value - a.value || (a.family > b.family) - (a.family < b.family); });
+ return { total: total, groups: ranked };
+}
+return{closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,calibrationPoints,familySummary,valueBreakdown,valueDrivers,radarSignals,farmTally,valueMix};})();if(typeof module==='object')module.exports=RadarModel;

@@ -62,6 +62,36 @@ assert.equal(page.digest, model.digest(rows), 'Shipped board digest');
 model.use(page.tables);
 const radar = model.build(snapshot);
 assert.deepEqual(rows, model.boardRows(radar), 'Board model parity');
+const mixRecount = new Map();
+for (const { slug, implied_value_usd } of rows) {
+  const { category } = protocols.get(slug);
+  const family = page.tables.families.find(([, , categories]) => categories.includes(category))?.[0] ?? 'infra';
+  const prior = mixRecount.get(family) ?? { count: 0, value: 0 };
+  mixRecount.set(family, { count: prior.count + 1, value: prior.value + implied_value_usd });
+}
+{
+  const { valueMix } = model;
+  const ranked = (family, implied) => Object.freeze({ v: Object.freeze({ family, implied }) });
+  assert.deepEqual(valueMix([]), { total: 0, groups: [] });
+  const vault = ranked('vault', 1);
+  assert.deepEqual(valueMix([vault]), { total: 1, groups: [{ family: 'vault', count: 1, value: 1 }] });
+  const fixture = Object.freeze([vault, ranked('dex', 8), ranked('vault', 7), ranked('lend', 10)]);
+  const expected = { total: 26, groups: [
+    { family: 'lend', count: 1, value: 10 },
+    { family: 'dex', count: 1, value: 8 },
+    { family: 'vault', count: 2, value: 8 }
+  ] };
+  assert.deepEqual(valueMix(fixture), expected);
+  assert.deepEqual(valueMix(fixture), expected, 'Value mix is deterministic with frozen inputs');
+  assert.deepEqual(valueMix(fixture.slice().reverse()), expected, 'Equal family totals break ties by family key');
+  const live = valueMix(radar.rows);
+  assert.deepEqual(new Map(live.groups.map(({ family, count, value }) => [family, { count, value }])), mixRecount,
+    'Family totals match a direct recount of shipped values and snapshot categories');
+  assert.equal(live.groups.reduce((sum, group) => sum + group.count, 0), rows.length);
+  assert.equal(live.groups.reduce((sum, group) => sum + group.value, 0), live.total);
+  assert.equal(live.total, rows.reduce((sum, row) => sum + row.implied_value_usd, 0));
+  console.log('Value mix boundaries, ties and direct recount:', live.total, 'USD across', live.groups.length, 'families.');
+}
 const verdictRecount = {
   farm: rows.filter(row => row.farm.verdict === 'farm').length,
   marginal: rows.filter(row => row.farm.verdict === 'marginal').length,
@@ -565,7 +595,7 @@ const viewDir = join(dirname(output), 'view');
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'valueDrivers', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
     'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress', 'allocateCapital',
-    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'delayCost', 'radarSignals', 'farmTally']) {
+    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'delayCost', 'radarSignals', 'farmTally', 'valueMix']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -739,6 +769,32 @@ for (const tab of ['audit', 'aside', 'trading']) {
 
 const [cover, coverContext, masthead] = openPage(page, '#tab=board');
 const { stamp, tabs } = masthead;
+{
+  const [view, browser] = openPage(page, page.captures.board);
+  const line = () => view.innerHTML.match(/<span id=value-mix\b[^>]*><b>Value mix<\/b> · ([^<]+)<\/span>/)?.[1];
+  const total = rows.reduce((sum, row) => sum + row.implied_value_usd, 0);
+  const expected = line();
+  if (mixRecount.size >= 3 && [...mixRecount.values()].every(group => group.count >= 2)) {
+    const [first, second] = [...mixRecount.values()].map(group => group.value).sort((a, b) => b - a);
+    const labels = [first, second, total - first - second].map(value => (100 * (value / total)).toFixed(0) + '%');
+    assert.deepEqual(expected?.match(/\d+%/g), labels, 'The board shows the full value split from the direct recount');
+    assert(expected.endsWith('Other ' + labels[2]));
+  }
+  browser.location.hash = page.captures.board + '&pinnedOnly=1';
+  runInContext('render()', browser);
+  assert.equal(line(), expected, 'Value mix still covers all ranked rows in pins-only mode');
+  browser.location.hash = page.captures.filtered;
+  runInContext('render()', browser);
+  assert.equal(line(), undefined, 'The filtered view omits the all-ranks value mix');
+  browser.location.hash = page.captures.board;
+  browser.RadarModel.valueMix = () => ({ total: 100, groups: [
+    { family: 'vault', count: 1, value: 70 },
+    { family: 'lend', count: rows.length - 3, value: 20 },
+    { family: 'dex', count: 2, value: 10 }
+  ] });
+  runInContext('render()', browser);
+  assert.equal(line(), 'Lend. 20% · Other 80%', 'A singleton is grouped with the smaller qualifying family');
+}
 {
   const [view, browser] = openPage(page, page.captures.board);
   const verdictLine = () => [...view.innerHTML.matchAll(/<span id=farm-verdicts\b[^>]*><b>Farm verdicts<\/b> · ([^<]+)<\/span>/g)]

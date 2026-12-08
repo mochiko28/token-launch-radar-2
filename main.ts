@@ -840,7 +840,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
   const valueChecks = '{checkLine}{walkLine}{launchLine}';
   const cover = `<header class=cover>
     <div class=cover-intro><div id=board-summary>
-      <h1>${heading}</h1><small class=formula>${equation}</small>{worked}
+      <h1>${heading}</h1><small class=formula>${equation}{valueMix}</small>{worked}
       <div class="board-proof caption">
         ${boardParityProof}
         <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b></span>
@@ -871,6 +871,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       .cover-bottom{display:flex;flex-wrap:wrap;gap:0 8px}
       .cover-bottom>div{max-width:100%}
       #radar-signals{color:var(--ink);font-size:13px;line-height:16px}
+      #value-mix{display:inline-block;margin-left:12px;color:var(--ink);font-size:13px}
       #alert-strip a,.alerts a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
       .board-proof{line-height:16px;margin-block:8px}
       #board-summary>:is(.formula,p){margin-top:8px}
