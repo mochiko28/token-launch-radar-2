@@ -58,7 +58,7 @@ export function measureWraps() {
     if (getComputedStyle(parent).visibility !== 'visible') continue;
     let flow = parent.closest(blocks) || parent;
     if (flow.matches('small,strong') && getComputedStyle(flow).display === 'inline') flow = flow.parentElement.closest(blocks) || flow;
-    const element = parent.closest('.decision,' + cells) || (flow.matches('strong') ? flow.parentElement : flow);
+    const element = parent.closest('.pin,.decision,' + cells) || (flow.matches('strong') ? flow.parentElement : flow);
     if (!groups.has(element)) groups.set(element, { lines: [], flows: new Map(), last: null });
     const group = groups.get(element);
     if (!group.flows.has(flow) || node.localName === 'br') group.flows.set(flow, { svg: flow.matches('text,tspan') });

@@ -140,6 +140,10 @@ export function measureLayout() {
   return {
     viewport: [innerWidth, innerHeight], fonts, overflows,
     boardRows: count('.board tr[data-row]'), boardDecisions: singleLine('.board .decision'), farmSteps: count('#steps tbody tr'),
+    ...(document.querySelector('#pinned-filter') && { pins: {
+      chip: singleLine('#pinned-filter') && document.querySelector('#pinned-filter').textContent,
+      starred: count('.board .pin[aria-pressed=true]')
+    } }),
     checklist: count('.checklist li'),
     alerts: { total: alerts.length, visible: count('.alerts li'), singleLineActions: singleLine('.next-action') },
     ...(noteBox && {

@@ -54,7 +54,8 @@ const cache=new Map();
 const validComparison=({selected, compare}) => Boolean(selected&&compare!==selected);
 function viewToHash(state) {
  const params = Object.entries(state).filter(([key, value]) =>
-  value != null && (key !== 'compare' || !value || validComparison(state)));
+  value != null && (key !== 'compare' || !value || validComparison(state)) &&
+  (key !== 'pins' || viewDefaults.rules.get(key)(value)));
  return '#' + (new URLSearchParams(params).toString() || 'tab=board');
 }
 
@@ -131,6 +132,8 @@ function boardView() {
 	const summary = unfiltered ? '' : populate(evidence.summaryLayout,{summary: model.filterSummary(filtered,planFor)});
 	const get = sorters[sort];
 	sortRows(filtered,get,dir);
+	const pins = new Set(page.pinIds(state.pins));
+	const shown = pinnedFirst(state.pinnedOnly ? filtered.filter(r => pins.has(r.p.slug)) : filtered, pins);
 	const isFarm=r => planFor(r).verdict==='farm';
 	const farms = filtered.filter(isFarm)
 		.sort((a, b) => net(b) - net(a) || a.rank - b.rank);
@@ -141,10 +144,10 @@ function boardView() {
 	const dots = [...filtered].sort((a, b) => a.rank - b.rank).map(({ p }) => marks[p.slug]);
 	const insights = populate(evidence.insightsLayout,{...basket,chart: frame + markup(dots,p => p.mark) + radarLabels(dots) + '</svg>'});
 
-	const body = markup(filtered,r => {
+	const body = markup(shown,r => {
 		const plan = planFor(r);
 		return populate(details[r.p.slug].boardRow,{
-			protocol: protocol(r),verdict: badge(plan.verdict),net: signedUsd(plan.net),
+			protocol: protocol(r),pin: page.pinButton(r,pins),verdict: badge(plan.verdict),net: signedUsd(plan.net),
 			risk: esc(plan.risk),trip: planCost(plan),breakEvenOdds: page.thresholdOdds(plan.break_even_odds),
 			planCapital: dollars(plan.capital),
 			decision: esc(RadarFarm.rowDecision(r,plan)).replace(/^\w+/,'<b>$&</b>')
@@ -171,7 +174,8 @@ function boardView() {
 		assumptions: page.planAssumptions(evidence.assumptionsLayout,filtered.map(r => planFor(r)),settings,
 			disclosures.has('assumptions') ? ' open' : '',select('deposit') + oddsInput(100*(settings.odds ?? .5)),model),
 		auditLinks: link('Model fit &amp; holdout checks',{tab: 'model'}) + ' ' + link(evidence.auditLink,{tab: 'audit'}),
-		csv: page.csvLink(data,model,planFor,filtered,radarSettings,RadarFarm.rowDecision,movers),open: wideBoard?.matches || highlightsOpen ? ' open' : '',
+		csv: page.csvLink(data,model,planFor,shown,radarSettings,RadarFarm.rowDecision,movers,pins),open: wideBoard?.matches || highlightsOpen ? ' open' : '',
+		pinCount: pins.size,pinsOnly: !!state.pinnedOnly,
 		copyButton: page.copyButton,fragment: unfiltered ? '' : page.fragmentCaption(),
 		featured: plan ? populate(evidence.featuredLayout,{
 			name: protocol(featured),header: planHeader(plan),capital: capital(plan.stake),chain: esc(plan.chain),
@@ -214,6 +218,7 @@ document.querySelector('#stamp').innerHTML = page.pageStamp(snapshot,config.vers
 function render() {
 	const parsed = hashToView(location.hash,viewDefaults);
 	state = parsed.state;
+	state.pins ??= page.savedPins(viewDefaults.rules.get('pins'));
 	settings = page.planSettings(state,config.hour_usd,launch.fitted);
 	cache.clear();
 	if (state.tab === 'board') {

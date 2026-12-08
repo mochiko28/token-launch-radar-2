@@ -114,6 +114,7 @@ const detailShot = rows.filter(row => row.farm.verdict === 'farm')
   rows.find(row => row.slug === 'keyrock' && row.on_watchlist) ?? rows.find(row => row.on_watchlist);
 const compareShot = detailShot && (rows[detailShot.rank] ?? rows[detailShot.rank - 2]);
 const captures = {
+  board: '#' + new URLSearchParams({ tab: 'board', pins: rows.slice(0, 3).map(row => row.slug).join(' ') }),
   detail: new URLSearchParams(detailShot ? { selected: detailShot.slug, ...(compareShot && { compare: compareShot.slug }) } : {}).toString(),
   filtered: '#' + new URLSearchParams(filterShot).toString()
 };
@@ -172,7 +173,7 @@ function csvColumns() {
     'value_reference_usd', 'value_tvl_delta_usd', 'value_growth_delta_usd', 'value_age_delta_usd',
     'value_family_delta_usd', 'value_chains_delta_usd', 'value_token_separation_delta_usd', 'value_reconciled_usd',
     'implied_at_zero_growth_usd', 'observed_vs_zero_growth_usd', 'observed_vs_zero_growth_pct',
-    'decision_at_zero_growth', 'decision_depends_on_7d_growth'
+    'decision_at_zero_growth', 'decision_depends_on_7d_growth', 'pinned'
   ].join(',');
 }
 
@@ -409,7 +410,7 @@ function boardEvidence(radar) {
     const watchMark = watch ? '<span class="badge watch">watch</span>' : '';
     const caution = v.caution ? `<b class=watch title="${boardText(v.caution)}" aria-label=Caution>⚠</b> ` : '';
     const boardRow = `<tr data-row>
-  <td><b>${rank}</b><small>${rlo}–${rhi}</small>
+  <td><b>${rank}</b><small>${rlo}–${rhi}</small>{pin}
   <td class=name title="${boardText(p.name)} · ${category} · ${chainList()}"><b>{protocol}</b><small style="display:flex;align-items:baseline;gap:1px">${watchMark}<span>${category} <span style="display:inline-block">· ${chainList(1)}</span></span></small>
   <td>${boardText(boardFamily[v.family])}<td class=tvl>${boardMoney(p.tvl_usd)}<small title="Time tracked: ${age}">${tracked}</small><td>${growthText}<td>{breakEvenOdds}
   <td class=value title="${100 * config.value_coverage}% residual band · ${model.dollars(v.low)}–${model.dollars(v.high)}"><b>${boardMoney(v.implied)}</b>${model.band(v)}<small>${model.usd(v.low)}–${boardMoney(v.high)}</small>
@@ -659,7 +660,8 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
         <span title="{launchLabel}">${radar.model.farm_days}-day launch odds <b>{oddsBasis}</b></span>
       </div></div>{movers}</div>{alertStrip}
     </header>
-    <div class="toolbar fields"><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}{assumptions}
+    <div class="toolbar fields"><label>Search<input data-field=q type=search value="{search}"></label>{filters}
+      <button type=button id=pinned-filter aria-pressed={pinsOnly}>Pinned {pinCount}</button>{moreFilters}{assumptions}
       <details class=context><summary>Coverage &amp; audits</summary><section class="plan-fields panel columns">
         <p>{status} · rebuilt rows {equality} embedded board.json rows · {parity} rows matched · {checksLink} · digest <code>{digest}</code></p>
         {parityDetail}<p>{holdoutCheck}</p>
@@ -696,7 +698,11 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       main:has(.cover){padding-top:16px}
       main:has(#portfolio){padding:9px 10px}
       .fields{display:grid;align-items:end;position:relative;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:8px}
-      .fields>details>summary,.fields .export,.fields #copy-view{line-height:30px;padding:0 8px;border:1px solid var(--line);border-radius:4px;white-space:nowrap}
+      .fields>details>summary,.fields .export,.fields :is(#copy-view,#pinned-filter){line-height:30px;padding:0 8px;border:1px solid var(--line);border-radius:4px;white-space:nowrap}
+      :is(.pin,#pinned-filter){font:inherit;cursor:pointer;color:var(--green);background:var(--card)}
+      .pin{font-size:18px;line-height:20px;padding:0 3px;border:1px solid transparent;border-radius:4px}
+      :is(.pin,#pinned-filter)[aria-pressed=true]{background:var(--gain);border-color:var(--green);font-weight:700}
+      :is(.pin,#pinned-filter):focus-visible{outline:2px solid var(--green);outline-offset:2px}
       .fields .export{text-align:center}
       .fields:has(+ #view-fragment){margin-bottom:0}
       @media (min-width:721px) and (max-width:919px){.fields{grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -706,10 +712,9 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       }
       @media (min-width:920px) and (max-width:1439px){
         .fields{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(190px,1fr) auto}
-        .fields>label:nth-child(4){grid-column:span 2}
       }
       @media (min-width:1440px){
-        .fields{grid-template-columns:minmax(120px,1fr) minmax(155px,1.25fr) minmax(154px,1fr) minmax(169px,1.3fr) repeat(5,auto)}
+        .fields{column-gap:4px;grid-template-columns:minmax(109px,1fr) minmax(140px,1.25fr) minmax(140px,1fr) minmax(150px,1.3fr) repeat(6,auto)}
       }
       @media (max-width:1100px){
         .board td:first-child small,[data-rule=watch]>.next-action{font-size:13px}
@@ -720,7 +725,7 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       @media (max-width:1280px){.scroll:not(.alerts~.scroll) .board td.value{padding-bottom:16px}}
       @media (max-width:720px){
         .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
-        .fields>details>summary,.fields .export,.fields #copy-view{line-height:18px;padding-block:6px;white-space:normal}
+        .fields>details>summary,.fields .export,.fields :is(#copy-view,#pinned-filter){line-height:18px;padding-block:6px;white-space:normal}
       }
       .radar-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,174px),1fr));gap:8px 16px;margin-block:4px}
       .radar-fields input{margin-top:2px;height:26px}

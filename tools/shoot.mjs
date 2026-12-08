@@ -16,7 +16,7 @@ const chrome = process.env.CHROME || findChrome();
 const firefox = process.env.FIREFOX || (existsSync('/usr/bin/firefox') ? '/usr/bin/firefox' : undefined);
 if (!chrome && !firefox) throw new Error('Install Chromium or Firefox, or set CHROME or FIREFOX');
 await import(pathToFileURL(resolve(output, 'data.js')));
-const { captures: { detail, filtered }, snapshot } = globalThis.radarData;
+const { captures: { board, detail, filtered }, snapshot } = globalThis.radarData;
 const baseline = checkLayout ? JSON.parse(readFileSync(new URL('./wrap-baseline.json', import.meta.url), 'utf8')) : null;
 const snapshotHash = createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
 const checkWraps = baseline?.snapshot === snapshotHash;
@@ -26,7 +26,7 @@ const probe = measureOnly
   : checkWraps ? `({ ...(${measureLayout})(), elements: (${measureWraps})() })` : `(${measureLayout})()`;
 if (!detail) throw new Error('No watchlist protocol with a full farm plan');
 const shots = [
-  ['1-board', 'tab=board', 1440, 1440, 1, 'Board parity'],
+  ['1-board', board ?? 'tab=board', 1440, 1440, 1, 'Board parity'],
   ['2-detail', detail, 960, 1200, 1.2, 'Closest priced peers'],
   ['3-filtered', filtered, 1024, 1280, 1.125, 'watchlist checklist']
 ];
@@ -103,6 +103,7 @@ function reportLayout(name, width, height, { elements, ...layout }) {
   if (layout.overflows.length || !fontSizes.length || Math.min(...fontSizes) < 13 ||
       !sharedView.copy || (name !== '2-detail' && !sharedView.besideExport) ||
       (name === '1-board' && (layout.boardRows < 15 || layout.boardDecisions !== layout.boardRows || layout.boardControls !== 4 ||
+        (board && (layout.pins?.chip !== 'Pinned 3' || layout.pins.starred !== 3)) ||
         (checkWraps && (!strip?.total || strip.visible !== strip.total || strip.lines !== 1 ||
           !movers?.visible || movers.total !== 4 || movers.singleLines !== 7)))) ||
       (name === '2-detail' && (layout.farmSteps !== 8 || !grid || grid.top < grid.stepsBottom ||

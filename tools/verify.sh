@@ -390,7 +390,7 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
     'launchOddsModel', 'launchOddsCheck', 'modelCheck', 'walkForwardCheck', 'termCheck', 'coverageLedger', 'watchlistChecklist',
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
-    'compareProtocols']) {
+    'compareProtocols', 'togglePin', 'pinnedFirst']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -400,6 +400,11 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
     assert(source && projection.includes(source[0]), 'Projection contains the complete ' + name);
   }
   const appSource = readFileSync(join(dashboard, 'app.js'), 'utf8');
+  const runtimeSource = readFileSync(join(dashboard, '0-runtime.js'), 'utf8');
+  for (const name of ['togglePin', 'pinnedFirst']) {
+    const source = runtimeSource.match(new RegExp(`^function ${name}\\([^]*?^\\}`, 'm'));
+    assert(source && projection.includes(source[0]), 'Projection contains the complete ' + name);
+  }
   for (const name of ['compareParts', 'compareInput']) {
     const source = appSource.match(new RegExp(`^const ${name} = .+;`, 'm'));
     assert(source && projection.includes(source[0]), 'Projection contains the complete ' + name);
@@ -454,7 +459,9 @@ const viewStates = [
   { ...page.defaults, selected: rows[0].slug, compare: rows[1].slug, section: 'steps', odds: '87.5', watchOdds: '0', watchShare: '100' },
   { ...page.defaults, scope: 'top', family: page.filters.family[1][0], chain: page.filters.chain[1][0], budget: '25000', capitalBudget: '1234.56' },
   { ...page.defaults, ...Object.fromEntries(new URLSearchParams(page.captures.filtered.slice(1))) },
-  { ...page.defaults, ...Object.fromEntries(new URLSearchParams(page.captures.detail)) }
+  { ...page.defaults, ...Object.fromEntries(new URLSearchParams(page.captures.detail)) },
+  { ...page.defaults, ...Object.fromEntries(new URLSearchParams(page.captures.board.slice(1))), pinnedOnly: '1' },
+  { ...page.defaults, pins: '' }
 ];
 for (const fixture of viewStates) {
   context.viewFixture = Object.freeze(fixture);
@@ -466,11 +473,17 @@ for (const fixture of viewStates) {
   const bad = ['scope=missing', 'verdict=missing', 'family=missing', 'sort=missing', 'dir=missing',
     'selected=missing', 'compare=missing', 'deposit=NaN', 'odds=101', 'hour=-1', 'budget=1234',
     'capitalBudget=1.001', 'watchOdds=Infinity', 'watchShare=0x10', 'farmWindow=-2', 'tvlMove=-3',
-    'tab=missing', 'section=missing', 'q=%E0%A4', 'chain=missing', 'extra=x', '__proto__=x'];
+    'tab=missing', 'section=missing', 'q=%E0%A4', 'chain=missing', 'extra=x', '__proto__=x', 'pinnedOnly=2'];
   test.location.hash = '#' + bad.join('&');
   const readView = () => JSON.parse(runInContext('JSON.stringify(hashToView(location.hash, viewDefaults))', test));
   assert.deepEqual(readView(), { state: page.defaults, invalid: bad.map(pair => pair.split('=')[0]) });
   const slug = rows[0].slug;
+  for (const pins of ['missing', `${slug} missing`, `${slug} ${slug}`, `${slug} `]) {
+    test.location.hash = '#' + new URLSearchParams({ pins });
+    assert.deepEqual(readView(), { state: page.defaults, invalid: ['pins'] });
+    test.pinFixture = { pins };
+    assert.equal(runInContext('viewToHash(pinFixture)', test), '#tab=board');
+  }
   for (const selected of ['', slug]) {
     test.location.hash = '#' + new URLSearchParams({ selected, compare: slug });
     assert.deepEqual(readView(), { state: { ...page.defaults, selected }, invalid: ['compare'] });
@@ -509,7 +522,7 @@ for (const fixture of viewStates) {
   assert(feedback.field.readOnly && feedback.field.focused && feedback.field.selected, 'Fallback URL is visible and selected');
   const [restoredBudget] = openPage(page, page.captures.filtered + '&capitalBudget=1234.56');
   assert.match(restoredBudget.innerHTML, /id=capital-budget [^>]*value=1234\.56>/);
-  console.log('Verified seven view hash round trips, invalid fields and comparison pairs, loading and hashchange, and both clipboard paths.');
+  console.log('Verified view hash round trips, invalid fields, pin IDs and comparison pairs, loading and hashchange, and both clipboard paths.');
 }
 checkMarkupCoverage(pageView.innerHTML, 'Model & checks');
 const modelOdds = JSON.parse(runInContext('JSON.stringify({ n: launch.n, ...launch.check })', context));
@@ -972,7 +985,7 @@ const csvFields = ('rank,rank_range_low,rank_range_high,protocol,slug,on_watchli
   'walk_forward_value_low_usd,walk_forward_value_high_usd,value_reference_usd,value_tvl_delta_usd,value_growth_delta_usd,value_age_delta_usd,' +
   'value_family_delta_usd,value_chains_delta_usd,value_token_separation_delta_usd,value_reconciled_usd,' +
   'implied_at_zero_growth_usd,observed_vs_zero_growth_usd,observed_vs_zero_growth_pct,' +
-  'decision_at_zero_growth,decision_depends_on_7d_growth').split(',');
+  'decision_at_zero_growth,decision_depends_on_7d_growth,pinned').split(',');
 
 const zeroGrowth = new Map(rows.filter(row => Number.isFinite(protocols.get(row.slug).change_7d)).map(row => {
   const p = { ...protocols.get(row.slug), change_7d: 0 };
@@ -1338,7 +1351,7 @@ function checkPortfolio(html, settings, expected, allocation, stress) {
   ], 'Portfolio CSV and rendered numbers agree with the independent sums');
   return trs;
 }
-function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare } = defaultRadar, deposit = 0) {
+function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare } = defaultRadar, deposit = 0, pins = new Set()) {
   const csv = decodeURIComponent(html.match(/href="data:text\/csv;charset=utf-8,([^"]+)"/)?.[1] ?? '');
   const [header, ...records] = (csv.match(/(?:"(?:[^"]|"")*"|[^"\r\n])+/g) ?? []).map(record =>
     [...record.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)]
@@ -1361,11 +1374,58 @@ function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare }
       plan.launch_odds, waterfall.odds, format(plan.expected_reward), format(plan.net), farmWindow, tvlMove,
       watchOdds ?? 100 * plan.launch_odds, watchShare, expectedDecision(plan, v, waterfall), low, high,
       ...breakdowns.get(slug), move?.zero, move?.delta, move?.percent, move?.zeroDecision,
-      move?.changed].map(value => value == null ? '' : String(value));
+      move?.changed, pins.has(slug)].map(value => value == null ? '' : String(value));
     assert.deepEqual(records[i], fields, slug + ': CSV order and values at exported precision');
   }
 }
 verifyCSV(cover.innerHTML, rows.map(({ slug }) => [slug, modelRows.get(slug).plan]));
+{
+  const [pinnedBoard, pinContext] = openPage(page, page.captures.board);
+  const [a, b, c, d] = rows.slice(0, 4).map(row => row.slug);
+  const pins = new Set([c, a, b]);
+  const rowOrder = () => [...pinnedBoard.innerHTML.matchAll(/data-pin="([^"]+)"/g)].map(([, id]) => id);
+  pinContext.pinFixture = Object.freeze([c, a]);
+  pinContext.orderFixture = Object.freeze([d, c, b, a]);
+  const { added, removed, original, order } = JSON.parse(runInContext(`(() => {
+    const input = new Set(pinFixture);
+    const added = [...togglePin(input, ${JSON.stringify(b)})];
+    const removed = [...togglePin(input, pinFixture[0])];
+    const order = pinnedFirst(Object.freeze(orderFixture.map(id => bySlug.get(id))), input).map(r => r.p.slug);
+    return JSON.stringify({ added, removed, original: [...input], order });
+  })()`, pinContext));
+  assert.deepEqual(added, [c, a, b]);
+  assert.deepEqual(removed, [a]);
+  assert.deepEqual(original, [c, a]);
+  assert.deepEqual(order, [a, c, d, b]);
+  assert.match(pinnedBoard.innerHTML, /id=pinned-filter aria-pressed=false>Pinned 3/);
+  assert.equal((pinnedBoard.innerHTML.match(/aria-pressed=true>★/g) || []).length, pins.size);
+  const storage = new Map();
+  const focus = [];
+  pinContext.localStorage = { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) };
+  pinContext.document.getElementById = id => pinnedBoard.innerHTML.includes('id=' + id) || pinnedBoard.innerHTML.includes(`id="${id}"`)
+    ? { focus: () => focus.push(id) } : null;
+  const click = (id, dataset) => pinnedBoard.onclick({ target: { id, dataset } });
+  click('pinned-filter', {});
+  assert.deepEqual(rowOrder(), [a, b, c]);
+  assert.match(pinnedBoard.innerHTML, /id=pinned-filter aria-pressed=true>Pinned 3/);
+  verifyCSV(pinnedBoard.innerHTML, [a, b, c].map(slug => [slug, modelRows.get(slug).plan]), defaultRadar, 0, pins);
+  click('pin-' + b, { pin: b });
+  assert.deepEqual(rowOrder(), [a, c]);
+  assert.deepEqual(focus, ['pinned-filter', 'pinned-filter']);
+  assert.equal(new URLSearchParams(pinContext.location.hash.slice(1)).get('pins'), `${a} ${c}`);
+  pinContext.location.hash = '#tab=board';
+  runInContext('render()', pinContext);
+  assert.deepEqual(rowOrder().slice(0, 4), [a, c, b, d], 'Reload without a pins field uses saved pins');
+  pinContext.location.hash = '#pins=';
+  runInContext('render()', pinContext);
+  assert.match(pinnedBoard.innerHTML, /id=pinned-filter aria-pressed=false>Pinned 0/);
+  pinContext.localStorage = { getItem() { throw Error(); }, setItem() { throw Error(); } };
+  click('pin-' + d, { pin: d });
+  assert.equal(new URLSearchParams(pinContext.location.hash.slice(1)).get('pins'), d);
+  click('pin-' + d, { pin: d });
+  assert.equal(new URLSearchParams(pinContext.location.hash.slice(1)).get('pins'), '');
+  console.log('Verified pure pin toggles and rank order, capture pin states, pinned-only CSV, keyboard focus, storage fallback and blocked storage.');
+}
 const pagePlans = runInContext(`rows.map(row => {
   const plan = planFor(row);
   return [row.p.slug, plan.verdict, Number(plan.net.toFixed(2)) || 0];

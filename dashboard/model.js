@@ -1,25 +1,25 @@
-var RadarModel = (() => {
+var RadarModel=(() => {
 'use strict';
 
-var value = typeof module === 'object' ? require('./1-value.js') : RadarValue;
-var farm = typeof module === 'object' ? require('./2-farm.js') : RadarFarm;
-var odds = typeof module === 'object' ? require('./1-launch.js') : RadarLaunch;
+var value=typeof module==='object'?require('./1-value.js'):RadarValue;
+var farm=typeof module==='object'?require('./2-farm.js'):RadarFarm;
+var odds=typeof module==='object'?require('./1-launch.js'):RadarLaunch;
 var {modelCheck,fitTokenScore,M,useFamilies,family,clamp,sevenDayGrowth,trackedDays,impliedValue,solve,dot,
  hasToken,snapshotTokenStatus,tokenKey,bySlug,rankByValue,productOf,productFlag,tokenWords,firstWord,LIQUID,valueRange,blendValue} = value;
-var {useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars} = farm;
-var {abs,ceil,exp,floor,imul,log,max,min,round} = Math;
-var FAMILIES = [], asc = (a, b) => a - b;
+var {useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars}=farm;
+var {abs,ceil,exp,floor,imul,log,max,min,round}=Math;
+var FAMILIES=[],asc=(a, b) => a - b;
 function use(t) {
  FAMILIES = t.families;
  useFamilies(FAMILIES);
  useFarm(t);
  M.hour_usd = t.hour_usd; M.drop_share = t.drop_share;
 }
-function byDate({ p: a }, { p: b }) {
+function byDate({p:a}, {p:b}) {
  return a.listed_at < b.listed_at ? -1 : a.listed_at > b.listed_at ? 1 : bySlug(a,b);
 }
 
-const pricedPeer = p => p.mcap_usd > 0 && p.tvl_usd > 0 && !productOf(p);
+const pricedPeer=p => p.mcap_usd>0&&p.tvl_usd>0&&!productOf(p);
 function calibrateBase(snap, medianAge, dropped, diagnostics) {
  var growth = dropped.includes('drift') ? () => 0 : sevenDayGrowth;
  var slope = !dropped.includes('slope');
@@ -88,9 +88,9 @@ function calibrate(snap, medianAge = 365, dropped = [], diagnostics = true, chro
 }
 
 function tickerFolds(protocols) {
- const key = p => (p.symbol || tokenKey(p)).toLowerCase();
+ const key=p => (p.symbol||tokenKey(p)).toLowerCase();
  const groups = new Map([...new Set(protocols.filter(hasToken).map(key))].map((ticker, i) => [ticker,i%5]));
- const foldOf = p => hasToken(p) ? groups.get(key(p)) : -1;
+ const foldOf=p => hasToken(p)?groups.get(key(p)):-1;
  const folds = Array.from({length: 5},(_, i) => protocols.filter(p => foldOf(p) === i && p.mcap_usd > 0));
  return {folds,foldOf};
 }
@@ -108,8 +108,8 @@ function useFamilyMultiples(pts, slope) {
  var dated = pts.filter(q => q.p.listed_at).sort(byDate);
  var cut = floor(dated.length*0.6);
  function score(k) {
-  const fit = train => fitCurve(train,k,slope);
-  const error = (f, q) => abs(log(q.mcap/q.tc) - (f.fams[q.f].ln + f.b*q.x));
+  const fit=train => fitCurve(train,k,slope);
+  const error=(f, q) => abs(log(q.mcap/q.tc) - (f.fams[q.f].ln + f.b*q.x));
   var med = a => exp(quantile(a.sort(asc), 0.5));
   const earlier = fit(dated.slice(0,cut));
   return [med(pts.map(q => error(fit(pts.filter(o => o !== q)),q))),
@@ -133,7 +133,7 @@ function fitRankScale(pts, curve, score, asOf, medianAge, dropped) {
  if (dropped.includes('rank')) return () => 1;
  const keys = dropped.includes('rankFamily') ? [] : FAMILIES.map(([key]) => key);
  const multichain = !dropped.includes('multichain'), trend = !dropped.includes('rankGrowth');
- const features = (key, p) => [1,...keys.map(k => Number(k === key)),
+ const features=(key, p) => [1,...keys.map(k => Number(k===key)),
   Number(multichain && p?.chains.length > 1),trend ? 3*Math.log1p(clamp(p?.change_7d ?? 0,-25,40)/100) : 0];
  const inputs = pts.map(q => features(q.f,q.p));
  const penalty = [0,...keys.map(() => M.rank_ridge),M.rank_feature_ridge,M.rank_feature_ridge];
@@ -169,7 +169,7 @@ function medianMiss(tests) {
 }
 
 function valueMetrics(tests, hits = 0) {
- const ranks = a => a.map(x => a.reduce((r, y) => r + Math.sign(x - y),0));
+ const ranks=a => a.map(x => a.reduce((r, y) => r + Math.sign(x - y),0));
  const x = ranks(tests.map(p => p.implied)), y = ranks(tests.map(p => p.actual));
  const n = tests.length, scale = Math.sqrt(dot(x,x)*dot(y,y));
  return {n,miss: medianMiss(tests),inside: n ? hits/n : null,rho: scale ? dot(x,y)/scale : null};
@@ -200,7 +200,7 @@ function checkPredictions(windows, predictValue = p => max(1, round(.25 * p.tvl_
  return {...valueMetrics(tests,hits),start,end};
 }
 
-const tokenIds = p => [tokenKey(p),p.symbol?.toLowerCase()].filter(Boolean);
+const tokenIds=p => [tokenKey(p),p.symbol?.toLowerCase()].filter(Boolean);
 function datedFolds(protocols) {
  const dated = protocols.filter(p => p.listed_at);
  const priced = dated.filter(p => p.mcap_usd > 0 && p.tvl_usd > 0);
@@ -216,7 +216,7 @@ function datedFolds(protocols) {
 }
 
 function walkForwardCheck(snap, dropped) {
- const score = (test, protocols) => {
+ const score=(test, protocols) => {
   const fit = calibrate({...snap,protocols},365,dropped,false,true);
   return test.map(p => ({...p,implied: impliedValue(p,fit,snap.as_of,365,productFlag(p) ? M.product_haircut : 1).implied}));
  };
@@ -224,7 +224,7 @@ function walkForwardCheck(snap, dropped) {
  const points = folds.map(([test,train]) => score(test,train));
  const windows = points.slice(1).map((test, i) => {
   const ids = new Set(test.flatMap(tokenIds));
-  const independent = p => !tokenIds(p).some(key => ids.has(key));
+  const independent=p => !tokenIds(p).some(key => ids.has(key));
   const prior = folds.slice(0,i + 1).flatMap(([held,train], j) => {
    const earlier = train.filter(independent);
    return earlier.length === train.length ? points[j].filter(independent) :
@@ -235,7 +235,7 @@ function walkForwardCheck(snap, dropped) {
  return {...checkPredictions(windows,p => p.implied),baseline: checkPredictions(windows)};
 }
 
-const valueTerms = [
+const valueTerms=[
  ['slope','Cap TVL slope'],['drift','Cap 7d TVL drift'],['capFamily','Cap family shrinkage'],
  ['score','Token-record score'],['scoreTvl','Score TVL'],['age','Score tracked age'],
  ['scoreGrowth','Score 7d growth'],['scoreFamily','Score family'],
@@ -244,7 +244,7 @@ const valueTerms = [
 ];
 
 function termCheck(snap, medianAge) {
- const measure = (dropped, bands) => ({
+ const measure=(dropped, bands) => ({
   grouped: modelCheck(snap,api,medianAge,dropped,bands),
   forward: walkForwardCheck(snap,dropped)
  });
@@ -310,7 +310,7 @@ function boardRows(radar) {
  });
 }
 
-function boardScope(rows, { scope, chain, verdict, q = '' }, details, planFor) {
+function boardScope(rows, {scope,chain,verdict,q = ''}, details, planFor) {
  q = q.trim().toLowerCase();
  return rows.filter(row => {
   const {p,rank,watch} = row;
@@ -323,7 +323,7 @@ function boardScope(rows, { scope, chain, verdict, q = '' }, details, planFor) {
 }
 
 function band(v, peers = []) {
- const tick = (tag, n) => `<${tag} style="left:${min(100,100*n/(v.high || 1))}%"></${tag}>`;
+ const tick=(tag, n) => `<${tag} style="left:${min(100,100*n/(v.high||1))}%"></${tag}>`;
  return `<span class=band aria-hidden=true>${tick('i',v.low)}${tick('b',v.implied)}${peers.map(cap => tick('em',cap)).join('')}</span>`;
 }
 
@@ -341,8 +341,8 @@ function filterSummary(rows, planFor) {
   .map(([n,label]) => `<span><b>${n}</b> ${label}</span>`).join(' ');
 }
 
-function closestPeers(priced, { p, v }) {
-	const distance = t => Math.abs(Math.log(t.tvl/p.tvl_usd));
+function closestPeers(priced, {p,v}) {
+	const distance=t => Math.abs(Math.log(t.tvl/p.tvl_usd));
 	return [...priced].sort((a, b) => (a.family !== v.family) - (b.family !== v.family) ||
 		distance(a) - distance(b)).slice(0,4);
 }
