@@ -188,7 +188,7 @@ export const measureLayout = function layoutReport() {
     const minimumFonts = {
       '1-board': { '.cover h1': 32, '.cover .formula': 16, '.cover .board-proof': 15,
         '#capital-split tbody td': 17, '#biggest-movers small': 15, '#validation-strip': 16,
-        '#cover-actions dd': 17, '.featured .cap-holdouts': 15,
+        '.featured .steps': 17, '.featured .cap-holdouts': 15,
         '.board thead th': 16, '.board td.value > b': 21, '.board td:last-child > :is(.gain, .loss)': 21 },
       '2-detail': { '#rank-audit': 18, '#steps .steps': 16, '#capture-waterfall': 17 },
       '3-filtered': { '#filter-audit': 17, '#alert-rules': 17, '#radar-parameters': 17, '.alerts ol': 17,
@@ -210,8 +210,9 @@ export const measureLayout = function layoutReport() {
       report.coverPlans = count('.board tbody td:last-child > .badge');
       report.coverCosts = singleLine('.board .capture-plan-cost');
       report.coverHoldouts = count('.featured .cap-holdouts > *');
-      report.coverActions = [...document.querySelectorAll('#cover-actions > div')]
-        .filter(inView).map(row => row.querySelector('dt b').textContent);
+      report.coverSteps = count('.featured .steps tbody tr');
+      report.coverStepCells = singleLine('.featured .steps tbody :is(th, td):not(:empty)');
+      report.coverBoardBottom = round(boxFor('.board')?.rect.bottom ?? 0);
     } else if (capture === '2-detail') {
       report.farmConditions = [...document.querySelectorAll('#steps tbody td:last-child')].filter(cell =>
         inView(cell) && !cell.querySelector(closedDetails) && px(boxes.get(cell).font) >= 16).length;

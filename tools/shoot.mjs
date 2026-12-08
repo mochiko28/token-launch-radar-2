@@ -277,7 +277,7 @@ function reportLayout(capture, measurement) {
         layout.coverPlans === layout.boardRows && layout.coverCosts === layout.boardRows &&
         strip?.total === strip?.visible && validation?.visible && validation.items === validation.singleLineItems &&
         movers?.visible && movers.singleLines >= movers.total + 2 && layout.coverHoldouts === 3 &&
-        layout.coverActions.join(',') === 'Preflight,Fund,Exit,Claim',
+        layout.featuredTable?.visible && layout.coverSteps === 8 && layout.coverStepCells === 5 * layout.coverSteps,
       '2-detail': layout.farmSteps === 8 && layout.farmProgress?.boxes === 8 && layout.farmProgress.checked === 2 &&
         layout.farmProgress.statusAboveTable && layout.auditStrip?.visible && layout.farmConditions === layout.farmSteps,
       '3-filtered': layout.boardRows >= 1 && userRules?.input === 1 && userRules.results === 2 &&

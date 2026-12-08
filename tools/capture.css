@@ -38,7 +38,7 @@
     grid-column: 3;
     padding: 7px 10px;
     font-size: 15px;
-    line-height: 20px;
+    line-height: 18px;
   }
   & #biggest-movers small:nth-last-child(2) { display: none; }
   & #biggest-movers li { display: flex; justify-content: space-between; gap: 5px; }
@@ -54,23 +54,26 @@
   & #radar-signals { font-size: 14px; line-height: 18px; }
   & #validation-strip { font-size: 16px; line-height: 21px; margin-block: 3px; }
   & #validation-strip b { font-size: 18px; }
-  & .featured:has(#cover-actions) { gap: 3px; grid-template-columns: minmax(0, 1fr); }
-  & .featured:has(#cover-actions) > div:first-child { display: flex; align-items: baseline; gap: 12px; }
+  & .featured { gap: 2px; grid-template-columns: minmax(0, 1fr); }
+  & .featured > div:first-child { display: flex; align-items: baseline; gap: 12px; }
   & .featured h2 { font-size: 21px; margin: 0; }
   & .featured small { font-size: 15px; line-height: 19px; }
   & .featured .gain { font-size: 17px; }
   & .featured :is(.insights, #farm-verdicts) { display: none; }
   & .featured .cap-holdouts { font-size: 15px; justify-content: space-between; }
-  & #cover-actions { margin: 0; font-size: 17px; line-height: 20px; }
-  & #cover-actions > div { padding: 2px 6px; }
-  & #cover-actions > div:nth-child(odd) { background: var(--wash); }
-  & #cover-actions dt { display: inline; color: var(--heading); }
-  & #cover-actions dd { display: inline; margin: 0 0 0 8px; }
+  & .featured .preview > small { display: none; }
+  & .featured .preview .steps { margin: 0; font-size: 17px; line-height: 19px; }
+  & .featured .preview .steps :is(th, td) { padding: 1px 8px; }
+  & .featured .steps tr > :first-child { width: 8%; }
+  & .featured .steps tr > :nth-child(2) { width: 12%; }
+  & .featured .steps tr > :nth-child(3) { width: 14%; }
+  & .featured .steps tr > :nth-child(4) { width: 5%; }
+  & .featured .steps tbody th { color: var(--heading); }
   & .board { font-size: 17px; line-height: 1.24; }
-  & .board tr[data-row] { height: 57px; }
+  & .board tr[data-row] { height: 50px; }
   & .board tbody > tr:nth-child(n+16) { display: none; }
-  & .board th { font-size: 16px; padding: 4px 6px; }
-  & .board td { padding: 2px 6px; vertical-align: middle; }
+  & .board th { font-size: 16px; padding: 3px 6px; }
+  & .board td { padding: 1px 6px; vertical-align: middle; }
   & .board td:nth-child(3) { font-size: 16px; text-wrap: wrap; }
   & .board td.name > small { gap: 4px !important; }
   & .board td :is(.badge, small) { font-size: 15px; line-height: 18px; }
