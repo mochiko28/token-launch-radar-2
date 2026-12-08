@@ -2,7 +2,6 @@ var RadarLaunch=(()=>{
 'use strict';
 const {M,hasToken,productOf,firstWord,scoreInputs,trackedDays,fitLogit,dot,sig}=
  typeof module==='object'?require('./1-value.js'):RadarValue;
-
 function launchSamples(snap,families) {
  const snapshots=[...(snap.history??[]).filter(s=>s.as_of<snap.as_of),snap];
  const dates=new Map(snapshots.map(s=>[Date.parse(s.as_of),s]));
@@ -20,16 +19,13 @@ function launchSamples(snap,families) {
 	 }));
  });
 }
-
 const launchInputs=(p,asOf,families)=>scoreInputs(p,trackedDays(asOf,p.listed_at)??365,families);
-
 function fitLaunchOdds(points) {
  const positives=points.filter(q=>q.y).length;
  if(positives===0||positives===points.length)return null;
  const w=fitLogit(points);
  return {rate:positives/points.length,predict:x=>sig(dot(w,x))};
 }
-
 function oddsMetrics(tests) {
  const n=tests.length;
  if(!n)return null;
@@ -49,7 +45,6 @@ function oddsMetrics(tests) {
  return {n,positives,brier:mean(tests,q=>(q.p-q.y)**2),
   baseline: mean(tests, q => (q.rate - q.y)**2), auc:pairs?wins/pairs:null, fifths };
 }
-
 function launchOddsCheck(points) {
  const groups = new Map([...new Set(points.map(q => q.group))].sort().map((g, i) => [g, i % 5]));
  const folds=Map.groupBy(points,q=>groups.get(q.group));
@@ -72,7 +67,6 @@ function launchOddsModel(snap,families) {
  return {n:points.length,fitted:!!fit,check:launchOddsCheck(points),
   predict: p => fit ? fit.predict(launchInputs(p, snap.as_of, families)) : .5 };
 }
-
 return {launchOddsModel};
 })();
 if(typeof module==='object')module.exports.launchOddsModel=RadarLaunch.launchOddsModel;

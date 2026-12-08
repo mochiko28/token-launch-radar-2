@@ -63,11 +63,9 @@ function impliedValue(p,fit,asOf,medianAge,haircut) {
 	fitted:round(fitted),age,age_used:ageUsed,score,rankScale,raw,anchor,implied,haircut,
 	...valueRange(implied,fit.valueBand),cap_high:round(fitted*fit.band_high),multiple:implied/p.tvl_usd,apr};
 }
-
 function blendValue(value,anchor,weight) {
  return exp((1-weight)*log(value)+weight*log(anchor));
 }
-
 function valueRange(implied,[lo,hi]=[1,1]) {
  return {low:round(implied*lo),high:round(implied*hi)};
 }
@@ -93,7 +91,6 @@ function modelCheck(snap,{calibrate,valueMetrics,tickerFolds,residualBand},media
  });
  return {...valueMetrics(tests,bandHits),total:snap.protocols.filter(hasToken).length,band:band(tests),folds,tests};
 }
-
 var api={...inputs,coverageLedger,watchlistChecklist,radarAlerts,modelCheck,impliedValue,blendValue,valueRange,rankByValue};
 return api;
 })();

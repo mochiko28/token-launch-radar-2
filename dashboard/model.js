@@ -193,4 +193,9 @@ function radarSignals(rows, snapshotDate) {
  }
  return { recent, up, down };
 }
-return{closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,boardScope,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,calibrationPoints,familySummary,valueBreakdown,valueDrivers,radarSignals};})();if(typeof module==='object')module.exports=RadarModel;
+function farmTally(plans) {
+ const counts = { farm: 0, marginal: 0, skip: 0 };
+ for (const plan of plans) counts[plan.verdict]++;
+ return counts;
+}
+return{closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,boardScope,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,calibrationPoints,familySummary,valueBreakdown,valueDrivers,radarSignals,farmTally};})();if(typeof module==='object')module.exports=RadarModel;

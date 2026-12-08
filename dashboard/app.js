@@ -81,9 +81,9 @@ const planCost=({research,all_in,minutes})=>`${research?'If run':'All-in'} ${dol
 const planHeader=plan=>populate(evidence.stepLayout.header,{cost:planCost(plan),days:plan.days,net:signedUsd(plan.net)});
 const disclosure=page.disclosure.bind(null,evidence.optionsLayout,openPanels);
 function boardView() {
-	const{q='',scope,chain,verdict,sort,dir,family}=state;const rules=page.alertRules(rows,state,parseRule,evaluateRules,planFor,familyLabels,url);
-	const scoped=model.boardScope(rows,state,details,planFor);const filtered=scoped.filter(r=>(!family||r.v.family===family)&&(!rules.active||rules.active.has(r)));
-	const unfiltered=scope==='all'&&verdict==='any'&&!family&&!chain&&!q.trim()&&!state.rule;const showRules=!unfiltered||!!state.rules;
+	const { chain, sort, dir } = state;
+	const rules=page.alertRules(rows,state,parseRule,evaluateRules,planFor,familyLabels,url);
+	const { filtered, unfiltered, showRules } = page.boardSelection(rows, state, details, rules, planFor, model);
 	const get=sorters[sort];sortRows(filtered,get,dir);const pins=new Set(page.pinIds(state.pins));const shown=pinnedFirst(state.pinnedOnly?filtered.filter(r=>pins.has(r.p.slug)):filtered,pins);
 	const isFarm=r=>planFor(r).verdict==='farm';
 	const farms=filtered.filter(isFarm).sort((a,b)=>net(b)-net(a)||a.rank-b.rank);

@@ -62,6 +62,29 @@ assert.equal(page.digest, model.digest(rows), 'Shipped board digest');
 model.use(page.tables);
 const radar = model.build(snapshot);
 assert.deepEqual(rows, model.boardRows(radar), 'Board model parity');
+const verdictRecount = {
+  farm: rows.filter(row => row.farm.verdict === 'farm').length,
+  marginal: rows.filter(row => row.farm.verdict === 'marginal').length,
+  skip: rows.filter(row => row.farm.verdict === 'skip').length
+};
+{
+  const { farmTally } = model;
+  assert.deepEqual(farmTally([]), { farm: 0, marginal: 0, skip: 0 });
+  const farm = Object.freeze({ verdict: 'farm' });
+  const marginal = Object.freeze({ verdict: 'marginal' });
+  const skip = Object.freeze({ verdict: 'skip' });
+  assert.deepEqual(farmTally([farm]), { farm: 1, marginal: 0, skip: 0 });
+  assert.deepEqual(farmTally([marginal]), { farm: 0, marginal: 1, skip: 0 });
+  assert.deepEqual(farmTally([skip]), { farm: 0, marginal: 0, skip: 1 });
+  const fixture = Object.freeze([farm, marginal, skip, marginal, skip, skip]);
+  const expected = { farm: 1, marginal: 2, skip: 3 };
+  assert.deepEqual(farmTally(fixture), expected);
+  assert.deepEqual(farmTally(fixture), expected, 'Farm verdicts are deterministic with frozen plans');
+  assert.deepEqual(farmTally(fixture.slice().reverse()), expected, 'Plan order does not affect the verdict totals');
+  assert.deepEqual(farmTally(radar.rows.map(row => row.plan)), verdictRecount, 'Verdict totals match a direct recount of the shipped board');
+  assert.equal(verdictRecount.farm + verdictRecount.marginal + verdictRecount.skip, rows.length);
+  console.log('Farm verdict boundaries, determinism and direct recount:', rows.length, 'rows', verdictRecount);
+}
 const rankedProtocols = rows.map(row => protocols.get(row.slug));
 const radarWindowStart = new Date(snapshot.as_of + 'T00:00:00Z');
 radarWindowStart.setUTCDate(radarWindowStart.getUTCDate() - 30);
@@ -542,7 +565,7 @@ const viewDir = join(dirname(output), 'view');
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'valueDrivers', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
     'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress', 'allocateCapital',
-    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'delayCost', 'radarSignals']) {
+    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'delayCost', 'radarSignals', 'farmTally']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -716,6 +739,29 @@ for (const tab of ['audit', 'aside', 'trading']) {
 
 const [cover, coverContext, masthead] = openPage(page, '#tab=board');
 const { stamp, tabs } = masthead;
+{
+  const [view, browser] = openPage(page, page.captures.board);
+  const verdictLine = () => [...view.innerHTML.matchAll(/<span id=farm-verdicts\b[^>]*><b>Farm verdicts<\/b> · ([^<]+)<\/span>/g)]
+    .map(([, text]) => text);
+  const { farm, marginal, skip } = verdictRecount;
+  const positive = farm === 1 || marginal === 1
+    ? [[farm + marginal, 'FARM/MARGINAL']]
+    : [[farm, 'FARM'], [marginal, 'MARGINAL']];
+  const labels = [...positive, [skip, 'SKIP']].filter(([count]) => count >= 2).map(pair => pair.join(' '));
+  const expected = labels.length ? [labels.join(' · ')] : [];
+  assert.deepEqual(verdictLine(), expected, 'Board verdict line agrees with the shipped plans');
+  browser.location.hash = page.captures.board + '&pinnedOnly=1';
+  runInContext('render()', browser);
+  assert.deepEqual(verdictLine(), expected, 'The board verdict line still covers all ranks in pins-only mode');
+  browser.location.hash = page.captures.filtered;
+  runInContext('render()', browser);
+  assert.deepEqual(verdictLine(), [], 'The filtered board omits the all-ranks verdict line');
+  if (!radar.launch.fitted) {
+    browser.location.hash = page.captures.board + '&odds=0';
+    runInContext('render()', browser);
+    assert.deepEqual(verdictLine(), [`${rows.length} SKIP`], 'Verdicts follow the active launch scenario even when no FARM plan remains');
+  }
+}
 {
   const [view, browser] = openPage(page, page.captures.board);
   const radarLine = () => [...view.innerHTML.matchAll(/<small id=radar-signals\b[^>]*><b>Radar<\/b> · ([^<]+)<\/small>/g)]
