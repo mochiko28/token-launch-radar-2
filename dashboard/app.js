@@ -37,7 +37,6 @@ const status=pass=>pass?badge('PASS','farm'):badge('FAIL','skip');
 const signedUsd=page.signedUsd.bind(null,dollars);
 let state,settings,alerts,radarSettings,highlightsOpen;
 const openPanels=new Set();
-const wideMedia=window.matchMedia?.('(min-width: 1360px)');
 const cache=new Map();
 const validComparison=({selected,compare})=>Boolean(selected&&compare!==selected);
 function viewToHash(state) {
@@ -100,7 +99,7 @@ function boardView() {
 	const movers=RadarFarm.growthSensitivity(filtered,{fit,asOf:snapshot.as_of,...settings,chain});
 	return page.boardMarkup(data, radar, state, settings, {
 		unfiltered, showRules, rules, filtered, shown, pins, movers, insights, featured: farms[0], summary, body,
-		open: wideMedia?.matches || highlightsOpen, radarSettings, alerts, headers: boardHeaders(data.columns, sort, dir, link)
+		open: page.wideMedia?.matches || highlightsOpen, radarSettings, alerts, headers: boardHeaders(data.columns, sort, dir, link)
 	}, {
 		covered, watch, watchRows, parity, mismatches, typicalFarm, farmCount, launchLabel, status, passed,
 		checkCount, checks, digest, holdoutOK, holdoutParity, checkLine, walkLine, launchLine, ledger, noTvl
@@ -114,7 +113,7 @@ const compareInput = r => ({parts: compareParts(r), implied: r.v.implied, plan: 
 const compareWith = (a, b) => RadarFarm.compareProtocols(compareInput(a), compareInput(b));
 const detail=r=>page.detail(r,{
 evidence,model,config,planFor,planHeader,planSteps,farmFigures,oddsInput,compareWith,
-checkLine,launchLabel,priced,valueCheck,other:bySlug.get(state.compare),table,link,select,alerts,radarSettings,snapshot,done:state.done});
+checkLine,launchLabel,priced,valueCheck,other:bySlug.get(state.compare),table,link,select,alerts,radarSettings,snapshot,done:state.done,rows});
 const tabs=page.views(evidence,table,slug=>protocol(bySlug.get(slug)),boardView,modelView);
 const viewDefaults=page.viewDefaults(defaults,tabs,filters,bySlug);
 page.bindAlertRules(view,viewDefaults.rules,parseRule,url);document.querySelector('#stamp').innerHTML=page.pageStamp(snapshot,config.version);
@@ -123,7 +122,7 @@ function render() {
 settings=page.planSettings(state,config.hour_usd,launch.fitted);cache.clear();if(state.tab==='board'){radarSettings=page.radarParameters(state,config.drop_share*100);
 alerts=RadarValue.radarAlerts(rows,alertPlan,radarSettings).map(alert=>({...alert,action:RadarFarm.alertAction(alert)}));}
 page.renderPage({labels:evidence.tabs,state,invalid:parsed.invalid,views:tabs,view,link,
-getSelected:slug=>bySlug.get(slug),detail,setupWhatIf});}page.bindNavigation(view,{url,render,wideBoard:wideMedia,disclosures:openPanels,state:()=>state,open:()=>highlightsOpen,
+getSelected:slug=>bySlug.get(slug),detail,setupWhatIf});}page.bindNavigation(view,{url,render,wideBoard:page.wideMedia,disclosures:openPanels,state:()=>state,open:()=>highlightsOpen,
 setOpen:open=>{highlightsOpen=open;}});
 page.bindCalendar(view,()=>bySlug.get(state.selected),planFor,snapshot.as_of);
 page.bindPortfolio(view,rows,()=>({...settings,chain:state.chain,scenarioOdds:(radarSettings.watchOdds??75)/100}),

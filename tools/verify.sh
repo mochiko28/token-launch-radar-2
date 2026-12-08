@@ -67,6 +67,31 @@ const modelRows = new Map(radar.rows.map(row => [row.p.slug, row]));
 const { model: config, fit: capFit } = radar;
 const exact = n => +n.toFixed(2) || 0;
 {
+  const { farmLeague } = farmModel;
+  const row = (slug, net, net_per_hour, capital, days = 90, verdict = 'farm') =>
+    Object.freeze({ p: Object.freeze({ slug }), plan: Object.freeze({ verdict, net, net_per_hour, capital, days }) });
+  const alpha = row('alpha', 100, 50, 5000);
+  const beta = row('beta', 200, 50, 10_000);
+  const gamma = row('gamma', 150, 30, 3000);
+  const delta = row('delta', 30, 60, 6000, 45);
+  const skip = row('skip', 1000, 1000, 1000, 90, 'skip');
+  const marginal = row('marginal', 1000, 1000, 1000, 90, 'marginal');
+  const board = Object.freeze([skip, beta, delta, gamma, marginal, alpha]);
+  const expected = { count: 4, hourRank: 3, capitalRank: 3, netPerHour: 50, bestPerHour: 60, netPerK: 20, medianPerK: 20 };
+  assert.deepEqual(farmLeague(board, beta.plan), expected);
+  assert.deepEqual(farmLeague(board, alpha.plan), { ...expected, hourRank: 2, capitalRank: 2 }, 'Slug breaks both ties');
+  assert.deepEqual(farmLeague(board, gamma.plan), { ...expected, hourRank: 4, capitalRank: 1, netPerHour: 30, netPerK: 50 });
+  assert.equal(farmLeague([gamma, delta], delta.plan).medianPerK, 30, 'Even median and 90-day normalization');
+  assert.deepEqual(farmLeague([beta], beta.plan), { ...expected, count: 1, hourRank: 1, capitalRank: 1, bestPerHour: 50 });
+  for (const { plan } of [skip, marginal]) assert.equal(farmLeague(board, plan), null);
+  for (const { plan } of board) {
+    const result = farmLeague(board, plan);
+    assert.deepEqual(farmLeague([...board].reverse(), plan), result, 'Ranks are independent of board order');
+    assert.deepEqual(farmLeague(board, plan), result, 'Repeated league call is deterministic');
+  }
+  console.log('Farm league verified for two distinct ranks, slug ties, 90-day normalization, median, one plan, non-FARM and determinism.');
+}
+{
   const { delayCost, farmPlan } = farmModel;
   for (const row of radar.rows) {
     const { plan } = row;
@@ -2253,8 +2278,45 @@ console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ 
   const { scenarios, flip } = farmModel.delayCost(plan, { p, v }, [1, 2, 4]);
   const delay = scenarios.map(({ week, net }) => `+${week} wk ${model.dollars(net - plan.net)}`).join(' · ');
   const verdict = flip ? `${flip.verdict.toUpperCase()} at +${flip.week} wk` : 'no FARM flip';
-  assert(view.innerHTML.includes(`<small id=delay-cost><b>Delay cost</b> · ${delay} · ${verdict}</small><table`));
+  assert(view.innerHTML.includes(`<small id=delay-cost><b>Delay cost</b> · ${delay} · ${verdict}</small><small id=farm-league>`));
   assert.match(view.innerHTML, /id=step-progress[^<]*><b>Progress 2\/8<\/b>[^<]*<\/small><small id=exit-watch role=status><b>Exit watch<\/b> · TVL [^<]+ · odds [^<]+ · cap n\/a until token<\/small><small id=delay-cost>/);
+  const readLeague = () => view.innerHTML.match(/<small id=farm-league>(.*?)<\/small><table/)[1];
+  const assertLeague = (board, selected) => {
+    const farms = board.filter(({ plan }) => plan.verdict === 'farm');
+    const hour = ({ plan }) => plan.net_per_hour;
+    const capital = ({ plan }) => plan.net / plan.capital * 1000 * 90 / plan.days;
+    const rank = metric => farms.slice().sort((a, b) => metric(b) - metric(a) ||
+      (a.p.slug < b.p.slug ? -1 : Number(a.p.slug > b.p.slug)));
+    const hours = rank(hour), capitals = rank(capital);
+    const middle = (farms.length - 1) / 2;
+    const best = model.dollars(hour(hours[0]));
+    const median = model.dollars((capital(capitals[Math.floor(middle)]) + capital(capitals[Math.ceil(middle)])) / 2);
+    assert.equal(readLeague(), `<b>Among ${farms.length} FARM ${farms.length === 1 ? 'plan' : 'plans'}</b> · ` +
+      `#${hours.indexOf(selected) + 1} by net per hands-on hour (${model.dollars(hour(selected))}/h, best ${best}/h) · ` +
+      `#${capitals.indexOf(selected) + 1} by net per $1K capital / 90d (${model.dollars(capital(selected))}, median ${median})`);
+  };
+  assertLeague(radar.rows, modelRows.get(p.slug));
+  const variant = radar.rows.map(({ p, v }) => ({
+    p, plan: farmModel.farmPlan(p, { ...v, launch_odds: radar.launch.fitted ? v.launch_odds : 1 }, 10_000, config.hour_usd)
+  }));
+  const selectedFarm = variant.find(({ plan }) => plan.verdict === 'farm');
+  if (selectedFarm) {
+    browser.location.hash = '#' + new URLSearchParams({
+      selected: selectedFarm.p.slug, deposit: '10000', odds: '100', q: 'deliberately-no-matching-row'
+    });
+    runInContext('render()', browser);
+    assertLeague(variant, selectedFarm);
+    const firstLine = readLeague();
+    runInContext('render()', browser);
+    assert.equal(readLeague(), firstLine, 'Rerender is deterministic');
+  }
+  const nonFarm = radar.rows.find(({ plan }) => plan.verdict !== 'farm');
+  browser.location.hash = '#selected=' + encodeURIComponent(nonFarm.p.slug);
+  runInContext('render()', browser);
+  assert.equal(readLeague(), `<b>FARM ranking</b> · Selected plan is ${nonFarm.plan.verdict.toUpperCase()}`);
+  browser.location.hash = '#' + page.captures.detail;
+  runInContext('render()', browser);
+  console.log('Rendered league follows active board plans across search filters, and labels a non-FARM selection.');
 
   const hash = state => '#' + new URLSearchParams(state);
   for (const value of [`${p.slug}:Unknown`, `${p.slug}:Review,Review`, `${p.slug}:Review,`, `${peer}:Review`, `${p.slug}:Review:Fund`]) {

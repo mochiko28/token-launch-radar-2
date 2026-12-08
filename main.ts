@@ -707,7 +707,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       #steps tr>:nth-last-child(n+2){width:1%}
       #steps .step-check{padding-inline:2px}
       #steps .step-check input{width:16px;height:14px;margin:0;padding:0;accent-color:var(--green)}
-      #step-progress,#exit-watch,#delay-cost{font-size:13px;line-height:16px}
+      #step-progress,#exit-watch,#delay-cost,#farm-league{font-size:13px;line-height:16px}
       @media (min-width:950px){
         main:has(#compare) #steps>small:nth-of-type(2){grid-area:1/1/2/-1;justify-self:start;align-self:center;margin-inline:112px 200px}
         main:has(#compare) #step-progress{line-height:19.6px}
@@ -759,9 +759,10 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         main:has(#compare) .detail-checks{padding-bottom:0}
         main:has(#compare) .detail.plan>section{padding-block:2px}
         main:has(#compare) .farm-risk{margin-top:4px;padding-block:3px}
-        main:has(#compare) #steps{margin-top:0;padding-block:2px}
+        main:has(#compare) #steps{margin-top:0;padding-block:2px 0}
         main:has(#compare) #steps :is(th,td){padding-block:0}
-        main:has(#compare) #steps .steps{margin-top:2px;line-height:13.4px}
+        main:has(#compare) #steps .steps{margin-top:0;line-height:13.2px}
+        main:has(#compare) :is(#exit-watch,#delay-cost,#farm-league){line-height:13.4px}
       }
       .sensitivity tr>*{text-align:right}
       .sensitivity td:not(:first-child) span{position:relative;display:inline-block;padding-right:1.25em}

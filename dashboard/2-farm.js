@@ -144,6 +144,22 @@ function delayCost(plan, row, weeks) {
  const flip = prices.slice(weeks.length).find(s => s.verdict !== 'farm');
  return { scenarios: prices.slice(0, weeks.length), flip: flip || null };
 }
+function farmLeague(rows, plan) {
+ if (plan.verdict !== 'farm') return null;
+ // Each row carries the same priced plan used by the board and detail.
+ const farms = rows.filter(row => row.plan.verdict === 'farm').map(({ p, plan }) => ({
+  slug: p.slug, plan, netPerHour: plan.net_per_hour,
+  netPerK: plan.net * 1000 / plan.capital * (90 / plan.days)
+ }));
+ const selected = farms.find(entry => entry.plan === plan);
+ if (!selected) return null;
+ const hours = farms.slice().sort((a, b) => b.netPerHour - a.netPerHour || bySlug(a, b));
+ const capital = farms.sort((a, b) => b.netPerK - a.netPerK || bySlug(a, b));
+ const middle = (capital.length - 1) / 2;
+ return { count: farms.length, hourRank: hours.indexOf(selected) + 1, capitalRank: capital.indexOf(selected) + 1,
+  netPerHour: selected.netPerHour, bestPerHour: hours[0].netPerHour, netPerK: selected.netPerK,
+  medianPerK: (capital[floor(middle)].netPerK + capital[Math.ceil(middle)].netPerK) / 2 };
+}
 function farmThreshold(drop,cost,caution) {
  function qualifies(odds) {
 return farmVerdict(cents(cents(odds*drop)-cost),cost,caution)==='farm';}if(!qualifies(1))return null;if(qualifies(0))return 0;let low=0,high=1;
@@ -273,5 +289,5 @@ function portfolioSchedule(plans, asOf) {
 }
 return {useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars,farmSensitivity,alertAction,rowDecision,thresholdOdds,
  portfolioPlan,allocateBudget,budgetSchedule,budgetStress,valueInterval,growthSensitivity,compareProtocols,addDays,calendarEvents,
- planToIcs,stepProgress,allocateCapital,exitTriggers,portfolioExitWatch,portfolioSchedule,delayCost};
+ planToIcs,stepProgress,allocateCapital,exitTriggers,portfolioExitWatch,portfolioSchedule,delayCost,farmLeague};
 })();if(typeof module==='object')module.exports=RadarFarm;

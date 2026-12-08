@@ -146,7 +146,8 @@ export function measureLayout() {
       statusAboveTable: singleLine('#step-progress') === 1 &&
         boxes.get(document.querySelector('#step-progress')).rect.bottom <= boxes.get(document.querySelector('#steps table')).rect.top,
       exitWatch: singleLine('#step-progress + #exit-watch') === 1,
-      delayCost: singleLine('#exit-watch + #delay-cost') === 1 && Boolean(document.querySelector('#delay-cost + table'))
+      delayCost: singleLine('#exit-watch + #delay-cost') === 1,
+      league: singleLine('#delay-cost + #farm-league') === 1 && Boolean(document.querySelector('#farm-league + table'))
     } }),
     ...(document.querySelector('#pinned-filter') && { pins: {
       chip: singleLine('#pinned-filter') && document.querySelector('#pinned-filter').textContent,
