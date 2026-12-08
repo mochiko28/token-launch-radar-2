@@ -20,14 +20,14 @@ export function measureLegibility() {
     const area = { ...visibleArea(element.parentElement) };
     const css = style(element);
     if (css.overflowX !== 'visible' || css.overflowY !== 'visible') {
-      const rect = element.getBoundingClientRect();
+      const { left, top } = element.getBoundingClientRect();
       if (css.overflowX !== 'visible') {
-        area.left = Math.max(area.left, rect.left + element.clientLeft);
-        area.right = Math.min(area.right, rect.left + element.clientLeft + element.clientWidth);
+        area.left = Math.max(area.left, left + element.clientLeft);
+        area.right = Math.min(area.right, left + element.clientLeft + element.clientWidth);
       }
       if (css.overflowY !== 'visible') {
-        area.top = Math.max(area.top, rect.top + element.clientTop);
-        area.bottom = Math.min(area.bottom, rect.top + element.clientTop + element.clientHeight);
+        area.top = Math.max(area.top, top + element.clientTop);
+        area.bottom = Math.min(area.bottom, top + element.clientTop + element.clientHeight);
       }
     }
     clippingBounds.set(element, area);
@@ -36,7 +36,7 @@ export function measureLegibility() {
 
   function label(element) {
     const id = element.closest('[id]');
-    const cell = element.closest('th,td');
+    const cell = element.closest('td,th');
     const prefix = id ? '#' + id.id + ' ' : '';
     return cell ? prefix + cell.localName + ' ' + (cell.parentElement.rowIndex + 1) + ':' + (cell.cellIndex + 1)
       : prefix + element.localName;
@@ -50,8 +50,8 @@ export function measureLegibility() {
     while (closed && closed.querySelector(':scope > summary')?.contains(element)) {
       closed = closed.parentElement.closest('details:not([open])');
     }
-    if (closed) continue;
-    const cell = element.closest('th,td');
+    const cell = element.closest('td,th');
+    if (closed !== null) continue;
     const bounds = visibleArea(element);
     const fontSize = parseFloat(style(element).fontSize);
     const leading = parseFloat(style(element).lineHeight);
@@ -59,11 +59,11 @@ export function measureLegibility() {
     const end = textNode.data.trimEnd().length;
     fragmentRange.setStart(textNode, end - value.length);
     fragmentRange.setEnd(textNode, end);
-    for (const rect of fragmentRange.getClientRects()) {
-      if (!rect.width || !rect.height) continue;
+    const measured = Array.from(fragmentRange.getClientRects()).filter(({ height, width }) => height && width);
+    for (const rect of measured) {
       const lineHeight = Number.isFinite(leading) ? leading : rect.height;
       // Range rectangles use font metrics. Center the CSS line height on each text fragment.
-      const center = (rect.top + rect.bottom) / 2;
+      const center = rect.top + (rect.bottom - rect.top) / 2;
       const half = (svg ? rect.height : lineHeight) / 2;
       const left = Math.max(rect.left, bounds.left);
       const right = Math.min(rect.right, bounds.right);

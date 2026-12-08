@@ -129,24 +129,22 @@
  "gas_default": 0.3,
  "hour_usd": 25,
  "drop_share": 0.1,
- "weeklyActivity": [
-  {"family": "dex", "share": 0.0005, "transactions": 1},
-  {"family": "deriv", "share": 0.001, "transactions": 2},
-  {"family": "predict", "share": 0.01, "transactions": 2},
-  {"family": "infra", "share": 0, "transactions": 2}
- ],
- "riskLabels": [
-  {"family": "vault", "tag": "VAULT", "risk": "Bad debt / exit haircut"},
-  {"family": "lend", "tag": "LEND", "risk": "Liquidation"},
-  {"family": "dex", "tag": "LP", "risk": "Impermanent loss"},
-  {"family": "deriv", "tag": "DERIV", "risk": "Funding / liquidation"},
-  {"family": "predict", "tag": "PREDICT", "risk": "Adverse outcome"},
-  {"family": "stable", "tag": "MINT", "risk": "Depeg"},
-  {"family": "rwa", "tag": "RWA", "risk": "Redemption delay"},
-  {"family": "stake", "tag": "STAKE", "risk": "Slashing / exit discount"},
-  {"family": "restake", "tag": "RESTAKE", "risk": "Operator slashing"},
-  {"family": "infra", "tag": "ROUTE", "risk": "Route interruption"}
- ],
+ "weeklyInputs": [
+  ["dex", 0.0005, 1],
+  ["deriv", 0.001, 2],
+  ["predict", 0.01, 2],
+  ["infra", 0, 2] ],
+ "mechanismInputs": [
+  ["vault", "VAULT", "Bad debt / exit haircut"],
+  ["lend", "LEND", "Liquidation"],
+  ["dex", "LP", "Impermanent loss"],
+  ["deriv", "DERIV", "Funding / liquidation"],
+  ["predict", "PREDICT", "Adverse outcome"],
+  ["stable", "MINT", "Depeg"],
+  ["rwa", "RWA", "Redemption delay"],
+  ["stake", "STAKE", "Slashing / exit discount"],
+  ["restake", "RESTAKE", "Operator slashing"],
+  ["infra", "ROUTE", "Route interruption"] ],
  "act": {
   "vault": [
    ["Deposit", "USDC",
@@ -248,27 +246,43 @@
     0.02
    ]
   ]
- },
- "planCopy": {
-  "fund": "Send from an exchange to a fresh wallet on {chain}{chainNote}. Keep only farm funds in it.",
-  "cheaper": " (lower modeled gas than {main})",
-  "weekly": "Check the position and points or rewards page. Re-deposit any claimed rewards in one transaction with no new principal.",
-  "unwind": "Exit early if TVL < {threshold} (25% below snapshot {tvl}) or the team reports an incident. {action}.",
+  }, "plan_text": {
+
+  "fund":
+   "Send from an exchange to a fresh wallet on {chain}{chainNote}. Keep only farm funds in it.",
+  "cheaper":
+   " (lower modeled gas than {main})",
+  "weekly":
+   "Check the position and points or rewards page. Re-deposit any claimed rewards in one transaction with no new principal.",
+  "unwind":
+   "Exit early if TVL < {threshold} (25% below snapshot {tvl}) or the team reports an incident. {action}.",
   "claim":
    "Use only the protocol's own app. Fitted conditional cap {fitted}. Sell if opening circulating market cap exceeds {high} ({coverage}% diagnostic band high).",
   "preflight":
    "Fund only if {checks}. Quote entry, upkeep and exit {limit}.",
-  "tripLimit": "at most {fee} (modeled fees before claim)",
-  "quoteLimit": "below {fee} (10% of modeled drop if rewarded)",
-  "research": "Research only. Check whether {checks}.",
-  "allocation": "Record any user or depositor allocation in {name}'s docs and announcements.",
-  "beforeTime": " Expected net before time {net}.",
-  "caution": "Verify depositor eligibility before committing.",
-  "farm": "Check reward eligibility and review if the team cuts user share.",
-  "skip": "Skip unless the team announces a larger user share.",
-  "marginal": "Consider only with funds already on {chain}.",
-  "decide": "{caution}{next} Modeled drop {drop} if rewarded × {odds}% launch odds = {expected}. No-reward cost {all}, expected net {net}.{beforeTime} Depositor share for ×{target} cover: {need} ({share}% assumed, {halfShare}% → ×{halfCover}, {doubleShare}% → ×{doubleCover}).",
-  "trigger": "Recheck if expected reward can reach ×{target} all-in cost at {capital} capital.",
-  "revisit": "On a new snapshot, proceed only if expected reward reaches ×{target} cost{confirmation} ({fees} fees, {time} hands-on)."
+  "tripLimit":
+   "at most {fee} (modeled fees before claim)",
+  "quoteLimit":
+   "below {fee} (10% of modeled drop if rewarded)",
+  "research":
+   "Research only. Check whether {checks}.",
+  "allocation":
+   "Record any user or depositor allocation in {name}'s docs and announcements.",
+  "beforeTime":
+   " Expected net before time {net}.",
+  "caution":
+   "Verify depositor eligibility before committing.",
+  "farm":
+   "Check reward eligibility and review if the team cuts user share.",
+  "skip":
+   "Skip unless the team announces a larger user share.",
+  "marginal":
+   "Consider only with funds already on {chain}.",
+  "decide":
+   "{caution}{next} Modeled drop {drop} if rewarded × {odds}% launch odds = {expected}. No-reward cost {all}, expected net {net}.{beforeTime} Depositor share for ×{target} cover: {need} ({share}% assumed, {halfShare}% → ×{halfCover}, {doubleShare}% → ×{doubleCover}).",
+  "trigger":
+   "Recheck if expected reward can reach ×{target} all-in cost at {capital} capital.",
+  "revisit":
+   "On a new snapshot, proceed only if expected reward reaches ×{target} cost{confirmation} ({fees} fees, {time} hands-on)."
  }
 }

@@ -2,10 +2,14 @@
 set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-if [[ "${1:-}" == --layout-only ]]; then
-  exec node tools/shoot.mjs "${2:?Specify a rendered build directory}" --check-layout "${@:3}"
-fi
-node --disable-warning=ExperimentalWarning --expose-internals tools/check-compat.mjs
+case "${1:-}" in
+  --layout-only)
+    build="${2:?Specify a rendered build directory}"
+    shift 2
+    exec node tools/shoot.mjs "$build" --check-layout "$@"
+    ;;
+esac
+node --expose-internals --disable-warning=ExperimentalWarning ./tools/check-compat.mjs
 input="${1:-/input/snapshot.json}"
 if [[ $# -eq 0 && ! -f "$input" ]]; then input=/work/kit/input/snapshot.json; fi
 mkdir -p /work/.tmp
@@ -509,10 +513,11 @@ const index = readFileSync(indexFile, 'utf8');
 const scriptTags = html => [...html.matchAll(/^<script defer src=([^ >]+)><\/script>$/gm)];
 const scripts = scriptTags(index).map(([, name]) => [name, readFileSync(join(dashboard, name), 'utf8')]);
 function pageContext(hash, name) {
-  const view = { events: new Map(),
-    addEventListener(type, listener) { this.events.set(type, listener); },
-    querySelectorAll() { return []; }
-  };
+  const listeners = new Map();
+  const view = { events: listeners,
+    addEventListener: (name, handler) => listeners.set(name, handler),
+    querySelectorAll: () => []
+  }; // Mock DOM listeners are keyed by event for direct dispatch.
   const stamp = {}, tabs = {};
   const location = { hash, href: 'file:///dashboard/index.html' + hash };
   const events = new Map();
@@ -634,8 +639,8 @@ const viewDir = join(dirname(output), 'view');
     assert(projection.includes(sort), 'Projection shows baseline sort: ' + sort);
   }
   assert(projection.includes(guide), 'Projected capture guide matches the README captions');
-  assert.match(projection, /^ if \(on && chains\.includes\(on\)\) chain = on;$/m,
-    'Projection shows the override for supported chains');
+  assert(projection.split('\n').includes(' if (on && chains.includes(on)) chain = on;'),
+    'The supported-chain override is present in the projection');
   assert.match(projection, /function rowDecision\(row, plan\) \{\n[^]*?thresholdOdds\(plan\.break_even_odds\)[^]*?return `\$\{verb\} · \$\{threshold\} · \$\{cue\}`;\n\}/,
     'Projection contains the complete row decision and its fixed-capital break-even input');
   for (const name of ['impliedValue', 'farmPlan', 'proRataReward', 'optimalCapital', 'planWaterfall', 'farmThreshold',
@@ -706,19 +711,21 @@ function openPage(data, hash) {
   return [view, context, masthead];
 }
 const [pageView, context] = openPage(page, '#tab=model');
-{
-  const barPercent = runInContext('page.barPercent', context);
-  const scores = [-1, 0, .25, .5, .75, 1, 2];
-  const tvls = [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 1e7];
-  const range = Object.freeze([100, 1e6]);
-  const widths = () => [scores.map(score => barPercent(score)), tvls.map(tvl => barPercent(tvl, range))];
-  const first = widths();
-  assert.deepEqual(first, [[0, 0, 25, 50, 75, 100, 100], [0, 0, 0, 0, 25, 50, 75, 100, 100]],
-    'Data bars are bounded and monotone, with equal widths per TVL decade and linear scores');
-  assert.equal(barPercent(100, [100, 100]), 0, 'A flat TVL range has zero width');
-  assert.deepEqual(widths(), first, 'Data bar widths are deterministic');
-  console.log('Data bar widths verified for bounds, monotonicity, TVL log scale and determinism.');
-}
+{ // Check linear and logarithmic widths independently of the rendered board.
+  const width = runInContext('page.barPercent', context);
+  const widthFixtures = [
+    { samples: [-1, 0, .25, .5, .75, 1, 2], expected: [0, 0, 25, 50, 75, 100, 100] },
+    { samples: [0, 1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7], range: Object.freeze([1e2, 1e6]),
+      expected: [0, 0, 0, 0, 25, 50, 75, 100, 100] },
+    { samples: [100], range: [100, 100], expected: [0] }
+  ];
+  for (const { samples, range, expected } of widthFixtures) {
+    const measure = () => samples.map(value => width(value, range));
+    assert.deepEqual(measure(), expected, 'Bar widths clamp to the range and use equal steps per TVL decade');
+    assert.deepEqual(measure(), expected, 'Repeated bar widths use the same limits');
+  } // Each fixture is checked twice.
+  console.log('Verified deterministic score and TVL bars, including equal TVLs.');
+} // Exercise edge inputs without having to select a ranked protocol.
 const viewStates = [
   page.defaults,
   { ...page.defaults, q: 'A&B + 100% = 東京', scope: 'watch', verdict: 'marginal', dir: 'desc', sort: 'name' },
@@ -924,20 +931,24 @@ const { stamp, tabs } = masthead;
   assert(split().includes(`<th scope=row>Total</th><td>${browser.radarData.page.capital(capital)}</td>`));
   assert.match(split(), /value="5000"/);
   assert.notEqual(split(), before, 'Editing the split budget recomputes the panel');
-
-  const subject = (slug, name, apr) => {
-    const p = { slug, name, category: 'CDP', chains: ['Ethereum'], tvl_usd: 5_800_000 };
-    const v = { family: 'lend', drift: 1, age_used: 3, launch_odds: .52, apr, fitted: 1_000_000, cap_high: 2_000_000 };
-    return { p, v, plan: farmModel.farmPlan(p, v, 0) };
-  };
-  const fixture = [subject('fixture-farm', 'Fixture Farm', .5), subject('fixture-watch', 'Fixture & Co.', .23)];
-  const { capitalSplit } = browser.radarData.page;
-  const budgets = { splitBudget: 100_000, capitalBudget: 100_000 };
-  const renderSplit = watchOdds => capitalSplit(fixture, budgets, row => row.plan, new Set(), {}, watchOdds);
-  const note = renderSplit(72).match(/<span class=split-note ([^]*?)<\/span>/)?.[1];
-  assert.equal(note, 'title="First $5K at 52% launch odds yields -$63.77 expected net">Fixture &amp; Co. −$64/$5K at 52%, funded at 72% in Portfolio.',
-    'The split reads the excluded protocol and first-step loss from the allocation and shows the watch funding odds');
-  assert(!renderSplit(52).includes('class=split-note'), 'No funding note when the watch scenario does not fund the protocol');
+  const fixture = [
+    { slug: 'fixture-farm', name: 'Fixture Farm', apr: .5 },
+    { slug: 'fixture-watch', name: 'Fixture & Co.', apr: .23 }
+  ].map(({ slug, name, apr }) => {
+    const p = { category: 'CDP', tvl_usd: 5800000, chains: ['Ethereum'], slug, name };
+    const v = { family: 'lend', drift: 1, age_used: 3, launch_odds: .52, fitted: 1e6, cap_high: 2e6, apr };
+    const plan = farmModel.farmPlan(p, v, 0);
+    return { p, v, plan };
+  });
+  const renderFixture = odds => browser.radarData.page.capitalSplit(fixture,
+    { splitBudget: 1e5, capitalBudget: 1e5 }, entry => entry.plan, new Set(), {}, odds);
+  const notePattern = /<span class=split-note title="([^"]+)">([^<]+)<\/span>/;
+  const renderedNote = notePattern.exec(renderFixture(72));
+  assert.deepEqual(renderedNote?.slice(1), [
+    'First $5K at 52% launch odds yields -$63.77 expected net',
+    'Fixture &amp; Co. −$64/$5K at 52%, funded at 72% in Portfolio.'
+  ], 'Funding a watch plan shows its excluded first tranche and expected loss');
+  assert.equal(renderFixture(52).includes('class=split-note'), false, 'No note for an unfunded watch plan');
 }
 const [, fetched] = /fetched (\S+)$/.exec(snapshot.source) ?? [];
 assert(fetched?.startsWith(snapshot.as_of), 'Fetch timestamp is on the snapshot date');
@@ -1942,9 +1953,11 @@ function verifyPortfolioExposureLine(html, funded, settings) {
 function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare } = defaultRadar, deposit = 0, pins = new Set()) {
   const encoded = /href="data:text\/csv;charset=utf-8,([^"]+)"/.exec(html)?.[1];
   const csv = decodeURIComponent(encoded ?? '');
-  const [header, ...records] = (csv.match(/(?:"(?:[^"]|"")*"|[^"\r\n])+/g) ?? []).map(record =>
-    [...record.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)]
-      .map(([, quoted, raw]) => quoted?.replaceAll('""', '"') ?? raw));
+  const csvLine = /(?:"(?:[^"]|"")*"|[^"\r\n])+/g;
+  const csvCell = /(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g;
+  const [header, ...records] = Array.from(csv.matchAll(csvLine), ([line]) =>
+    Array.from(line.matchAll(csvCell), ([, quoted, unquoted]) =>
+      quoted === undefined ? unquoted : quoted.split('""').join('"')));
   assert.deepEqual(header, csvFields, 'CSV header includes the expected names and units');
   assert.equal(records.length, entries.length, 'One CSV record per expected entry');
   const familyNames = new Map(radar.families);
@@ -2018,23 +2031,22 @@ verifyCSV(cover.innerHTML, rankedPlans);
   assert.equal(new URLSearchParams(pinContext.location.hash.slice(1)).get('pins'), '');
   console.log('Verified pure pin toggles and rank order, capture pin states, pinned-only CSV, keyboard focus, storage fallback and blocked storage.');
 }
-const pagePlans = runInContext(`rows.map(row => {
-  const plan = planFor(row);
-  return [row.p.slug, plan.verdict, Number(plan.net.toFixed(2)) || 0];
-})`, coverContext);
-assert.equal(pagePlans.length, rows.length, 'Page plan count');
-const rankedTvls = rows.map(({ slug }) => protocols.get(slug).tvl_usd);
-const minTvl = Math.min(...rankedTvls), maxTvl = Math.max(...rankedTvls);
-assert.deepEqual(page.tvlRange, [minTvl, maxTvl], 'TVL bars use the full ranked set');
+const fixtures = runInContext(`rows.map(entry => [entry.p.slug, planFor(entry)])`, coverContext);
+assert.equal(fixtures.length, rows.length, 'One page plan per exported row');
+const tvlValues = rows.map(entry => protocols.get(entry.slug).tvl_usd);
+const [minTvl, maxTvl] = [Math.min(...tvlValues), Math.max(...tvlValues)];
+assert.deepEqual(page.tvlRange, [minTvl, maxTvl], 'TVL scale covers every ranked protocol');
 const decisions = [];
 for (const [i, [, html]] of bodyRows.entries()) {
-  const { slug, implied_low_usd: low, implied_high_usd: high, farm } = rows[i];
+  const entry = rows[i];
+  const { slug, farm } = entry, low = entry.implied_low_usd, high = entry.implied_high_usd;
   const rangeTitle = `${valueCoveragePercent}% residual band · ${usdExact(low)}–${usdExact(high)}`;
   assert(html.includes(`<td class=value title="${rangeTitle} · `), slug + ': rendered exact range');
-  const expected = [slug, farm.verdict, farm.net_usd];
-  assert.deepEqual([...pagePlans[i]], expected, slug + ': page plan verdict and net');
-  const rendered = html.match(/<span class="badge (farm|marginal|skip)">\1<\/span> <b class="[^"]*">([^<]+)<\/b>/);
-  assert.deepEqual(rendered?.slice(1), [farm.verdict, usdExact(farm.net_usd)], slug + ': rendered verdict and net');
+  const [pageSlug, pagePlan] = fixtures[i];
+  const boardNet = Number(pagePlan.net.toFixed(2)) || 0;
+  assert.deepEqual([pageSlug, pagePlan.verdict, boardNet], [slug, farm.verdict, farm.net_usd], slug + ': page plan parity');
+  const badgeAndNet = /<span class="badge (farm|marginal|skip)">\1<\/span> <b class="[^"]*">([^<]+)<\/b>/;
+  assert.deepEqual(badgeAndNet.exec(html)?.slice(1), [farm.verdict, usdExact(farm.net_usd)], slug + ': visible plan parity');
   const { p, v, plan } = modelRows.get(slug);
   const [primaryChain, ...otherChains] = p.chains;
   const chainSummary = escapeHtml(primaryChain || 'Chain unreported') + (otherChains.length ? ` +${otherChains.length}` : '');
@@ -2042,20 +2054,26 @@ for (const [i, [, html]] of bodyRows.entries()) {
   const compact = html.replaceAll(/<span class=unit>([BMK])<\/span>/g, '$1');
   const days = v.age == null ? '—' : `${v.age}d`;
   const age = v.age >= 365 ? `${(v.age / 365).toFixed(1)}y` : days;
-  const tvlBar = minTvl === maxTvl ? 0 : Math.round(100 * (Math.log(p.tvl_usd) - Math.log(minTvl)) / (Math.log(maxTvl) - Math.log(minTvl)));
-  assert(compact.includes(`<td class=tvl style="--bar:${tvlBar}%">${model.usd(p.tvl_usd)}<small title="Time tracked: ${days}">${age}</small><td class="`),
-    slug + ': compact board TVL and tracked age');
+  const scale = Math.log(maxTvl) - Math.log(minTvl);
+  const position = scale === 0 ? 0 : (Math.log(p.tvl_usd) - Math.log(minTvl)) / scale;
+  const tvlInput = `<td class=tvl style="--bar:${Math.round(100 * position)}%">${model.usd(p.tvl_usd)}`;
+  assert(compact.includes(tvlInput + `<small title="Time tracked: ${days}">${age}</small><td class="`),
+    slug + ': TVL bar uses log scale and labels the age');
   const waterfall = verifyWaterfall(plan);
   assert(html.includes(`<td>${oddsText(waterfall.odds)}\n  <td class=value`), slug + ': board break-even odds');
   assert(compact.includes(`>${model.usd(v.implied)}</b>`), slug + ': compact implied value');
   assert(compact.includes(`>${model.usd(low)}–${model.usd(high)}</small>`), slug + ': compact residual band');
-  assert(html.includes(`<td style="--bar:${Math.round(100 * v.score)}%">${(100 * v.score).toFixed(1)}%<td>${(100 * v.apr).toFixed(1)}%`), slug + ': board score and APR');
+  const tokenScore = 100 * v.score, dropApr = (100 * v.apr).toFixed(1);
+  const tokenCell = `<td style="--bar:${Math.round(tokenScore)}%">${tokenScore.toFixed(1)}%`;
+  assert(html.includes(tokenCell + `<td>${dropApr}%`), slug + ': board score bar and APR');
   const costLabel = plan.research ? 'If run' : 'All-in';
   assert(html.includes(`<small>${costLabel} ${usdExact(farm.all_in_cost_usd)} · ${model.mins(farm.minutes)}</small>`),
     `${slug}: board all-in cost and time`);
   const decision = expectedDecision(plan, v, waterfall);
   const [verb, ...cue] = decision.split(' · ');
-  assert(html.includes(`<small class=decision title="${usdExact(plan.capital)} plan capital"><span><b class=decision-${verb}>${verb}</b> · ${escapeHtml(cue.join(' · '))}</span></small>`),
+  const decisionTitle = `<small class=decision title="${usdExact(plan.capital)} plan capital">`;
+  const decisionText = `<span><b class=decision-${verb}>${verb}</b> · ${escapeHtml(cue.join(' · '))}</span>`;
+  assert(html.includes(decisionTitle + decisionText + '</small>'),
     slug + ': board decision, threshold, fixed capital and verb emphasis');
   if (waterfall.odds != null && waterfall.odds <= 1) {
     const displayed = Number.parseFloat(oddsText(waterfall.odds)) / 100;
@@ -2093,10 +2111,10 @@ refresh(context);
 const farmCount = runInContext(`rows.filter(row => planFor(row).verdict === 'farm').length`, context);
 assert(pageView.innerHTML.includes(`<strong>${farmCount} FARM</strong>`), 'FARM KPI counts page verdicts');
 assert.equal((pageView.innerHTML.match(/<tr data-row>/g) || []).length, farmCount, 'FARM filter counts page verdicts');
-assert(runInContext(`rows.every(row => !row.v.caution || planFor(row).verdict !== 'farm')`, context),
+assert.equal(runInContext(`rows.some(row => row.v.caution && planFor(row).verdict === 'farm')`, context), false,
   'Cautioned plans never receive a FARM recommendation');
-const cacheInputs = runInContext(`(() => {
-  const row = rows.find(r => r.p.chains.length > 1 && !r.v.caution);
+const cacheInputs = runInContext(`(function checkPlanCache() {
+  const row = rows.find(({ p, v }) => p.chains.length > 1 && !v.caution);
   const base = planFor(row, { deposit: 10000, share: .1 });
   return [
     planFor(row, { deposit: 25000, share: .1 }).stake === 25000,
@@ -2104,37 +2122,42 @@ const cacheInputs = runInContext(`(() => {
     (settings.hour += 10, planFor(row, { deposit: 10000, share: .1 }).hour === base.hour + 10),
     (state.chain = row.p.chains.find(chain => chain !== base.chain), planFor(row, { deposit: 10000, share: .1 }).chain === state.chain)
   ];
-})()`, context);
+}())`, context);
 assert(cacheInputs.every(Boolean), 'Plan cache distinguishes deposit, time, chain and share');
 
-function rangeInput(form, name) {
-  const tag = form.match(new RegExp(`<input name=${name} type=range [^>]+>`))?.[0];
-  assert(tag, 'Missing ' + name + ' slider');
-  const number = key => Number(tag.match(new RegExp(` ${key}=([.\\d]+)`))?.[1]);
-  const min = number('min'), step = number('step');
-  let value;
-  return {
-    max: number('max'), previousElementSibling: {},
-    get value() { return value; },
-    set value(input) {
-      // Mirror range input clamping and step snapping for programmatic assignments.
-      const lastStep = Math.floor((Number(this.max) - min) / step + 1e-9);
-      const offset = Math.min(lastStep, Math.max(0, Math.round((input - min) / step)));
-      value = String(Number((min + offset * step).toPrecision(15)));
-    }
-  };
+function sliderFromMarkup(form, name) {
+  const input = new RegExp(`<input name=${name} type=range [^>]+>`).exec(form);
+  assert(input, `Missing ${name} slider`);
+  const limits = Object.fromEntries(Array.from(input[0].matchAll(/ (min|max|step)=([.\d]+)/g),
+    ([, key, number]) => [key, Number(number)]));
+  let displayed;
+  const slider = { max: limits.max, previousElementSibling: {} };
+  Object.defineProperty(slider, 'value', {
+    get: () => displayed,
+    set(requested) {
+      // A DOM range snaps to its closest allowed step even on assignment.
+      const { min, step } = limits;
+      const last = Math.floor((Number(slider.max) - min) / step + 1e-9);
+      const nearest = Math.round((requested - min) / step);
+      const index = Math.max(0, Math.min(last, nearest));
+      displayed = String(Number((min + step * index).toPrecision(15)));
+    },
+    enumerable: true,
+    configurable: true
+  });
+  return slider;
+} // Use browser-style snapping in the slider fixture.
+let scenarioForm;
+function mountScenarioForm(selector) {
+  assert.strictEqual(selector, '.what-if');
+  const form = /<form class=what-if>[\s\S]*?<\/form>/.exec(this.innerHTML);
+  assert(form, 'Scenario form is present');
+  const sliders = ['deposit', 'share'].map(name => sliderFromMarkup(form[0], name));
+  scenarioForm = { elements: sliders.concat({}) };
+  return scenarioForm;
 }
-
-let whatIf;
-function readWhatIf(selector) {
-  assert.equal(selector, '.what-if');
-  const form = this.innerHTML.match(/<form class=what-if>[\s\S]*?<\/form>/)?.[0];
-  assert(form, 'Missing what-if form');
-  whatIf = { elements: [rangeInput(form, 'deposit'), rangeInput(form, 'share'), {}] };
-  return whatIf;
-}
-pageView.querySelector = readWhatIf;
-const plain = html => html.replace(/<[^>]+>/g, '').trim();
+pageView.querySelector = mountScenarioForm;
+const plain = markup => markup.replace(/<[^>]+>/g, '').trim();
 function verifyIntervalBlock(html, row, plan) {
   const expected = verifyValueInterval(row, plan);
   const money = value => '$' + value.toLocaleString('en-US');
@@ -2189,11 +2212,18 @@ function verifyFeatured(html, top) {
 verifyFeatured(cover.innerHTML, radar.rows.filter(({ plan }) => plan.verdict === 'farm')
   .sort((a, b) => exact(b.plan.net) - exact(a.plan.net) || a.rank - b.rank)[0]);
 const chipRows = new Map([0, 1, 4].map(i => [rows[i].slug, bodyRows[i][1]]));
+function selectProtocol(browser, slug, inputs) {
+  const query = new URLSearchParams(inputs || []);
+  query.set('selected', slug);
+  browser.location.hash = '#' + query.toString();
+}
+
 let chipsVerified = 0;
-for (const { slug, farm, farm_steps } of rows) {
-  context.location.hash = '#' + new URLSearchParams({ selected: slug });
+for (const entry of rows) {
+  const { slug, farm, farm_steps } = entry;
+  selectProtocol(context, slug);
   refresh(context);
-  const [deposit, share, result] = whatIf.elements;
+  const [deposit, share, result] = scenarioForm.elements;
   checkPageCoverage(pageView.innerHTML, `${slug} detail`);
   const row = modelRows.get(slug);
   const interval = verifyIntervalBlock(pageView.innerHTML, row, row.plan);
@@ -2263,8 +2293,8 @@ for (const { slug, farm, farm_steps } of rows) {
     farm.verdict === 'skip', slug + ': SKIP reward needed to break even');
   const waterfall = pageView.innerHTML.match(/<table class=net-waterfall[^>]*><tbody>(.*?)<\/tbody>/s)?.[1];
   assert(waterfall, 'Missing waterfall for ' + slug);
-  const waterfallRows = [...waterfall.matchAll(/<tr><th[^>]*>([^<]+)<td(?: class="(?:gain|loss)?")?>(.+)/g)]
-    .map(([, label, amount]) => [label, plain(amount)]);
+  const waterfallRow = /<tr><th[^>]*>([^<]+)<td(?: class="(?:gain|loss)?")?>(.+)/g;
+  const waterfallRows = Array.from(waterfall.matchAll(waterfallRow), ([, label, amount]) => [label, plain(amount)]);
   assert.deepEqual(waterfallRows, [
     ['Reward value if received', usdExact(farm.drop_usd)],
     [`× Launch odds · ${radar.launch.fitted ? 'fitted' : snapshot.history?.length ? 'scenario (fit unavailable)' : 'scenario (no dated history in snapshot)'}`, (100 * farm.launch_odds).toFixed(2) + '%'],
@@ -2281,12 +2311,14 @@ for (const { slug, farm, farm_steps } of rows) {
   assert(afterWaterfall?.includes(farmInstruction), slug + ': FARM threshold follows the zero-net threshold');
   assert(afterWaterfall && plain(afterWaterfall).includes(`Expected net · ${sensitivity}`), slug + ': fixed-capital scenario sensitivity');
   assert(pageView.innerHTML.includes(`FARM cutoff ${model.dollars(config.target_cover * plan.all_in)} expected reward`));
-  const baselineStress = pageView.innerHTML.match(/\(plan\)<td><b class="[^"]*">([^<]+)<\/b>/)?.[1];
+  const stressAmount = /\(plan\)<td><b class="[^"]*">([^<]+)<\/b>/;
+  const baselineStress = stressAmount.exec(pageView.innerHTML)?.[1];
   assert.equal(baselineStress, usdExact(farm.net_if_rewarded_usd), slug + ': baseline stress net');
   assert.equal(dropLabel,
     `${share.previousElementSibling.textContent} depositor share · ${usdExact(+deposit.value)} capital`,
-    slug + ': slider input defaults');
-  assert.deepEqual([...result.innerHTML.matchAll(/<small>(.*?)<\/small>/g)].map(([, value]) => plain(value)),
+    `Slider defaults for ${slug}`);
+  const sliderLines = Array.from(result.innerHTML.matchAll(/<small>(.*?)<\/small>/g), match => plain(match[1]));
+  assert.deepEqual(sliderLines,
     [band, `${usdExact(all_in_cost_usd)} all-in · ${usdExact(net_usd)} expected net`, `Break-even reward · ${usdExact(all_in_cost_usd / farm.launch_odds)}`,
       `Break-even odds · ${threshold}`], slug + ': slider default results');
   assert.equal(plain(result.innerHTML.split('<small>')[0]), `${usdExact(drop_usd)} drop if rewarded`, slug + ': slider default drop');
@@ -2298,11 +2330,10 @@ for (const { slug, farm, farm_steps } of rows) {
     assert.deepEqual(stepRows(pageView.innerHTML.replace(execution, '')).map(row => row[1]),
       plan.steps.map(step => escapeHtml(step.action)), slug + ': research remains available alongside the execution estimate');
   }
-}
+} // Check the rendered details and slider defaults for every exported row.
 assert.equal(chipsVerified, 3, 'Verified three board chips against rendered detail decompositions');
 console.log('Verified three board chips against rendered detail decompositions.');
-console.log('Slider defaults match the farm decision for', rows.length + '/' + rows.length, 'rows.');
-
+console.log(`Verified the initial scenario sliders against all ${rows.length} farm decisions.`);
 const farmKind = ({ p, v }) => p.category === 'Prediction Market' ? 'predict'
   : /^(Liquid )?Restaking$/.test(p.category) ? 'restake' : v.family;
 function checkSensitivity({ p, v }, { odds = v.launch_odds, hour = config.hour_usd, chain, deposit } = {}) {
@@ -2355,8 +2386,10 @@ function checkSensitivity({ p, v }, { odds = v.launch_odds, hour = config.hour_u
   assert(panel.includes(basis + (capital[2] > cap ? ' † Above Auto cap.' : '') + '</small>'), p.slug + ': Auto objective and cap note');
   const lines = [...panel.matchAll(/<tr><td>(\d+)%((?:<td>[^]*?<\/span>){3})/g)];
   assert.deepEqual(lines.map(([, percent]) => +percent / 100), rates, p.slug + ': launch odds scenarios');
-  assert.deepEqual(lines.map(([, , cells]) => [...cells.matchAll(/<span title="(\w+)"><b class="[^"]*">([^<]+)<\/b>( <i>✓<\/i>)?<\/span>/g)]
-    .map(([, verdict, money, mark]) => [verdict, money, !!mark])),
+  const scenarioCell = /<span title="(\w+)"><b class="[^"]*">([^<]+)<\/b>( <i>✓<\/i>)?<\/span>/g;
+  const verdicts = lines.map(([, , cells]) =>
+    Array.from(cells.matchAll(scenarioCell), ([, verdict, money, mark]) => [verdict, money, Boolean(mark)]));
+  assert.deepEqual(verdicts,
   grid.map(line => line.map(({ net, verdict }) => [verdict, usdExact(net), net >= 0])),
   p.slug + ': independently recomputed net, verdict and break-even marker');
   let oddsChanges = 0, capitalChanges = 0;
@@ -2420,7 +2453,7 @@ console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ 
     'Exit description retains the plan trigger and action');
 
   const [detail, browser] = openPage(page, '#tab=board');
-  detail.querySelector = readWhatIf;
+  detail.querySelector = mountScenarioForm;
   browser.location.hash = '#' + page.captures.detail;
   runInContext('render()', browser);
   assert(detail.innerHTML.includes('Add plan to calendar (.ics)</button>'));
@@ -2657,7 +2690,7 @@ console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ 
   assert.equal(progress(allIds).next, null);
 
   const [view, browser] = openPage(page, '#tab=board');
-  view.querySelector = readWhatIf;
+  view.querySelector = mountScenarioForm;
   browser.location.hash = '#' + page.captures.detail;
   runInContext('render()', browser);
   const peer = new URLSearchParams(page.captures.detail).get('compare');
@@ -2767,8 +2800,8 @@ if (page.captures.detail) {
       return escapeHtml(`#${rank} ${p.name}`);
     };
     assert.deepEqual(headings, ['Value &amp; plan', expectedHeading(first), expectedHeading(second) + ' (Δ)']);
-    const rendered = [...html.matchAll(/<tr><th scope=row>(.*?)<td(?: class="(?:gain|loss)?")?>(.*?)<td(?: class="(?:gain|loss)?")?>(.*?)(?=<tr|<\/tbody>)/gs)]
-      .map(([, ...cells]) => cells.map(plain));
+    const comparisonRow = /<tr><th scope=row>(.*?)<td(?: class="(?:gain|loss)?")?>(.*?)<td(?: class="(?:gain|loss)?")?>(.*?)(?=<tr|<\/tbody>)/gs;
+    const rendered = Array.from(html.matchAll(comparisonRow), ([, ...cells]) => cells.map(plain));
     const left = entries[0], right = entries[1];
     const gap = right.implied - left.implied; // The right column is the comparison target.
     const whole = amount => usdExact(amount).replace(/\.00$/, '');
@@ -2817,9 +2850,11 @@ if (page.captures.detail) {
       assert.equal(verdict, expectedReason, 'Verdict reason follows the active reward-to-cost threshold or caution');
     }
     for (const [label, key] of [['All-in cost', 'cost'], ['Expected reward', 'reward'], ['Expected net', 'net']]) {
-      const row = rendered.find(([name]) => name === label);
-      assert.equal(row?.[1], usdExact(actual.left[key]));
-      assert(row?.[2].startsWith(usdExact(actual.right[key]) + ' ('));
+      const matched = rendered.find(cells => cells[0] === label);
+      assert(matched, `Comparison has the ${label} row`);
+      const [, firstAmount, secondAmount] = matched;
+      assert.equal(firstAmount, usdExact(actual.left[key]));
+      assert(secondAmount.startsWith(`${usdExact(actual.right[key])} (`));
     }
     return { headings, sentence, verdict, rows: rendered };
   }
@@ -2887,14 +2922,14 @@ if (page.captures.detail) {
   context.location.hash = '#' + page.captures.detail;
   refresh(context);
 
-  runInContext(`(() => {
+  runInContext(`(function injectPeer() {
     const selectedRow = bySlug.get(state.selected);
     const tvl = selectedRow.p.tvl_usd;
     const peer = {name:'Snapshot peer check', category:'Test'};
     priced.unshift({p:peer, tvl, actual:tvl, family:selectedRow.v.family});
     selectedRow.v.score = 1 / 8;
     return render();
-  })()`, context);
+  }())`, context);
   const changedPeers = /<section class=closest>(.*?)<\/section>/s.exec(pageView.innerHTML)?.[1];
   const insertedPeerRow = /<\/thead>\s*<tr><td>Snapshot peer check<td>Test<td>[^<]+<td>[^<]+<td>×1\.0/;
   assert.match(changedPeers, insertedPeerRow);
@@ -2993,12 +3028,12 @@ verifyCSV(filteredCapture.innerHTML, filteredRows.map(({ p, plan }) => [p.slug, 
     assert.equal(active.state.rule, text);
     assert.deepEqual(active.invalid, []);
     filteredContext.events.get('hashchange')();
-    assert.equal(+scopeSummary(filteredCapture.innerHTML).matched, found.length);
+    assert.equal(+readScopeMetrics(filteredCapture.innerHTML).matched, found.length);
     assert.deepEqual(new Set([...filteredCapture.innerHTML.matchAll(/data-pin="([^"]+)"/g)].map(match => match[1])),
       new Set(found.map(row => row.slug)), text + ': row filter parity');
     assert.match(filteredCapture.innerHTML, /aria-current=true><b>[^<]+<\/b> → [^<]+Clear filter/);
   }
-  filteredContext.location.hash = '#tab=board';
+  filteredContext.location.hash = '#' + new URLSearchParams({ tab: 'board' });
   filteredContext.events.get('hashchange')();
   assert.equal(runInContext('state.rules', filteredContext), initial.state.rules, 'Bare hash restores rules from storage');
   let prevented = false;
@@ -3033,24 +3068,25 @@ const editedPlans = radar.rows.filter(row => row.p.chains.includes(chain))
   .sort(([first, a], [second, b]) => exact(b.net) - exact(a.net) || modelRows.get(first).rank - modelRows.get(second).rank);
 verifyCSV(edited.innerHTML, editedPlans, defaultRadar, capital);
 console.log(`Checked ${valueCoveragePercent}% value-range language in views, tooltips, exported farm steps and documentation.`);
-function scopeSummary(html) {
-  const content = html.match(/<div class="[^"]*\bscope-summary\b[^"]*"[^>]*>(.*?)<\/div>/s)?.[1];
-  assert(content, 'Filtered scope summary');
-  return Object.fromEntries([...content.matchAll(/<span><b>([^<]+)<\/b> ([^<]+)<\/span>/g)]
-    .map(([, value, label]) => [label, value]));
-}
+function readScopeMetrics(html) {
+  const container = /<div class="[^"]*\bscope-summary\b[^"]*"[^>]*>(.*?)<\/div>/s.exec(html);
+  assert(container, 'Scope summary is present for filtered results');
+  const fields = container[1].matchAll(/<span><b>([^<]+)<\/b> ([^<]+)<\/span>/g);
+  return Object.fromEntries(Array.from(fields, ([, value, label]) => [label, value]));
+} // Keep all extracted summary values in their displayed units.
 const expected = runInContext(`rows.filter(row => row.below && row.v.family === state.family && (state.verdict === 'any' || planFor(row).verdict === state.verdict))
   .reduce((sum, row) => sum + planFor(row).net, 0)`, filteredContext);
 const filteredCost = filteredRows.reduce((sum, row) => sum + row.plan.all_in, 0);
 const shown = (filteredCapture.innerHTML.match(/<tr data-row\b/g) || []).length;
 assert.equal(shown, filteredRows.length, 'One visible table row per filtered result');
-const summaryByLabel = scopeSummary(filteredCapture.innerHTML);
-assert.equal(summaryByLabel['all-in cost'], model.dollars(filteredCost), 'Filtered all-in cost');
-assert.equal(summaryByLabel['expected net'], model.dollars(expected), 'Filtered expected net');
-assert.equal(+summaryByLabel.matched, shown, 'Capture count matches table');
-assert.equal(+summaryByLabel.FARM, filteredRows.filter(row => row.plan.verdict === 'farm').length, 'FARM count matches table');
-assert.equal(summaryByLabel['median rank value'], filteredRows.length
-  ? model.usd(model.median(filteredRows.map(({ v }) => v.implied))) : '—', 'Filtered median rank value');
+const expectedSummary = {
+  matched: String(shown),
+  FARM: String(filteredRows.filter(({ plan }) => plan.verdict === 'farm').length),
+  'all-in cost': model.dollars(filteredCost),
+  'expected net': model.dollars(expected),
+  'median rank value': shown ? model.usd(model.median(filteredRows.map(row => row.v.implied))) : '—'
+};
+assert.deepEqual(readScopeMetrics(filteredCapture.innerHTML), expectedSummary, 'Filtered metrics match the visible rows');
 const checklistPattern = /<section class=checklist>(.*?)<\/section>/s;
 const checklist = checklistPattern.exec(filteredCapture.innerHTML)?.[1];
 assert(checklist?.includes(`${watch}/${watch} on board`), 'Watchlist heading shows full coverage');
@@ -3067,13 +3103,15 @@ assert.deepEqual(entries.map(([, slug, verdict, rank, name]) => [slug, verdict, 
 assert.equal(checklistPattern.test(cover.innerHTML), false, 'The unfiltered board omits the checklist section');
 console.log(`Verified watchlist checklist ranks and TVL order for ${entries.length}/${watch} entries.`);
 
-function alertSlug(href, expectedInputs) {
-  const params = new URLSearchParams(href.slice(1).replaceAll('&amp;', '&'));
-  assert.equal(params.get('tab') ?? 'board', 'board', 'Alert links to protocol detail');
-  for (const [key, val] of expectedInputs) assert.equal(params.get(key) ?? page.defaults[key], val, 'Alert link preserves ' + key);
-  return params.get('selected');
-}
-
+function detailLinkSlug(fragment, inputs) {
+  const route = new URLSearchParams(fragment.substring(1).split('&amp;').join('&'));
+  const get = key => route.has(key) ? route.get(key) : page.defaults[key];
+  assert.equal(get('tab'), 'board', 'Alert selects the detail tab');
+  for (const [name, value] of inputs) {
+    assert.equal(get(name), value, `Detail link preserves ${name}`);
+  }
+  return route.get('selected');
+} // Use the same route defaults for links with omitted parameters.
 function farmCutoff({ drop, all_in: cost }, caution) {
   const qualifies = odds => exact(exact(odds * drop) - cost) >= (config.target_cover - 1) * cost;
   if (caution || !qualifies(1)) return null;
@@ -3154,18 +3192,21 @@ function checkRadarAlerts(html, plans, watchSlugs, expectedInputs, parameters = 
   assert.deepEqual(fields, Object.entries(parameters).map(([key, val]) => [key, String(val ?? '')]), 'Radar control values');
   const note = `FARM ≤${farmWindow} pp · |7d TVL| ≥${tvlMove}% · Watch ${watchOdds == null ? 'plan odds' : watchOdds + '% launch odds'} / ${watchShare}% depositor share`;
   assert(panel.includes(`<small id=radar-parameters>${note}</small>`), 'Active radar parameters beside the alerts');
-  const matches = [...panel.matchAll(/<li data-rule=(\w+)><a href="(#[^"]+)">([^<]+)<\/a><small class=alert-trigger><b>([^<]+)<\/b> <span>([^<]+)<\/span><\/small><small class=next-action>([^<]+)<\/small><\/li>/g)];
-  const alerts = matches.map(([, rule, href, name, metric, reason, action]) => ({
-    slug: alertSlug(href, expectedInputs), name, rule, text: [metric, reason].join(rule === 'age' ? ' · ' : ' '), action
-  }));
+  const alertRows = /<li data-rule=(\w+)><a href="(#[^"]+)">([^<]+)<\/a><small class=alert-trigger><b>([^<]+)<\/b> <span>([^<]+)<\/span><\/small><small class=next-action>([^<]+)<\/small><\/li>/g;
+  const matches = Array.from(panel.matchAll(alertRows));
+  const alerts = matches.map(([, rule, url, name, metric, reason, action]) => {
+    const text = metric + (rule === 'age' ? ' · ' : ' ') + reason;
+    return { slug: detailLinkSlug(url, expectedInputs), name, rule, text, action };
+  });
   assert.equal((panel.match(/<li\b/g) || []).length, alerts.length, 'All alerts have detail links, triggers and actions');
   assert.deepEqual(alerts, expected.map(({ rule, slug, name, text, action }) => ({ rule, slug, name: escapeHtml(name), text, action })),
     'Alert rules, order, links and actions agree with independent snapshot and plan calculations');
   const counts = ['farm', 'watch', 're-check'].map(kind => `${expected.filter(a => a.kind === kind).length} ${kind}`);
   const farmCents = expected.reduce((sum, a) => sum + Math.round(a.capital * 100), 0);
   const summary = `${counts.join(' / ')} alerts · ${money.format(farmCents / 100)} total farm capital`;
-  const actNow = panel.match(/<small id=act-now>(.*?)<\/small>/s)?.[1];
-  assert.equal(plain(actNow), `Act now · ${summary}`, 'Act now counts and funding agree with independent plans');
+  const actNow = /<small id=act-now>(.*?)<\/small>/s.exec(panel);
+  assert(actNow, 'Alerts show a funding summary');
+  assert.equal(plain(actNow[1]), `Act now · ${summary}`, 'Alert counts and funding match the independent plans');
   const farmRows = alerts.filter(({ action }) => action.startsWith('Farm · '));
   assert.equal(farmRows.length, expected.filter(a => a.kind === 'farm').length, 'Act now farm count matches rendered rows');
   assert.equal(farmRows.reduce((sum, { action }) => {
@@ -3175,42 +3216,44 @@ function checkRadarAlerts(html, plans, watchSlugs, expectedInputs, parameters = 
   }, 0), farmCents, 'Act now funding sums the rendered USD capital amounts');
   return { alerts, summary, link: matches[0]?.[2]?.replaceAll('&amp;', '&') };
 }
-
-function checkAlertStrip(html, expected, inputs = []) {
-  const strip = html.match(/<aside id=alert-strip[^>]*>(.*?)<\/aside>/s)?.[1] ?? '';
-  assert.equal(Boolean(strip), expected.length > 0, 'Board strip visibility');
-  const labels = { farm: 'FARM threshold', watch: 'Watchlist odds', tvl: '7d TVL move', age: 'Newest tracked' };
-  const actual = [];
-  for (const [, rule, label, group] of strip.matchAll(/<span data-rule=(\w+)><b>([^<]+)<\/b>(.*?)(?=<span data-rule|$)/g)) {
-    assert.equal(label, labels[rule], 'Visible board alert label');
-    for (const [, text, href, name] of group.matchAll(/<span title="([^"]+)"><a href="(#[^"]+)">([^<]+)<\/a><\/span>/g)) {
-      actual.push({ slug: alertSlug(href, inputs), name, rule, text });
-    }
+function verifyStrip(html, expected, inputs = []) {
+  const aside = /<aside id=alert-strip[^>]*>(.*?)<\/aside>/s.exec(html);
+  assert.equal(aside !== null, expected.length !== 0, 'Alert strip is present when there are alerts');
+  const content = aside ? aside[1] : '';
+  const heading = new Map([['farm', 'FARM threshold'], ['watch', 'Watchlist odds'],
+    ['tvl', '7d TVL move'], ['age', 'Newest tracked']]);
+  const groups = /<span data-rule=(\w+)><b>([^<]+)<\/b>(.*?)(?=<span data-rule|$)/g;
+  const links = /<span title="([^"]+)"><a href="(#[^"]+)">([^<]+)<\/a><\/span>/g;
+  const alerts = Array.from(content.matchAll(groups)).flatMap(([, rule, label, group]) => {
+    assert.equal(label, heading.get(rule), 'Strip names the rule');
+    return Array.from(group.matchAll(links), ([, text, href, name]) =>
+      ({ slug: detailLinkSlug(href, inputs), name, rule, text }));
+  });
+  assert.equal(Array.from(content.matchAll(/<a\b/g)).length, alerts.length, 'Strip links each have a rule and tooltip');
+  const expectedTooltips = expected.map(({ action, ...alert }) => ({ ...alert, text: `${alert.text} · ${action}` }));
+  assert.deepEqual(alerts, expectedTooltips, 'Strip links and tooltips agree with independent triggers and actions');
+} // The expected tooltips come from the independent alert calculation.
+function verifyProtocolAlerts(view, browser, alerts, inputs) {
+  view.querySelector = mountScenarioForm;
+  const groups = new Map();
+  for (const alert of alerts) {
+    if (!groups.has(alert.slug)) groups.set(alert.slug, []);
+    groups.get(alert.slug).push({ rule: alert.rule, text: alert.text });
   }
-  assert.equal((strip.match(/<a\b/g) || []).length, actual.length, 'Every strip link shows a rule and trigger tooltip');
-  assert.deepEqual(actual, expected.map(({ action, ...alert }) => ({ ...alert, text: `${alert.text} · ${action}` })),
-    'Ranked-board alert strip includes independent triggers and actions');
-}
-
-function checkAlertDetails(view, context, alerts, inputs) {
-  view.querySelector = readWhatIf;
-  const byProtocol = Map.groupBy(alerts, alert => alert.slug);
-  const quiet = rows.find(row => !byProtocol.has(row.slug));
-  byProtocol.set(quiet.slug, []);
-  for (const [slug, expected] of byProtocol) {
-    const route = new URLSearchParams(inputs);
-    route.set('selected', slug);
-    context.location.hash = '#' + route;
-    refresh(context);
-    const detail = view.innerHTML.match(/<small id=detail-alerts>(.*?)<\/small>/s)?.[1];
-    assert(detail, slug + ': detail radar alerts are visible in the markup');
-    const rules = [...detail.matchAll(/<span data-rule=(\w+)>([^<]+)<\/span>/g)]
-      .map(([, rule, text]) => ({ rule, text }));
-    assert.deepEqual(rules, expected.map(({ rule, text }) => ({ rule, text })), slug + ': detail rules and trigger units agree with radarAlerts');
-    if (!expected.length) assert(detail.includes('None for this protocol'), slug + ': detail shows no active rules');
-  }
-}
-
+  const noAlerts = rows.find(entry => !groups.has(entry.slug));
+  groups.set(noAlerts.slug, []);
+  for (const [id, expected] of groups) {
+    selectProtocol(browser, id, inputs);
+    refresh(browser);
+    const match = /<small id=detail-alerts>(.*?)<\/small>/s.exec(view.innerHTML);
+    assert(match, `${id}: detail has a radar summary`);
+    const content = match[1];
+    const parsed = Array.from(content.matchAll(/<span data-rule=(\w+)>([^<]+)<\/span>/g),
+      ([, rule, text]) => ({ rule, text }));
+    assert.deepEqual(parsed, expected, `${id}: detail shows each alert rule and trigger`);
+    if (expected.length === 0) assert.match(content, /None for this protocol/, `${id}: no-alert message`);
+  } // Check one unalerted protocol as well as each alerted row.
+} // Leave the mocked page on the last detail for parity with the prior fixture.
 function checkDecisionAlerts(context, plans, watchPlans = new Map(plans)) {
   const basePlans = new Map(plans);
   const actual = JSON.parse(runInContext(`JSON.stringify(alerts.map(({ row, rule, plan, action }) => ({
@@ -3238,9 +3281,9 @@ const defaultFilters = new URLSearchParams(captureFilters);
 for (const key of Object.keys(captureRadar)) defaultFilters.delete(key);
 const [defaultView] = openPage(page, '#' + defaultFilters);
 const defaultAlerts = checkRadarAlerts(defaultView.innerHTML, defaultPlans, watchSlugs, defaultFilters);
-checkAlertStrip(cover.innerHTML, defaultAlerts.alerts);
+verifyStrip(cover.innerHTML, defaultAlerts.alerts);
 checkDecisionAlerts(coverContext, defaultPlans);
-checkAlertDetails(pageView, context, defaultAlerts.alerts, defaultFilters);
+verifyProtocolAlerts(pageView, context, defaultAlerts.alerts, defaultFilters);
 if (defaultAlerts.link) {
   context.location.hash = defaultAlerts.link;
   refresh(context);
@@ -3346,11 +3389,11 @@ const fixtureNet = exact(mixedOdds.reduce((sum, { row: { p, v }, capital }) => {
 checkBudgetStress(mixedOdds, { hour: 20, odds: .9 }, fixtureStress, fixtureNet);
 assert.deepEqual(mixedOdds, frozenOdds, 'Stress analysis leaves the funded positions intact');
 console.log('Portfolio, capital budget, stress and funded schedule independently verified for capture, default and capped manual assumptions, including live input and CSV.');
-checkAlertDetails(filteredCapture, filteredContext, shownAlerts.alerts, captureFilters);
+verifyProtocolAlerts(filteredCapture, filteredContext, shownAlerts.alerts, captureFilters);
 const captureSettings = new URLSearchParams([...captureFilters].filter(([key]) => Object.hasOwn(captureRadar, key)));
 filteredContext.location.hash = '#' + captureSettings;
 runInContext('render()', filteredContext);
-checkAlertStrip(filteredCapture.innerHTML, shownAlerts.alerts, captureSettings);
+verifyStrip(filteredCapture.innerHTML, shownAlerts.alerts, captureSettings);
 verifyCSV(filteredCapture.innerHTML, defaultPlans, captureRadar);
 checkDecisionAlerts(filteredContext, defaultPlans, capturePlans);
 
@@ -3362,11 +3405,11 @@ filteredContext.location.hash = '#' + strictFilters;
 runInContext('render()', filteredContext);
 const strictAlerts = checkRadarAlerts(filteredCapture.innerHTML, defaultPlans, watchSlugs, strictFilters, strictRadar, strictPlans);
 verifyCSV(filteredCapture.innerHTML, filteredRows.map(({ p, plan }) => [p.slug, plan]), strictRadar);
-checkAlertDetails(filteredCapture, filteredContext, strictAlerts.alerts, strictFilters);
+verifyProtocolAlerts(filteredCapture, filteredContext, strictAlerts.alerts, strictFilters);
 const strictSettings = new URLSearchParams(strictRadar);
 filteredContext.location.hash = '#' + strictSettings;
 runInContext('render()', filteredContext);
-checkAlertStrip(filteredCapture.innerHTML, strictAlerts.alerts, strictSettings);
+verifyStrip(filteredCapture.innerHTML, strictAlerts.alerts, strictSettings);
 
 const alertInputs = new URLSearchParams({ chain, hour: 0, deposit: capital, ...(!radar.launch.fitted && { odds: 75 }) });
 filteredContext.location.hash = '#' + alertInputs;
@@ -3375,14 +3418,14 @@ const livePlans = radar.rows.map(({ p, v }) => [p.slug,
   model.farmPlan(p, { ...v, launch_odds: radar.launch.fitted ? v.launch_odds : .75 }, capital, 0, chain)]);
 const liveAlerts = checkRadarAlerts(filteredCapture.innerHTML, livePlans, watchSlugs, alertInputs);
 checkDecisionAlerts(filteredContext, livePlans);
-checkAlertDetails(filteredCapture, filteredContext, liveAlerts.alerts, alertInputs);
+verifyProtocolAlerts(filteredCapture, filteredContext, liveAlerts.alerts, alertInputs);
 filteredContext.location.hash = '#' + defaultFilters;
 runInContext('for (const row of rows) row.watch = true; render();', filteredContext);
 const watchFixture = checkRadarAlerts(filteredCapture.innerHTML, defaultPlans, new Set(rows.map(row => row.slug)), defaultFilters);
-filteredContext.location.hash = '#tab=board';
-runInContext('render()', filteredContext);
-checkAlertStrip(filteredCapture.innerHTML, watchFixture.alerts);
-checkAlertDetails(filteredCapture, filteredContext, watchFixture.alerts, defaultFilters);
+filteredContext.location.hash = '#' + new URLSearchParams({ tab: 'board' });
+refresh(filteredContext);
+verifyStrip(filteredCapture.innerHTML, watchFixture.alerts);
+verifyProtocolAlerts(filteredCapture, filteredContext, watchFixture.alerts, defaultFilters);
 
 // Exercise action branches that may be absent from a snapshot's top two alerts.
 const actionCases = [
@@ -3422,9 +3465,9 @@ for (const { name, text, action } of shownAlerts.alerts) console.log(`${name} ·
 console.log('Default board alert titles:');
 for (const { name, text, action } of defaultAlerts.alerts) console.log(`${name} · ${text} · ${action}`);
 const [empty] = openPage(page, '#q=___no_matching_protocol___');
-assert.deepEqual(scopeSummary(empty.innerHTML), {
-  matched: '0', 'median rank value': '—', FARM: '0', 'all-in cost': '$0.00', 'expected net': '$0.00'
-});
+const emptySummary = { matched: '0', FARM: '0', 'median rank value': '—' };
+for (const key of ['all-in cost', 'expected net']) emptySummary[key] = '$0.00';
+assert.deepEqual(readScopeMetrics(empty.innerHTML), emptySummary, 'An empty result has zero commitments and no median');
 console.log('Snapshot detail peers, token-record score, filtered CSV and expected net verified.');
 
 const assets = [];
@@ -3504,9 +3547,9 @@ const dossier = readFileSync(join(output, 'dossier.json'));
 assert(dossier.equals(Buffer.from(buildDossier(output, { text_max_bytes: 65536 }))), 'Canonical dossier mismatch');
 assert(dossier.length <= 1.5 * 1024 * 1024, 'Dossier byte cap');
 const text = JSON.parse(dossier).text;
-assert(Buffer.byteLength(text, 'utf8') <= 65_449, 'Dossier text exceeds 65,449 UTF-8 bytes');
+assert.ok(Buffer.byteLength(text) < 65450, 'Complete dossier text fits the 65,449-byte budget');
 assert.equal(/^\[Cut at \d+ bytes:/m.test(text), false, 'Dossier includes every source section');
 console.log('Verified byte-identical builds,', rows.length, 'model rows,', snapshot.watchlist.length + '/' + snapshot.watchlist.length,
   'watchlist coverage,', sourceBytes, 'source bytes,', Buffer.byteLength(text), 'dossier text bytes and', dossier.length, 'dossier bytes.');
 JS
-node tools/shoot.mjs "$scratch/first" --check-layout
+bash tools/verify.sh --layout-only "$scratch/first"

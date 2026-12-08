@@ -1,114 +1,124 @@
-// Runs inside the dashboard at the capture viewport after its fonts have loaded.
-export function measureLayout() {
+// Geometry checks run in the page so their coordinates are CSS pixels.
+export const measureLayout = function layoutReport() {
   const panels = '.panel,.closest,.checklist,.scroll,.proof,.basket,.callout,.what-if,#biggest-movers,#alert-rules';
-  const boxes = new Map();
-  const overflows = [];
-  const fonts = {};
-  const tolerance = 0.5;
-  const px = value => Number.parseFloat(value) || 0;
-  const round = value => Math.round(value * 100) / 100;
-  const identify = element => {
-    const parts = [];
-    for (let node = element; node && node !== document.body; node = node.parentElement) {
-      const name = node.localName;
-      const group = node.getAttribute('class')?.trim().split(/\s+/).filter(Boolean).join('.');
-      const key = node.getAttribute('data-row') || node.getAttribute('data-watch');
-      const index = node.parentElement ? [...node.parentElement.children].indexOf(node) + 1 : 1;
-      parts.unshift(node.id ? '#' + node.id : name + (group ? '.' + group : '') + (key ? '[' + key + ']' : ':nth-child(' + index + ')'));
-      if (node.id) break;
-    }
-    return parts.join(' > ');
-  };
-  const visible = rect => rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= innerWidth &&
-    rect.top >= 0 && rect.bottom <= innerHeight;
-
-  for (const element of document.querySelectorAll('html, body, body *')) {
-    if (element.closest('svg') && !element.matches('svg,text,tspan')) continue;
-    let hidden = false;
-    for (let closed = element.parentElement?.closest('details:not([open])'); closed;
-      closed = closed.parentElement?.closest('details:not([open])')) {
-      if (closed.querySelector(':scope > summary')?.contains(element)) continue;
-      hidden = true;
-      break;
-    }
-    if (hidden) continue;
-    const rect = element.getBoundingClientRect();
-    if (!rect.width || !rect.height) continue;
-    const style = getComputedStyle(element);
-    if (style.visibility === 'hidden' || style.visibility === 'collapse') continue;
-    const innerLeft = rect.left + px(style.borderLeftWidth);
-    const innerRight = rect.right - px(style.borderRightWidth);
-    boxes.set(element, {
-      rect, innerLeft, innerRight, font: style.fontSize,
-      contentLeft: innerLeft + px(style.paddingLeft), contentRight: innerRight - px(style.paddingRight)
-    });
-    if (element.clientWidth && element.scrollWidth > element.clientWidth) {
-      overflows.push({
-        element: identify(element), check: 'scrollWidth > clientWidth',
-        scrollWidth: element.scrollWidth, clientWidth: element.clientWidth,
-        ...(element.matches('th,td,small') && { text: element.textContent.trim() })
-      });
-    }
-  }
-
-  function checkEdges(element, rect, container, left, right, text) {
-    const excessLeft = left - rect.left;
-    const excessRight = rect.right - right;
-    if (excessLeft <= tolerance && excessRight <= tolerance) return;
-    overflows.push({
-      element: identify(element), container: identify(container), check: text ? 'text bounds' : 'element bounds',
-      left: round(Math.max(0, excessLeft)), right: round(Math.max(0, excessRight)), ...(text && { text })
-    });
-  }
-
-  for (const [element, box] of boxes) {
-    const panel = element.parentElement?.closest(panels);
-    if (boxes.has(panel)) {
-      const { contentLeft, contentRight } = boxes.get(panel);
-      checkEdges(element, box.rect, panel, contentLeft, contentRight);
-    }
-    if (element.matches('input:not([type=range]), select') && visible(box.rect)) {
-      fonts[box.font] = (fonts[box.font] || 0) + 1;
-    }
-  }
-
-  const text = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  const measure = document.createRange();
-  for (let node = text.nextNode(); node; node = text.nextNode()) {
-    const { parentElement: element } = node;
-    const value = node.textContent.trim();
-    const box = boxes.get(element);
-    if (!value || !box || element.matches('details:not([open])') || element.closest('script,style,option,title')) continue;
-    measure.selectNodeContents(node);
-    const rects = [...measure.getClientRects()].filter(rect => rect.width && rect.height);
-    if (rects.some(visible)) fonts[box.font] = (fonts[box.font] || 0) + 1;
-    const decision = element.closest('.decision');
-    const container = element.closest('th,td,' + panels);
-    if (!boxes.has(container)) continue;
-    const { innerLeft, innerRight } = boxes.get(container);
-    // The decision shares the bottom of the preceding numeric cells when it needs the width.
-    const metrics = decision ? [...container.parentElement.cells].slice(innerWidth <= 1280 ? -4 : -3, -1) : [];
-    const left = boxes.get(metrics[0])?.innerLeft ?? innerLeft;
-    for (const rect of rects) {
-      checkEdges(element, rect, container, left, innerRight, value);
-      if (rect.left >= innerLeft) continue;
-      for (const cell of metrics) {
-        measure.selectNodeContents(cell);
-        for (const textRect of measure.getClientRects()) {
-          if (rect.top < textRect.bottom && rect.bottom > textRect.top && rect.left < textRect.right && rect.right > textRect.left) {
-            overflows.push({ element: identify(decision), container: identify(cell), check: 'decision overlaps metric', text: value });
-          }
-        }
-      }
-    }
-  }
-
-  const count = selector => [...document.querySelectorAll(selector)].filter(element => {
-    const box = boxes.get(element);
-    return box && visible(box.rect);
-  }).length;
-  const featured = boxes.get(document.querySelector('.featured'));
-  const table = boxes.get(document.querySelector('.featured .steps'));
+  const closedDetails = 'details:not([open])';
+  const boxes = new Map(), fontCounts = {}, issues = [];
+  const slop = .5;
+  const px = value => parseFloat(value) || 0;
+  const round = number => Math.round(100 * number) / 100;
+  const boxFor = selector => boxes.get(document.querySelector(selector));
+  function describe(element) {
+    if (element === document.body) return '';
+    if (element.id !== '') return `#${element.id}`;
+    const classes = (element.getAttribute('class') || '').split(/\s+/).filter(Boolean).map(name => '.' + name).join('');
+    const tag = element.localName + classes;
+    const key = element.getAttribute('data-row') || element.getAttribute('data-watch');
+    const parent = element.parentElement;
+    const position = parent ? Array.prototype.indexOf.call(parent.children, element) + 1 : 1;
+    const part = tag + (key ? '[' + key + ']' : ':nth-child(' + position + ')');
+    return parent && parent !== document.body ? describe(parent) + ' > ' + part : part;
+  } // Stop the diagnostic path at the nearest named element.
+  function fullyInView(bounds) {
+    return bounds.width > 0 && bounds.height > 0 &&
+      bounds.left >= 0 && bounds.top >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight;
+  } // Use full containment for screenshot coverage counts.
+  function inView(element) {
+    const measured = boxes.get(element);
+    return Boolean(measured && fullyInView(measured.rect));
+  } // Unmeasured elements cannot be counted as visible.
+  function count(selector) {
+    return Array.from(document.querySelectorAll(selector)).reduce((n, element) => n + Number(inView(element)), 0);
+  } // Share viewport semantics across the element counts.
+  const checklistItems = '.checklist li';
+  function clippedByDisclosure(element) {
+    let ancestor = element.parentElement;
+    while (ancestor) {
+      const details = ancestor.closest(closedDetails);
+      if (!details) return false;
+      const summary = details.querySelector(':scope > summary');
+      if (!summary || !summary.contains(element)) return true;
+      ancestor = details.parentElement;
+    } // An inner summary can still be hidden by an outer disclosure.
+    return false;
+  } // The ancestor walk starts above the element itself.
+  function measureBox(element) {
+    if (!element.matches('svg,text,tspan') && element.closest('svg')) return;
+    if (clippedByDisclosure(element)) return;
+    const bounds = element.getBoundingClientRect();
+    if (!(bounds.width && bounds.height)) return;
+    const computed = getComputedStyle(element);
+    if (['hidden', 'collapse'].includes(computed.visibility)) return;
+    const left = bounds.left + px(computed.borderLeftWidth);
+    const right = bounds.right - px(computed.borderRightWidth);
+    const box = { rect: bounds, font: computed.fontSize, innerLeft: left, innerRight: right };
+    box.contentLeft = left + px(computed.paddingLeft);
+    box.contentRight = right - px(computed.paddingRight);
+    return box;
+  } // Store the padding and border edges separately.
+  // Use selectors in diagnostics so an overflow can be located in the capture.
+  const recordOverflow = (element, rule, details) =>
+    issues.push(Object.assign({ element: describe(element), check: rule }, details));
+  function recordEdgeOverflow(element, bounds, container, [left, right], text) {
+    const before = Math.max(0, left - bounds.left);
+    const after = Math.max(0, bounds.right - right);
+    if (Math.max(before, after) <= slop) return;
+    const details = { container: describe(container), left: round(before), right: round(after) };
+    if (text) details.text = text;
+    recordOverflow(element, text ? 'text bounds' : 'element bounds', details);
+  } // Distance is rounded only after the overflow check.
+  const sampleFont = size => { fontCounts[size] = (fontCounts[size] || 0) + 1; };
+  // These three passes measure scroll spill, panel boundaries, and individual text fragments.
+  for (const item of document.querySelectorAll('html,body,body *')) {
+    const measured = measureBox(item);
+    if (!measured) continue;
+    boxes.set(item, measured);
+    const { scrollWidth, clientWidth } = item;
+    if (!clientWidth || scrollWidth <= clientWidth) continue;
+    const detail = { scrollWidth, clientWidth };
+    if (item.matches('th,td,small')) detail.text = item.textContent.trim();
+    recordOverflow(item, 'scrollWidth > clientWidth', detail);
+  } // Skip empty boxes before checking their client width.
+  boxes.forEach((measured, item) => {
+    const container = item.parentElement?.closest(panels);
+    const panel = boxes.get(container);
+    if (panel) recordEdgeOverflow(item, measured.rect, container, [panel.contentLeft, panel.contentRight]);
+    if (item.matches('input:not([type=range]), select') && fullyInView(measured.rect)) sampleFont(measured.font);
+  }); // Count controls using their CSS font size.
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const textRange = document.createRange();
+  const measureText = node => {
+    const item = node.parentElement;
+    const content = node.textContent.trim();
+    const measured = boxes.get(item);
+    if (!content || !measured || item.matches(closedDetails) || item.closest('script,style,option,title')) return;
+    textRange.selectNodeContents(node);
+    const fragments = Array.from(textRange.getClientRects()).filter(({ width, height }) => width && height);
+    if (fragments.some(fullyInView)) sampleFont(measured.font);
+    const decision = item.closest('.decision');
+    const cell = item.closest('th,td,' + panels);
+    const limits = boxes.get(cell);
+    if (!limits) return;
+    // A decision can extend below the preceding metrics if it avoids their text.
+    const neighbors = decision ? Array.from(cell.parentElement.cells).slice(innerWidth <= 1280 ? -4 : -3, -1) : [];
+    const left = boxes.get(neighbors[0])?.innerLeft ?? limits.innerLeft;
+    for (const fragment of fragments) {
+      recordEdgeOverflow(item, fragment, cell, [left, limits.innerRight], content);
+      if (fragment.left >= limits.innerLeft) continue;
+      for (const neighbor of neighbors) {
+        textRange.selectNodeContents(neighbor);
+        for (const label of textRange.getClientRects()) {
+          const width = Math.min(label.right, fragment.right) - Math.max(label.left, fragment.left);
+          const height = Math.min(label.bottom, fragment.bottom) - Math.max(label.top, fragment.top);
+          if (width > 0 && height > 0) {
+            recordOverflow(decision, 'decision overlaps metric', { container: describe(neighbor), text: content });
+          } // Require intersection on both axes.
+        } // A touching edge is not an overlap.
+      } // Check each adjacent cell's text independently.
+    } // Count separate wrapped fragments against the same horizontal limits.
+  }; // Reuse the range for the next text node.
+  while (walk.nextNode()) measureText(walk.currentNode);
+  const featuredCard = boxFor('.featured');
+  const previewTable = boxFor('.featured .steps');
   const steps = boxes.get(document.querySelector('#steps'));
   const sensitivity = boxes.get(document.querySelector('#sensitivity'));
   const calibration = boxes.get(document.querySelector('#value-calibration'));
@@ -120,17 +130,26 @@ export function measureLayout() {
   const budget = boxes.get(document.querySelector('#budget-result'));
   const radar = boxes.get(document.querySelector('.alerts'));
   const alerts = [...document.querySelectorAll('.alerts li')];
-  const singleLine = selector => [...document.querySelectorAll(selector)].filter(element => {
-    const box = boxes.get(element);
-    if (!box || !visible(box.rect)) return false;
-    const style = getComputedStyle(element);
-    const height = box.rect.height - px(style.paddingTop) - px(style.paddingBottom) -
-      px(style.borderTopWidth) - px(style.borderBottomWidth);
-    return height <= px(style.lineHeight) + tolerance;
-  }).length;
-  const strip = document.querySelector('#alert-strip');
-  const stripBox = boxes.get(strip);
-  const stripLinks = '#alert-strip a';
+  function singleLine(selector) {
+    let total = 0;
+    for (const item of document.querySelectorAll(selector)) {
+      const measured = boxes.get(item);
+      if (!measured || !fullyInView(measured.rect)) continue;
+      const css = getComputedStyle(item);
+      const inset = ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth']
+        .reduce((sum, property) => sum + px(css[property]), 0);
+      total += Number(measured.rect.height - inset <= px(css.lineHeight) + slop);
+    }
+    return total;
+  }
+  const alertStrip = document.querySelector('#alert-strip');
+  const alertBounds = boxes.get(alertStrip);
+  const alertLinks = alertStrip ? alertStrip.querySelectorAll('a') : [];
+  const stripMetrics = alertBounds ? {
+    total: alertLinks.length,
+    visible: Array.from(alertLinks).filter(inView).length,
+    lines: round(alertBounds.rect.height / px(getComputedStyle(alertStrip).lineHeight))
+  } : null;
   const note = document.querySelector('#radar-parameters');
   const noteBox = boxes.get(note);
   const movers = boxes.get(document.querySelector('#biggest-movers'));
@@ -138,8 +157,21 @@ export function measureLayout() {
   const exported = boxes.get(document.querySelector('.fields .export'))?.rect;
   const fragment = document.querySelector('#view-fragment');
   const rulePanel = boxes.get(document.querySelector('#alert-rules'));
-  return {
-    viewport: [innerWidth, innerHeight], fonts, overflows,
+  let featuredTable;
+  if (featuredCard && previewTable) {
+    const panel = featuredCard.rect;
+    const preview = previewTable.rect;
+    featuredTable = {
+      width: round(preview.width),
+      available: round(featuredCard.contentRight - featuredCard.contentLeft),
+      leftInset: round(preview.left - panel.left),
+      rightInset: round(panel.right - preview.right),
+      cardBottom: round(panel.bottom),
+      radarBottom: round(boxFor('.radar')?.rect.bottom ?? 0)
+    };
+  }
+  const report = { viewport: [innerWidth, innerHeight], fonts: fontCounts, overflows: issues };
+  return Object.assign(report, {
     boardRows: count('.board tr[data-row]'), boardDecisions: singleLine('.board .decision'), farmSteps: count('#steps tbody tr'),
     ...(steps && { farmProgress: {
       boxes: count('#steps input[type=checkbox][aria-label]'), checked: count('#steps input:checked'),
@@ -152,17 +184,17 @@ export function measureLayout() {
       chip: singleLine('#pinned-filter') && document.querySelector('#pinned-filter').textContent,
       starred: count('.board .pin[aria-pressed=true]')
     } }),
-    checklist: count('.checklist li'),
+    checklist: count(checklistItems),
     alerts: { total: alerts.length, visible: count('.alerts li'), singleLineActions: singleLine('.next-action') },
     ...(noteBox && {
       radarControls: count('.radar-fields label'), actNow: singleLine('#act-now'),
-      radarNoteLines: visible(noteBox.rect) ? round(noteBox.rect.height / px(getComputedStyle(note).lineHeight)) : 0
+      radarNoteLines: fullyInView(noteBox.rect) ? round(noteBox.rect.height / px(getComputedStyle(note).lineHeight)) : 0
     }),
-    boardControls: count('.cover .formula,.board-proof,.export,[data-disclosure=assumptions]>summary'),
+    boardControls: count(['.cover .formula', '.board-proof', '.export', '[data-disclosure=assumptions]>summary'].join(',')),
     sharedView: {
       copy: singleLine('#copy-view') === 1,
       besideExport: Boolean(copyButton && exported && copyButton.left >= exported.right &&
-        Math.abs(copyButton.top - exported.top) <= tolerance),
+        Math.abs(copyButton.top - exported.top) <= slop),
       fragment: Boolean(fragment && fragment.textContent === 'View link · ' + location.hash &&
         (fragment.children.length ? singleLine('#view-fragment span') === 2 : singleLine('#view-fragment') === 1))
     },
@@ -176,28 +208,23 @@ export function measureLayout() {
         lines: [...document.querySelectorAll('.rule-results a,#alert-rules .loss')].map(node => node.textContent)
       }
     }),
-    ...(stripBox && {
-      alertStrip: {
-        total: document.querySelectorAll(stripLinks).length, visible: count(stripLinks),
-        lines: round(stripBox.rect.height / px(getComputedStyle(strip).lineHeight))
-      }
-    }),
+    ...(stripMetrics ? { alertStrip: stripMetrics } : {}),
     ...(movers && { movers: {
-      visible: visible(movers.rect), total: document.querySelectorAll('#biggest-movers li').length,
+      visible: fullyInView(movers.rect), total: document.querySelectorAll('#biggest-movers li').length,
       singleLines: singleLine('#biggest-movers :is(li,small,h2)'), bottom: round(movers.rect.bottom)
     } }),
-    detailAlerts: count('#detail-alerts'),
+    detailAlerts: Number(inView(document.getElementById('detail-alerts'))),
     calendar: singleLine('#plan-calendar') === 1 && singleLine('#calendar-preview') === 1 &&
       boxes.get(document.querySelector('#plan-calendar')).rect.bottom <= boxes.get(document.querySelector('#calendar-preview')).rect.top,
     valueBreakdownLines: singleLine(['#value-breakdown', 'small'].join(' > ')),
     ...(calibration && { calibration: {
-      visible: visible(calibration.rect), top: round(calibration.rect.top), bottom: round(calibration.rect.bottom),
+      visible: fullyInView(calibration.rect), top: round(calibration.rect.top), bottom: round(calibration.rect.bottom),
       captionLines: singleLine('#calibration-stats'),
       minLabelSize: Math.min(...[...document.querySelectorAll('#calibration-chart text')].map(node => px(getComputedStyle(node).fontSize)))
     } }),
     ...(comparison && {
       comparison: {
-        visible: visible(comparison.rect), rows: count('#compare tbody tr'),
+        visible: fullyInView(comparison.rect), rows: count('#compare tbody tr'),
         bottom: round(comparison.rect.bottom), singleLineCells: singleLine('#compare tbody :is(th,td)'),
         notes: count('#compare-notes') === 1 && comparisonNotes.rect.top >= (sensitivity?.rect.bottom ?? Infinity),
         driver: count('#compare-driver') === 1 && singleLine('#compare-sum') === 1,
@@ -239,12 +266,6 @@ export function measureLayout() {
         bottom: round(sensitivity.rect.bottom), rows: count('#sensitivity tbody tr')
       }
     }),
-    ...(featured && table && {
-      featuredTable: {
-        width: round(table.rect.width), available: round(featured.contentRight - featured.contentLeft),
-        leftInset: round(table.rect.left - featured.rect.left), rightInset: round(featured.rect.right - table.rect.right),
-        cardBottom: round(featured.rect.bottom), radarBottom: round(boxes.get(document.querySelector('.radar'))?.rect.bottom ?? 0)
-      }
-    })
-  };
-}
+    ...(featuredTable ? { featuredTable } : {})
+  });
+}; // The serialized probe has no dependencies outside the page.

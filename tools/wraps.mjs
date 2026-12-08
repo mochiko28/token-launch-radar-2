@@ -1,124 +1,144 @@
-// This function runs in the captured page, after the dashboard and its fonts load.
-export function measureWraps() {
-  const cells = 'th,td,.checklist li';
-  const blocks = 'address,article,aside,button,div,figcaption,figure,footer,form,h1,h2,h3,header,label,li,main,nav,output,p,section,small,strong,summary,text,tspan';
-  const textRange = document.createRange();
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-    acceptNode: node => node.nodeType === Node.TEXT_NODE || node.localName === 'br' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP
-  });
-  const groups = new Map();
-  const round = value => Math.round(100 * value) / 100;
-
-  function key(element) {
-    if (element.id) return '#' + element.id;
-    if (element.dataset.watch) return 'watch:' + element.dataset.watch;
-    const row = element.closest('.board tr[data-row]');
-    if (row) {
-      const slug = new URLSearchParams(row.querySelector('.name a').hash.slice(1)).get('selected');
-      return 'board:' + slug + ':' + (element.matches('.decision') ? 'decision' : element.cellIndex + 1);
-    }
-    const prefix = element.matches('th,td') && element.closest('table');
-    if (prefix) {
-      const name = prefix.closest('.featured') ? 'preview' : prefix.closest('#steps') ? '#steps' : prefix.className.split(' ')[0];
-      const leadingCheck = element.parentElement.cells[0].classList.contains('step-check');
-      if (name) return name + ':' + element.parentElement.rowIndex + ':' + (element.cellIndex + (leadingCheck ? 0 : 1));
-    }
-    const { localName, parentElement } = element;
-    if (!parentElement || parentElement === document.body) return localName;
-    const siblings = [...parentElement.children].filter(sibling => sibling.localName === localName);
-    return key(parentElement) + '/' + localName + (siblings.length > 1 ? ':' + (siblings.indexOf(element) + 1) : '');
-  }
-
-  function put(group, flow, rect, value) {
-    // An SVG label follows its text baseline even when the chart rotates it.
-    const center = flow.svg ? 0 : (rect.top + rect.bottom) / 2;
-    let line = group.lines.find(candidate =>
-      Math.abs(candidate.center - center) < Math.max(candidate.height, rect.height) * .45);
-    if (!line) {
-      line = { center, height: rect.height, top: rect.top, bottom: rect.bottom, parts: [], left: rect.left, right: rect.right };
-      group.lines.push(line);
-    }
-    line.top = Math.min(line.top, rect.top);
-    line.bottom = Math.max(line.bottom, rect.bottom);
-    line.left = Math.min(line.left, rect.left);
-    line.right = Math.max(line.right, rect.right);
-    line.parts.push({ flow, value });
-  }
-
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const { parentElement: parent } = node;
-    if ((node.nodeType === Node.TEXT_NODE && !node.data.trim()) || parent.closest('script,style,option,title,.sr-only')) continue;
-    let hidden = false;
-    const closedDetails = 'details:not([open])';
-    for (let closed = parent.closest(closedDetails); closed; closed = closed.parentElement.closest(closedDetails)) {
-      if (closed.querySelector(':scope > summary')?.contains(parent)) continue;
-      hidden = true;
-      break;
-    }
-    if (hidden) continue;
-    const { visibility } = getComputedStyle(parent);
-    if (visibility !== 'visible') continue;
-    let flow = parent.closest(blocks) || parent;
-    if (flow.matches('small,strong') && getComputedStyle(flow).display === 'inline') flow = flow.parentElement.closest(blocks) || flow;
-    const element = parent.closest('.pin,.decision,' + cells) || (flow.matches('strong') ? flow.parentElement : flow);
-    if (!groups.has(element)) groups.set(element, { lines: [], flows: new Map(), last: null });
-    const group = groups.get(element);
-    if (!group.flows.has(flow) || node.localName === 'br') group.flows.set(flow, { svg: flow.matches('text,tspan') });
-    if (node.localName === 'br') continue;
-    const flowId = group.flows.get(flow);
-
-    for (const { 0: token, index } of node.data.matchAll(/\S+/gu)) {
-      textRange.setStart(node, index);
-      textRange.setEnd(node, index + token.length);
-      const rects = [...textRange.getClientRects()].filter(rect => rect.width && rect.height);
-      if (!rects.length) continue;
-      const space = index ? /\s/u.test(node.data[index - 1]) : /\s$/u.test(group.last?.data ?? '') || /\s$/u.test(node.previousSibling?.textContent ?? '');
-      if (rects.length === 1) {
-        put(group, flowId, rects[0], (space ? ' ' : '') + token);
-      } else {
-        // Preserve each fragment of an emergency break inside a number or name.
-        if (space) put(group, flowId, rects[0], ' ');
-        for (let start = index; start < index + token.length;) {
-          const end = start + (node.data.codePointAt(start) > 0xffff ? 2 : 1);
-          textRange.setStart(node, start);
-          textRange.setEnd(node, end);
-          const rect = textRange.getBoundingClientRect();
-          if (rect.width && rect.height) put(group, flowId, rect, node.data.slice(start, end));
-          start = end;
-        }
-      }
-      group.last = node;
-    }
-  }
-
-  const lineText = line => line.parts.map(part => part.value).join('').trim();
-  const sharesFlow = (line, neighbor) => neighbor?.parts.some(part => line.parts.some(({ flow }) => part.flow === flow));
-  function isOrphan(line, previous, next) {
-    if (!sharesFlow(line, previous) && !sharesFlow(line, next)) return false;
-    const words = lineText(line).split(/\s+/u);
-    return words.filter(word => /[\p{L}\p{N}%]/u.test(word)).length === 1;
-  }
-
-  const elements = {};
-  for (const [element, group] of groups) {
-    if (!group.lines.length) continue;
-    const lines = group.lines.sort((a, b) => a.center - b.center);
-    const keyName = key(element);
-    if (keyName in elements) throw new Error('Duplicate wrap key: ' + keyName);
-    const preview = keyName.startsWith('preview:');
-    const summary = preview && element.querySelector('summary');
-    const markerLeft = summary && getComputedStyle(summary).display === 'list-item' ?
-      summary.getBoundingClientRect().left : Infinity;
-    elements[keyName] = {
-      lines: lines.map(lineText),
-      orphans: lines.flatMap((line, index) => isOrphan(line, lines[index - 1], lines[index + 1]) ? [index] : []),
-      ...(element.matches(cells) && { width: round(element.getBoundingClientRect().width) }),
-      visible: lines.some(line => line.left < innerWidth && line.right > 0 && line.top < innerHeight && line.bottom > 0),
-      ...(preview && {
-        left: round(Math.min(markerLeft, ...lines.map(line => line.left))),
-        right: round(Math.max(...lines.map(line => line.right)))
-      })
-    };
-  }
-  return elements;
-}
+// Measure laid-out text fragments in the browser, where emergency wraps are observable.
+export const measureWraps = function wrapReport() {
+  const cellSelector = 'th,td,.checklist li';
+  const blocks = 'address article aside button div figcaption figure footer form h1 h2 h3 header label li main nav output p section small strong summary';
+  const flowSelector = blocks.split(' ').concat('text', 'tspan').join(',');
+  const tokenRange = document.createRange();
+  const byElement = new Map();
+  const round = x => Math.round(x * 100) / 100;
+  const searchableNodes = NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT;
+  const walker = document.createTreeWalker(document.body, searchableNodes, {
+    acceptNode: item => (item.nodeType === Node.TEXT_NODE || item.localName === 'br')
+      ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP
+  }); // Element nodes are visited only to detect explicit line breaks.
+  function pathOf(item) {
+    const { id, localName: tag, parentElement: parent, dataset } = item;
+    if (id) return `#${id}`;
+    if (dataset.watch) return `watch:${dataset.watch}`;
+    const boardRow = item.closest('.board tr[data-row]');
+    if (boardRow) {
+      const link = boardRow.querySelector('.name a');
+      const route = new URLSearchParams(link.hash.substring(1));
+      return `board:${route.get('selected')}:${item.matches('.decision') ? 'decision' : item.cellIndex + 1}`;
+    } // Rank changes do not alter a protocol's wrap key.
+    const table = item.matches('th,td') ? item.closest('table') : null;
+    if (table) {
+      let section = table.className.split(' ')[0];
+      if (table.closest('#steps')) section = '#steps';
+      if (table.closest('.featured')) section = 'preview';
+      const offset = parent.cells[0].classList.contains('step-check') ? 0 : 1;
+      if (section) return `${section}:${parent.rowIndex}:${item.cellIndex + offset}`;
+    } // Ignore the leading checklist cell when numbering plan columns.
+    if (parent === document.body || !parent) return tag;
+    const peers = Array.from(parent.children).filter(child => child.localName === tag);
+    const suffix = peers.length === 1 ? '' : `:${peers.indexOf(item) + 1}`;
+    return `${pathOf(parent)}/${tag}${suffix}`;
+  } // Use a sibling ordinal only when a tag repeats.
+  function hidden(parent) {
+    if (parent.closest('script,style,option,title,.sr-only') || getComputedStyle(parent).visibility !== 'visible') return true;
+    const selector = 'details:not([open])';
+    let ancestor = parent;
+    while (ancestor) {
+      const disclosure = ancestor.closest(selector);
+      if (!disclosure) break;
+      const summary = disclosure.querySelector(':scope > summary');
+      if (!summary || !summary.contains(parent)) return true;
+      ancestor = disclosure.parentElement;
+    } // A summary subtree remains visible in a closed disclosure.
+    return false;
+  } // Any closed ancestor can hide text beyond its summary.
+  function appendPart(lines, flow, bounds, value) {
+    // Rotated SVG text still belongs to a single baseline.
+    const { top, bottom, height, left, right } = bounds;
+    const midpoint = flow.svg ? 0 : top + (bottom - top) / 2;
+    const matching = lines.find(line =>
+      Math.abs(line.midpoint - midpoint) < .45 * Math.max(line.height, height));
+    const part = { flow, value };
+    if (!matching) {
+      lines.push({ midpoint, height, top, bottom, left, right, parts: [part] });
+      return;
+    } // Keep the first fragment's baseline for subsequent comparisons.
+    Object.assign(matching, {
+      top: Math.min(top, matching.top), bottom: Math.max(bottom, matching.bottom),
+      left: Math.min(left, matching.left), right: Math.max(right, matching.right)
+    }); // Extend the measured bounds while retaining the baseline.
+    matching.parts.push(part);
+  } // Fragments retain flow identity for the orphan check.
+  function collect(item) {
+    const { data, parentElement: parent } = item;
+    const isBreak = item.localName === 'br';
+    if ((!isBreak && !data.trim()) || hidden(parent)) return;
+    let block = parent.closest(flowSelector) || parent;
+    if (block.matches('small,strong') && getComputedStyle(block).display === 'inline') {
+      block = block.parentElement.closest(flowSelector) || block;
+    } // Inline labels belong to the enclosing text flow.
+    const target = parent.closest('.pin,.decision,' + cellSelector) ||
+      (block.matches('strong') ? block.parentElement : block);
+    let measurement = byElement.get(target);
+    if (!measurement) {
+      measurement = { lines: [], flows: new Map(), previous: null };
+      byElement.set(target, measurement);
+    } // Share one measurement across fragments of the same cell.
+    const { lines, flows } = measurement;
+    if (isBreak || !flows.has(block)) flows.set(block, { svg: block.matches('text,tspan') });
+    if (isBreak) return;
+    const flow = flows.get(block);
+    for (const match of data.matchAll(/\S+/gu)) {
+      const word = match[0], start = match.index;
+      tokenRange.setStart(item, start);
+      tokenRange.setEnd(item, start + word.length);
+      const fragments = Array.from(tokenRange.getClientRects()).filter(box => box.width > 0 && box.height > 0);
+      if (fragments.length === 0) continue;
+      const needsSpace = start > 0 ? /\s/u.test(data[start - 1]) :
+        [measurement.previous?.data, item.previousSibling?.textContent].some(text => /\s$/u.test(text ?? ''));
+      if (fragments.length === 1) {
+        appendPart(lines, flow, fragments[0], (needsSpace ? ' ' : '') + word);
+      } else { // A single token can span several line boxes.
+        if (needsSpace) appendPart(lines, flow, fragments[0], ' ');
+        let offset = start;
+        for (const point of word) {
+          tokenRange.setStart(item, offset);
+          offset += point.length;
+          tokenRange.setEnd(item, offset);
+          const fragment = tokenRange.getBoundingClientRect();
+          if (fragment.width > 0 && fragment.height > 0) appendPart(lines, flow, fragment, point);
+        } // Iterate Unicode code points without bisecting surrogate pairs.
+      } // The range excludes collapsed whitespace between tokens.
+      measurement.previous = item;
+    } // Whitespace ordering carries across adjacent text nodes.
+  } // Text grouping is independent from the viewport visibility flag.
+  while (walker.nextNode()) collect(walker.currentNode);
+  function fragmentsOnScreen(line) {
+    return line.right > 0 && line.bottom > 0 && line.left < innerWidth && line.top < innerHeight;
+  } // Partially visible lines still contribute to wrap counts.
+  function summarize(item, path, lines) {
+    const labels = lines.map(({ parts }) => parts.map(({ value }) => value).join('').trim());
+    const flows = lines.map(line => new Set(line.parts.map(part => part.flow)));
+    const orphans = [];
+    for (let i = 0; i < labels.length; i++) {
+      const linked = [...flows[i]].some(flow => flows[i - 1]?.has(flow) || flows[i + 1]?.has(flow));
+      const words = labels[i].split(/\s+/u).filter(word => /[\p{L}\p{N}%]/u.test(word));
+      if (linked && words.length === 1) orphans.push(i);
+    } // An isolated flow cannot be an orphan of its neighboring line.
+    const report = { lines: labels, orphans };
+    if (item.matches(cellSelector)) report.width = round(item.getBoundingClientRect().width);
+    report.visible = lines.some(fragmentsOnScreen);
+    if (path.startsWith('preview:')) {
+      const summary = item.querySelector('summary');
+      const marker = summary && getComputedStyle(summary).display === 'list-item'
+        ? summary.getBoundingClientRect().left : Infinity;
+      report.left = round(Math.min(marker, ...lines.map(fragment => fragment.left)));
+      report.right = round(Math.max(...lines.map(fragment => fragment.right)));
+    } // Include the disclosure marker in the preview cell measurement.
+    return report;
+  } // Export the same fields for cells and ordinary text.
+  const report = {};
+  for (const [item, { lines }] of byElement.entries()) {
+    if (lines.length === 0) continue;
+    const path = pathOf(item);
+    if (path in report) throw new Error(`Duplicate wrap key: ${path}`);
+    lines.sort((a, b) => a.midpoint - b.midpoint);
+    report[path] = summarize(item, path, lines);
+  } // Report line text in CSS order within each element.
+  return report;
+}; // The function is serialized into the page for the capture probe.

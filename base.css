@@ -12,21 +12,20 @@ body{margin:0;background:#f6f6f0;color:var(--ink);
 h1{font-size:32px;line-height:1.15}
 .brand,h2{font-size:18px}
 h3{margin-top:16px;font-size:14px}
-h2,h3 { color: var(--heading); }
 #value-calibration > div > b, #stress-result > div > b,
-#schedule-result > header > b { color: var(--heading); }
+#schedule-result > header > b, h2, h3 { color: var(--heading); }
 figcaption{text-align:center}
 figcaption p i:nth-child(2){padding:5px}
-small,.badge{font-size:14px}
+.badge, small { font-size: 14px; }
 small,input,select,.scatter,.band{display:block}
-small,caption,.caption,figcaption,label,th{color:var(--muted)}
+.caption, small, caption, figcaption, label, th { color: var(--muted); }
 #portfolio-exit-watch,#portfolio-schedule,#portfolio-exposure{font-size:13px;line-height:16px;overflow-wrap:anywhere}
 #portfolio-exit-watch b,#portfolio-schedule b,#portfolio-exposure b{color:var(--heading)}
 .portfolio-table .exit-pill{margin-inline-start:4px;padding-inline:6px;border-radius:99px;font-size:13px;background:var(--gain);color:var(--green)}
 .portfolio-table .exit-pill.near{background:#f9efd9;color:var(--amber)}
 .portfolio-table .exit-pill.hit{background:#f9eae6;color:var(--loss)}
-.proof b,.board th,.steps tbody th,.checklist b,
-.intro .quote strong { color: var(--ink); }
+.intro .quote strong, .checklist b,
+.proof b, .steps tbody th, .board th { color: var(--ink); }
 sup{font-size:inherit;line-height:0;}
 code{font-family:'Adwaita Mono',monospace}
 a{color:inherit;text-decoration:none}
@@ -38,8 +37,8 @@ summary{cursor:pointer;}
 .shell{padding-inline:32px 32px}
 main{padding-block:24px 24px}
 th, td, .topbar { border-bottom: solid 1px var(--divider); }
-main .checklist li{border-bottom-color:var(--divider)}
-main #schedule-result, main #stress-result, main .alerts li{border-top-color:var(--divider)}
+main .checklist li { border-bottom-color: var(--divider); }
+main #stress-result, main .alerts li, main #schedule-result { border-top-color: var(--divider); }
 .topbar,nav,.toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .topbar{min-height:56px}
 nav a{padding:8px}
@@ -64,8 +63,14 @@ nav [aria-current]{background:var(--gain);color:var(--green)}
   background:currentColor;
 }
 input,select,.plan-fields{border:1px solid var(--line)}
-input,select{width:100%;min-width:0;height:32px;padding:0 8px;color:var(--ink);font:inherit}
-input[type=number]{text-align:right}
+input, select {
+  font: inherit; color: var(--ink);
+  padding: 0 8px;
+  height: 32px;
+  min-width: 0;
+  width: 100%;
+}
+input[type="number"] { text-align: right; }
 label :is(input,select){margin-top:4px;}
 .plan-fields{align-items:end;position:absolute;top:100%;right:0;z-index:2;width:min(100%,480px)}
 .context .plan-fields>*,.plan-fields>small{grid-column:1/-1}
@@ -85,10 +90,14 @@ label :is(input,select){margin-top:4px;}
   }
 }
 .farm,.gain,.value,.steps summary,.featured a:is(:hover,[href*="section"]){color:var(--green)}
-.loss,.skip { color: var(--loss); }
-.watch,.risk{color:var(--amber)}
-#compare .delta.gain { color: var(--green); }
-#compare .delta.loss { color: var(--loss); }
+.risk, .watch { color: var(--amber); }
+.skip, .loss { color: var(--loss); }
+#compare .delta.gain,
+#compare .delta.loss {
+  color: var(--delta-color);
+}
+#compare .delta.gain { --delta-color: var(--green); }
+#compare .delta.loss { --delta-color: var(--loss); }
 .marginal.badge { color: var(--muted); }
 .badge:is(.marginal, .watch, .skip, .farm), .board .decision b,
 #compare-verdict, #value-interval > div:last-child b {
@@ -101,32 +110,32 @@ th,td{text-align:left;padding:8px}
   min-width:960px;line-height:1.2;
   & td { padding-block: 0; border-bottom-color: var(--stripe); }
   tr[data-row]{height:64px}
-  .badge{font-size:13px}
+  & .badge { font-size: 13px; }
 }
 .board tbody tr:not([data-rule-match], :hover):nth-child(even) td { background-color: var(--stripe); }
-.board tr[data-row] > td[style^="--bar:"] {
-  background-image: linear-gradient(#17624714 0 0);
-  background-position: right center;
-  background-size: var(--bar) 32px;
-  background-repeat: no-repeat;
-}
-.board td.value { --muted: rgb(84 97 90); }
+.board tr[data-row] > td[style^=--bar\:] {
+  --bar-fill: #17624714;
+  background-image: linear-gradient(var(--bar-fill) 0 0);
+  background-repeat: no-repeat no-repeat;
+  --bar-height: 32px;
+  background-size: var(--bar) var(--bar-height);
+  background-position: right 0 center;
+} /* Draw the bars above the alternating row colors. */
+.board td.value { --muted: rgb(84, 97, 90); }
 .board .value-drivers {
   font-size: 13px;
   line-height: 1.2;
 }
-.board tr:has(.decision-Farm) { --verdict-accent: var(--green); }
-.board tr:has(.decision-Watch) { --verdict-accent: var(--amber); }
-.board tr[data-row] > td:first-child {
-  box-shadow: inset 3px 0 var(--verdict-accent, var(--muted));
-}
-/* Set table surface colors without increasing selector specificity. */
-:where(table:not(.board)) { & tbody th{background-color:transparent}
-  & thead th{background-color:var(--wash);color:var(--ink)}
-  & tbody tr{background-color:var(--card)}
-  & tbody tr:nth-child(2n){background-color:var(--stripe)}
-  & tfoot th, & tfoot tr{background-color:var(--wash)}
-}
+.board tr:has(.decision-Farm) { --verdict-accent: var(--green); } /* Farm priority */
+.board tr:has(.decision-Watch) { --verdict-accent: var(--amber); } /* Watch threshold */
+.board tr[data-row] > td:first-child { box-shadow: 3px 0 0 var(--verdict-accent, var(--muted)) inset; }
+:where(table:not(.board)) { /* Set table surfaces without raising specificity. */
+  tbody th { background-color: transparent }
+  tbody tr { background-color: var(--card); }
+  tbody tr:nth-child(even) { background-color: var(--stripe); }
+  tfoot th, tfoot tr { background-color: var(--wash); }
+  thead th { color: var(--ink); background-color: var(--wash); }
+} /* Keep the generic table colors below class-based overrides in specificity. */
 /* Give the waterfall reward row the same treatment as a table heading. */
 .net-waterfall tbody tr:first-child { background-color: var(--wash); }
 .net-waterfall tbody tr:first-child th { color: var(--ink); }
@@ -134,9 +143,8 @@ th,td{text-align:left;padding:8px}
 :is(#alert-strip, #value-calibration, #stress-result, #schedule-result, .checklist, .radar) {
   background-color: var(--card); border-radius: 4px; box-shadow: 0 0 0 1px var(--divider) inset; }
 :is(#schedule-result, #stress-result) { background-color: var(--stripe); }
-.checklist li:nth-child(even),
-.alerts ol > li:nth-child(even),
-#alert-strip > [data-rule]:nth-child(even of [data-rule]) { background-color: var(--stripe); }
+#alert-strip > [data-rule]:nth-child(even of [data-rule]),
+.alerts ol > li:nth-child(2n), .checklist li:nth-child(2n) { background-color: var(--stripe); }
 .name{
   overflow-wrap:anywhere;
   .badge{flex:none;padding-inline:2px}

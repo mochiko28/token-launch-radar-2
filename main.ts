@@ -14,14 +14,14 @@ const splitCapital = require('./lib/capital.js');
 const exitReading = require('./lib/exit-reading.js');
 const portfolioExits = require('./lib/portfolio-exits.js');
 const boardRow = require('./lib/board-row.js');
-const { weeklyActivity, riskLabels, planCopy, act, ...tableDefaults } =
-  JSON.parse(readFileSync(join(root, 'lib', 'tables.json'), 'utf8'));
-const tables = { ...tableDefaults,
-  weekly: Object.fromEntries(weeklyActivity.map(({ family, share, transactions }) => [family, [share, transactions]])),
-  mechanisms: Object.fromEntries(riskLabels.map(({ family, tag, risk }) => [family, [tag, risk]])),
-  plan_text: planCopy,
-  act,
-};
+const tablePath = join(root, 'lib/tables.json');
+const lookup = JSON.parse(readFileSync(tablePath, 'utf8'));
+const { weeklyInputs, mechanismInputs, plan_text, act, ...tableDefaults } = lookup;
+const byFamily = (records: [string, ...unknown[]][]) =>
+  Object.fromEntries(records.map(([family, ...values]) => [family, values]));
+const weekly = byFamily(weeklyInputs);
+const mechanisms = byFamily(mechanismInputs);
+const tables = Object.assign(tableDefaults, { weekly, mechanisms, plan_text, act });
 
 let input = '/input/snapshot.json';
 const args = process.argv.slice(2);
@@ -74,8 +74,11 @@ Object.assign(evidence, { report: modelReport(evidence, radar) });
 evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model, evidence.report.whatIf);
 evidence.boardLayout = buildBoardLayout(evidence, rows.length);
 evidence.checkLine = `<small title="Ticker groups. Median-centered bands use inner holdouts. Miss = median of max(implied/cap, cap/implied)."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho} · ${calibrationLabel}</small>`;
-evidence.walkLine = `<small class=walk-check tabindex=0 title="{n} priced records ordered by DefiLlama first-tracked date"><b>WALK-FORWARD</b> ({n}) · Median miss / ${100 * radar.model.value_coverage}% hit / Spearman · Model {model} · 0.25× TVL {flat} · Holdout TVL {holdout}</small>`;
-evidence.launchLine = `<small class=walk-check tabindex=0 title="Fifths in order (predicted/observed, count), grouped holdout then walk-forward · {title}"><b>${radar.model.farm_days}D LAUNCH ODDS</b> · Grouped {results}</small>`;
+const forecastLine = (title: string, content: string) => `<small class=walk-check tabindex=0 title="${title}">${content}</small>`;
+evidence.walkLine = forecastLine('{n} priced records ordered by DefiLlama first-tracked date',
+  `<b>WALK-FORWARD</b> ({n}) · Median miss / ${100 * radar.model.value_coverage}% hit / Spearman · Model {model} · 0.25× TVL {flat} · Holdout TVL {holdout}`);
+evidence.launchLine = forecastLine('Fifths in order (predicted/observed, count), grouped holdout then walk-forward · {title}',
+  `<b>${radar.model.farm_days}D LAUNCH ODDS</b> · Grouped {results}`);
 evidence.launchUnavailable = `<small class=walk-check><b>${radar.model.farm_days}D LAUNCH ODDS CHECK</b> · unavailable: 0 dated observations</small>`;
 evidence.oddsInput = '<label>Launch odds scenario (%)<input data-field=odds type=number min=0 max=100 step=any value={value}></label>';
 evidence.mismatchLayout = '<details><summary>{count} mismatched rows</summary>' +
@@ -185,11 +188,15 @@ try {
     chain: 'Filter &amp; plan chain', budget: 'Basket cap',
     sort: 'Sort by', dir: 'Order', deposit: 'Capital'
   };
-  const tvls = radar.rows.map(({ p }) => p.tvl_usd);
+  const tvlRange = radar.rows.reduce(([low, high], { p: { tvl_usd: tvl } }) =>
+    [Math.min(low, tvl), Math.max(high, tvl)], [Infinity, -Infinity]);
+  const farmColumns = [
+    'verdict', 'stake', 'net_if_rewarded', 'conditional_apr', 'drop', 'all_in', 'mechanism', 'risk',
+    'round_trip', 'chain', 'hour',
+    'cost', 'labor', 'carry', 'net_per_hour', 'launch_odds', 'break_even_odds', 'expected_reward', 'net'
+  ];
   const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), filterLabels, csvHeader: csvHeader(), digest: model.digest(rows),
-    tvlRange: [Math.min(...tvls), Math.max(...tvls)],
-    columns, captures, portfolioWatchOdds: +filterShot.watchOdds, farmColumns: ['verdict', 'stake', 'net_if_rewarded', 'conditional_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour',
-      'cost', 'labor', 'carry', 'net_per_hour', 'launch_odds', 'break_even_odds', 'expected_reward', 'net'],
+    tvlRange, columns, captures, portfolioWatchOdds: Number(filterShot.watchOdds), farmColumns,
     csvMoney: ['net', 'net_if_rewarded', 'expected_reward', 'drop', 'all_in', 'round_trip', 'cost', 'labor', 'carry', 'net_per_hour'],
     version: radar.model.version,
   };
@@ -330,8 +337,8 @@ function chartEvidence(ranking, { capTicks, details }) {
       <g transform="translate(14 ${bottom / 2}) rotate(-90)">${yLabel}</g>`;
   }
   const trackedDayTicks = [1, ...ageLabels.keys(), 2100];
-  const dropAprTicks = [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1];
-  const radar = plot(340, 223, trackedDayTicks, dropAprTicks,
+  const aprAxis = [1, 3, 10, 30, 100, 300, 1000].map(perMille => perMille / 1000);
+  const radar = plot(340, 223, trackedDayTicks, aprAxis,
     'Time tracked', 'Drop APR if rewarded', days => ageLabels.get(days) ?? `${days}d`, percent);
   radar.axes.xTicks = radar.axes.xTicks.slice(1, -1);
   function labelOptions({ cx, cy, name: label }) {
@@ -529,8 +536,8 @@ function boardEvidence(ranking) {
     const search = [p.name, p.slug, p.category, familyLabels[v.family], ...p.chains].join(' ').toLowerCase();
     const poolValue = model.dollars(v.fitted);
     const growthText = p.change_7d == null ? '—' : `${p.change_7d >= .05 ? '+' : ''}${p.change_7d.toFixed(1)}%`;
-    const roundedGrowth = parseFloat(growthText);
-    const growthTone = roundedGrowth > 0 ? 'gain' : roundedGrowth < 0 ? 'loss' : '';
+    const movement = Math.sign(Number(growthText.slice(0, -1)));
+    const growthTone = movement === 1 ? 'gain' : movement === -1 ? 'loss' : '';
     const chainList = (limit = p.chains.length) => {
       const remaining = p.chains.length - limit;
       const chains = p.chains.slice(0, limit).join(', ') || 'Chain unreported';
@@ -541,12 +548,15 @@ function boardEvidence(ranking) {
     const score = (100 * v.score).toFixed(1) + '%', apr = (100 * v.apr).toFixed(1) + '%';
     const watchMark = watch ? '<span class="badge watch">watch</span>' : '';
     const caution = v.caution ? `<b class=watch title="${boardText(v.caution)}" aria-label=Caution>⚠</b> ` : '';
+    const barCell = (bar: string, content: string, cellClass = '') =>
+      `<td${cellClass} style="--bar:{${bar}}%">${content}`;
+    const tvlContents = `${boardMoney(p.tvl_usd)}<small title="Time tracked: ${age}">${tracked}</small>`;
     const boardRow = `<tr data-row{ruleMatch}>
   <td><b>${rank}</b><small>${rlo}–${rhi}</small>{pin}
   <td class=name title="${boardText(p.name)} · ${category} · ${chainList()}"><b>{protocol}</b><small style="display:flex;align-items:baseline;gap:1px">${watchMark}<span>${category} <span style="display:inline-block">${'· ' + chainList(1)}</span></span></small>
-  <td>${boardText(boardFamily[v.family])}<td class=tvl style="--bar:{tvlBar}%">${boardMoney(p.tvl_usd)}<small title="Time tracked: ${age}">${tracked}</small><td class="${growthTone}">${growthText}<td>{breakEvenOdds}
+  <td>${boardText(boardFamily[v.family])}${barCell('tvlBar', tvlContents, ' class=tvl')}<td class="${growthTone}">${growthText}<td>{breakEvenOdds}
   <td class=value title="${100 * config.value_coverage}% residual band · ${model.dollars(v.low)}–${model.dollars(v.high)} · ${driverTitle}"><b>${boardMoney(v.implied)}</b>${model.band(v)}<small>${model.usd(v.low)}–${boardMoney(v.high)}</small>${driverChip}
-  <td style="--bar:{scoreBar}%">${score}<td>${apr}
+  ${barCell('scoreBar', score)}<td>${apr}
   <td>${caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small><small class=decision title="{planCapital} plan capital"><span>{decision}</span></small>`;
     const metrics = `<details><summary>More protocol metrics</summary><p>TVL 7d change ${growthText} · ` +
       `Time tracked ${age} · Drop APR if rewarded ${apr}</p>`;
@@ -616,8 +626,9 @@ function boardEvidence(ranking) {
   const boardScreened = aside.filter(record => !accounting.hasToken(record.p)).length;
   const tradingScreened = aside.length - boardScreened;
   const accounted = segments.reduce((sum, [, count]) => sum + count, 0);
-  const colors = segments.map((_, i) =>
-    i < 4 ? ['#a77322', '#207456', '#486f90', '#aaa792'][i] : `hsl(${25 + (i - 4) * 32} 18% 52%)`);
+  const primaryColors = ['#a77322', '#207456', '#486f90', '#aaa792'];
+  const colors = segments.map((_, index) => primaryColors[index] ||
+    `hsl(${25 + (index - primaryColors.length) * 32} 18% 52%)`);
   const counts = [`${watch + outside} ranked`, `${fitted} trading fit`,
     `${other} other unscreened token records`, `${aside.length} board or fit screens`];
   const accountingBar = `<div class="account callout wash inset"><b>${accounted} of ${snapshot.protocols.length} protocols accounted for</b>
@@ -677,6 +688,16 @@ function boardEvidence(ranking) {
   const oddsBasis = 'Fits token records from snapshot TVL, age, ' + '7d change and family.';
   return { below, stress, scoreInputs, details, auditLine, tables: reviewTables, equation, worked, csv, compare, farmTrap, accountingBar, fitted, oddsBasis };
 } // boardEvidence
+// Capture state is reflected on the root element by the browser renderer.
+function captureSelector(view: string) { return `html[data-board-${view}=true]`; }
+
+function waterfallCostRows(billRate: string) {
+  const fees = ['Gas &amp; fees{planFees}', 'Hands-on time{labor}'];
+  const carry = `title="{planCapital} × {days} days × ${billRate} ÷ 365">Capital carry · T-bill ${billRate}/yr{carry}`;
+  return fees.map(label => `<tr><th scope=row>${label}`)
+    .concat(`<tr><th scope=row ${carry}`).join('\n          ');
+}
+
 function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatIf) {
   const billRate = (100 * carry_rate).toFixed(2) + '%';
   const closestHeading = '<h3>Closest priced peers</h3>';
@@ -700,9 +721,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
           <tr><th scope=row>Reward value if received<td>{drop}
           <tr><th scope=row title="New token record within {days} days. Receipt depends on depositor eligibility.">× Launch odds · {oddsLabel}<td>{launchOdds}
           <tr><th scope=row>Expected reward<td>{expectedReward}
-          <tr><th scope=row>Gas &amp; fees{planFees}
-          <tr><th scope=row>Hands-on time{labor}
-          <tr><th scope=row title="{planCapital} × {days} days × ${billRate} ÷ 365">Capital carry · T-bill ${billRate}/yr{carry}
+          ${waterfallCostRows(billRate)}
           <tr><th scope=row>Net if rewarded<td>{conditionalNet}
           <tr><th scope=row>Expected net<td>{net}
           <tr><th scope=row>Expected net per hands-on hour<td>{netHour}
@@ -729,11 +748,11 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         <p>Net APR if rewarded <b>{netApr}</b></p>
         {metrics}<p>{dropFormula}</p>
       ${endColumns}<style>
-      #detail-alerts{margin-right:auto}
+      #detail-alerts { margin-right: auto; }
       .toolbar{flex-wrap:wrap}
       .toolbar>a{white-space:nowrap}
       .toolbar label{display:flex;align-items:center;gap:8px;white-space:nowrap;min-width:0;flex:0 1 38%}
-      .toolbar select{margin:0}
+      .toolbar select { margin: 0px; }
       @media (max-width:640px){.toolbar label{flex-basis:100%}}
       .intro,.eq{display:flex;align-items:center;gap:8px}
       .intro{justify-content:space-between}
@@ -744,9 +763,9 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .detail-checks>small{text-wrap:balance}
       #value-interval{display:contents;text-align:right}
       #value-interval>div:last-child{grid-column:1/-1}
-      #value-breakdown { grid-column: 1 / -1; }
-      #value-breakdown small { font-size: 13px; }
-      #value-breakdown span { white-space: nowrap; }
+      #value-breakdown { grid-column-start: 1; grid-column-end: -1; }
+      #value-breakdown small { font-size: 13px; } /* Use the capture label size for both value lines. */
+      #value-breakdown span { white-space: nowrap; /* Keep each labeled term together. */ }
       .quote strong{color:var(--green)}
       .quote small>b,.closest>small>b{color:var(--ink)}
       .eq{flex-wrap:wrap}
@@ -756,7 +775,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .closest th,.farm-risk .loss{white-space:nowrap;}
       .closest tr>:nth-child(2){text-align:left}
       :is(.plan,.what-if) h3{margin:0 0 4px}
-      .plan { line-height: 1.10; }
+      .plan { line-height: 1.1; }
       .plan :is(td,th){padding:1px 4px}
       .what-if{background:var(--wash)}
       .what-if input{margin:0;accent-color:var(--green)}
@@ -776,7 +795,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       @media (min-width: 900px) and (max-width: 1000px) {
         #steps>small:first-of-type { font-size: 13px; line-height: 19.6px; }
       }
-      #steps .steps{line-height:16px}
+      #steps .steps { line-height: 16px; }
       #steps :is(th,td){padding:2px}
       #steps tr>:nth-last-child(n+2){width:1%}
       #steps .step-check{padding-inline:2px}
@@ -801,7 +820,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .net-waterfall th{background:none;text-wrap:balance}
       .net-waterfall tbody tr:nth-child(2) > th{line-height:1.2}
       #steps tbody tr:nth-child(2) > td:last-child{text-wrap:balance}
-      @media (max-width:1000px){#steps tbody tr:is(:nth-child(2),:nth-child(4)) td:last-child{font-size:13px}}
+      @media (max-width:1000px) { #steps tbody tr:is(:nth-child(4),:nth-child(2)) td:last-child { font-size: 13px; } }
       #sensitivity{padding-block:4px;margin-top:6px}
       #value-calibration{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 8px;margin-top:1px;padding-inline:8px;font-size:13px;line-height:15px}
       #calibration-chart{display:block;fill:var(--muted)}
@@ -834,23 +853,23 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         main:has(#compare) .toolbar{margin-bottom:3px}
         main:has(#compare) .detail-checks{padding-bottom:0}
         main:has(#compare) .detail.plan>section{padding-block:2px}
-        html[data-board-comparison=true] .detail.plan th,
-        html[data-board-comparison=true] .detail.plan td{padding-block:0}
+        ${captureSelector('comparison')} .detail.plan th,
+        ${captureSelector('comparison')} .detail.plan td { padding-block: 0px; }
         main:has(#compare) .farm-risk{margin-top:4px;padding-block:3px}
         main:has(#compare) #steps{padding:2px 4px;margin-top:0}
         main:has(#compare) #steps :is(th,td){padding-block:0}
         main:has(#compare) #steps .steps{line-height:1.2;margin-top:2px}
       }
-      .sensitivity tr>*{text-align:right}
-      .sensitivity td:not(:first-child) span{position:relative;display:inline-block;padding-right:1.25em}
-      .sensitivity span i{position:absolute;right:0;font-style:normal}
-      .detail .band>em[style="left:100%"]{margin-left:-2px}
-      .detail svg g[transform]{translate:1px}
+      .sensitivity tr > * { text-align: right; }
+      .sensitivity td:not(:first-child) span { display: inline-block; padding-right: 1.25em; position: relative; }
+      .sensitivity span i { font-style: normal; right: 0; position: absolute; }
+      .detail .band > em[style="left:100%"] { margin-left: -2px; }
+      .detail svg g[transform] { translate: 1px 0; }
     </style>`.trimEnd();
 } // detailLayout
 // The board shares the model equation and assumptions with the detail view.
 function buildBoardLayout({ equation, accountingBar, below, report }, count) {
-  const heading = `${count} without token records, by implied value`;
+  const scopeHeading = count + ' without token records, by implied value';
   const coverage = '{total} protocols = {ranked} ranked ({watchRanked} watchlist + {outside} others)';
   const screenTypes = 'CEX {cex} · bridge {bridge} · staked/wrapped {wrapped} · Restaked BTC {restaked} · exchange product {exchange}';
   const reportAssumptions = svgText(report.boardAssumptions);
@@ -860,12 +879,12 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
   const valueChecks = '{checkLine}{walkLine}{launchLine}';
   const cover = `<header class=cover>
     <div class=cover-intro><div id=board-summary>
-      <h1>${heading}</h1><small class=formula>${equation}{valueMix}</small>{worked}
+      <h1>${scopeHeading}</h1><small class=formula>${equation}{valueMix}</small>{worked}
       <div class="board-proof caption">
         ${boardParityProof}
-        <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b></span>
-        <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Walk-forward <b>{forward}</b></span>
-        <span title="{launchLabel}">${radar.model.farm_days}-day launch odds <b>{oddsBasis}</b></span>
+        ${['Holdout', 'Walk-forward'].map((name, index) =>
+          `<span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">${name} <b>{${index ? 'forward' : 'holdout'}}</b></span>`).join('\n        ')}
+        ${`<span title="{launchLabel}">${radar.model.farm_days}-day launch odds <b>{oddsBasis}</b></span>`}
       </div></div>{movers}{split}</div><div class=cover-bottom><div>{alertStrip}</div>{radarLine}</div>{rankStability}
     </header>`;
   return `${cover}
@@ -881,20 +900,20 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         <details><summary>Model &amp; sensitivity</summary><p>${reportAssumptions}</p></details>
       </section></details>{csv}{copyButton}
     </div>{fragment}{alertRules}
-    <div class="board-grid">
+    <div class='board-grid'>
       <details class=highlights{open}>${topFarm}</details>
       {summary}{checklist}{alerts}<div class=scroll style="border-radius:8px"><table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div>
     </div>{familySummary}
     <style type=text/css>
-      #alert-strip,.board-proof,.scope-summary{display:flex;flex-wrap:wrap;gap:0 16px}
-      #alert-strip{overflow-wrap:anywhere;color:var(--muted);line-height:16px}
+      .scope-summary, .board-proof, #alert-strip { display: flex; flex-wrap: wrap; column-gap: 16px; row-gap: 0; }
+      #alert-strip { line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
       .cover-bottom{display:flex;flex-wrap:wrap;gap:0 8px}
       .cover-bottom>div{max-width:100%}
       #radar-signals{color:var(--ink);font-size:13px;line-height:16px}
       #value-mix{display:inline-block;margin-left:12px;color:var(--ink);font-size:13px}
       #rank-stability{display:none;color:var(--ink);font-size:13px;line-height:16px}
       #alert-strip a,.alerts a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
-      .board-proof{line-height:16px;margin-block:8px}
+      .board-proof { margin-block: 8px; line-height: 16px; }
       #board-summary>:is(.formula,p){margin-top:8px}
       #biggest-movers{align-self:start;padding:4px 10px;border-radius:4px;background:var(--wash);
         font-size:13px;line-height:15px;overflow-wrap:anywhere}
@@ -909,7 +928,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       #capital-split :is(th,td):not(:first-child){text-align:right}
       #capital-split small{font-size:13px}
       #capital-split tbody span{display:block;overflow-wrap:anywhere}
-      .split-note{overflow-wrap:anywhere}
+      .split-note { overflow-wrap: anywhere; }
       #family-summary{width:min(100%,560px);margin-block:8px;font-size:13px;line-height:1.2}
       #family-summary header{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:0 4px}
       #family-summary h2{font-size:14px}
@@ -935,26 +954,26 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         #family-summary thead th:nth-child(3){width:49px}
       }
       @media (min-width: 1440px) {
-        html[data-board-movers=true] .topbar{min-height:46px}
+        ${captureSelector('movers')} .topbar { min-height: 46px; }
         #rank-stability{display:block;position:absolute;top:15px;left:159px;white-space:nowrap}
-        html[data-board-movers=true] #view{padding-top:4px}
-        html[data-board-movers=true] #view .fields{margin-block:4px 2px}
-        html[data-board-movers=true] #view .highlights{margin-bottom:0}
+        ${captureSelector('movers')} #view { padding-top: 4px; }
+        ${captureSelector('movers')} #view .fields { margin-block: 4px 2px; }
+        ${captureSelector('movers')} #view .highlights { margin-bottom: 0; }
         .cover-intro:has(#biggest-movers){position:relative;display:grid;grid-template-columns:minmax(0,1fr) 374px;gap:16px}
         .cover-intro:has(#biggest-movers) .board-proof{column-gap:10px;}
         .cover-intro:has(#biggest-movers) #capital-split[data-compact]{position:absolute;right:390px;top:0;width:192px;padding:4px 6px;margin:0}
-        .cover-intro:has(#biggest-movers) #capital-split[data-compact][data-watch-note]{top:-16px}
+        .cover-intro:has(#biggest-movers) #capital-split[data-watch-note][data-compact] { top: -16px; }
         .cover-intro:has(#biggest-movers):has(#capital-split[data-compact]) #board-summary>:is(h1,.formula,p){padding-right:198px}
         #capital-split[data-compact] :is(th,td){padding-block:0}
         #capital-split[data-compact] tbody span{width:70px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       } /* wide board */
       @media (max-width:1439px){#biggest-movers{margin-bottom:8px}}
-      .board-proof b,.scope-summary b,#act-now b{color:var(--ink);font-weight:650}
-      .scope-summary{color:var(--muted);line-height:24px;column-gap:24px}
-      .scope-summary b,#act-now b:last-child{font-size:16px}
-      main:has(.cover){padding-top:16px}
+      #act-now b, .scope-summary b, .board-proof b { font-weight: 650; color: var(--ink); }
+      .scope-summary { column-gap: 24px; line-height: 24px; color: var(--muted); }
+      #act-now b:last-child, .scope-summary b { font-size: 16px; }
+      main:has(.cover) { padding-top: 16px; }
       main:has(#portfolio){padding:9px 10px}
-      .fields{display:grid;align-items:end;position:relative;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:8px}
+      .fields { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; margin-top: 8px; }
       .fields>details>summary,.fields .export,.fields :is(#copy-view,#pinned-filter){line-height:30px;padding:0 8px;border:1px solid var(--line);border-radius:4px;white-space:nowrap}
       :is(.pin,#pinned-filter){font:inherit;cursor:pointer;color:var(--green);background:var(--card)}
       .pin{font-size:18px;line-height:20px;padding:0 3px;border:1px solid transparent;border-radius:4px}
@@ -975,23 +994,21 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       .board [data-rule-match] td:first-child{box-shadow:inset 3px 0 var(--green)}
       @media (min-width:920px){
         #view>#alert-rules{grid-template-columns:minmax(0,400px) minmax(0,1fr) auto;align-items:center}
-        .rule-errors{max-width:170px}
-      }
+        .rule-errors { max-width: 170px; } }
       @media (min-width:721px) and (max-width:919px){.fields{grid-template-columns:repeat(3,minmax(0,1fr))}}
       @media (min-width:920px){
         .fields>label{gap:8px;display:flex;align-items:center}
-        .fields>label > *{margin:0px}
-      }
+        .fields > label > * { margin: 0; } }
       @media (min-width:920px) and (max-width:1439px){
         .fields{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(190px,1fr) auto}
       }
       @media (min-width: 1440px) {
         .fields{column-gap:4px;grid-template-columns:minmax(109px,1fr) minmax(140px,1.25fr) minmax(140px,1fr) minmax(150px,1.3fr) repeat(6,auto)}
-      }
+      } /* The compact intermediate layout reserves a wider chain picker. */
       @media all and (max-width: 1100px) {
-        .board td:first-child small,[data-rule=watch]>.next-action{font-size:13px}
+        [data-rule=watch] > .next-action, .board td:first-child small { font-size: 13px; }
         .alerts~.scroll .decision{display:none}
-      }
+      } /* Match the masthead width on the full board. */
       .board .decision{display:flex;justify-content:flex-end;font-size:13px;line-height:1.2}
       .board .decision b{color:var(--ink)}
       @media (max-width: 1280px) {
@@ -1000,8 +1017,9 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       }
       @media (max-width:720px){
         .fields{grid-template-columns:repeat(2,minmax(0,1fr));}
-        .fields>details>summary,.fields .export,.fields :is(#copy-view,#pinned-filter){line-height:18px;padding-block:6px;white-space:normal}
-      }
+        .fields > details > summary, .fields .export, .fields :is(#copy-view,#pinned-filter) {
+          line-height: 18px; padding-block: 6px; white-space: normal;
+        } }
       .radar-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,174px),1fr));gap:8px 16px;margin-block:4px}
       .radar-fields input{margin-top:2px;height:26px}
       #act-now{margin-top:4px;line-height:18px}
@@ -1009,9 +1027,9 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       .alerts ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:2px 16px;padding:4px 0 0;list-style:none}
       .alerts li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:0 8px;border-top:1px solid var(--line);padding-top:2px;overflow-wrap:anywhere}
       .alerts a{font-weight:700}
-      .alert-trigger{display:flex;flex-direction:row-reverse;gap:8px;text-align:right}
-      .alert-trigger b{min-width:7ch;color:var(--ink);white-space:nowrap}
-      .next-action{grid-column:1/-1;color:var(--ink)}
+      .alert-trigger { display: flex; flex-direction: row-reverse; text-align: right; gap: 8px; }
+      .alert-trigger b { color: var(--ink); white-space: nowrap; min-width: 7ch; }
+      .next-action { color: var(--ink); grid-column: 1 / -1; }
       @media (min-width:980px){.alerts ol{grid-template-columns:1.18fr 1fr}}
       #portfolio{padding-block:4px;margin-bottom:8px}
       #portfolio header{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
@@ -1047,13 +1065,13 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         #alert-rules+.board-grid .alerts{padding-block:5px}
         #alert-rules+.board-grid .scope-summary{padding-block:2px}
         main:has(#stress-result) :is(.formula,.board-proof,.fields,.highlights){margin-block:4px}
-        html[data-board-portfolio=true] #view .board-proof{margin-bottom:0}
-        html[data-board-portfolio=true] #view .fields{margin-block:0}
-        html[data-board-portfolio=true] #view .highlights{margin-block:0}
+        ${captureSelector('portfolio')} #view .board-proof { margin-bottom: 0; }
+        ${captureSelector('portfolio')} #view .fields { margin-block: 0; }
+        ${captureSelector('portfolio')} #view .highlights { margin-block: 0; }
         #portfolio #stress-result,#portfolio #schedule-result{margin-top:2px}
         main:has(#stress-result) .scope-summary{padding-block:2px}
-        html[data-board-portfolio=true] #view .radar-fields{margin-block:2px}
-        html[data-board-portfolio=true] #view #act-now{margin-top:2px}
+        ${captureSelector('portfolio')} #view .radar-fields { margin-block: 2px; }
+        ${captureSelector('portfolio')} #view #act-now { margin-top: 2px; }
         main:has(#stress-result) .checklist li{padding-block:0;line-height:15px}
         main:has(#stress-result) .alerts li{line-height:17px}
         #portfolio .portfolio-table :is(th,td){padding-block:1px}
@@ -1061,8 +1079,8 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         #portfolio + .scroll .board thead th{padding-block:0}
       }
       .featured{
-        display:grid;grid-template-columns:minmax(0,32fr) minmax(0,68fr);gap:24px;align-items:start;
-        small{line-height:16px}
+        display: grid; align-items: start; gap: 24px; grid-template-columns: minmax(0, 32fr) minmax(0, 68fr);
+        & small { line-height: 16px; }
         a[href*="section"]{display:inline-block;margin-top:8px}
       }
       #farm-verdicts{display:inline-block;color:var(--ink);font-size:13px}
@@ -1072,7 +1090,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         :is(th,td){padding-block:2px}
         tbody tr:last-child>*{border:0}
       }
-      @media all and (min-width: 1360px){.highlights>summary{display:none}}
+      @media (min-width: 1360px) { .highlights > summary { display: none; } }
       @media (max-width: 800px) {
         .featured { grid-template-columns: minmax(0,1fr); }
       }</style>`;
