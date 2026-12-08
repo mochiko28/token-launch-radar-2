@@ -153,9 +153,9 @@ function farmPlan(p,v,dep,hour,on,share=M.drop_share) {
 	 step('Preflight','$0 funded',start,0,15,'','Stop if checks fail'),
 	 step('Fund',`${dollars(capital)} ${asset}`,start,1+tx,15,
 		text('fund',{chain,chainNote:tx<gas(main)?text('cheaper',{main}):''}),'Farm only'),
-	 step(entry,positionAmount(stake),rwa?'Days 0-2':start,2*tx,rwa?30:10,fill(entryRule),route),
-	 step(followUp,fill(followAmount),w?week:'Day 1',
-		w?weeks*(side*w[0]+w[1]*tx):kind==='restake'?0:2*tx,w?weeks*10:10,fill(followRule)),
+	 {...step(entry,positionAmount(stake),rwa?'Days 0-2':start,2*tx,rwa?30:10,fill(entryRule),route),deploy:stake},
+	 {...step(followUp,fill(followAmount),w?week:'Day 1',
+		w?weeks*(side*w[0]+w[1]*tx):kind==='restake'?0:2*tx,w?weeks*10:10,fill(followRule)),deploy:kind==='vault'?side:0},
 	 step('Monitor','1 check/wk',week,weeks*tx,weeks*5,tables.plan_text.weekly),
 	 step('Exit',kind==='vault'?`${dollars(capital)} basis`:positionAmount(stake),'Day '+days,2*tx,15,
 		text('unwind',{action:fill(unwind),threshold:usd(tvl*0.75),tvl:usd(tvl)})),
@@ -358,7 +358,18 @@ function planToIcs(plan,protocol,startDate) {
 	 ...(weeks?[weeklyRule(weeks)]:[]),'END:VEVENT'
 	]),'END:VCALENDAR',''].map(foldIcsLine).join('\r\n');
 }
-var api={useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars,farmSensitivity,alertAction,rowDecision,thresholdOdds,portfolioPlan,allocateBudget,budgetSchedule,budgetStress,valueInterval,growthSensitivity,compareProtocols,addDays,calendarEvents,planToIcs};
+function stepProgress(plan, doneIds, today) {
+ const {startDate}=plan,done=new Set(doneIds);
+ const dates=new Map(calendarEvents(plan,startDate).map(s=>[s.action,s.date]));
+ const steps=plan.execution.map(({action:id,deploy=0})=>{
+	const date=id==='Preflight'?startDate:dates.get(id)??null;
+	return {id,date,deploy,status:done.has(id)?'done':date===today?'due':date&&date<today?'overdue':'upcoming'};
+ });
+ const pending=steps.filter(s=>s.status!=='done');
+ return {steps,done:steps.length-pending.length,next:pending[0]??null,
+	remaining:cents(pending.reduce((n,s)=>n+s.deploy,0)),overdue:pending.filter(s=>s.status==='overdue').length};
+}
+var api={useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars,farmSensitivity,alertAction,rowDecision,thresholdOdds,portfolioPlan,allocateBudget,budgetSchedule,budgetStress,valueInterval,growthSensitivity,compareProtocols,addDays,calendarEvents,planToIcs,stepProgress};
 return api;
 })();
 if(typeof module==='object')module.exports=RadarFarm;

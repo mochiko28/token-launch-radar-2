@@ -58,8 +58,8 @@ evidence.mismatchLayout = '<details><summary>{count} mismatched rows</summary><u
 evidence.stepLayout = {
   header: '<small><b>{cost} over {days}d · {net} expected net</b></small>',
   totals: `<small>Eligible deposits {deposit} · FARM cutoff {cutoff} expected reward (${radar.model.target_cover}× cost)</small>`,
-  table: '<table class=steps><thead><tr><th>Action<th>Amount<th>When<th>Fee<th>Condition</thead><tbody>{rows}</tbody></table>',
-  row: '<tr><th scope=row>{action}<td>{amount}<td>{timing}<td>{fee}<td>{condition}',
+  table: '<table class=steps><thead><tr>{checkHeader}<th>Action<th>Amount<th>When<th>Fee<th>Condition</thead><tbody>{rows}</tbody></table>',
+  row: '<tr>{check}<th scope=row>{action}<td>{amount}<td>{timing}<td>{fee}<td>{condition}',
   folded: '<details><summary>{preview}</summary>{condition}</details>',
   research: '<small><b>Research only</b> · {cost} fees · {time} · {all} all-in</small>'
 };
@@ -115,7 +115,8 @@ const detailShot = rows.filter(row => row.farm.verdict === 'farm')
 const compareShot = detailShot && (rows[detailShot.rank] ?? rows[detailShot.rank - 2]);
 const captures = {
   board: '#' + new URLSearchParams({ tab: 'board', pins: rows.slice(0, 3).map(row => row.slug).join(' ') }),
-  detail: new URLSearchParams(detailShot ? { selected: detailShot.slug, ...(compareShot && { compare: compareShot.slug }) } : {}).toString(),
+  detail: new URLSearchParams(detailShot ? { selected: detailShot.slug, ...(compareShot && { compare: compareShot.slug }),
+    done: `${detailShot.slug}:Review,Preflight` } : {}).toString(),
   filtered: '#' + new URLSearchParams(filterShot).toString()
 };
 
@@ -606,12 +607,15 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         #steps h2{grid-area:1/1}
         #steps>small:first-of-type{grid-area:2/1}
         #steps .calendar{grid-area:1/2/span 2;text-align:right}
-        #steps>small:last-of-type,#steps .steps{grid-column:1/-1}
+        #steps>small:not(:first-of-type),#steps .steps{grid-column:1/-1}
       }
       @media (900px <= width <= 1000px){#steps>small:first-of-type{font-size:13px;line-height:19.6px}}
       #steps .steps{line-height:16px}
-      #steps :is(th,td){padding:2px 4px}
-      #steps tr>:nth-child(-n+4){width:1%}
+      #steps :is(th,td){padding:2px}
+      #steps tr>:nth-last-child(n+2){width:1%}
+      #steps .step-check{padding-inline:2px}
+      #steps .step-check input{width:16px;height:14px;margin:0;padding:0;accent-color:var(--green)}
+      #step-progress{font-size:13px;line-height:16px}
       @media (max-width:800px){
         .detail-checks{grid-template-columns:minmax(0,1fr);row-gap:4px}
         .intro{display:grid;grid-template-columns:1fr auto}
@@ -647,21 +651,21 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       @media (min-width:900px){
         .detail-scenarios:has(#compare){display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-rows:auto 1fr auto;column-gap:8px;align-items:start}
         #compare{grid-area:1/2/span 2}
-        :is(#compare,#sensitivity){margin-top:4px}
-        #value-calibration{grid-area:2/1}
-        #compare-notes{grid-area:3/1/auto/-1;margin-top:2px;padding-block:3px}
+        :is(#compare,#sensitivity){margin-top:2px}
+        #value-calibration{grid-area:2/1;margin-top:0}
+        #compare-notes{grid-area:3/1/auto/-1;margin-top:1px;padding-block:2px}
         #compare-verdict{margin-top:0}
         #compare-sum{white-space:nowrap}
         .detail-scenarios:has(#compare) #sensitivity{padding-inline:8px}
         .detail-scenarios:has(#compare) #sensitivity :is(th,td,small){font-size:13px}
-        main:has(#compare){padding-top:5px}
+        main:has(#compare){padding-top:3px}
         main:has(#compare) .toolbar{margin-bottom:3px}
-        main:has(#compare) .detail-checks{padding-bottom:2px}
+        main:has(#compare) .detail-checks{padding-bottom:0}
         main:has(#compare) .detail.plan>section{padding-block:2px}
         main:has(#compare) .farm-risk{margin-top:4px;padding-block:3px}
-        main:has(#compare) #steps{margin-top:0;padding-block:3px}
+        main:has(#compare) #steps{margin-top:0;padding-block:2px}
         main:has(#compare) #steps :is(th,td){padding-block:0}
-        main:has(#compare) #steps .steps{margin-top:4px;line-height:14px}
+        main:has(#compare) #steps .steps{margin-top:2px;line-height:14px}
       }
       .sensitivity tr>*{text-align:right}
       .sensitivity td:not(:first-child) span{position:relative;display:inline-block;padding-right:1.25em}

@@ -54,8 +54,7 @@ const validComparison=({selected,compare})=>Boolean(selected&&compare!==selected
 function viewToHash(state) {
  const params=Object.entries(state).filter(([key,value])=>
 	value!=null&&(key!=='compare'||!value||validComparison(state))&&
-	(!['pins','rules','rule'].includes(key)||viewDefaults.rules.get(key)(value))&&
-	(key!=='rule'||page.ruleIn(state.rules,value)));
+	page.validViewField(state,key,value,viewDefaults.rules,bySlug));
  return'#'+(new URLSearchParams(params).toString()||'tab=board');
 }
 function hashToView(hash,defaults) {
@@ -64,7 +63,7 @@ function hashToView(hash,defaults) {
 	const[[key,value]]=new URLSearchParams('&'+pair);
 	let decoded=true;
 	try {decodeURIComponent(pair);} catch {decoded=false;}
-	if(decoded&&!seen.has(key)&&defaults.rules.get(key)?.(value))state[key]=value;
+	if(decoded&&!seen.has(key)&&(key==='done'||defaults.rules.get(key)?.(value)))state[key]=value;
 	else {
 	 invalid.add(key);
 	 if(Object.hasOwn(defaults.state,key))state[key]=defaults.state[key];
@@ -80,6 +79,7 @@ function hashToView(hash,defaults) {
 	invalid.add('rule');
 	delete state.rule;
  }
+ page.checkDone(state,bySlug,invalid);
  return {state,invalid:[...invalid]};
 }
 function parseRule(text) {
@@ -227,7 +227,8 @@ const compareInput = r => ({parts: compareParts(r), implied: r.v.implied, plan: 
 const compareWith = (a, b) => RadarFarm.compareProtocols(compareInput(a), compareInput(b));
 const detail=r=>page.detail(r,{
  evidence,model,config,planFor,planHeader,planSteps,farmFigures,oddsInput,compareWith,
- checkLine,launchLabel,priced,valueCheck,other:bySlug.get(state.compare),table,link,select,alerts,radarSettings,asOf:snapshot.as_of
+ checkLine,launchLabel,priced,valueCheck,other:bySlug.get(state.compare),table,link,select,alerts,radarSettings,asOf:snapshot.as_of,
+ done:state.done
 });
 const tabs=page.views(evidence,table,slug=>protocol(bySlug.get(slug)),boardView,modelView);
 const viewDefaults=page.viewDefaults(defaults,tabs,filters,bySlug);
@@ -236,8 +237,7 @@ document.querySelector('#stamp').innerHTML=page.pageStamp(snapshot,config.versio
 function render() {
 	const parsed=hashToView(location.hash,viewDefaults);
 	state=parsed.state;
-	state.pins??=page.savedPins(viewDefaults.rules.get('pins'));
-	page.restoreAlertRules(state);
+	page.restoreView(state,viewDefaults.rules,bySlug);
 	settings=page.planSettings(state,config.hour_usd,launch.fitted);
 	cache.clear();
 	if(state.tab==='board') {

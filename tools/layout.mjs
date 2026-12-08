@@ -142,6 +142,11 @@ export function measureLayout() {
   return {
     viewport: [innerWidth, innerHeight], fonts, overflows,
     boardRows: count('.board tr[data-row]'), boardDecisions: singleLine('.board .decision'), farmSteps: count('#steps tbody tr'),
+    ...(steps && { farmProgress: {
+      boxes: count('#steps input[type=checkbox][aria-label]'), checked: count('#steps input:checked'),
+      statusAboveTable: singleLine('#step-progress') === 1 &&
+        boxes.get(document.querySelector('#step-progress')).rect.bottom <= boxes.get(document.querySelector('#steps table')).rect.top
+    } }),
     ...(document.querySelector('#pinned-filter') && { pins: {
       chip: singleLine('#pinned-filter') && document.querySelector('#pinned-filter').textContent,
       starred: count('.board .pin[aria-pressed=true]')

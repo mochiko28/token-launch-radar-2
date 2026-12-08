@@ -390,7 +390,7 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
     'launchOddsModel', 'launchOddsCheck', 'modelCheck', 'walkForwardCheck', 'termCheck', 'coverageLedger', 'watchlistChecklist',
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
-    'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints']) {
+    'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -1575,7 +1575,7 @@ function verifyIntervalBlock(html, row, plan) {
   return { values, basis, window };
 }
 const stepHead = '<th>Action<th>Amount<th>When<th>Fee<th>Condition';
-const stepRows = html => [...html.matchAll(/<tr><th scope=row>([^<]+)<td>([^<]+)<td>([^<]+(?:<br>[^<]+)?)<td>([^<]+)<td>(.*?)(?=<tr|<\/tbody>)/g)];
+const stepRows = html => [...html.matchAll(/<tr>(?:<td class=step-check><input[^>]+><\/td>)?<th scope=row>([^<]+)<td>([^<]+)<td>([^<]+(?:<br>[^<]+)?)<td>([^<]+)<td>(.*?)(?=<tr|<\/tbody>)/g)];
 function verifySteps(html, farm, steps, prefix, exportedSteps, limit) {
   const header = plain(html.match(/<small><b>([^<]+ over \d+d · <b[^>]+>[^<]+<\/b> expected net)<\/b><\/small>/)?.[1] ?? '');
   assert.equal(header, `${prefix} ${usdExact(farm.all_in_cost_usd)} · ${model.mins(farm.minutes)} over ${farm.days}d · ${usdExact(farm.net_usd)} expected net`);
@@ -1824,6 +1824,103 @@ console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ 
   assert.equal(blob.type, 'text/calendar;charset=utf-8');
   assert.equal(await blob.text(), farmModel.planToIcs(plan, p, start), 'Detail downloads the selected plan');
   console.log('Farm calendar dates, component count, weekly recurrence, UTF-8 folding, escaping, deterministic bytes and Blob download verified.');
+}
+
+{
+  const { p, plan } = modelRows.get(detailSlug);
+  const today = snapshot.as_of;
+  const startDate = farmModel.addDays(today, 1);
+  const scheduled = Object.freeze({ ...plan, startDate, execution: plan.execution.map(step => Object.freeze({ ...step })) });
+  const progress = (ids, date = today) => farmModel.stepProgress(scheduled, Object.freeze(ids), date);
+  const initial = progress([]);
+  assert.equal(initial.next.id, 'Review');
+  assert.equal(initial.next.status, 'due');
+  assert.equal(initial.next.date, today);
+  assert.equal(initial.overdue, 0);
+  assert.equal(initial.remaining, plan.capital);
+  assert.equal(initial.steps[1].date, startDate);
+  assert.equal(initial.steps[1].status, 'upcoming');
+  assert.equal(initial.steps.at(-1).date, null, 'Conditional claim has no due date');
+  const dates = [...farmModel.planToIcs(plan, p, startDate).matchAll(/DTSTART;VALUE=DATE:(\d{8})/g)].map(([, date]) => date);
+  assert.deepEqual(initial.steps.filter(step => !['Preflight', 'Claim'].includes(step.id)).map(step => step.date.replaceAll('-', '')), dates);
+  const baseline = progress(['Review', 'Preflight']);
+  assert.equal(baseline.done, 2);
+  assert.deepEqual(baseline.steps.slice(0, 2).map(step => step.status), ['done', 'done']);
+  assert.equal(baseline.next.id, 'Fund');
+  assert.equal(baseline.remaining, plan.capital);
+  const nextDay = progress(['Fund'], startDate);
+  assert.equal(nextDay.next.status, 'overdue');
+  assert.equal(nextDay.steps[1].status, 'due');
+  assert.equal(nextDay.overdue, 1);
+  const late = progress(['Review', 'Preflight', 'Fund'], farmModel.addDays(today, 2));
+  assert.equal(late.next.id, 'Deposit');
+  assert.equal(late.next.status, 'overdue');
+  assert.equal(late.overdue, 1);
+  assert.equal(late.remaining, plan.capital, 'Wallet funding leaves both vault deployments pending');
+  const partlyDeployed = progress(['Review', 'Preflight', 'Fund', 'Deposit']);
+  assert.equal(partlyDeployed.next.id, 'Diversify');
+  assert.equal(partlyDeployed.remaining, plan.tranches[1][0]);
+  const allIds = initial.steps.map(step => step.id);
+  assert.equal(progress(allIds.slice(0, -1)).remaining, 0);
+  assert.equal(progress(allIds.slice(0, -1)).next.id, 'Claim');
+  assert.equal(progress(allIds, farmModel.addDays(today, 180)).overdue, 0);
+  assert.equal(progress(allIds).next, null);
+
+  const [view, browser] = openPage(page, '#tab=board');
+  view.querySelector = readWhatIf;
+  browser.location.hash = '#' + page.captures.detail;
+  runInContext('render()', browser);
+  const peer = new URLSearchParams(page.captures.detail).get('compare');
+  const doneParam = () => new URLSearchParams(browser.location.hash.slice(1)).get('done');
+  const checked = () => [...view.innerHTML.matchAll(/data-step-id="([^"]+)"[^>]+ checked>/g)].map(([, id]) => id);
+  assert.equal(doneParam(), `${p.slug}:Review,Preflight`);
+  assert.equal((view.innerHTML.match(/<input type=checkbox id=step-done-[^>]+ aria-label="[^"]+"/g) || []).length, 8);
+  assert.deepEqual(checked(), ['Review', 'Preflight']);
+  assert(view.innerHTML.includes(`Progress 2/8</b> · next: Fund due ${startDate} · ${model.dollars(plan.capital)} still to deploy · 0 overdue`));
+
+  const hash = state => '#' + new URLSearchParams(state);
+  for (const value of [`${p.slug}:Unknown`, `${p.slug}:Review,Review`, `${p.slug}:Review,`, `${peer}:Review`, `${p.slug}:Review:Fund`]) {
+    browser.progressHash = hash({ selected: p.slug, done: value });
+    const parsed = JSON.parse(runInContext('JSON.stringify(hashToView(progressHash, viewDefaults))', browser));
+    assert(!Object.hasOwn(parsed.state, 'done'));
+    assert.deepEqual(parsed.invalid, ['done']);
+  }
+  browser.progressHash = hash({ done: `${p.slug}:Review`, selected: p.slug });
+  assert.equal(runInContext('hashToView(progressHash, viewDefaults).state.done', browser), `${p.slug}:Review`);
+  browser.progressHash += '&done=' + encodeURIComponent(`${p.slug}:Fund`);
+  assert.equal(runInContext('hashToView(progressHash, viewDefaults).state.done', browser), undefined);
+  assert.equal(runInContext(`new URLSearchParams(url({selected:${JSON.stringify(peer)}}).slice(1)).get('done')`, browser), null);
+
+  const storage = new Map();
+  browser.localStorage = { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) };
+  const focus = [];
+  browser.document.getElementById = id => ({ focus: () => focus.push(id) });
+  const toggle = (step, index, checked) => view.events.get('change')({
+    target: { dataset: { stepId: step }, checked, id: `step-done-${index}` }
+  });
+  toggle('Fund', 2, true);
+  assert.equal(doneParam(), `${p.slug}:Review,Preflight,Fund`);
+  assert.deepEqual(checked(), ['Review', 'Preflight', 'Fund']);
+  assert.deepEqual(focus, ['step-done-2']);
+  const open = state => {
+    browser.location.hash = hash(state);
+    runInContext('render()', browser);
+  };
+  open({ selected: peer });
+  assert.deepEqual(checked(), []);
+  toggle('Review', 0, true);
+  open({ selected: p.slug });
+  assert.deepEqual(checked(), ['Review', 'Preflight', 'Fund']);
+  open({ selected: p.slug, done: `${p.slug}:` });
+  assert.deepEqual(checked(), [], 'Explicit empty hash overrides saved progress');
+  browser.localStorage = { getItem() { throw Error(); }, setItem() { throw Error(); } };
+  toggle('Review', 0, true);
+  assert.equal(doneParam(), `${p.slug}:Review`);
+  assert.deepEqual(checked(), ['Review']);
+  toggle('Review', 0, false);
+  assert.equal(doneParam(), `${p.slug}:`);
+  assert.deepEqual(checked(), []);
+  console.log('Verified farm checklist dates, states, next action, deployable capital, accessible controls, hash validation and per-protocol persistence.');
 }
 
 if (page.captures.detail) {

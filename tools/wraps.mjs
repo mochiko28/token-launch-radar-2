@@ -20,7 +20,8 @@ export function measureWraps() {
     const prefix = element.matches('th,td') && element.closest('table');
     if (prefix) {
       const name = prefix.closest('.featured') ? 'preview' : prefix.closest('#steps') ? '#steps' : prefix.className.split(' ')[0];
-      if (name) return name + ':' + element.parentElement.rowIndex + ':' + (element.cellIndex + 1);
+      const leadingCheck = element.parentElement.cells[0].classList.contains('step-check');
+      if (name) return name + ':' + element.parentElement.rowIndex + ':' + (element.cellIndex + (leadingCheck ? 0 : 1));
     }
     const { localName, parentElement } = element;
     if (!parentElement || parentElement === document.body) return localName;

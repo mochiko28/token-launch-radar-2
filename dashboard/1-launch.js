@@ -57,10 +57,8 @@ function launchOddsCheck(points) {
 	const fit=fitLaunchOdds(train);
 	return fit?test.map(q=>({y:q.y,p:fit.predict(q.x),rate:fit.rate})):[];
  };
- const holdout=[...folds.values()].flatMap(test=>{
-	const held=new Set(test.map(q=>q.group));
-	return predict(points.filter(q=>!held.has(q.group)),test);
- });
+ const holdout=[...folds].flatMap(([fold,test])=>
+	predict(points.filter(q=>groups.get(q.group)!==fold),test));
  const forward=[...Map.groupBy(points,q=>q.date)].flatMap(([date,test])=>{
 	const held=new Set(test.map(q=>q.group));
   return predict(points.filter(q => q.end <= date && !held.has(q.group)), test);
