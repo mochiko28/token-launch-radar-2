@@ -95,12 +95,12 @@ function boardView() {
 	const typicalFarm=kpiFarms.length&&`Median ${capital(median(kpiFarms.map(p=>p.stake)))} capital<br>${mins(median(kpiFarms.map(p=>p.minutes)))} hands-on`;
 	const basket=page.farmBasket(farms,+state.budget,planFor,protocol,model);const{frame,dots:marks}=plots.radar;const dots=[...filtered].sort((a,b)=>a.rank-b.rank).map(({p})=>marks[p.slug]);
 	const insights=populate(evidence.insightsLayout,{...basket,chart:frame+markup(dots,p=>p.mark)+radarLabels(dots)+'</svg>'});
-	const body=markup(shown,r=>{const plan=planFor(r);return populate(details[r.p.slug].boardRow,{ruleMatch:rules.matched.has(r)?' data-rule-match':'',
-tvlBar:page.barPercent(r.p.tvl_usd,data.tvlRange),scoreBar:page.barPercent(r.v.score),
-protocol:protocol(r),pin:page.pinButton(r,pins),verdict:badge(plan.verdict),net:signedUsd(plan.net),risk:esc(plan.risk),trip:planCost(plan),breakEvenOdds:page.thresholdOdds(plan.break_even_odds),
-planCapital:dollars(plan.capital),decision:esc(RadarFarm.rowDecision(r,plan)).replace(/^\w+/,'<b class=decision-$&>$&</b>')});});
-	const parityDetail=mismatches.length?populate(evidence.mismatchLayout,{count:mismatches.length,items:markup(mismatches,row=>`<li>${esc(row)}</li>`)
-}):'';const first=rows[0];const featured=farms[0],plan=featured&&planFor(featured);
+	const body=page.boardBody(
+		shown,details,rules.matched,pins,data.tvlRange,{planFor,protocol,signedUsd,planCost,dollars}
+	);
+	const parityDetail=page.boardParityDetail(evidence.mismatchLayout,mismatches);
+	const first=rows[0];
+	const featured=farms[0],plan=featured&&planFor(featured);
 	const controls=keys=>markup(keys,key=>select(key));
 	const scenarioPercent=radarSettings.watchOdds??75;const movers=RadarFarm.growthSensitivity(filtered,{fit,asOf:snapshot.as_of,...settings,chain});
 return populate(evidence.boardLayout,{split:unfiltered?page.capitalSplit(rows,state,planFor,pins,settings,radarSettings.watchOdds??data.portfolioWatchOdds):'',
@@ -110,20 +110,20 @@ holdout:page.valueMetrics(valueCheck,' / '),forward:page.valueMetrics(valueCheck
 oddsBasis:launch.fitted?'fitted':`${settings.odds===undefined?50:+state.odds}% scenario`,status:status(passed===checks.length),checksLink:link(checkCount+' checks',{tab:'model',section:'checks'}),
 digest,holdoutCheck:`${status(holdoutOK)} ${holdoutParity}`,parityDetail,checkLine,walkLine,launchLine,...ledger,search:esc(q),
 equality:mismatches.length?'≠':'=',noTvl:noTvl?` + ${noTvl} without positive TVL`:'',
-filters:controls(['scope','verdict','family']),moreFilters:disclosure('filters','More filters',controls(['chain','budget','sort','dir'])+(showRules?'':rules.panel)),
-alertRules:showRules?rules.panel:'',assumptions:page.planAssumptions(evidence.assumptionsLayout,filtered.map(r=>planFor(r)),settings,
-disclosures.has('assumptions')?' open':'',select('deposit')+oddsInput(100*(settings.odds??.5)),model),
+...page.boardOptions(evidence.assumptionsLayout,filtered,settings,showRules,rules.panel,
+{controls,disclosure,disclosures,select,oddsInput,planFor,model}),
 auditLinks:link('Model fit &amp; holdout checks',{tab:'model'})+' '+link(evidence.auditLink,{tab:'audit'}),
 csv:page.csvLink(data,model,planFor,shown,radarSettings,RadarFarm.rowDecision,movers,pins),open:wideBoard?.matches||highlightsOpen?' open':'',
 pinCount:pins.size,pinsOnly:!!state.pinnedOnly,copyButton:page.copyButton,fragment:showRules?page.fragmentCaption():'',
-featured:plan?populate(evidence.featuredLayout,{name:protocol(featured),header:planHeader(plan),capital:capital(plan.stake),chain:esc(plan.chain),
-fees:dollars(plan.cost),steps:planSteps(plan,plan.steps,4),insights,more:plan.steps.length>4?protocol(featured,`+${plan.steps.length-4} more steps`,'steps'):''
-}):insights,summary,headers:boardHeaders(data.columns,sort,dir,link),movers:unfiltered?page.biggestMovers(movers,protocol,fit.score.w[3]):'',
+featured:page.featuredPlan(evidence.featuredLayout,featured,plan,insights,
+	{protocol,planHeader,planSteps,dollars}),
+summary,headers:boardHeaders(data.columns,sort,dir,link),movers:unfiltered?page.biggestMovers(movers,protocol,fit.score.w[3]):'',
 alertStrip:unfiltered?page.alertStrip(alerts,protocol,radarSettings,config.drop_share*100,dollars):'',alerts:unfiltered?'':page.alertPanel(alerts,protocol,radarSettings,dollars)+
 page.portfolioBlock(rows,{...settings,chain},scenarioPercent,dollars,config.target_cover,+state.capitalBudget),
-checklist:unfiltered?'':populate(evidence.checklistLayout,{covered,watch,items:markup(checklist,({slug,name,rank})=>populate(evidence.checklistItem,{
-slug:esc(slug),name:esc(name),rank:rank?'<span>✓</span>#'+rank:'—',verdict:rank?planFor(bySlug.get(slug)).verdict.toUpperCase():'Unranked'
-}))}),body:body||`<tr><td colspan=${data.columns.length}>No matches.`});}
+checklist:unfiltered?'':page.boardChecklist(evidence,checklist,covered,watch,
+	slug=>planFor(bySlug.get(slug))),
+body:body||`<tr><td colspan=${data.columns.length}>No matches.`});
+}
 function modelView() {
 return page.modelView(evidence,bySlug.get(evidence.farmTrap?.slug),planFor,protocol,{
 status,checks,checkCount,checkLine,walkLine,launchLine,holdoutOK,holdoutParity,diagnostics,table,termCheck:radar.termCheck,valueCheck});}
