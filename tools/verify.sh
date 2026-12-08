@@ -908,7 +908,7 @@ function verifyTokenCohorts(html) {
   assert(heading.includes(`<h1>${seen.size} without token records, by implied value</h1>`), 'Title identifies the ranked cohort');
   assert.match(heading, /<a href="#tab=trading(?:&amp;[^"]*)?"><span id=trading-cohort>/,
     'Trading cohort links to the priced tokens view');
-  assert(heading.includes(`<b>${tradingKeys.size} with token records</b> (trading, used as cap holdouts)`),
+  assert(heading.includes(`<b>${tradingKeys.size} priced token groups</b> (cap holdouts)`),
     'Trading cohort count matches the independent recount');
   assert(heading.includes('<small>No record ≠ no token: status is inferred from snapshot fields</small>'),
     'Board explains what missing snapshot fields can establish');
@@ -1312,7 +1312,7 @@ const chartRecords = [...fitTokens].map(([slug, [, actual]]) => ({ slug, actual,
 const chartMiss = midpoint(chartRecords.map(({ actual, implied }) => Math.abs(Math.log10(implied) - Math.log10(actual))));
 const chartHits = chartRecords.filter(({ actual, implied }) =>
   actual >= Math.round(implied * bounds[0]) && actual <= Math.round(implied * bounds[1])).length;
-const caption = `n=${fitTokens.size} · median |log10 miss| ${chartMiss.toFixed(3)} · ${(100 * chartHits / fitTokens.size).toFixed(1)}% inside the ${valueCoveragePercent}% band`;
+const caption = `n=${fitTokens.size} · median |log10 miss| ${chartMiss.toFixed(3)} · ${(100 * chartHits / fitTokens.size).toFixed(1)}% inside pooled ${valueCoveragePercent}% band`;
 const fullFit = refit(new Set());
 const refitRanks = (() => {
   // Reuse the fitting primitives and replay sampling, scoring and rank cutoffs outside the board builder.
@@ -1536,7 +1536,7 @@ console.log('Walk-forward and baselines verified:', walkDisplay.replace(/<\/?b>/
   const shown = [...strip.matchAll(/<span>(.*?)<\/span>/g)].map(([, item]) => item.replace(/<\/?b>/g, ''));
   assert.deepEqual(shown, [
     `Walk-forward miss ${multiple(forwardModel.miss)} vs TVL/4 ${multiple(forwardBaseline.miss)}`,
-    `Grouped cap miss ${multiple(groupedModel.miss)} vs TVL/4 ${multiple(groupedBaseline.miss)}`,
+    `Token-group cap miss ${multiple(groupedModel.miss)} vs TVL/4 ${multiple(groupedBaseline.miss)}`,
     `Band hits ${(100 * hits / n).toFixed(1)}% vs ${valueCoveragePercent}% target`,
     `${accounted}/${snapshot.protocols.length} protocols accounted`,
     'Placebo rejected'
@@ -1707,7 +1707,7 @@ if (moverPanel) {
      return [slug, escapeHtml(name), pctText(change_7d), prefix + wholeDollars.format(magnitude), value, badge];
    });
    assert.deepEqual(actual, expected, 'Mover HTML matches observed growth, signed values and transitions');
-   assert(moverPanel.includes(`<small>${flips.length} of ${zeroGrowth.size} verdicts flip at 0% growth</small>`));
+   assert(moverPanel.includes(`<small>${flips.length} of ${zeroGrowth.size} board actions change at 0% growth</small>`));
    const growthWeight = fullFit.fit.score.w[3];
    const printedWeight = growthWeight.toFixed(2).replace('-', '−');
    assert(moverPanel.includes(`(${printedWeight} × log(1+g))`), 'Movers show the fitted growth coefficient');
@@ -1835,7 +1835,7 @@ function recomputeBudget(budget, settings, groups) {
 function verifyBudgetBlock(html, budget, { funded, unfunded, expectedNet, noDropLoss }) {
   const amounts = [budget - unfunded, unfunded, expectedNet, noDropLoss].map(usdExact);
   const more = funded.length > 2 ? ` · ${funded.length - 2} more protocols in CSV` : '';
-  const totals = `Funded ${amounts[0]} · Unfunded ${amounts[1]} · Expected net at model odds ${amounts[2]} · No-airdrop loss ${amounts[3]}${more}`;
+  const totals = `Funded ${amounts[0]} · Unfunded ${amounts[1]} · Expected net at base odds ${amounts[2]} · No-airdrop loss ${amounts[3]}${more}`;
   const names = funded.slice(0, 2).map(({ protocol, capital, expectedNet }) =>
     `${escapeHtml(protocol)} · ${usdExact(capital)} capital · ${usdExact(expectedNet)} expected net`);
   assert.deepEqual([...html.matchAll(/<small>([^<]*)<\/small>/g)].map(match => match[1]), [totals, ...names]);
@@ -1900,7 +1900,7 @@ function verifyStressBlock(html, { grid, breakEvenPct }) {
     [...tr.matchAll(/<(?:th|td) [^>]+>([^<]+)/g)].map(([, cell]) => cell));
   assert.deepEqual(trs, [
     ['Launch odds', '-50%', 'Base (0%)', '+50%'],
-    ...grid.map((nets, i) => [['25%', 'Model per plan', '75%'][i], ...nets.map(usdExact)])
+    ...grid.map((nets, i) => [['25%', 'Base per plan', '75%'][i], ...nets.map(usdExact)])
   ], 'Funded budget stress cells, axes and units');
   const threshold = breakEvenPct === '' ? '—' : breakEvenPct + '%';
   assert(html.includes(`id=stress-break-even>Break-even launch odds at base price · <b>${threshold}</b>`));
@@ -2011,7 +2011,7 @@ function checkPortfolio(html, settings, expected, allocation, stress) {
   const trs = [...panel.split('</table>')[0].matchAll(/<tr>(.*?)<\/tr>/gs)].map(([, tr]) =>
     [...tr.matchAll(/<(?:th|td)(?: [^>]*)?>([^<]+)/g)].map(([, cell]) => cell));
   assert.deepEqual(trs[0], [`Decision · Farm needs expected reward ≥ ${config.target_cover}× all-in`,
-    'Capital', 'All-in cost', 'Hands-on', 'Net at model odds', 'No-airdrop loss']);
+    'Capital', 'All-in cost', 'Hands-on', 'Net at base odds', 'No-airdrop loss']);
   const order = ['farm', 'watch'];
   const groups = order.map(key => expected[key]);
   assert.deepEqual(trs.slice(1), groups.map(({ slugs, capital, allIn, hours, modelNet, noDropLoss }, i) =>
@@ -2226,8 +2226,12 @@ for (const [i, [, html]] of bodyRows.entries()) {
   const scale = Math.log(maxTvl) - Math.log(minTvl);
   const position = scale === 0 ? 0 : (Math.log(p.tvl_usd) - Math.log(minTvl)) / scale;
   const tvlInput = `<td class=tvl style="--bar:${Math.round(100 * position)}%">${model.usd(p.tvl_usd)}`;
-  assert(compact.includes(tvlInput + `<small title="Time tracked: ${days}">${age}</small><td class="`),
-    slug + ': TVL bar uses log scale and labels the age');
+  const trackedCell = tvlInput + `<small title="Time tracked: ${days}">${age}</small>`;
+  assert(compact.includes(trackedCell), slug + ': TVL bar uses log scale and labels the age');
+  const growth = compact.slice(compact.indexOf(trackedCell) + trackedCell.length).match(/^<td class="[^"]*">([^<]+)/)?.[1];
+  const reported = p.change_7d?.toFixed(1);
+  const expectedGrowth = reported == null ? '—' : (Number(reported) > 0 ? '+' : '') + reported + '%';
+  assert.equal(growth, expectedGrowth, slug + ': board reports the same snapshot growth as movers and CSV');
   const waterfall = verifyWaterfall(plan);
   assert(html.includes(`<td>${oddsText(waterfall.odds)}\n  <td class=value`), slug + ': board break-even odds');
   assert(compact.includes(`>${model.usd(v.implied)}</b>`), slug + ': compact implied value');
