@@ -186,7 +186,9 @@ export const measureLayout = function layoutReport() {
   const report = { viewport: [innerWidth, innerHeight], fonts: fontCounts, overflows: issues };
   if (capture) {
     const minimumFonts = {
-      '1-board': { '.cover h1': 32, '#validation-strip': 15, '.board thead': 16 },
+      '1-board': { '.cover h1': 32, '.cover .formula': 16, '.cover .board-proof': 15,
+        '#capital-split tbody td': 17, '#biggest-movers small': 15, '#validation-strip': 16,
+        '.board thead th': 16, '.board td.value > b': 21, '.board td:last-child > :is(.gain, .loss)': 21 },
       '2-detail': { '#rank-audit': 18, '#steps .steps': 16, '#capture-waterfall': 17 },
       '3-filtered': { '#filter-audit': 17, '#alert-rules': 17, '#radar-parameters': 17, '.alerts ol': 17,
         '.checklist summary': 15, '#portfolio > small:first-of-type': 15 }
@@ -201,6 +203,15 @@ export const measureLayout = function layoutReport() {
         bottom: box ? round(box.rect.bottom) : null
       }];
     }));
+    if (capture === '1-board') {
+      report.coverRanks = [...document.querySelectorAll('.board tr[data-row]')].filter(inView)
+        .map(row => Number(row.cells[0].querySelector('b').textContent));
+      report.coverPlans = count('.board tbody td:last-child > .badge');
+      report.coverCosts = singleLine('.board .capture-plan-cost');
+    } else if (capture === '2-detail') {
+      report.farmConditions = [...document.querySelectorAll('#steps tbody td:last-child')].filter(cell =>
+        inView(cell) && !cell.querySelector(closedDetails) && px(boxes.get(cell).font) >= 16).length;
+    }
   }
   return Object.assign(report, {
     boardRows: count('.board tr[data-row]'), boardDecisions: singleLine('.board .decision'), farmSteps: count('#steps tbody tr'),

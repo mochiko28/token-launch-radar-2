@@ -1,37 +1,89 @@
 /* The capture tool loads these styles in a temporary copy of the dashboard. */
 [data-capture] { --muted: #40564b; }
+[data-capture="1-board"] { scrollbar-width: none; }
 
 [data-capture="1-board"] #view {
   padding-inline: 26px;
 
   & .cover h1 { font-size: 34px; margin-bottom: 3px; }
-  & :is(.board-heading small, #trading-cohort) { font-size: 14px; line-height: 18px; }
-  & .cover-intro:has(#biggest-movers) { gap: 12px; }
-  & .cover-intro:has(#biggest-movers) #capital-split[data-compact] { right: 386px; }
-  & #board-summary .board-proof { column-gap: 8px; }
-  & #alert-strip { column-gap: 10px; }
+  & :is(.board-heading small, #trading-cohort) { font-size: 15px; line-height: 20px; }
+  & .cover-intro:has(#biggest-movers) {
+    grid-template-columns: minmax(0, 1fr) 250px 395px;
+    gap: 12px;
+  }
+  & .cover-intro:has(#biggest-movers):has(#capital-split[data-compact]) #board-summary > :is(.board-heading, .formula, p) {
+    padding-right: 0;
+  }
+  & #board-summary :is(.formula, #value-mix, p) { font-size: 16px; line-height: 20px; }
+  & #board-summary .formula { text-wrap: balance; }
+  & #board-summary #value-mix { display: block; margin-left: 0; }
+  & #board-summary p { margin-top: 3px; }
+  & #board-summary p b:last-child { color: var(--heading); }
+
+  & #capital-split, & .cover-intro:has(#biggest-movers) #capital-split[data-compact] {
+    grid-column: 2;
+    position: static;
+    width: 100%;
+    align-self: start;
+    margin: 0;
+    padding: 7px 10px;
+  }
+  & #capital-split h2, & #biggest-movers h2 { font-size: 19px; line-height: 24px; }
+  & #capital-split :is(th, td, small) { font-size: 15px; line-height: 20px; }
+  & #capital-split[data-compact] tbody span { width: auto; }
+  & #capital-split tbody td { font-size: 17px; font-weight: 700; }
+  & #capital-split[data-compact]:has(tbody tr) tfoot { display: none; }
+  & #capital-split > small { margin-top: 3px; }
+  & #biggest-movers {
+    grid-column: 3;
+    padding: 7px 10px;
+    font-size: 15px;
+    line-height: 20px;
+  }
+  & #biggest-movers small:nth-last-child(2) { display: none; }
+  & #biggest-movers li { display: flex; justify-content: space-between; gap: 5px; }
+  & #biggest-movers li > * { white-space: nowrap; }
+  & #biggest-movers a { text-underline-offset: 2px; }
+  & #biggest-movers li span[title] { color: var(--heading); font-weight: 700; }
+  & #biggest-movers li b { margin-inline-start: 4px; }
+
+  & .cover .board-proof { column-gap: 17px; margin-top: 4px; font-size: 15px; line-height: 20px; }
+  & .cover .board-proof b { font-size: 16px; }
+  & #alert-strip { column-gap: 10px; line-height: 18px; }
   & .cover-bottom { gap: 0 5px; }
-  & #validation-strip { font-size: 15px; line-height: 20px; margin-block: 3px; }
-  & #validation-strip b { font-size: 16px; }
-  & .featured.with-cap-miss { gap: 0 16px; }
+  & #radar-signals { font-size: 14px; line-height: 18px; }
+  & #validation-strip { font-size: 16px; line-height: 21px; margin-block: 3px; }
+  & #validation-strip b { font-size: 18px; }
+  & .featured.with-cap-miss { gap: 0 16px; grid-template-columns: minmax(0, 36fr) minmax(0, 64fr); }
+  & .featured h2 { font-size: 21px; }
+  & .featured small { font-size: 15px; line-height: 19px; }
+  & .featured .gain { font-size: 17px; }
   & .featured .insights { margin-top: 2px; }
-  & .board { font-size: 16px; }
-  & .board tr[data-row] { height: 63px; }
+  & .featured .cap-holdouts { font-size: 15px; justify-content: space-between; }
+  & .board { font-size: 17px; line-height: 1.24; }
+  & .board tr[data-row] { height: 60px; }
   & .board tbody > tr:nth-child(n+16) { display: none; }
-  & .board :is(th, td) { padding-inline: 6px; }
-  & .board td :is(.badge, small) { font-size: 14px; line-height: 17px; }
-  & .board :is(td.name, td.value) > b,
-  & .board td:last-child > :is(.gain, .loss) { font-size: 18px; }
+  & .board th { font-size: 16px; padding: 4px 6px; }
+  & .board td { padding: 2px 6px; vertical-align: middle; }
+  & .board td:nth-child(3) { font-size: 16px; text-wrap: wrap; }
+  & .board td.name > small { gap: 4px !important; }
+  & .board td :is(.badge, small) { font-size: 15px; line-height: 18px; }
+  & .board td:first-child > b,
+  & .board td.value > b,
+  & .board td:last-child > :is(.gain, .loss) { font-size: 21px; }
+  & .board td.name > b, & .board td.tvl { font-size: 18px; }
+  & .board .pin { font-size: 16px; line-height: 20px; margin-inline-end: 4px; }
   & .board td.value .band { margin-block: 1px; }
-  & .board td:last-child > small:not(.decision) { display: inline; white-space: normal; }
-  & .board td:last-child > small:first-of-type::before { content: ""; display: block; }
-  & .board td:last-child > small.risk { margin-inline-start: 6px; }
+  & .board td :is(.value-drivers, .decision) { display: none; }
+  & .board .capture-plan-cost { color: var(--muted); font-size: 15px; line-height: 18px; }
+  & .board .capture-plan-cost > small { display: inline; color: var(--ink); }
+  & .board .capture-plan-cost > .risk { color: var(--amber); }
   /* Give the inline plan cost and risk room within the last column. */
-  & .board th:nth-child(3) { width: 11% !important; }
-  & .board th:nth-child(5) { width: 6.5% !important; }
+  & .board th:nth-child(3) { width: 10.75% !important; }
+  & .board th:nth-child(5) { width: 6% !important; }
   & .board th:nth-child(6) { width: 7% !important; }
   & .board th:nth-child(6) a { white-space: nowrap; }
-  & .board th:nth-child(10) { width: 23% !important; }
+  & .board th:nth-child(10) { width: 23.5% !important; }
 }
 
 :is([data-capture="2-detail"], [data-capture="3-filtered"]) {
@@ -72,7 +124,7 @@
   & #rank-audit > div { gap: 0 12px; }
   & #rank-audit > div:first-child > span:first-child { font-size: 20px; }
 
-  & #capture-waterfall { display: flex; align-items: center; gap: 14px; padding: 6px 12px; margin-bottom: 7px; }
+  & #capture-waterfall { display: flex; align-items: center; gap: 14px; padding: 6px 12px; margin-bottom: 5px; }
   & #capture-waterfall h3 { flex: none; margin: 0; font-size: 16px; }
   & #capture-waterfall dl {
     flex: 1;
@@ -91,19 +143,25 @@
   & #steps > small:first-of-type { display: inline; font-size: 17px; }
   & #steps > small:nth-of-type(2) { margin-top: 3px; }
   & #steps #step-progress { margin-top: 3px; font-size: 15px; line-height: 1.25; }
-  & #steps .steps { table-layout: fixed; font-size: 16px; line-height: 1.24; }
+  & #steps .steps { table-layout: fixed; margin-top: 4px; font-size: 16px; line-height: 1.24; }
+  & #steps .steps thead th { padding: 3px 4px; }
   & #steps .steps thead th:nth-child(1) { width: 20px; }
-  & #steps .steps thead th:nth-child(2) { width: 83px; }
-  & #steps .steps thead th:nth-child(3) { width: 140px; }
-  & #steps .steps thead th:nth-child(4) { width: 155px; }
-  & #steps .steps thead th:nth-child(5) { width: 56px; }
-  & #steps tbody :is(td, th) { padding: 2px 4px; }
+  & #steps .steps thead th:nth-child(2) { width: 99px; }
+  & #steps .steps thead th:nth-child(3) { width: 141px; }
+  & #steps tbody :is(td, th) { padding: 1.5px 4px; }
   & #steps tbody .step-check { padding-inline: 1px; }
-  & #steps tbody :is(td, th):nth-child(-n+5) { white-space: nowrap; }
-  & #steps tbody td:nth-child(n+3) { font-size: 15px; }
-  & #steps tbody td:last-child { padding-inline-start: 7px; text-wrap: wrap; }
-  & #steps tbody details { padding-left: 12px; }
-  & #steps tbody summary { margin-left: -12px; color: var(--ink); }
+  & #steps .steps tr > :nth-child(3) { text-align: left; }
+  & #steps tbody td:nth-child(3) { font-size: 15px; white-space: nowrap; }
+  & #steps tbody .capture-step-meta {
+    display: block;
+    color: var(--muted);
+    font-size: 15px;
+    font-weight: 400;
+    text-wrap: balance;
+    white-space: normal;
+  }
+  & #steps .steps tr > :last-child { padding-inline-start: 9px; }
+  & #steps tbody td:last-child { font-size: 16px; line-height: 1.2; white-space: normal; }
 
   /* Keep supporting detail below the capture's main plan. */
   & .detail.plan > section:nth-child(2) { order: 1; }

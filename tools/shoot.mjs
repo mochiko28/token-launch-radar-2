@@ -107,7 +107,71 @@ function arrangeCapture(name) {
     details.append(content);
   }
 
-  if (name === '2-detail') {
+  if (name === '1-board') {
+    const intro = document.querySelector('.cover-intro');
+    const split = intro.querySelector('#capital-split');
+    const movers = intro.querySelector('#biggest-movers');
+    if (split && movers) movers.before(split);
+    intro.after(intro.querySelector('.board-proof'));
+    const status = intro.querySelector('.board-heading > small');
+    status.textContent = 'No record ≠ no token (snapshot inference)';
+    const example = intro.querySelector('#board-summary > p');
+    if (example) {
+      for (const node of example.childNodes) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          node.textContent = node.textContent.replace(' snapshot TVL', ' TVL')
+            .replace(' change used', ' used').replace(/^ implied$/, '');
+        }
+      }
+    }
+
+    if (movers) {
+      movers.querySelector('small').textContent = '7d growth vs. 0% · implied value change';
+      for (const row of movers.querySelectorAll('li')) {
+        const link = row.querySelector('a');
+        const numbers = document.createElement('span');
+        const change = row.querySelector('span[title]');
+        numbers.textContent = link.nextSibling.textContent.replace(' 7d ', '');
+        numbers.append(change, ...row.querySelectorAll('b'));
+        row.replaceChildren(link, numbers);
+      }
+    }
+    const validation = document.querySelector('#validation-strip');
+    if (validation) {
+      const [, miss, , coverage] = validation.children;
+      miss.firstChild.textContent = 'Token cap miss ';
+      coverage.lastChild.textContent = ' accounted';
+    }
+    for (const note of document.querySelectorAll('.featured .cap-holdouts > *')) {
+      const figures = note.lastChild;
+      figures.textContent = figures.textContent.replace(/ \(n=\d+\) · (?:1× is ideal|lower wins|higher wins)$/, '');
+    }
+    for (const row of document.querySelectorAll('.board tr[data-row]')) {
+      const rank = row.firstElementChild;
+      const pin = rank.querySelector('.pin');
+      if (pin) rank.prepend(pin);
+      const plan = row.lastElementChild;
+      const cost = plan.querySelector('small:first-of-type');
+      const summary = document.createElement('div');
+      summary.className = 'capture-plan-cost';
+      cost.textContent = cost.textContent.replace(/^(If run|All-in) /, '');
+      cost.before(summary);
+      summary.append(cost, ' · ', plan.querySelector('.risk'));
+    }
+    const netHeading = document.querySelector('.board th:last-child a');
+    netHeading.firstChild.textContent = 'Expected net';
+    netHeading.querySelector('small').textContent = 'All-in cost · time · risk';
+    const rankHeading = document.querySelector('.board th:first-child');
+    const bandHeading = document.querySelector('.board th:nth-child(7)');
+    const rankCoverage = rankHeading.title.match(/\d+%/)?.[0];
+    const valueCoverage = document.querySelector('.board td.value')?.title.match(/^\d+%/)?.[0];
+    for (const [heading, label, coverage] of [[rankHeading, 'refits', rankCoverage], [bandHeading, 'band', valueCoverage]]) {
+      if (!coverage) continue;
+      const qualifier = document.createElement('small');
+      qualifier.textContent = `${coverage} ${label}`;
+      heading.querySelector('a').append(qualifier);
+    }
+  } else if (name === '2-detail') {
     const steps = document.querySelector('#steps');
     const waterfall = document.querySelector('.net-waterfall').closest('section');
     waterfall.after(steps.querySelector('#exit-watch'), steps.querySelector('#delay-cost'));
@@ -127,15 +191,20 @@ function arrangeCapture(name) {
     }
     summary.append(metrics);
     steps.before(summary);
-    for (const row of document.querySelectorAll('#steps tbody tr')) {
-      const condition = row.lastElementChild;
-      const sentences = condition.textContent.trim().split(/(?<=[.!?]) (?=[A-Z])/);
-      if (sentences.length < 2) continue;
-      const label = row.querySelector('th').textContent === 'Claim' ? sentences.pop() : sentences.shift();
-      const rest = document.createElement('span');
-      rest.textContent = sentences.join(' ');
-      condition.replaceChildren(rest);
-      fold(rest, label);
+    const header = steps.querySelector('.steps thead tr');
+    header.cells[1].textContent = 'Action / fee';
+    header.cells[2].textContent = 'Amount / timing';
+    header.deleteCell(4);
+    header.deleteCell(3);
+    for (const row of steps.querySelectorAll('.steps tbody tr')) {
+      const [, action, amount, timing, fee] = row.cells;
+      for (const [cell, source] of [[action, fee], [amount, timing]]) {
+        const secondary = document.createElement('span');
+        secondary.className = 'capture-step-meta';
+        secondary.append(...source.childNodes);
+        cell.append(secondary);
+        source.remove();
+      }
     }
   } else if (name === '3-filtered') {
     const audit = document.querySelector('#filter-audit > div');
@@ -194,10 +263,12 @@ function reportLayout(capture, measurement) {
   if (mode === 'projected') {
     const fits = Object.values(layout.captureRegions).every(({ visible, font, minimum }) => visible && font >= minimum);
     const coverage = {
-      '1-board': layout.boardRows >= 15 && layout.boardDecisions === layout.boardRows &&
-        strip?.total === strip?.visible && validation?.items === validation?.singleLineItems && layout.featuredTable?.visible,
+      '1-board': layout.boardRows === 15 && layout.coverRanks.every((rank, i) => rank === i + 1) &&
+        layout.coverPlans === layout.boardRows && layout.coverCosts === layout.boardRows &&
+        strip?.total === strip?.visible && validation?.visible && validation.items === validation.singleLineItems &&
+        movers?.visible && movers.singleLines >= movers.total + 2 && layout.featuredTable?.visible,
       '2-detail': layout.farmSteps === 8 && layout.farmProgress?.boxes === 8 && layout.farmProgress.checked === 2 &&
-        layout.farmProgress.statusAboveTable && layout.auditStrip?.visible,
+        layout.farmProgress.statusAboveTable && layout.auditStrip?.visible && layout.farmConditions === layout.farmSteps,
       '3-filtered': layout.boardRows >= 1 && userRules?.input === 1 && userRules.results === 2 &&
         userRules.errors === 1 && layout.alerts.total === layout.alerts.visible && layout.auditStrip?.visible
     };
