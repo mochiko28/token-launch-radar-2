@@ -12,7 +12,7 @@ body{margin:0;background:#f6f6f0;color:var(--ink);
 h1{font-size:32px;line-height:1.15}
 .brand,h2{font-size:18px}
 h3{margin-top:16px;font-size:14px}
-:is(h2, h3) { color: var(--heading); }
+h2,h3 { color: var(--heading); }
 #value-calibration > div > b, #stress-result > div > b,
 #schedule-result > header > b { color: var(--heading); }
 figcaption{text-align:center}
@@ -38,11 +38,8 @@ summary{cursor:pointer;}
 .shell{padding-inline:32px 32px}
 main{padding-block:24px 24px}
 th, td, .topbar { border-bottom: solid 1px var(--divider); }
-main {
-  .checklist li { border-bottom-color: var(--divider); }
-  .alerts li { border-top-color: var(--divider); }
-  :is(#stress-result, #schedule-result) { border-top-color: var(--divider); }
-} /* Dividers inside main. */
+main .checklist li{border-bottom-color:var(--divider)}
+main #schedule-result, main #stress-result, main .alerts li{border-top-color:var(--divider)}
 .topbar,nav,.toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .topbar{min-height:56px}
 nav a{padding:8px}
@@ -88,7 +85,7 @@ label :is(input,select){margin-top:4px;}
   }
 }
 .farm,.gain,.value,.steps summary,.featured a:is(:hover,[href*="section"]){color:var(--green)}
-:is(.skip, .loss) { color: var(--loss); }
+.loss,.skip { color: var(--loss); }
 .watch,.risk{color:var(--amber)}
 #compare .delta.gain { color: var(--green); }
 #compare .delta.loss { color: var(--loss); }
@@ -124,11 +121,12 @@ th,td{text-align:left;padding:8px}
   box-shadow: inset 3px 0 var(--verdict-accent, var(--muted));
 }
 /* Set table surface colors without increasing selector specificity. */
-:where(table:not(.board)) thead th { background-color: var(--wash); color: var(--ink); }
-:where(table:not(.board)) tbody tr { background-color: var(--card); }
-:where(table:not(.board)) tbody tr:nth-child(2n) { background-color: var(--stripe); }
-:where(table:not(.board)) tbody th { background-color: transparent; }
-:where(table:not(.board)) tfoot :is(tr, th) { background-color: var(--wash); }
+:where(table:not(.board)) { & tbody th{background-color:transparent}
+  & thead th{background-color:var(--wash);color:var(--ink)}
+  & tbody tr{background-color:var(--card)}
+  & tbody tr:nth-child(2n){background-color:var(--stripe)}
+  & tfoot th, & tfoot tr{background-color:var(--wash)}
+}
 /* Give the waterfall reward row the same treatment as a table heading. */
 .net-waterfall tbody tr:first-child { background-color: var(--wash); }
 .net-waterfall tbody tr:first-child th { color: var(--ink); }

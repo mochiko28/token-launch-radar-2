@@ -615,7 +615,7 @@ function boardEvidence(ranking) {
   const tradingScreened = aside.length - boardScreened;
   const accounted = segments.reduce((sum, [, count]) => sum + count, 0);
   const colors = segments.map((_, i) =>
-    ['#a77322', '#207456', '#486f90', '#aaa792'][i] ?? `hsl(${25 + (i - 4) * 32} 18% 52%)`);
+    i < 4 ? ['#a77322', '#207456', '#486f90', '#aaa792'][i] : `hsl(${25 + (i - 4) * 32} 18% 52%)`);
   const counts = [`${watch + outside} ranked`, `${fitted} trading fit`,
     `${other} other unscreened token records`, `${aside.length} board or fit screens`];
   const accountingBar = `<div class="account callout wash inset"><b>${accounted} of ${snapshot.protocols.length} protocols accounted for</b>
@@ -742,9 +742,9 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .detail-checks>small{text-wrap:balance}
       #value-interval{display:contents;text-align:right}
       #value-interval>div:last-child{grid-column:1/-1}
-      #value-breakdown{grid-column:1 / -1;
-        & small{font-size:13px}
-        & span{white-space:nowrap}}
+      #value-breakdown { grid-column: 1 / -1; }
+      #value-breakdown small { font-size: 13px; }
+      #value-breakdown span { white-space: nowrap; }
       .quote strong{color:var(--green)}
       .quote small>b,.closest>small>b{color:var(--ink)}
       .eq{flex-wrap:wrap}
@@ -754,7 +754,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .closest th,.farm-risk .loss{white-space:nowrap;}
       .closest tr>:nth-child(2){text-align:left}
       :is(.plan,.what-if) h3{margin:0 0 4px}
-      :is(.plan){line-height:1.1}
+      .plan { line-height: 1.10; }
       .plan :is(td,th){padding:1px 4px}
       .what-if{background:var(--wash)}
       .what-if input{margin:0;accent-color:var(--green)}
@@ -832,7 +832,8 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         main:has(#compare) .toolbar{margin-bottom:3px}
         main:has(#compare) .detail-checks{padding-bottom:0}
         main:has(#compare) .detail.plan>section{padding-block:2px}
-        main:has(#compare) .detail.plan :is(th,td){padding-block:0}
+        html[data-board-comparison=true] .detail.plan th,
+        html[data-board-comparison=true] .detail.plan td{padding-block:0}
         main:has(#compare) .farm-risk{margin-top:4px;padding-block:3px}
         main:has(#compare) #steps{padding:2px 4px;margin-top:0}
         main:has(#compare) #steps :is(th,td){padding-block:0}
@@ -931,10 +932,10 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         #family-summary thead th:nth-child(3){width:49px}
       }
       @media (min-width: 1440px) {
-        body:has(#biggest-movers) .topbar{min-height:46px}
-        main:has(#biggest-movers){padding-top:4px}
-        main:has(#biggest-movers) .fields{margin-block:4px 2px}
-        main:has(#biggest-movers) .highlights{margin-bottom:0}
+        html[data-board-movers=true] .topbar{min-height:46px}
+        html[data-board-movers=true] #view{padding-top:4px}
+        html[data-board-movers=true] #view .fields{margin-block:4px 2px}
+        html[data-board-movers=true] #view .highlights{margin-bottom:0}
         .cover-intro:has(#biggest-movers){position:relative;display:grid;grid-template-columns:minmax(0,1fr) 374px;gap:16px}
         .cover-intro:has(#biggest-movers) .board-proof{column-gap:10px;}
         .cover-intro:has(#biggest-movers) #capital-split[data-compact]{position:absolute;right:390px;top:0;width:192px;padding:4px 6px;margin:0}
@@ -1040,13 +1041,13 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         #alert-rules+.board-grid .alerts{padding-block:5px}
         #alert-rules+.board-grid .scope-summary{padding-block:2px}
         main:has(#stress-result) :is(.formula,.board-proof,.fields,.highlights){margin-block:4px}
-        main:has(#portfolio) .board-proof{margin-bottom:0}
-        main:has(#portfolio) .fields{margin-block:0}
-        main:has(#portfolio) .highlights{margin-block:0}
+        html[data-board-portfolio=true] #view .board-proof{margin-bottom:0}
+        html[data-board-portfolio=true] #view .fields{margin-block:0}
+        html[data-board-portfolio=true] #view .highlights{margin-block:0}
         #portfolio #stress-result,#portfolio #schedule-result{margin-top:2px}
         main:has(#stress-result) .scope-summary{padding-block:2px}
-        main:has(#portfolio) .radar-fields{margin-block:2px}
-        main:has(#portfolio) #act-now{margin-top:2px}
+        html[data-board-portfolio=true] #view .radar-fields{margin-block:2px}
+        html[data-board-portfolio=true] #view #act-now{margin-top:2px}
         main:has(#stress-result) .checklist li{padding-block:0;line-height:15px}
         main:has(#stress-result) .alerts li{line-height:17px}
         #portfolio .portfolio-table :is(th,td){padding-block:1px}
@@ -1065,7 +1066,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         :is(th,td){padding-block:2px}
         tbody tr:last-child>*{border:0}
       }
-      @media (width >= 1360px){.highlights>summary{display:none}}
+      @media all and (min-width: 1360px){.highlights>summary{display:none}}
       @media (max-width: 800px) {
         .featured { grid-template-columns: minmax(0,1fr); }
       }</style>`;

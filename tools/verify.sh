@@ -5,6 +5,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 if [[ "${1:-}" == --layout-only ]]; then
   exec node tools/shoot.mjs "${2:?Specify a rendered build directory}" --check-layout "${@:3}"
 fi
+node --disable-warning=ExperimentalWarning --expose-internals tools/check-compat.mjs
 input="${1:-/input/snapshot.json}"
 if [[ $# -eq 0 && ! -f "$input" ]]; then input=/work/kit/input/snapshot.json; fi
 mkdir -p /work/.tmp
@@ -475,7 +476,10 @@ const index = readFileSync(indexFile, 'utf8');
 const scriptTags = html => [...html.matchAll(/^<script defer src=([^ >]+)><\/script>$/gm)];
 const scripts = scriptTags(index).map(([, name]) => [name, readFileSync(join(dashboard, name), 'utf8')]);
 function pageContext(hash, name) {
-  const view = { events: new Map(), addEventListener(type, listener) { this.events.set(type, listener); } };
+  const view = { events: new Map(),
+    addEventListener(type, listener) { this.events.set(type, listener); },
+    querySelectorAll() { return []; }
+  };
   const stamp = {}, tabs = {};
   const location = { hash, href: 'file:///dashboard/index.html' + hash };
   const events = new Map();
