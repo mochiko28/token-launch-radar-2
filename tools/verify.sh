@@ -643,7 +643,8 @@ const viewDir = join(dirname(output), 'view');
   assert(Number.isSafeInteger(entry_tokens) && Number.isSafeInteger(image_tokens) && entry_tokens > image_tokens,
     'Kit projector reports a positive text budget');
   assert.equal(Buffer.byteLength(projection), text_bytes_out, 'Projection text matches kit byte count');
-  assert(Buffer.byteLength(json(join(output, 'dossier.json')).text) < 65_450, 'Dossier text is below 65,450 bytes');
+  // Kit RULES.txt:39 caps UTF-8 text at 65,536 B. Keep 16 B below the builder's full-text boundary.
+  assert(Buffer.byteLength(json(join(output, 'dossier.json')).text) < 65_520, 'Dossier text is below 65,520 bytes');
   // The kit charges three escaped UTF-8 bytes per estimated text token, excluding the JSON string quotes.
   const budget = (entry_tokens - image_tokens) * 3;
   const escapedBytes = Buffer.byteLength(JSON.stringify(projection)) - 2;
@@ -674,7 +675,7 @@ const viewDir = join(dirname(output), 'view');
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'valueDrivers', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
     'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress', 'allocateCapital',
-    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'fundedWork', 'delayCost', 'radarSignals', 'farmTally', 'valueMix', 'rankStability', 'valueBacktest']) {
+    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'fundedWork', 'delayCost', 'radarSignals', 'farmTally', 'valueMix', 'rankStability', 'valueBacktest', 'capWins', 'vaultWins']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -2970,6 +2971,14 @@ const [filteredCapture, filteredContext] = openPage(page, page.captures.filtered
   assert.equal(filteredCapture.innerHTML.match(comparison)?.[1],
     peers.length ? `${wins}/${peers.length} closer than 0.25× TVL` : undefined, 'Filtered board shows the direct holdout recount');
   assert.doesNotMatch(cover.innerHTML, comparison);
+  const vaults = peers.filter(peer => peer.family === 'vault');
+  const vaultWins = vaults.filter(({ actual, heldOut, tvl }) =>
+    Math.abs(Math.log(heldOut / actual)) < Math.abs(Math.log(tvl / (4 * actual)))).length;
+  const vaultLine = /<span id=vault-cap [^>]+> · <b>Vault cap holdout<\/b> · ([^<]+)<\/span>/;
+  const expectedVaultLine = vaults.length >= 10 && vaultWins > vaults.length / 2
+    ? `${vaultWins}/${vaults.length} beat 0.25× TVL` : undefined;
+  assert.equal(filteredCapture.innerHTML.match(vaultLine)?.[1], expectedVaultLine, 'Vault cap holdout matches the direct recount');
+  assert.doesNotMatch(cover.innerHTML, vaultLine);
 }
 {
   const result = value.valueBacktest(radar.priced, 20);
@@ -3226,7 +3235,8 @@ function checkRadarAlerts(html, plans, watchSlugs, expectedInputs, parameters = 
     .map(([, key, val]) => [key, val]);
   assert.deepEqual(fields, Object.entries(parameters).map(([key, val]) => [key, String(val ?? '')]), 'Radar control values');
   const note = `FARM ≤${farmWindow} pp · |7d TVL| ≥${tvlMove}% · Watch ${watchOdds == null ? 'plan odds' : watchOdds + '% launch odds'} / ${watchShare}% depositor share`;
-  assert(panel.includes(`<small id=radar-parameters>${note}</small>`), 'Active radar parameters beside the alerts');
+  const parameterLine = panel.replace(/<span id=vault-cap [^>]+>[^]*?<\/span>/, '');
+  assert(parameterLine.includes(`<small id=radar-parameters>${note}</small>`), 'Active radar parameters beside the alerts');
   const alertRows = /<li data-rule=(\w+)><a href="(#[^"]+)">([^<]+)<\/a><small class=alert-trigger><b>([^<]+)<\/b> <span>([^<]+)<\/span><\/small><small class=next-action>([^<]+)<\/small><\/li>/g;
   const matches = Array.from(panel.matchAll(alertRows));
   const alerts = matches.map(([, rule, url, name, metric, reason, action]) => {
@@ -3582,7 +3592,8 @@ const dossier = readFileSync(join(output, 'dossier.json'));
 assert(dossier.equals(Buffer.from(buildDossier(output, { text_max_bytes: 65536 }))), 'Canonical dossier mismatch');
 assert(dossier.length <= 1.5 * 1024 * 1024, 'Dossier byte cap');
 const text = JSON.parse(dossier).text;
-assert.ok(Buffer.byteLength(text) < 65450, 'Complete dossier text fits the 65,449-byte budget');
+// Kit starter/vendor/makefun-board.ts:308–326 fits sections before removing one final LF.
+assert.ok(Buffer.byteLength(text) < 65_520, 'Complete dossier text fits the 65,519-byte budget');
 assert.equal(/^\[Cut at \d+ bytes:/m.test(text), false, 'Dossier includes every source section');
 console.log('Verified byte-identical builds,', rows.length, 'model rows,', snapshot.watchlist.length + '/' + snapshot.watchlist.length,
   'watchlist coverage,', sourceBytes, 'source bytes,', Buffer.byteLength(text), 'dossier text bytes and', dossier.length, 'dossier bytes.');

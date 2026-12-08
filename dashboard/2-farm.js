@@ -16,12 +16,12 @@ function rowDecision(row, plan) {
  return `${verb} · ${threshold} · ${cue}`;
 }
 function planWaterfall(drop,cost,minutes,hour,capital,days,launch_odds) {
- drop=cents(drop);cost=cents(cost);
+drop=cents(drop);cost=cents(cost);
  const labor=cents(minutes/60*hour),carry=cents(capital*M.carry_rate*days/365);
  const all_in=cents(cost+labor+carry),net_if_rewarded=cents(drop-all_in);
  const expected_reward = cents(launch_odds * drop), net = cents(expected_reward - all_in);
  const break_even_odds = drop > 0 ? all_in / drop : null;
- return{drop,launch_odds,expected_reward,cost,labor,carry,all_in,net_if_rewarded,net,break_even_odds,net_per_hour:cents(net/(minutes/60))};
+return{drop,launch_odds,expected_reward,cost,labor,carry,all_in,net_if_rewarded,net,break_even_odds,net_per_hour:cents(net/(minutes/60))};
 }
 function portfolioPlan(rows,settings) {
  const {deposit=0,hour,chain,odds,scenarioOdds}=settings;
@@ -50,19 +50,19 @@ function proRataReward(pool,eligibleDays,tvlDays) {
  return pool * eligibleDays / (tvlDays + eligibleDays);
 }
 function optimalCapital(cap,evaluate) {
- if(cap<=500)return evaluate(cap);
+if(cap<=500)return evaluate(cap);
  let best=evaluate(500);
- for(let capital=2500;capital<cap;capital+=2500){
+for(let capital=2500;capital<cap;capital+=2500){
   const plan=evaluate(capital);
-  if(plan.net > best.net)best=plan;
- }
+if(plan.net > best.net)best=plan;
+}
  const end=evaluate(cap);
- return end.net > best.net ? end : best;
+return end.net > best.net ? end : best;
 }
 function farmSensitivity(p,v,hour,chain) {
  const { capital } = farmPlan(p, v, 0, hour, chain);
- return [.5, 1, 2].map(scale => [.25, .5, .75].map(launch_odds =>
-  farmPlan(p, { ...v, launch_odds }, capital * scale, hour, chain)));
+return [.5, 1, 2].map(scale => [.25, .5, .75].map(launch_odds =>
+farmPlan(p, { ...v, launch_odds }, capital * scale, hour, chain)));
 }
 function compareProtocols(a,b) {
  const side=({parts:[base,tvl,growth,age,family,chains,haircut,neutral],implied,plan})=>({

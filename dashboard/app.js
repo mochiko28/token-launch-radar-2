@@ -3,7 +3,7 @@
 const data=radarData,model=RadarModel,page=data.page;
 const view=document.querySelector('#view');
 const {dollars,median,mins}=model;
-const {esc, markup, populate, badge, radarLabels, sortRows, boardHeaders}=page;
+const {esc,markup,populate,badge,radarLabels, sortRows, boardHeaders}=page;
 model.use(data.tables);
 const {snapshot,board:{rows:shipped},evidence,defaults,filters}=data,
 radar=model.build(snapshot);
@@ -11,6 +11,10 @@ const ledger=RadarValue.coverageLedger(snapshot,radar);
 const {fit,rows,priced,families,model:config,valueCheck}=radar,
 {report,heldOut,details,bands}=evidence;
 const capWins=model.capWins(priced);
+function vaultWins(peers) {
+ return model.capWins(peers.filter(p=>p.family==='vault'));
+}
+const vault=vaultWins(priced);
 const table=page.table.bind(null,evidence.tableLayout);
 const bySlug=new Map(rows.map(r=>[r.p.slug,r])),
 familyLabels=Object.fromEntries(families),watch=snapshot.watchlist.length;
@@ -90,8 +94,8 @@ sortRows(selection.filtered,sorters[sort],dir);
 	const results=page.boardResults(rows,selection,state,evidence,{pinnedFirst,isFarm,net,planFor,protocol,model,radarLabels});
 	const controls=fields=>markup(fields,key=>select(key));
 	const facts={covered,watch,watchRows,parity,mismatches,launchLabel,status,passed,
-		checkCount,checks,digest,holdoutOK,holdoutParity,checkLine,walkLine,launchLine,ledger,capWins};
-	return page.boardMarkup(data,radar,state,settings,{...results,rules,highlightsOpen,radarSettings,alerts},facts,{model,link,protocol,bySlug,controls,disclosure,openPanels,select,oddsInput,planFor,planHeader,planSteps,signedUsd,planCost,boardHeaders});}
+	checkCount,checks,digest,holdoutOK,holdoutParity,checkLine,walkLine,launchLine,ledger,capWins,vault};
+return page.boardMarkup(data,radar,state,settings,{...results,rules,highlightsOpen,radarSettings,alerts},facts,{model,link,protocol,bySlug,controls,disclosure,openPanels,select,oddsInput,planFor,planHeader,planSteps,signedUsd,planCost,boardHeaders});}
 function modelView() {
 return page.modelView(evidence,bySlug.get(evidence.farmTrap?.slug),planFor,protocol,{
 status,checks,checkCount,checkLine,walkLine,launchLine,holdoutOK,holdoutParity,diagnostics,table,termCheck:radar.termCheck,valueCheck});}

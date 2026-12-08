@@ -23,7 +23,7 @@ function launchSamples(snap,families) {
 const launchInputs=(p,asOf,families)=>scoreInputs(p,trackedDays(asOf,p.listed_at)??365,families);
 function fitLaunchOdds(points) {
 const hits=points.filter(q=>q.y).length;
-if (hits===0||hits===points.length) return null;
+if(hits===0||hits===points.length)return null;
 const w=fitLogit(points);
 return{rate:hits/points.length,predict:x=>sig(dot(w,x))};
 }
@@ -57,16 +57,16 @@ return fit?test.map(q=>({y:q.y,p:fit.predict(q.x),rate:fit.rate})):[];
 predict(points.filter(q=>groups.get(q.group)!==fold),test));
  const forward=[...Map.groupBy(points,q=>q.date)].flatMap(([date,test])=>{
 	const held=new Set(test.map(q=>q.group));
- return predict(points.filter(q => q.end <= date && !held.has(q.group)), test);
- });
- return{holdout:oddsMetrics(holdout),forward:oddsMetrics(forward)};
+return predict(points.filter(q=>q.end <= date && !held.has(q.group)),test);
+});
+return{holdout:oddsMetrics(holdout),forward:oddsMetrics(forward)};
 }
 function launchOddsModel(snap,families) {
 const points=launchSamples(snap,families);
 const fit=fitLaunchOdds(points);
 return{n:points.length,fitted:!!fit,check:launchOddsCheck(points),
- predict: p => fit ? fit.predict(launchInputs(p, snap.as_of, families)) : .5 };
+ predict: p => fit ? fit.predict(launchInputs(p, snap.as_of, families)) : .5};
 }
-if (typeof module==='object') module.exports={launchOddsModel};
+if(typeof module==='object')module.exports={launchOddsModel};
 return{launchOddsModel};
 })();
