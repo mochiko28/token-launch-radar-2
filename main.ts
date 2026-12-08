@@ -717,7 +717,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
           <small>{stressNote}</small>${noRewardNote}{caution}</div>
       </section>
       ${panelStart}
-        <h3>NET WATERFALL {planBadge} · {route}</h3>
+        <h3>Net waterfall {planBadge} · {route}</h3>
         <small>Plan capital <b>{planCapital}</b> · {days} days</small>
         <table class=net-waterfall aria-label="Net waterfall in USD"><tbody>
           <tr><th scope=row>Reward value if received<td>{drop}
@@ -750,24 +750,34 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         <p>Net APR if rewarded <b>{netApr}</b></p>
         {metrics}<p>{dropFormula}</p>
       ${endColumns}<style>
-      #detail-alerts { margin-right: auto; }
+      [data-board-detail=true] .topbar { min-height: 48px; background: var(--card); }
+      #detail-alerts { margin-right: auto; font-size: 13px; }
       .toolbar{flex-wrap:wrap}
       .toolbar>a{white-space:nowrap}
       .toolbar label{display:flex;align-items:center;gap:8px;white-space:nowrap;min-width:0;flex:0 1 38%}
       .toolbar select { margin: 0px; }
       @media (max-width:640px){.toolbar label{flex-basis:100%}}
-      .intro,.eq{display:flex;align-items:center;gap:8px}
-      .intro{justify-content:space-between}
+      .intro,.eq{display:flex;align-items:center;gap:12px}
+      .intro{justify-content:space-between;padding-bottom:3px}
+      .intro p{margin-top:2px}
+      .intro h1{color:var(--heading);letter-spacing:-.025em}
+      .intro p,.intro .badge{color:var(--muted)}
+      .intro .badge{background:none;padding-inline:0;font-weight:650}
+      .intro>:first-child{padding-right:12px;border-right:1px solid var(--line)}
       .intro>:nth-child(2){flex:1}
       .intro strong{display:block;font-size:32px;line-height:1.15}
+      .intro>:first-child strong{font-size:26px;color:var(--muted)}
       .quote{text-align:right}
-      #rank-audit{padding-block:0;margin-bottom:1px}
+      .intro .quote strong{color:var(--heading);font-size:36px;letter-spacing:-.025em}
+      #rank-audit{padding:2px 8px;margin-bottom:2px;background:var(--gain)}
       #rank-audit>div{column-gap:8px}
       .detail-checks{line-height:15px;padding-bottom:4px}
+      #value-interval,#value-breakdown{padding-inline:8px}
+      #value-interval small{font-size:13px}
+      #value-interval > div:last-child b{background:none;box-shadow:none;color:var(--amber)}
       #value-interval{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px}
       #value-breakdown small { font-size: 13px; } /* Use the capture label size for both value lines. */
       #value-breakdown span { white-space: nowrap; /* Keep each labeled term together. */ }
-      .quote strong{color:var(--green)}
       .quote small>b,.closest>small>b{color:var(--ink)}
       .eq{flex-wrap:wrap}
       .build,.eq,.farm-risk,.plan,.what-if output{margin-top:8px}
@@ -776,8 +786,18 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .closest th,.farm-risk .loss{white-space:nowrap;}
       .closest tr>:nth-child(2){text-align:left}
       :is(.plan,.what-if) h3{margin:0 0 4px}
-      .plan { line-height: 1.1; }
-      .plan :is(td,th){padding:1px 4px}
+      .plan h3{font-size:16px;line-height:20px}
+      .plan h3 .badge{box-shadow:none}
+      .plan { line-height: 1.2; }
+      .plan :is(td,th){padding:1px 5px}
+      .plan > section > small,.farm-risk small{font-size:13px;line-height:1.2}
+      .plan .net-waterfall tr:nth-child(even){background:none}
+      .plan .net-waterfall tr:nth-child(n+4):nth-child(-n+6) > *{border-bottom-color:transparent}
+      .plan .net-waterfall tr:nth-child(n+4):nth-child(-n+6) td{color:var(--ink)}
+      .plan .net-waterfall tr:nth-child(8){background:var(--gain)}
+      .plan .net-waterfall tr:nth-child(8) td{font-size:16px}
+      .farm-risk{background:var(--stripe);border-left:2px solid var(--line)}
+      .farm-risk .badge{background:none;font-size:13px;color:var(--muted)}
       .what-if{background:var(--wash)}
       .what-if input{margin:0;accent-color:var(--green)}
       .what-if output{display:block}
@@ -790,14 +810,21 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         #steps{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:6px}
         #steps h2{grid-area:1/1}
         #steps>small:first-of-type{grid-area:2/1}
-        #steps .calendar{grid-area:1/2/span 2;text-align:right}
+        #steps .calendar{grid-area:1/2/span 2;text-align:right;display:flex;flex-direction:column;align-items:end;gap:1px}
         #steps>small:not(:first-of-type),#steps .steps{grid-column:1/-1}
       }
       @media (min-width: 900px) and (max-width: 1000px) {
         #steps>small:first-of-type { font-size: 13px; line-height: 19.6px; }
       }
       #steps .steps { line-height: 16px; }
-      #steps :is(th,td){padding:2px}
+      #steps :is(th,td){padding:2px 3px}
+      #steps th[scope=row]{font-weight:650}
+      #steps tbody tr:nth-child(even){background:var(--stripe)}
+      #steps thead th{background:var(--gain)}
+      #steps tbody tr > *{border-bottom:0}
+      #steps tbody th{color:var(--heading)}
+      #steps tr>:nth-last-child(3){text-align:left}
+      #steps tr>:last-child{padding-inline-start:6px}
       #steps tr>:nth-last-child(n+2){width:1%}
       #steps .step-check{padding-inline:2px}
       #steps .step-check input{width:16px;height:14px;margin:0;padding:0;accent-color:var(--green)}
@@ -818,33 +845,41 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .detail.plan{margin-top:0}
       .detail.plan > section{padding-block:6px 6px}
       .net-waterfall th{background:none;text-wrap:balance}
-      .net-waterfall tbody tr:nth-child(2) > th{line-height:1.2}
+      .net-waterfall tbody tr:nth-child(2) > th{font-size:13px;line-height:1.2}
       #steps tbody tr:nth-child(2) > td:last-child{text-wrap:balance}
-      @media (max-width:1000px) { #steps tbody tr:is(:nth-child(4),:nth-child(2)) td:last-child { font-size: 13px; } }
+      @media (max-width:1000px) { #steps tbody td:last-child { font-size: 13px; } }
       #sensitivity{padding-block:4px;margin-top:6px}
-      #value-calibration{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 8px;margin-top:1px;padding-inline:8px;font-size:13px;line-height:15px}
+      #sensitivity h3{font-size:15px;line-height:18px;margin-bottom:2px}
+      #sensitivity .sensitivity{line-height:1.12}
+      #sensitivity .sensitivity tbody tr > *{border-bottom:0}
+      #value-calibration{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 8px;margin-top:1px;padding-inline:8px;font-size:13px;line-height:15px;box-shadow:none}
       #calibration-chart{display:block;fill:var(--muted)}
       #calibration-stats{grid-column:1/-1;text-align:left}
       @media (max-width:520px){#value-calibration{grid-template-columns:1fr}}
-      #compare{margin-top:6px;padding:3px 8px;font-size:13px;overflow-wrap:anywhere}
+      #compare{margin-top:6px;padding:3px 8px;font-size:13px;overflow-wrap:anywhere;background:var(--card)}
       #compare table{table-layout:fixed}
-      #compare thead th:first-child{width:29%}
+      #compare thead th:first-child{width:29%;color:var(--heading)}
       #compare thead th:nth-child(2){width:24%}
-      #compare :is(th,td){padding:0 4px;line-height:14px}
-      #compare thead th{line-height:1.20}
-      #compare .badge{font-size:13px}
+      #compare :is(th,td){padding:0 4px;line-height:15px}
+      #compare td{white-space:nowrap}
+      #compare thead th{line-height:1.2;background:var(--gain)}
+      #compare tbody tr:nth-child(even){background:var(--card)}
+      #compare tbody tr > *{border-bottom:0}
+      #compare tbody tr:is(:nth-child(6),:nth-child(11)){background:var(--stripe);font-weight:650}
+      #compare .badge{font-size:13px;background:none;box-shadow:none}
       #compare tr>:not(:first-child){text-align:right}
-      #compare-notes{margin-top:4px;padding:4px 8px;overflow-wrap:anywhere}
+      #compare-notes{margin-top:4px;padding:4px 8px;overflow-wrap:anywhere;background:var(--stripe)}
       #compare-notes small{line-height:16px;font-size:13px}
-      #compare-verdict{margin-top:4px;}
+      #compare-verdict{margin-top:4px;background:none;box-shadow:none}
       #compare .delta{color:var(--muted);white-space:nowrap}
-      @media (max-width:540px){#compare table{table-layout:auto}#compare .delta{white-space:normal}}
+      @media (max-width:540px){#compare table{table-layout:auto}#compare td,#compare .delta{white-space:normal}}
       @media (min-width:900px){
         .detail-scenarios:has(#compare){display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-rows:auto 1fr auto;column-gap:8px;align-items:start}
+        #compare tbody .delta{display:inline-block;min-width:9ch;text-align:right}
         #compare{grid-area:1 / 2 / span 2;}
         :is(#compare,#sensitivity){margin-top:2px}
         #value-calibration{grid-area:2/1;margin-top:0}
-        #compare-notes{grid-area:3 / 1 / auto / -1;padding-block:1px;margin-top:1px}
+        #compare-notes{grid-area:3 / 1 / auto / -1;padding-block:0;margin-top:1px}
         #compare-verdict{margin-top:0}
         #compare-sum{white-space:nowrap;}
         .detail-scenarios:has(#compare) #sensitivity{padding-inline:8px}
@@ -852,11 +887,11 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         main:has(#compare){padding-top:3px}
         main:has(#compare) .toolbar{margin-bottom:2px}
         main:has(#compare) .detail-checks{padding-bottom:0}
-        main:has(#compare) .detail.plan>section{padding-block:2px}
+        main:has(#compare) .detail.plan>section{padding:1px 12px}
         ${captureSelector('comparison')} .detail.plan th,
         ${captureSelector('comparison')} .detail.plan td { padding-block: 0px; }
         main:has(#compare) .farm-risk{margin-top:4px;padding-block:3px}
-        main:has(#compare) #steps{padding:2px 4px;margin-top:0}
+        main:has(#compare) #steps{padding:3px 6px;margin-top:3px}
         main:has(#compare) #steps :is(th,td){padding-block:0}
         main:has(#compare) #steps .steps{line-height:1.2;margin-top:2px}
       }
@@ -903,7 +938,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }) {
     </div>{filterContext}{alertRules}
     <div class='board-grid'>
       <details class=highlights{open}>${topFarm}</details>
-      {summary}{checklist}{alerts}<div class=scroll style="border-radius:8px"><table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div>
+      {summary}{filteredTable}{checklist}{alerts}{boardTable}
     </div>{familySummary}
     <style type=text/css>
       .scope-summary, .board-proof, #alert-strip { display: flex; flex-wrap: wrap; column-gap: 16px; row-gap: 0; }
@@ -1005,8 +1040,9 @@ function buildBoardLayout({ equation, accountingBar, below, report }) {
       .board [data-rule-match] td{background:var(--gain)}
       .board [data-rule-match] td:first-child{box-shadow:inset 3px 0 var(--green)}
       @media (min-width:920px){
-        #view>#alert-rules{grid-template-columns:minmax(0,400px) minmax(0,1fr) auto;align-items:center}
-        .rule-errors { max-width: 170px; } }
+        #view>#alert-rules{grid-template-columns:minmax(0,400px) minmax(0,1fr);align-items:center}
+        #view>#alert-rules .rule-results{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:0 16px}
+      }
       @media (min-width:721px) and (max-width:919px){.fields{grid-template-columns:repeat(3,minmax(0,1fr))}}
       @media (min-width:920px){
         .fields>label{gap:8px;display:flex;align-items:center}
@@ -1019,12 +1055,12 @@ function buildBoardLayout({ equation, accountingBar, below, report }) {
       } /* The compact intermediate layout reserves a wider chain picker. */
       @media all and (max-width: 1100px) {
         [data-rule=watch] > .next-action, .board td:first-child small { font-size: 13px; }
-        .alerts~.scroll .decision{display:none}
+        ${captureSelector('portfolio')} .board-grid .decision{display:none}
       } /* Match the masthead width on the full board. */
       .board .decision{display:flex;justify-content:flex-end;font-size:13px;line-height:1.2}
       .board .decision b{color:var(--ink)}
       @media (max-width: 1280px) {
-        .scroll:not(.alerts~.scroll) .board td.value { padding-bottom: 16px; }
+        html:not([data-board-portfolio=true]) .board-grid .board td.value { padding-bottom: 16px; }
         .board .value-drivers { display: none; }
       }
       @media (max-width:720px){
@@ -1088,7 +1124,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }) {
         main:has(#stress-result) .alerts li{line-height:17px}
         #portfolio .portfolio-table :is(th,td){padding-block:1px}
         #schedule-result{line-height:15px}
-        #portfolio + .scroll .board thead th{padding-block:0}
+        ${captureSelector('portfolio')} .board thead th{padding-block:0}
       }
       .featured{
         display: grid; align-items: start; gap: 24px; grid-template-columns: minmax(0, 32fr) minmax(0, 68fr);

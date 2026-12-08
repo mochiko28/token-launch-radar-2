@@ -2481,7 +2481,7 @@ for (const entry of rows) {
   assert(pageView.innerHTML.includes('Fees before claim ' + usdExact(farm.round_trip_usd)));
   const noRewardNet = usdExact(-farm.all_in_cost_usd);
   assert(pageView.innerHTML.includes(`No-reward net <b class="loss">${noRewardNet}</b>`));
-  assert(pageView.innerHTML.includes(`NET WATERFALL <span class="badge ${farm.verdict}">${farm.verdict}</span> · ${escapeHtml(plan.chain)}`),
+  assert(pageView.innerHTML.includes(`Net waterfall <span class="badge ${farm.verdict}">${farm.verdict}</span> · ${escapeHtml(plan.chain)}`),
     slug + ': waterfall verdict and chain match the board');
   assert(pageView.innerHTML.includes(`Plan capital <b>${usdExact(plan.stake)}</b> · ${plan.days} days`), slug + ': visible plan capital');
   assert.equal(pageView.innerHTML.includes(`Break-even at ${plan.days}d · ${usdExact(all_in_cost_usd / farm.launch_odds)} reward for $0.00 net`),
@@ -3254,13 +3254,13 @@ verifyCSV(filteredCapture.innerHTML, filteredRows.map(({ p, plan }) => [p.slug, 
   const roundTrip = runInContext('viewToHash(hashToView(location.hash, viewDefaults).state)', filteredContext);
   filteredContext.location.hash = roundTrip;
   assert.deepEqual(readView(), initial, 'Rule draft and syntax error round trip through the hash');
-  assert.match(filteredCapture.innerHTML, /Invalid rule · odds&lt;=30/);
+  assert.match(filteredCapture.innerHTML, /title="odds&lt;=30">Invalid rule · odds &lt;= 30/);
   assert.equal((filteredCapture.innerHTML.match(/<tr data-row data-rule-match>/g) || []).length,
     filteredRows.filter(row => row.plan.verdict === 'farm' || (row.plan.break_even_odds != null && row.plan.break_even_odds < .3)).length);
   const storage = new Map();
   filteredContext.localStorage = { getItem: key => storage.get(key), setItem: (key, draft) => storage.set(key, draft) };
   for (const [text, found] of [matches[3], matches[0]]) {
-    const link = [...filteredCapture.innerHTML.matchAll(/<a href="([^"]+)" title="Filter board to these matches"><b>([^<]+)<\/b>/g)]
+    const link = [...filteredCapture.innerHTML.matchAll(/<a href="([^"]+)" data-expression="([^"]+)" title="Filter board to these matches"><b>[^<]+<\/b>/g)]
       .find(([, , label]) => label === escapeHtml(text));
     assert(link, text + ': one-click match filter');
     filteredContext.location.hash = link[1].replaceAll('&amp;', '&');
@@ -3271,7 +3271,7 @@ verifyCSV(filteredCapture.innerHTML, filteredRows.map(({ p, plan }) => [p.slug, 
     assert.equal(+readScopeMetrics(filteredCapture.innerHTML).matched, found.length);
     assert.deepEqual(new Set([...filteredCapture.innerHTML.matchAll(/data-pin="([^"]+)"/g)].map(match => match[1])),
       new Set(found.map(row => row.slug)), text + ': row filter parity');
-    assert.match(filteredCapture.innerHTML, /aria-current=true><b>[^<]+<\/b> → [^<]+Clear filter/);
+    assert.match(filteredCapture.innerHTML, /aria-current=true><b>[^<]+<\/b> · [^<]+Clear filter/);
   }
   filteredContext.location.hash = '#' + new URLSearchParams({ tab: 'board' });
   filteredContext.events.get('hashchange')();
