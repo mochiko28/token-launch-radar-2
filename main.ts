@@ -820,7 +820,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       #capital-split small{font-size:13px}
       #capital-split tbody span{display:block;overflow-wrap:anywhere}
       .split-note{overflow-wrap:anywhere}
-      #family-summary{width:min(100%,560px);margin-block:8px;font-size:13px;line-height:15px}
+      #family-summary{width:min(100%,560px);margin-block:8px;font-size:13px;line-height:1.2}
       #family-summary header{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:0 4px}
       #family-summary h2{font-size:14px}
       #family-summary small{font-size:inherit}
@@ -832,7 +832,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       @media (min-width:1024px) and (max-width:1100px){
         main:has(#portfolio){position:relative}
         main:has(#portfolio) #family-summary{
-          position:absolute;top:4px;right:10px;width:242px;margin:0;padding:2px 3px;
+          position:absolute;top:4px;right:6px;width:242px;margin:0;padding:2px 3px;
           border:1px solid var(--line);border-radius:4px
         }
         .family-summary-scroll{max-height:62px;overflow-y:auto;scrollbar-width:thin}
@@ -845,6 +845,10 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         #family-summary thead th:nth-child(3){width:49px}
       }
       @media (min-width: 1440px) {
+        body:has(#biggest-movers) .topbar{min-height:46px}
+        main:has(#biggest-movers){padding-top:4px}
+        main:has(#biggest-movers) .fields{margin-block:4px 2px}
+        main:has(#biggest-movers) .highlights{margin-bottom:0}
         .cover-intro:has(#biggest-movers){position:relative;display:grid;grid-template-columns:minmax(0,1fr) 374px;gap:16px}
         .cover-intro:has(#biggest-movers) .board-proof{column-gap:10px}
         .cover-intro:has(#biggest-movers) #capital-split[data-compact]{position:absolute;right:390px;top:0;width:192px;padding:4px 6px;margin:0}
@@ -897,7 +901,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         .board td:first-child small,[data-rule=watch]>.next-action{font-size:13px}
         .alerts~.scroll .decision{display:none}
       }
-      .board .decision{display:flex;justify-content:flex-end;font-size:13px;line-height:15px}
+      .board .decision{display:flex;justify-content:flex-end;font-size:13px;line-height:1.2}
       .board .decision b{color:var(--ink)}
       @media (max-width:1280px){.scroll:not(.alerts~.scroll) .board td.value{padding-bottom:16px}}
       @media (max-width:720px){
@@ -947,7 +951,13 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         #alert-rules+.board-grid .alerts{padding-block:5px}
         #alert-rules+.board-grid .scope-summary{padding-block:2px}
         main:has(#stress-result) :is(.formula,.board-proof,.fields,.highlights){margin-block:4px}
-        main:has(#stress-result) .scope-summary{padding-block:4px}
+        main:has(#portfolio) .board-proof{margin-bottom:0}
+        main:has(#portfolio) .fields{margin-block:0}
+        main:has(#portfolio) .highlights{margin-block:0}
+        #portfolio #stress-result,#portfolio #schedule-result{margin-top:2px}
+        main:has(#stress-result) .scope-summary{padding-block:2px}
+        main:has(#portfolio) .radar-fields{margin-block:2px}
+        main:has(#portfolio) #act-now{margin-top:2px}
         main:has(#stress-result) .checklist li{padding-block:0;line-height:15px}
         main:has(#stress-result) .alerts li{line-height:17px}
         #portfolio .portfolio-table :is(th,td){padding-block:1px}

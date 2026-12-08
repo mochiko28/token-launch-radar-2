@@ -6,10 +6,11 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { measureLayout } from './layout.mjs';
+import { measureLegibility } from './legibility.mjs';
 import { measureWraps } from './wraps.mjs';
 
-const [output, destination] = process.argv.slice(2);
-if (!output || !destination) throw new Error('Usage: node tools/shoot.mjs BUILD SCREENSHOTS|--check-layout|--measure-wraps');
+const [output, destination, shot] = process.argv.slice(2);
+if (!output || !destination) throw new Error('Usage: node tools/shoot.mjs BUILD SCREENSHOTS|--check-layout|--measure-wraps [SHOT]');
 const measureOnly = destination === '--measure-wraps';
 const checkLayout = destination === '--check-layout';
 const chrome = process.env.CHROME || findChrome();
@@ -23,13 +24,15 @@ const checkWraps = baseline?.snapshot === snapshotHash;
 if (checkLayout && !checkWraps) console.log('Wrap baseline is for a different snapshot.');
 const probe = measureOnly
   ? `({ viewport: [innerWidth, innerHeight], elements: (${measureWraps})() })`
-  : checkWraps ? `({ ...(${measureLayout})(), elements: (${measureWraps})() })` : `(${measureLayout})()`;
+  : `({ ...(${measureLayout})(), legibility: (${measureLegibility})(),
+    ${checkWraps ? `elements: (${measureWraps})()` : ''} })`;
 if (!detail) throw new Error('No watchlist protocol with a full farm plan');
 const shots = [
   ['1-board', board ?? 'tab=board', 1440, 1440, 1, 'Board parity'],
   ['2-detail', detail, 960, 1200, 1.2, 'Closest priced peers'],
   ['3-filtered', filtered, 1024, 1280, 1.125, 'watchlist checklist'],
-];
+].filter(([name]) => !shot || name === shot);
+if (!shots.length) throw new Error('Unknown shot: ' + shot);
 const scratch = mkdtempSync(join(tmpdir(), 'radar-browser-'));
 if (!checkLayout && !measureOnly) mkdirSync(destination, { recursive: true });
 
@@ -101,7 +104,8 @@ function reportLayout(name, width, height, { elements, ...layout }) {
   const { alertStrip: strip, movers, portfolio, schedule, stress, comparison, calibration } = layout;
   const sharedView = layout.sharedView;
   const userRules = layout.userRules;
-  if (layout.overflows.length || !fontSizes.length || Math.min(...fontSizes) < 13 ||
+  if (layout.overflows.length || layout.legibility.overlaps.length || layout.legibility.tightCells.length ||
+      !fontSizes.length || Math.min(...fontSizes) < 13 ||
       !sharedView.copy || (name !== '2-detail' && !sharedView.besideExport) ||
       (name === '1-board' && (layout.boardRows < 15 || layout.boardDecisions !== layout.boardRows || layout.boardControls !== 4 ||
         (board && (layout.pins?.chip !== 'Pinned 3' || layout.pins.starred !== 3)) ||
@@ -119,11 +123,12 @@ function reportLayout(name, width, height, { elements, ...layout }) {
         layout.actNow !== 1 || (checkWraps && !layout.alerts.total) || layout.alerts.visible !== layout.alerts.total ||
         layout.alerts.singleLineActions !== layout.alerts.total || !portfolio || portfolio.top < portfolio.alertsBottom ||
         portfolio.bottom > height || portfolio.cells !== 18 || portfolio.singleLineCells !== 18 ||
-        !portfolio.exitWatch || !portfolio.nextWeeks || portfolio.exports !== 1 || portfolio.budgetInputs !== 1 || portfolio.budgetTotals !== 1 ||
+        !portfolio.exitWatch || !portfolio.nextWeeks || !portfolio.exposure || portfolio.exports !== 1 || portfolio.budgetInputs !== 1 || portfolio.budgetTotals !== 1 ||
         !schedule || schedule.top < schedule.budgetBottom || schedule.bottom > height || schedule.exports !== 1 ||
         !stress || stress.top < schedule.budgetBottom || stress.bottom > schedule.top ||
         stress.cells !== 9 || stress.singleLineCells !== 9 || stress.headings !== 7 || stress.checkpoint !== 1 ||
-        (checkWraps && (portfolio.pageHeight > height || layout.boardRows < 1 || schedule.lines < 13 || schedule.singleLines !== schedule.lines))))) process.exitCode = 1;
+        (checkWraps && (portfolio.pageHeight > height || userRules.boardBottom > height || layout.boardRows < 1 ||
+          schedule.lines < 13 || schedule.singleLines !== schedule.lines))))) process.exitCode = 1;
 }
 
 function checkLineCounts(name, elements) {

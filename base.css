@@ -29,8 +29,8 @@ figcaption p i:nth-child(2){padding:5px}
 small,.badge{font-size:14px}
 small,input,select,.scatter,.band{display:block}
 small,caption,.caption,figcaption,label,th{color:var(--muted)}
-#portfolio-exit-watch,#portfolio-schedule{font-size:13px;line-height:16px;overflow-wrap:anywhere}
-#portfolio-exit-watch b,#portfolio-schedule b{color:var(--heading)}
+#portfolio-exit-watch,#portfolio-schedule,#portfolio-exposure{font-size:13px;line-height:16px;overflow-wrap:anywhere}
+#portfolio-exit-watch b,#portfolio-schedule b,#portfolio-exposure b{color:var(--heading)}
 .portfolio-table .exit-pill{margin-inline-start:4px;padding-inline:6px;border-radius:99px;font-size:13px;background:var(--gain);color:var(--green)}
 .portfolio-table .exit-pill.near{background:#f9efd9;color:var(--amber)}
 .portfolio-table .exit-pill.hit{background:#f9eae6;color:var(--loss)}
@@ -121,7 +121,7 @@ label :is(input,select){margin-top:4px;}
 table{width:100%;border-collapse:collapse}
 th,td{text-align:left;padding:8px}
 .board{table-layout:fixed;
-  min-width:960px;line-height:16px;
+  min-width:960px;line-height:1.2;
   td {
     padding-block: 0;
     border-bottom-color: var(--stripe);

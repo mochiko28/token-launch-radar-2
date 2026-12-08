@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 if [[ "${1:-}" == --layout-only ]]; then
-  exec node tools/shoot.mjs "${2:?Specify a rendered build directory}" --check-layout
+  exec node tools/shoot.mjs "${2:?Specify a rendered build directory}" --check-layout "${@:3}"
 fi
 input="${1:-/input/snapshot.json}"
 if [[ $# -eq 0 && ! -f "$input" ]]; then input=/work/kit/input/snapshot.json; fi
@@ -14,7 +14,6 @@ trap 'rm -rf -- "$scratch"' EXIT
 MAKEFUN_OUTPUT_DIR="$scratch/first" node main.ts --input "$input"
 MAKEFUN_OUTPUT_DIR="$scratch/second" node main.ts --input "$input"
 diff -r -- "$scratch/first" "$scratch/second"
-node tools/shoot.mjs "$scratch/first" --check-layout
 projector="${VERIFY_PROJECTOR:-/work/.tmp/judge/project.mjs}"
 node "$projector" "$scratch/first/dossier.json" "$scratch/view" | tee "$scratch/projection.json"
 node --input-type=module - "$scratch/first" "$input" <<'JS'
@@ -501,7 +500,7 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
     'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress', 'allocateCapital',
-    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'delayCost']) {
+    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'delayCost']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -1531,6 +1530,8 @@ function checkPortfolio(html, settings, expected, allocation, stress) {
   verifyPortfolioExitSummary(watch, allocation.funded, settings);
   const nextWeeks = panel.match(/id=portfolio-exit-watch[^>]*>.*?<\/small>\s*<small id=portfolio-schedule role=status>(.*?)<\/small>/)?.[1];
   verifyPortfolioScheduleLine(nextWeeks, allocation.funded, settings);
+  const exposure = panel.match(/id=portfolio-schedule[^>]*>.*?<\/small>\s*<small id=portfolio-exposure role=status>(.*?)<\/small>/)?.[1];
+  verifyPortfolioExposureLine(exposure, allocation.funded, settings);
   verifyPortfolioExitPills(panel, allocation.funded, settings, groups);
   verifyStressBlock(panel.split(stressStart)[1].split('</section>')[0], stress);
   assert.deepEqual(decodeURIComponent(encoded).trimEnd().split('\r\n'), [
@@ -1595,6 +1596,31 @@ function verifyPortfolioScheduleLine(html, funded, settings) {
     const deposit = deposits > 1 ? ` + deposit ×${deposits}` : deposits ? ' + deposit' : '';
     assert(html.includes(`wk1 fund ${amount}${deposit} (${weeks[0].length} actions,`), 'Funding and workload reflect the budget');
   }
+}
+function verifyPortfolioExposureLine(html, funded, settings) {
+  if (!funded.length) {
+    assert.equal(html, '<b>Exposure</b> · No funded capital');
+    return;
+  }
+  const capital = funded.reduce((sum, position) => sum + position.capital, 0);
+  const names = { vault: 'Vaults', lend: 'Lend.', dex: 'DEX', deriv: 'Deriv.', stable: 'Stable',
+    rwa: 'RWA', stake: 'Stake', infra: 'Infra' };
+  const chainAmounts = new Map(), familyAmounts = new Map();
+  const share = (name, amount) => `${escapeHtml(name)} ${+(100 * amount / capital).toFixed(1)}%`;
+  for (const { row: { p, v }, capital: amount } of funded) {
+    const { chain } = farmModel.farmPlan(p, v, amount, settings.hour, settings.chain);
+    const family = names[v.family];
+    const chainName = chain === 'its main chain' ? 'Chain unreported' : chain;
+    chainAmounts.set(chainName, (chainAmounts.get(chainName) || 0) + amount);
+    familyAmounts.set(family, (familyAmounts.get(family) || 0) + amount);
+    assert(html.includes(share(p.name, amount)));
+  }
+  for (const [name, amount] of [...chainAmounts, ...familyAmounts]) assert(html.includes(share(name, amount)));
+  const largest = [...funded].sort((a, b) => b.capital - a.capital || (a.row.p.slug < b.row.p.slug ? -1 : 1))[0];
+  const amount = '$' + (capital >= 1000 && capital % 250 === 0 ? capital / 1000 + 'K' : capital.toLocaleString('en-US'));
+  assert(html.startsWith(`<b>Exposure</b> · ${amount} funded · `));
+  assert(html.includes('largest ' + share(largest.row.p.name, largest.capital)));
+  assert(html.endsWith(`<span title="50% single-position cap">${largest.capital > capital / 2 ? 'Concentrated' : 'Within cap'}</span>`));
 }
 function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare } = defaultRadar, deposit = 0, pins = new Set()) {
   const csv = decodeURIComponent(html.match(/href="data:text\/csv;charset=utf-8,([^"]+)"/)?.[1] ?? '');
@@ -2127,6 +2153,47 @@ console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ 
   assert.deepEqual(farmModel.portfolioExitWatch(new Map([...plans].reverse()), [...rows].reverse(), snapshot), watch);
   assert.deepEqual([...plans.keys()], ['beta', 'charlie', 'delta', 'alpha']);
   console.log('Portfolio exit counts, nearest trigger, ties, per-plan parity, empty portfolio and determinism verified.');
+}
+
+{
+  const { portfolioExposure } = farmModel;
+  const entries = [
+    ['beta', 'Beta Curator', 'Ethereum', 'vault', 20],
+    ['alpha', 'Alpha Curator', 'Solana', 'vault', 60],
+    ['gamma', 'Gamma', 'Ethereum', 'lend', 20],
+    ['zero', 'Unfunded', 'Bitcoin', 'infra', 0]
+  ];
+  const rows = entries.map(([slug, name, , family]) => ({ p: { slug, name }, v: { family } }));
+  const plans = new Map(entries.map(([slug, , chain, , capital]) => [slug, { chain, capital }]));
+  const result = portfolioExposure(plans, rows);
+  assert.equal(result.capital, 100);
+  assert.deepEqual(result.chains, [{ name: 'Solana', share: 60 }, { name: 'Ethereum', share: 40 }]);
+  assert.deepEqual(result.families, [{ name: 'vault', share: 80 }, { name: 'lend', share: 20 }]);
+  assert.deepEqual(result.protocols.map(({ slug, share }) => [slug, share]), [['alpha', 60], ['beta', 20], ['gamma', 20]]);
+  for (const group of [result.chains, result.families, result.protocols]) {
+    assert(Math.abs(group.reduce((sum, { share }) => sum + share, 0) - 100) < 1e-10, 'Funded shares sum to 100%');
+  }
+  assert.deepEqual(result.largest, { slug: 'alpha', name: 'Alpha Curator', share: 60 });
+  assert.equal(result.concentrated, true);
+  assert.equal(result.cap, 50);
+  const single = portfolioExposure(new Map([['beta', plans.get('beta')]]), rows);
+  assert.equal(single.capital, 20);
+  assert.equal(single.chains[0].share, 100);
+  assert.equal(single.families[0].share, 100);
+  assert.deepEqual(single.largest, { slug: 'beta', name: 'Beta Curator', share: 100 });
+  assert.equal(single.concentrated, true);
+  assert.deepEqual(portfolioExposure(new Map([['beta', { capital: 20, chain: 'its main chain' }]]), rows).chains,
+    [{ name: 'Chain unreported', share: 100 }]);
+  const tied = portfolioExposure(new Map([['gamma', plans.get('gamma')], ['beta', plans.get('beta')]]), rows);
+  assert.equal(tied.largest.slug, 'beta');
+  assert.equal(tied.largest.share, 50);
+  assert.equal(tied.concentrated, false, 'The largest share must exceed the cap');
+  assert.deepEqual(portfolioExposure(new Map(), rows), {
+    capital: 0, chains: [], families: [], protocols: [], largest: null, cap: 50, concentrated: false
+  });
+  assert.deepEqual(portfolioExposure(new Map([...plans].reverse()), [...rows].reverse()), result);
+  assert.deepEqual(portfolioExposure(structuredClone(plans), structuredClone(rows)), result);
+  console.log('Portfolio exposure verified for funded shares, a single plan, empty plans, ties and determinism.');
 }
 
 {
@@ -2855,11 +2922,12 @@ for (const [i, { settings, view }] of portfolioCases.entries()) {
     console.log('Capital budget capture ($100,000):', JSON.stringify({ ...allocation, funded: allocation.funded.map(({ row, ...position }) => position) }));
     console.log('Schedule capture:', JSON.stringify({ actions: schedule.actions.length, weeks: schedule.weeks }));
     console.log('Budget stress capture:', JSON.stringify(stress));
-    const result = {}, editedStress = {}, editedSchedule = {}, exitWatch = {}, nextWeeks = {}, farmPill = {}, watchPill = {};
+    const result = {}, editedStress = {}, editedSchedule = {}, exitWatch = {}, nextWeeks = {}, exposure = {}, farmPill = {}, watchPill = {};
     const csv = { dataset: { base: view.innerHTML.match(/data-base="([^"]+)"/)[1] } };
     view.querySelector = selector => ({
       '#budget-result': result, '#stress-result': editedStress, '#schedule-result': editedSchedule, '.portfolio-export': csv,
-      '#portfolio-exit-watch': exitWatch, '#portfolio-schedule': nextWeeks, '[data-exit-group="0"]': farmPill, '[data-exit-group="1"]': watchPill
+      '#portfolio-exit-watch': exitWatch, '#portfolio-schedule': nextWeeks, '#portfolio-exposure': exposure,
+      '[data-exit-group="0"]': farmPill, '[data-exit-group="1"]': watchPill
     })[selector];
     for (const budget of [0, .01, 50_000, 1_000_000, 100_000]) {
       const edited = recomputeBudget(budget, settings, expected);
@@ -2870,6 +2938,7 @@ for (const [i, { settings, view }] of portfolioCases.entries()) {
       verifyBudgetBlock(result.innerHTML, budget, edited);
       verifyPortfolioExitSummary(exitWatch.innerHTML, edited.funded, settings);
       verifyPortfolioScheduleLine(nextWeeks.innerHTML, edited.funded, settings);
+      verifyPortfolioExposureLine(exposure.innerHTML, edited.funded, settings);
       verifyPortfolioExitPills(`<span data-exit-group=0>${farmPill.innerHTML}</span><span data-exit-group=1>${watchPill.innerHTML}</span>`,
         edited.funded, settings, [expected.farm, expected.watch]);
       verifyStressBlock(editedStress.innerHTML, stress);
@@ -3057,3 +3126,4 @@ assert.equal(/^\[Cut at \d+ bytes:/m.test(text), false, 'Dossier includes every 
 console.log('Verified byte-identical builds,', rows.length, 'model rows,', snapshot.watchlist.length + '/' + snapshot.watchlist.length,
   'watchlist coverage,', sourceBytes, 'source bytes,', Buffer.byteLength(text), 'dossier text bytes and', dossier.length, 'dossier bytes.');
 JS
+node tools/shoot.mjs "$scratch/first" --check-layout

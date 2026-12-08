@@ -271,7 +271,31 @@ function portfolioSchedule(plans, asOf) {
  const { cost, min: minutes } = total(weeks.flat(), 0);
  return { weeks, firstExit, cost: cents(cost), minutes };
 }
+function portfolioExposure(plans, rows) {
+ const chains = new Map(), families = new Map();
+ const positions = [];
+ let total = 0;
+ for (const { p, v } of rows) {
+  const plan = plans.get(p.slug);
+  if (!plan || !(plan.capital > 0)) continue;
+  const capital = round(plan.capital * 100);
+  const chain = plan.chain && plan.chain !== 'its main chain' ? plan.chain : 'Chain unreported';
+  total += capital;
+  chains.set(chain, (chains.get(chain) || 0) + capital);
+  families.set(v.family, (families.get(v.family) || 0) + capital);
+  positions.push({ slug: p.slug, name: p.name, capital });
+ }
+ const [chainShares, familyShares] = [chains, families].map(amounts =>
+  Array.from(amounts, ([name, capital]) => ({ name, share: 100 * capital / total }))
+   .sort((a, b) => b.share - a.share || (a.name < b.name ? -1 : 1)));
+ const protocols = positions.sort((a, b) => b.capital - a.capital || bySlug(a, b))
+  .map(({ slug, name, capital }) => ({ slug, name, share: 100 * capital / total }));
+ const largest = protocols[0] || null;
+ const cap = 50;
+ return { capital: total / 100, chains: chainShares, families: familyShares, protocols,
+  largest, cap, concentrated: Boolean(largest && largest.share > cap) };
+}
 return {useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars,farmSensitivity,alertAction,rowDecision,thresholdOdds,
  portfolioPlan,allocateBudget,budgetSchedule,budgetStress,valueInterval,growthSensitivity,compareProtocols,addDays,calendarEvents,
- planToIcs,stepProgress,allocateCapital,exitTriggers,portfolioExitWatch,portfolioSchedule,delayCost};
+ planToIcs,stepProgress,allocateCapital,exitTriggers,portfolioExitWatch,portfolioSchedule,portfolioExposure,delayCost};
 })();if(typeof module==='object')module.exports=RadarFarm;
