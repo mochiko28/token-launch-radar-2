@@ -699,7 +699,9 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         #steps .calendar{grid-area:1/2/span 2;text-align:right}
         #steps>small:not(:first-of-type),#steps .steps{grid-column:1/-1}
       }
-      @media (900px <= width <= 1000px){#steps>small:first-of-type{font-size:13px;line-height:19.6px}}
+      @media (min-width: 900px) and (max-width: 1000px) {
+        #steps>small:first-of-type { font-size: 13px; line-height: 19.6px; }
+      }
       #steps .steps{line-height:16px}
       #steps :is(th,td){padding:2px}
       #steps tr>:nth-last-child(n+2){width:1%}
@@ -710,7 +712,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         main:has(#compare) #steps>small:nth-of-type(2){grid-area:1/1/2/-1;justify-self:start;align-self:center;margin-inline:112px 200px}
         main:has(#compare) #step-progress{line-height:19.6px}
       }
-      @media (width <= 800px){
+      @media (max-width: 800px) {
         .detail-checks{grid-template-columns:minmax(0,1fr);row-gap:4px}
         .intro{grid-template-columns:1fr auto;display:grid}
         .intro>:nth-child(2){grid-area:1/1}
@@ -842,7 +844,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         #family-summary thead th:nth-child(2){width:54px}
         #family-summary thead th:nth-child(3){width:49px}
       }
-      @media (width >= 1440px){
+      @media (min-width: 1440px) {
         .cover-intro:has(#biggest-movers){position:relative;display:grid;grid-template-columns:minmax(0,1fr) 374px;gap:16px}
         .cover-intro:has(#biggest-movers) .board-proof{column-gap:10px}
         .cover-intro:has(#biggest-movers) #capital-split[data-compact]{position:absolute;right:390px;top:0;width:192px;padding:4px 6px;margin:0}
@@ -888,10 +890,10 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       @media (min-width:920px) and (max-width:1439px){
         .fields{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(190px,1fr) auto}
       }
-      @media (width >= 1440px){
+      @media (min-width: 1440px) {
         .fields{column-gap:4px;grid-template-columns:minmax(109px,1fr) minmax(140px,1.25fr) minmax(140px,1fr) minmax(150px,1.3fr) repeat(6,auto)}
       }
-      @media (width <= 1100px){
+      @media all and (max-width: 1100px) {
         .board td:first-child small,[data-rule=watch]>.next-action{font-size:13px}
         .alerts~.scroll .decision{display:none}
       }
@@ -950,6 +952,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         main:has(#stress-result) .alerts li{line-height:17px}
         #portfolio .portfolio-table :is(th,td){padding-block:1px}
         #schedule-result{line-height:15px}
+        #portfolio + .scroll .board thead th{padding-block:0}
       }
       .featured{
         display:grid;grid-template-columns:minmax(0,32fr) minmax(0,68fr);gap:24px;align-items:start;
@@ -962,7 +965,9 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         tbody tr:last-child>*{border:0}
       }
       @media (min-width:1360px){.highlights>summary{display:none}}
-      @media (width <= 800px){.featured{grid-template-columns:minmax(0,1fr)}}</style>`;
+      @media (max-width: 800px) {
+        .featured { grid-template-columns: minmax(0,1fr); }
+      }</style>`;
 } // buildBoardLayout
 // Build the report panels and the evidence used by the browser checks.
 function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plots, equation }, { families, fit, priced, model: config }) {
@@ -1057,7 +1062,9 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
       .checks{padding:0}
       .checks li{display:flex;gap:8px;padding-block:8px;border-bottom:1px solid var(--line)}
       .checks code{margin-left:auto}
-      @media (width > 1100px){.model-grid{grid-template-columns:3fr 2fr}}</style>`;
+      @media not all and (max-width: 1100px) {
+        .model-grid { grid-template-columns: 3fr 2fr; }
+      }</style>`;
   return { ...page, layout: reportLayout };
 }
 

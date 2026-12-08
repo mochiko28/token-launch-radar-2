@@ -20,13 +20,12 @@ const {mismatches,parity}=page.boardParity(board,shipped);
 const {total,ranked,watchRanked,tokens,products,noTvl}=ledger;
 const accountingOK=total===ranked+tokens+products+noTvl&&
 ranked===shipped.length&&watchRanked===covered&&evidence.fitted===priced.reduce((n,t)=>n+t.members,0);
-const values=shipped.map(row=>row.implied_value_usd);
 function inside(n,lo,hi) {return lo<=n&&n<=hi;}
 const {diagnostics,holdoutOK,holdoutParity}=page.holdoutMetrics(heldOut,bands,median);
 const checks=[
 [holdoutOK],[accountingOK&&inside(board.length,100,4000),ranked+'/'+shipped.length],
 [digest===data.digest&&digest===model.digest(shipped),digest],[covered===watch,covered+'/'+watch],
-...page.boardRowChecks(shipped,rows,bySlug,values,inside),[!mismatches.length&&data.version===config.version]];
+...page.boardRowChecks(shipped,rows,bySlug,inside),[!mismatches.length&&data.version===config.version]];
 const passed=checks.filter(([ok])=>ok).length,checkCount=`${passed}/${checks.length}`;
 const {checkLine,walkLine}=page.valueEvidence(evidence,valueCheck);
 const {launch}=radar;

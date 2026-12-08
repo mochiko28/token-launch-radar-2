@@ -29,8 +29,8 @@ figcaption p i:nth-child(2){padding:5px}
 small,.badge{font-size:14px}
 small,input,select,.scatter,.band{display:block}
 small,caption,.caption,figcaption,label,th{color:var(--muted)}
-#portfolio-exit-watch{font-size:13px;line-height:16px;overflow-wrap:anywhere}
-#portfolio-exit-watch b{color:var(--heading)}
+#portfolio-exit-watch,#portfolio-schedule{font-size:13px;line-height:16px;overflow-wrap:anywhere}
+#portfolio-exit-watch b,#portfolio-schedule b{color:var(--heading)}
 .portfolio-table .exit-pill{margin-inline-start:4px;padding-inline:6px;border-radius:99px;font-size:13px;background:var(--gain);color:var(--green)}
 .portfolio-table .exit-pill.near{background:#f9efd9;color:var(--amber)}
 .portfolio-table .exit-pill.hit{background:#f9eae6;color:var(--loss)}
@@ -93,7 +93,7 @@ label :is(input,select){margin-top:4px;}
   td:not(.name,:nth-child(3)){white-space:nowrap}
   td:nth-child(3){text-wrap:balance;}
 }
-@media (width <= 1100px){
+@media all and (max-width: 1100px) {
   .board{ /* Compact the table without wrapping the value header. */
     :is(th,td){padding-inline:2px}
     th:nth-child(6) a{white-space:nowrap}

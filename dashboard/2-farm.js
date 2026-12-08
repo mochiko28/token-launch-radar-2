@@ -219,8 +219,8 @@ function addDays(date,days) {
 return new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10);}
 const escapeIcs = text => text.replace(/[\\,;]/g, '\\$&').replace(/\r\n?|\n/g, '\\n');
 const weeklyRule = count => `RRULE:FREQ=WEEKLY;COUNT=${count}`;
-function calendarEvents({execution,days},startDate) {
-return execution.filter(({action})=>action!=='Preflight'&&action!=='Claim').map(step=>{const{when}=step;const weeks=when.startsWith('Weeks ')?round(days/7):0;
+function calendarEvents({execution,days},startDate,includePreflight) {
+return execution.filter(({action})=>(includePreflight||action!=='Preflight')&&action!=='Claim').map(step=>{const{when}=step;const weeks=when.startsWith('Weeks ')?round(days/7):0;
 	const day=weeks?days-(weeks-1)*7:when==='Pre-fund'?-1:parseInt(when.split(' ')[1],10);return{...step,date:addDays(startDate,day),weeks};});}
 function foldIcsLine(line) {
  const encoder=new TextEncoder();let folded='',bytes=0;for(const character of line){const size=encoder.encode(character).length;if(bytes+size>75){folded+='\r\n ';bytes=1;}folded+=character;bytes+=size;}return folded;}
@@ -230,8 +230,8 @@ return['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Launch Radar//Farm Plan//EN',.
 'BEGIN:VEVENT',`UID:${uid}-${i}@launch-radar`,`DTSTAMP:${stamp}`,`DTSTART;VALUE=DATE:${date.replaceAll('-','')}`,
 `SUMMARY:${escapeIcs(`${protocol.name} · ${action}`)}`,`DESCRIPTION:${escapeIcs(`${amount} · ${condition}`)}`,...(weeks?[weeklyRule(weeks)]:[]),'END:VEVENT']),'END:VCALENDAR',''].map(foldIcsLine).join('\r\n');}
 function stepProgress(plan, doneIds, today) {
- const{startDate}=plan,done=new Set(doneIds);const dates=new Map(calendarEvents(plan,startDate).map(s=>[s.action,s.date]));
- const steps=plan.execution.map(({action:id,deploy=0})=>{const date=id==='Preflight'?startDate:dates.get(id)??null;
+ const{startDate}=plan,done=new Set(doneIds);const dates=new Map(calendarEvents(plan,startDate,true).map(s=>[s.action,s.date]));
+ const steps=plan.execution.map(({action:id,deploy=0})=>{const date=dates.get(id)??null;
 return{id,date,deploy,status:done.has(id)?'done':date===today?'due':date&&date<today?'overdue':'upcoming'};
 });const pending=steps.filter(s=>s.status!=='done');return{steps,done:steps.length-pending.length,next:pending[0]??null,
 remaining:cents(pending.reduce((n,s)=>n+s.deploy,0)),overdue:pending.filter(s=>s.status==='overdue').length};}
@@ -247,7 +247,31 @@ function portfolioExitWatch(plans, rows, snapshot) {
  const summarize = typeof module === 'object' ? require('../lib/portfolio-exits.js') : radarData.portfolioExits;
  return summarize(plans, rows, snapshot, exitTriggers, bySlug);
 }
+function portfolioSchedule(plans, asOf) {
+ const weeks = [[], [], [], []];
+ const start = addDays(asOf, 1);
+ const ends = [7, 14, 21, 28].map(days => addDays(asOf, days));
+ let firstExit = null;
+ for (const slug of [...plans.keys()].sort()) {
+  const plan = plans.get(slug);
+  for (const { action, amount, date, weeks: repeats, min, usd } of calendarEvents(plan, plan.startDate || start, true)) {
+   const count = repeats || 1;
+   const fees = round(usd * 100);
+   for (let i = 0; i < count; i++) {
+    const day = addDays(date, i * 7);
+    if (day < asOf) continue;
+    if (action === 'Exit' && (!firstExit || day < firstExit)) firstExit = day;
+    const week = ends.findIndex(end => day < end);
+    if (week < 0) break;
+    weeks[week].push({ slug, action, amount, date: day, min: min / count,
+     usd: (floor(fees / count) + Number(i < fees % count)) / 100, capital: action === 'Fund' ? plan.capital : 0 });
+   }
+  }
+ }
+ const { cost, min: minutes } = total(weeks.flat(), 0);
+ return { weeks, firstExit, cost: cents(cost), minutes };
+}
 return {useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars,farmSensitivity,alertAction,rowDecision,thresholdOdds,
  portfolioPlan,allocateBudget,budgetSchedule,budgetStress,valueInterval,growthSensitivity,compareProtocols,addDays,calendarEvents,
- planToIcs,stepProgress,allocateCapital,exitTriggers,portfolioExitWatch,delayCost};
+ planToIcs,stepProgress,allocateCapital,exitTriggers,portfolioExitWatch,portfolioSchedule,delayCost};
 })();if(typeof module==='object')module.exports=RadarFarm;

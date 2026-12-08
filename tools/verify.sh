@@ -501,7 +501,7 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
     'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress', 'allocateCapital',
-    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'delayCost']) {
+    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'delayCost']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -1529,6 +1529,8 @@ function checkPortfolio(html, settings, expected, allocation, stress) {
   verifyBudgetBlock(panel.split('<div id=budget-result>')[1].split(stressStart)[0], 100_000, allocation);
   const watch = panel.match(/<\/header>\s*<small id=portfolio-exit-watch role=status[^>]*>(.*?)<\/small>/)?.[1];
   verifyPortfolioExitSummary(watch, allocation.funded, settings);
+  const nextWeeks = panel.match(/id=portfolio-exit-watch[^>]*>.*?<\/small>\s*<small id=portfolio-schedule role=status>(.*?)<\/small>/)?.[1];
+  verifyPortfolioScheduleLine(nextWeeks, allocation.funded, settings);
   verifyPortfolioExitPills(panel, allocation.funded, settings, groups);
   verifyStressBlock(panel.split(stressStart)[1].split('</section>')[0], stress);
   assert.deepEqual(decodeURIComponent(encoded).trimEnd().split('\r\n'), [
@@ -1574,6 +1576,24 @@ function verifyPortfolioExitPills(html, funded, settings, groups) {
     const readings = statuses.filter(({ slug }) => slugs.includes(slug)).flatMap(({ readings }) => readings);
     const worst = ['hit', 'near', 'ok'].find(status => readings.some(reading => reading.status === status));
     assert.equal(match[1], worst, 'The pill shows the worst funded status for its group');
+  }
+}
+
+function verifyPortfolioScheduleLine(html, funded, settings) {
+  const plans = new Map(funded.map(({ row: { p, v }, capital }) =>
+    [p.slug, farmModel.farmPlan(p, v, capital, settings.hour, settings.chain)]));
+  const { weeks, firstExit, minutes } = farmModel.portfolioSchedule(plans, snapshot.as_of);
+  assert(html?.startsWith('<b>Next 4 weeks</b> · wk1'), 'The four-week schedule follows the exit watch');
+  assert(html.endsWith(` · hands-on ${farmModel.mins(minutes)}`));
+  assert.equal(html.includes('first exit'), firstExit !== null);
+  if (firstExit) assert(html.includes(` · first exit ${firstExit}`));
+  if (!funded.length) assert.equal(html, '<b>Next 4 weeks</b> · wk1–4 each clear · hands-on 0m');
+  else {
+    const capital = funded.reduce((sum, position) => sum + position.capital, 0);
+    const amount = usdExact(capital).replace(/\.00$/, '');
+    const deposits = weeks[0].filter(step => step.action === 'Deposit').length;
+    const deposit = deposits > 1 ? ` + deposit ×${deposits}` : deposits ? ' + deposit' : '';
+    assert(html.includes(`wk1 fund ${amount}${deposit} (${weeks[0].length} actions,`), 'Funding and workload reflect the budget');
   }
 }
 function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare } = defaultRadar, deposit = 0, pins = new Set()) {
@@ -2107,6 +2127,76 @@ console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ 
   assert.deepEqual(farmModel.portfolioExitWatch(new Map([...plans].reverse()), [...rows].reverse(), snapshot), watch);
   assert.deepEqual([...plans.keys()], ['beta', 'charlie', 'delta', 'alpha']);
   console.log('Portfolio exit counts, nearest trigger, ties, per-plan parity, empty portfolio and determinism verified.');
+}
+
+{
+  const { portfolioSchedule, planToIcs, stepProgress } = farmModel;
+  const asOf = '2027-02-25';
+  const offset = (date, days) => {
+    const day = new Date(date + 'T00:00:00Z');
+    day.setUTCDate(day.getUTCDate() + days);
+    return day.toISOString().slice(0, 10);
+  };
+  const step = (action, when, amount, min, usd) => Object.freeze({ action, when, amount, min, usd, condition: 'Check' });
+  const alpha = Object.freeze({ capital: 100, days: 14, execution: Object.freeze([
+    step('Review', 'Pre-fund', '$100 plan', 5, 0), step('Preflight', 'Day 0', '$0 funded', 15, 0),
+    step('Fund', 'Day 0', '$100 USDC', 15, 1.25), step('Deposit', 'Day 5', '$80 USDC', 10, 2),
+    step('Monitor', 'Weeks 1-2', '1 check/wk', 10, 3.01), step('Exit', 'Day 26', '$80 USDC', 15, 2),
+    step('Claim', 'If rewarded', '$25 est.', 15, 2)
+  ]) });
+  const beta = Object.freeze({ startDate: asOf, capital: 40, days: 28, execution: Object.freeze([
+    step('Review', 'Pre-fund', '$40 plan', 5, 0), step('Fund', 'Day 7', '$40 USDC', 15, 1),
+    step('Check route', 'Day 13', '$32 USDC', 7, 0.5), step('Deposit', 'Day 14', '$32 USDC', 10, 0.5),
+    step('Check depth', 'Day 20', '$8 USDC', 7, 0.5), step('Adjust', 'Day 21', '$8 USDC', 10, 0.5),
+    step('Exit', 'Day 28', '$40 USDC', 15, 2)
+  ]) });
+  const plans = new Map([['beta', beta], ['alpha', alpha]]);
+  const result = portfolioSchedule(plans, asOf);
+  const { weeks, firstExit, minutes, cost } = result;
+  assert.deepEqual(weeks.map(steps => steps.map(({ date }) => date).sort()), [
+    [0, 1, 1, 6], [7, 8, 13], [14, 15, 20], [21, 27]
+  ].map(days => days.map(day => offset(asOf, day))), 'Week starts are inclusive and week ends are exclusive');
+  assert.equal(firstExit, offset(asOf, 27));
+  assert.equal(portfolioSchedule(new Map([['beta', beta]]), asOf).firstExit, offset(asOf, 28), 'First exit can fall after week four');
+  const quietPlan = Object.freeze({ ...alpha, execution: Object.freeze([alpha.execution[0], alpha.execution[5]]) });
+  assert.deepEqual(portfolioSchedule(new Map([['quiet', quietPlan]]), asOf).weeks.map(steps => steps.length), [1, 0, 0, 1]);
+  assert.deepEqual(portfolioSchedule(new Map(), asOf), { weeks: [[], [], [], []], firstExit: null, cost: 0, minutes: 0 });
+  assert.deepEqual(portfolioSchedule(new Map([...plans].reverse()), asOf), result, 'Plan insertion order does not affect the schedule');
+  assert.deepEqual(portfolioSchedule(structuredClone(plans), asOf), result, 'Equal plans produce equal schedules');
+  assert.deepEqual([...plans.keys()], ['beta', 'alpha']);
+
+  const steps = weeks.flat();
+  const scheduled = alpha.execution.slice(0, -1).concat(beta.execution.slice(1, -1));
+  assert.equal(minutes, scheduled.reduce((sum, step) => sum + step.min, 0));
+  assert.equal(cost, exact(scheduled.reduce((sum, step) => sum + step.usd, 0)));
+  assert.equal(minutes, steps.reduce((sum, step) => sum + step.min, 0));
+  assert.equal(cost, exact(steps.reduce((sum, step) => sum + step.usd, 0)));
+  assert.deepEqual(steps.filter(step => step.action === 'Monitor').map(({ usd, min }) => [usd, min]), [[1.51, 5], [1.50, 5]]);
+  assert.equal(steps.reduce((sum, step) => sum + step.capital, 0), 140, 'Fund amounts are counted once');
+
+  const icsSteps = [];
+  for (const [slug, plan] of plans) {
+    const start = plan.startDate ?? offset(asOf, 1);
+    const calendar = planToIcs(plan, { slug, name: slug }, start).replaceAll('\r\n ', '');
+    for (const [, event] of calendar.matchAll(/BEGIN:VEVENT\r\n(.*?)\r\nEND:VEVENT/gs)) {
+      const [, year, month, day] = event.match(/DTSTART;VALUE=DATE:(\d{4})(\d{2})(\d{2})/);
+      const action = event.match(/SUMMARY:.*? · ([^\r\n]+)/)[1];
+      const amount = event.match(/DESCRIPTION:(.*?) · /)[1];
+      const repeats = Number(event.match(/RRULE:FREQ=WEEKLY;COUNT=(\d+)/)?.[1] ?? 1);
+      for (let i = 0; i < repeats; i++) {
+        const date = offset(`${year}-${month}-${day}`, 7 * i);
+        if (date >= asOf && date < offset(asOf, 28)) icsSteps.push([slug, action, date, amount]);
+      }
+    }
+    const progress = stepProgress({ ...plan, startDate: start }, [], asOf);
+    for (const step of steps.filter(step => step.slug === slug && step.action === 'Preflight')) {
+      assert.equal(step.date, progress.steps.find(step => step.id === 'Preflight').date);
+    }
+  }
+  assert.equal(steps.filter(step => step.action === 'Preflight').length, 1);
+  assert.deepEqual(steps.filter(step => step.action !== 'Preflight')
+    .map(({ slug, action, date, amount }) => [slug, action, date, amount]).sort(), icsSteps.sort());
+  console.log('Portfolio schedule boundaries, empty weeks, funded-plan totals, determinism and calendar parity verified.');
 }
 
 {
@@ -2765,11 +2855,11 @@ for (const [i, { settings, view }] of portfolioCases.entries()) {
     console.log('Capital budget capture ($100,000):', JSON.stringify({ ...allocation, funded: allocation.funded.map(({ row, ...position }) => position) }));
     console.log('Schedule capture:', JSON.stringify({ actions: schedule.actions.length, weeks: schedule.weeks }));
     console.log('Budget stress capture:', JSON.stringify(stress));
-    const result = {}, editedStress = {}, editedSchedule = {}, exitWatch = {}, farmPill = {}, watchPill = {};
+    const result = {}, editedStress = {}, editedSchedule = {}, exitWatch = {}, nextWeeks = {}, farmPill = {}, watchPill = {};
     const csv = { dataset: { base: view.innerHTML.match(/data-base="([^"]+)"/)[1] } };
     view.querySelector = selector => ({
       '#budget-result': result, '#stress-result': editedStress, '#schedule-result': editedSchedule, '.portfolio-export': csv,
-      '#portfolio-exit-watch': exitWatch, '[data-exit-group="0"]': farmPill, '[data-exit-group="1"]': watchPill
+      '#portfolio-exit-watch': exitWatch, '#portfolio-schedule': nextWeeks, '[data-exit-group="0"]': farmPill, '[data-exit-group="1"]': watchPill
     })[selector];
     for (const budget of [0, .01, 50_000, 1_000_000, 100_000]) {
       const edited = recomputeBudget(budget, settings, expected);
@@ -2779,6 +2869,7 @@ for (const [i, { settings, view }] of portfolioCases.entries()) {
         String(budget), 'Live portfolio budget updates the shareable hash');
       verifyBudgetBlock(result.innerHTML, budget, edited);
       verifyPortfolioExitSummary(exitWatch.innerHTML, edited.funded, settings);
+      verifyPortfolioScheduleLine(nextWeeks.innerHTML, edited.funded, settings);
       verifyPortfolioExitPills(`<span data-exit-group=0>${farmPill.innerHTML}</span><span data-exit-group=1>${watchPill.innerHTML}</span>`,
         edited.funded, settings, [expected.farm, expected.watch]);
       verifyStressBlock(editedStress.innerHTML, stress);
