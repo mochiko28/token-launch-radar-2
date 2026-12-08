@@ -9,6 +9,7 @@
   --heading: #104b3b;
   --green: #176247;
   --gain: #e8efe7;
+  --loss: #96352f;
 }
 *{box-sizing:border-box}
 body{margin:0;background:#f6f6f0;color:var(--ink);font:14px/1.4 "Adwaita Sans",sans-serif;font-variant-numeric:tabular-nums}
@@ -83,13 +84,17 @@ label :is(input,select){margin-top:4px}
   }
 }
 .farm,.gain,.value,.steps summary,.featured a:is(:hover,[href*="section"]){color:var(--green)}
-.skip,.loss{color:#96352f}
+.skip,.loss{color:var(--loss)}
 .watch,.risk{color:#754d08}
 .badge.marginal {
   color: var(--muted);
 }
-.badge:is(.farm, .skip, .watch, .marginal) {
+.badge:is(.farm, .skip, .watch, .marginal),
+.board .decision b,
+#value-interval > div:last-child b,
+#compare-verdict {
   background: color-mix(in srgb, currentColor 9%, var(--card));
+  border-radius: 16px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 20%, var(--card));
 }
 .scroll{overflow-x:auto}
@@ -107,6 +112,49 @@ th,td{padding:8px;text-align:left}
 .board tbody tr:nth-child(even):not(:hover, [data-rule-match]) td {
   background-color: var(--stripe);
 }
+
+/* Use the board palette for data tables, leaving subtotal highlights in place. */
+:where(table:not(.board)) {
+  thead th {
+    color: var(--ink);
+    background-color: var(--wash);
+  }
+  tbody tr {
+    background-color: var(--card);
+  }
+  tbody tr:nth-child(even) {
+    background-color: var(--stripe);
+  }
+  tbody th {
+    background-color: transparent;
+  }
+  tfoot tr, tfoot th {
+    background-color: var(--wash);
+  }
+}
+
+/* The waterfall opens with a reward row instead of column labels. */
+.net-waterfall tbody tr:first-child {
+  background-color: var(--wash);
+}
+.net-waterfall tbody tr:first-child th {
+  color: var(--ink);
+}
+/* Gas and fees, hands-on time, and capital carry are deductions. */
+.net-waterfall tbody tr:nth-child(n+4):nth-child(-n+6) td {
+  color: var(--loss);
+}
+
+/* Inset edges separate unframed panels without adding to their box sizes. */
+:is(.checklist, .radar, #alert-strip, #value-calibration, #stress-result, #schedule-result) {
+  background-color: var(--card);
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--divider);
+}
+:is(#stress-result, #schedule-result) {
+  background-color: var(--stripe);
+}
+
 .name{
   overflow-wrap:anywhere;
   .badge{flex:none;padding-inline:2px}
