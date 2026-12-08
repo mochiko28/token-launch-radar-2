@@ -129,6 +129,21 @@ step('Monitor','1 check/wk',week,weeks*tx,weeks*5,tables.plan_text.weekly),step(
 fill(unwind)),step('Claim','','If rewarded',2*tx,15,'')];}}
 function farmVerdict(net,cost,caution) {
 if(net<0)return'skip';return!caution&&net>=(M.target_cover-1)*cost?'farm':'marginal';}
+function delayCost(plan, row, weeks) {
+ const { days, tranches, tvlDays, eligibleDays, unroundedDrop, cost, minutes, hour, capital, launch_odds } = plan;
+ const baseFraction = proRataReward(1, eligibleDays, tvlDays);
+ const horizon = plan.verdict === 'farm' ? Math.ceil(days / 7) : 0;
+ const candidates = Array.from({ length: horizon }, (_, i) => i + 1);
+ const prices = weeks.concat(candidates).map(week => {
+  const eligible = tranches.reduce((sum, [amount, offset]) => sum + amount * max(0, days - 7 * week - offset), 0);
+  const drop = baseFraction ? unroundedDrop * (proRataReward(1, eligible, tvlDays) / baseFraction) : 0;
+  // Carry uses the original duration.
+  const { net, all_in } = planWaterfall(drop, cost, minutes, hour, capital, days, launch_odds);
+  return { week, net, verdict: farmVerdict(net, all_in, row.v.caution) };
+ });
+ const flip = prices.slice(weeks.length).find(s => s.verdict !== 'farm');
+ return { scenarios: prices.slice(0, weeks.length), flip: flip || null };
+}
 function farmThreshold(drop,cost,caution) {
  function qualifies(odds) {
 return farmVerdict(cents(cents(odds*drop)-cost),cost,caution)==='farm';}if(!qualifies(1))return null;if(qualifies(0))return 0;let low=0,high=1;
@@ -232,5 +247,5 @@ function portfolioExitWatch(plans, rows, snapshot) {
 }
 return {useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars,farmSensitivity,alertAction,rowDecision,thresholdOdds,
  portfolioPlan,allocateBudget,budgetSchedule,budgetStress,valueInterval,growthSensitivity,compareProtocols,addDays,calendarEvents,
- planToIcs,stepProgress,allocateCapital,exitTriggers,portfolioExitWatch};
+ planToIcs,stepProgress,allocateCapital,exitTriggers,portfolioExitWatch,delayCost};
 })();if(typeof module==='object')module.exports=RadarFarm;

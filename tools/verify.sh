@@ -67,6 +67,43 @@ const modelRows = new Map(radar.rows.map(row => [row.p.slug, row]));
 const { model: config, fit: capFit } = radar;
 const exact = n => +n.toFixed(2) || 0;
 {
+  const { delayCost, farmPlan } = farmModel;
+  for (const row of radar.rows) {
+    const { plan } = row;
+    const weeks = Array.from({ length: 1 + Math.ceil(plan.days / 7) }, (_, i) => i);
+    const { scenarios, flip } = delayCost(plan, row, weeks);
+    assert.deepEqual(scenarios[0], { week: 0, net: plan.net, verdict: plan.verdict }, row.p.slug + ': zero delay');
+    assert(scenarios.every(({ net }, i) => i === 0 || net <= scenarios[i - 1].net), row.p.slug + ': monotone net');
+    assert.deepEqual(flip, plan.verdict === 'farm' ? scenarios.find(s => s.verdict !== 'farm') : null,
+      row.p.slug + ': first FARM flip');
+  }
+  const p = { name: 'Delay fixture', category: 'Yield', chains: ['Solana'], tvl_usd: 5_851_280 };
+  const v = { family: 'vault', age_used: 60, drift: 1, apr: .3, cap_high: 12_387_654, fitted: 10e6, launch_odds: .75 };
+  const row = { p, v };
+  const share = .2;
+  const plan = farmPlan(p, v, 50_000, 10, 'Solana', share);
+  const weeks = [0, 1, 2, 4];
+  const at = week => {
+    const remaining = Math.max(0, plan.days - 7 * week);
+    const eligible = 40_000 * remaining + 10_000 * Math.max(0, remaining - 1);
+    const pool = v.apr * plan.tvlDays / (365 * config.drop_share);
+    const drop = exact(share * pool * eligible / (plan.tvlDays + eligible));
+    const expected = exact(drop * v.launch_odds);
+    const net = exact(expected - plan.all_in);
+    return { week, net, verdict: net < 0 ? 'skip' : expected >= config.target_cover * plan.all_in ? 'farm' : 'marginal' };
+  };
+  const expectedFlip = Array.from({ length: Math.ceil(plan.days / 7) }, (_, i) => at(i + 1))
+    .find(s => s.verdict !== 'farm');
+  assert.equal(plan.verdict, 'farm');
+  assert(expectedFlip && expectedFlip.week > 1);
+  const result = delayCost(plan, row, weeks);
+  assert.deepEqual(result, { scenarios: weeks.map(at), flip: expectedFlip }, 'Shorten tranche accrual with fixed odds and all-in costs');
+  assert.deepEqual(delayCost(plan, row, weeks), result, 'Delay cost is deterministic');
+  const cautioned = { p, v: { ...v, caution: 'Check eligibility' } };
+  assert.equal(delayCost(farmPlan(p, cautioned.v), cautioned, weeks).flip, null, 'A plan blocked from FARM has no FARM flip');
+  console.log('Verified monotone delay costs, zero-delay parity, the first FARM flip, fixed plan costs and determinism.');
+}
+{
   const row = (family, slug, implied, verdict) => ({ p: { slug, name: slug }, v: { family, implied }, plan: { verdict } });
   const fixture = [
     row('vault', 'zulu', 40, 'farm'), row('lend', 'borrow', 9, 'skip'),
@@ -445,6 +482,8 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
     .filter(({ rel }) => rel === 'stylesheet')
     .map(({ href }) => href);
   assert.deepEqual(stylesheetPaths, ['../base.css', 'style.css'], 'Both stylesheet links are visible in cascade order');
+  assert.match(projection, /function impliedValue\([^]*?\n const age=trackedDays\(asOf,p\.listed_at\);\n const ageUsed=age\?\?medianAge;\n const score=fit\.score\.F\(p,ageUsed\);/,
+    'Projection shows the immutable age and score bindings');
   for (const sort of ['[...dates].sort(([a], [b]) => a - b)', 'tests.sort((a, b) => a.p - b.p)',
     'points.map(q => q.group))].sort()', '.sort((a, b) => b.tvl_usd - a.tvl_usd || bySlug(a, b))',
     '.sort((a, b) => a.priority - b.priority || bySlug(a.row.p, b.row.p))',
@@ -462,7 +501,7 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
     'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress', 'allocateCapital',
-    'familySummary', 'exitTriggers', 'portfolioExitWatch']) {
+    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'delayCost']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -2112,7 +2151,11 @@ console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ 
   assert.equal((view.innerHTML.match(/<input type=checkbox id=step-done-[^>]+ aria-label="[^"]+"/g) || []).length, 8);
   assert.deepEqual(checked(), ['Review', 'Preflight']);
   assert(view.innerHTML.includes(`Progress 2/8</b> · next: Fund due ${startDate} · ${model.dollars(plan.capital)} still to deploy · 0 overdue`));
-  assert.match(view.innerHTML, /id=step-progress[^<]*><b>Progress 2\/8<\/b>[^<]*<\/small><small id=exit-watch role=status><b>Exit watch<\/b> · TVL [^<]+ · odds [^<]+ · cap n\/a until token<\/small><table/);
+  const { scenarios, flip } = farmModel.delayCost(plan, { p, v }, [1, 2, 4]);
+  const delay = scenarios.map(({ week, net }) => `+${week} wk ${model.dollars(net - plan.net)}`).join(' · ');
+  const verdict = flip ? `${flip.verdict.toUpperCase()} at +${flip.week} wk` : 'no FARM flip';
+  assert(view.innerHTML.includes(`<small id=delay-cost><b>Delay cost</b> · ${delay} · ${verdict}</small><table`));
+  assert.match(view.innerHTML, /id=step-progress[^<]*><b>Progress 2\/8<\/b>[^<]*<\/small><small id=exit-watch role=status><b>Exit watch<\/b> · TVL [^<]+ · odds [^<]+ · cap n\/a until token<\/small><small id=delay-cost>/);
 
   const hash = state => '#' + new URLSearchParams(state);
   for (const value of [`${p.slug}:Unknown`, `${p.slug}:Review,Review`, `${p.slug}:Review,`, `${peer}:Review`, `${p.slug}:Review:Fund`]) {

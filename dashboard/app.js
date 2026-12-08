@@ -33,7 +33,8 @@ const passed=checks.filter(([ok])=>ok).length,checkCount=`${passed}/${checks.len
 const {checkLine,walkLine}=page.valueEvidence(evidence,valueCheck);
 const {launch}=radar;
 const scenario='scenario (no dated history in snapshot)';
-const launchLabel=launch.fitted?'fitted':snapshot.history?.length?'scenario (fit unavailable)':scenario;
+const launchLabel=launch.fitted ? 'fitted' :
+ (snapshot.history && snapshot.history.length ? 'scenario (fit unavailable)' : scenario);
 const launchLine=page.launchEvidence(launch,evidence);
 const status=pass=>pass?badge('PASS','farm'):badge('FAIL','skip');
 const signedUsd=page.signedUsd.bind(null,dollars);

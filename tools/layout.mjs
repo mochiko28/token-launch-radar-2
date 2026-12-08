@@ -145,7 +145,8 @@ export function measureLayout() {
       boxes: count('#steps input[type=checkbox][aria-label]'), checked: count('#steps input:checked'),
       statusAboveTable: singleLine('#step-progress') === 1 &&
         boxes.get(document.querySelector('#step-progress')).rect.bottom <= boxes.get(document.querySelector('#steps table')).rect.top,
-      exitWatch: singleLine('#step-progress + #exit-watch') === 1
+      exitWatch: singleLine('#step-progress + #exit-watch') === 1,
+      delayCost: singleLine('#exit-watch + #delay-cost') === 1 && Boolean(document.querySelector('#delay-cost + table'))
     } }),
     ...(document.querySelector('#pinned-filter') && { pins: {
       chip: singleLine('#pinned-filter') && document.querySelector('#pinned-filter').textContent,
