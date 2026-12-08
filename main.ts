@@ -141,7 +141,7 @@ try {
   const filterLabels = { scope: 'Scope', verdict: 'Plan', family: 'Family', chain: 'Filter &amp; plan chain',
     budget: 'Basket cap', sort: 'Sort by', dir: 'Order', deposit: 'Capital' };
   const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), filterLabels, csvHeader: csvColumns(), digest: model.digest(rows),
-    columns, captures, farmColumns: ['verdict', 'stake', 'net_if_rewarded', 'conditional_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour',
+    columns, captures, portfolioWatchOdds: +filterShot.watchOdds, farmColumns: ['verdict', 'stake', 'net_if_rewarded', 'conditional_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour',
       'cost', 'labor', 'carry', 'net_per_hour', 'launch_odds', 'break_even_odds', 'expected_reward', 'net'],
     csvMoney: ['net', 'net_if_rewarded', 'expected_reward', 'drop', 'all_in', 'round_trip', 'cost', 'labor', 'carry', 'net_per_hour'],
     version: radar.model.version };
@@ -723,6 +723,7 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       #capital-split :is(th,td):not(:first-child){text-align:right}
       #capital-split small{font-size:13px}
       #capital-split tbody span{display:block;overflow-wrap:anywhere}
+      .split-note{overflow-wrap:anywhere}
       #family-summary{width:min(100%,560px);margin-block:8px;font-size:13px;line-height:15px}
       #family-summary header{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:0 4px}
       #family-summary h2{font-size:14px}
@@ -751,6 +752,7 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
         .cover-intro:has(#biggest-movers){position:relative;display:grid;grid-template-columns:minmax(0,1fr) 374px;gap:16px}
         .cover-intro:has(#biggest-movers) .board-proof{column-gap:10px}
         .cover-intro:has(#biggest-movers) #capital-split[data-compact]{position:absolute;right:390px;top:0;width:192px;padding:4px 6px;margin:0}
+        .cover-intro:has(#biggest-movers) #capital-split[data-compact][data-watch-note]{top:-16px}
         .cover-intro:has(#biggest-movers):has(#capital-split[data-compact]) #board-summary>:is(h1,.formula,p){padding-right:198px}
         #capital-split[data-compact] :is(th,td){padding-block:0}
         #capital-split[data-compact] tbody span{width:70px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

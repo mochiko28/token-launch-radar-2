@@ -102,7 +102,7 @@ planCapital:dollars(plan.capital),decision:esc(RadarFarm.rowDecision(r,plan)).re
 }):'';const first=rows[0];const featured=farms[0],plan=featured&&planFor(featured);
 	const controls=keys=>markup(keys,key=>select(key));
 	const scenarioPercent=radarSettings.watchOdds??75;const movers=RadarFarm.growthSensitivity(filtered,{fit,asOf:snapshot.as_of,...settings,chain});
-return populate(evidence.boardLayout,{split:unfiltered?page.capitalSplit(rows,state,planFor,pins):'',
+return populate(evidence.boardLayout,{split:unfiltered?page.capitalSplit(rows,state,planFor,pins,settings,radarSettings.watchOdds??data.portfolioWatchOdds):'',
 familySummary:page.familySummaryPanel(radar,model,slug=>protocol(bySlug.get(slug))),
 worked:unfiltered?`<p><b>${protocol(first,'#1 '+esc(first.p.name))}</b> · ${evidence.worked}</p>`:'',covered,watch,parity,typicalFarm:small(typicalFarm),farmCount:kpiFarms.length,
 holdout:page.valueMetrics(valueCheck,' / '),forward:page.valueMetrics(valueCheck.walkForward,' / '),launchLabel,

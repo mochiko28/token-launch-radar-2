@@ -623,6 +623,20 @@ const [cover, coverContext, { stamp, tabs }] = openPage(page, '#tab=board');
   assert(split().includes(`<th scope=row>Total</th><td>${browser.radarData.page.capital(capital)}</td>`));
   assert.match(split(), /value="5000"/);
   assert.notEqual(split(), before, 'Editing the split budget recomputes the panel');
+
+  const subject = (slug, name, apr) => {
+    const p = { slug, name, category: 'CDP', chains: ['Ethereum'], tvl_usd: 5_800_000 };
+    const v = { family: 'lend', drift: 1, age_used: 3, launch_odds: .52, apr, fitted: 1_000_000, cap_high: 2_000_000 };
+    return { p, v, plan: farmModel.farmPlan(p, v, 0) };
+  };
+  const fixture = [subject('fixture-farm', 'Fixture Farm', .5), subject('fixture-watch', 'Fixture & Co.', .23)];
+  const { capitalSplit } = browser.radarData.page;
+  const budgets = { splitBudget: 100_000, capitalBudget: 100_000 };
+  const renderSplit = watchOdds => capitalSplit(fixture, budgets, row => row.plan, new Set(), {}, watchOdds);
+  const note = renderSplit(72).match(/<span class=split-note ([^]*?)<\/span>/)?.[1];
+  assert.equal(note, 'title="First $5K at 52% launch odds yields -$63.77 expected net">Fixture &amp; Co. −$64/$5K at 52%, funded at 72% in Portfolio.',
+    'The split reads the excluded protocol and first-step loss from the allocation and shows the watch funding odds');
+  assert(!renderSplit(52).includes('class=split-note'), 'No funding note when the watch scenario does not fund the protocol');
 }
 const fetched = snapshot.source.match(/fetched (\S+)$/)?.[1];
 assert(fetched && new Date(fetched).toISOString() === fetched && fetched.startsWith(snapshot.as_of), 'Snapshot date and fetch timestamp');
