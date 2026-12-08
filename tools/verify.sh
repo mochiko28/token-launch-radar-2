@@ -67,6 +67,25 @@ const modelRows = new Map(radar.rows.map(row => [row.p.slug, row]));
 const { model: config, fit: capFit } = radar;
 const exact = n => +n.toFixed(2) || 0;
 {
+  const row = (family, slug, implied, verdict) => ({ p: { slug, name: slug }, v: { family, implied }, plan: { verdict } });
+  const fixture = [
+    row('vault', 'zulu', 40, 'farm'), row('lend', 'borrow', 9, 'skip'),
+    row('vault', 'low', 10, 'marginal'), row('lend', 'earn', 16, 'farm'),
+    row('vault', 'alpha', 40, 'skip'), row('vault', 'mid', 21, 'farm'),
+    row('lend', 'lend', 12, 'skip')
+  ];
+  const expected = [
+    { family: 'lend', count: 3, farmCount: 1, medianValue: 12, top: { slug: 'earn', name: 'earn' } },
+    { family: 'vault', count: 4, farmCount: 2, medianValue: 30.5, top: { slug: 'alpha', name: 'alpha' } }
+  ];
+  const original = structuredClone(fixture);
+  assert.deepEqual(model.familySummary(fixture), expected, 'Family counts, odd/even medians and leader tie by slug');
+  assert.deepEqual(model.familySummary(fixture.toReversed()), expected, 'Deterministic family summary for reordered rows');
+  assert.deepEqual(fixture, original, 'Family summary leaves input untouched');
+  assert.deepEqual(model.familySummary([]), []);
+  console.log('Family summary verified against fixed counts, medians, leader ties and determinism.');
+}
+{
   const subject = (slug, verdict, autoCap) => ({ p: { slug, name: slug }, plan: { verdict, autoCap } });
   const fixture = [subject('alpha', 'farm', 15_000), subject('beta', 'farm', 12_400),
     subject('gamma', 'marginal', 6_000), subject('skip', 'skip', 100_000)];
@@ -432,7 +451,8 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
     'launchOddsModel', 'launchOddsCheck', 'modelCheck', 'walkForwardCheck', 'termCheck', 'coverageLedger', 'watchlistChecklist',
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
-    'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress', 'allocateCapital']) {
+    'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress', 'allocateCapital',
+    'familySummary']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -2138,6 +2158,24 @@ if (page.captures.detail) {
   assert.match(changedPeers, /<b>Token-record score<\/b> 12\.5%/, 'Detail recomputes peer table and score');
 }
 const [filteredCapture, filteredContext] = openPage(page, page.captures.filtered);
+{
+  const panel = filteredCapture.innerHTML.match(/<section id=family-summary\b[^>]*>(.*?)<\/section>/s)?.[1];
+  assert(panel?.includes(`${rows.length} rows use`), 'Family summary caption uses the full ranked population');
+  const entries = [...panel.matchAll(/<tr><th scope=row>.*?<\/tr>/gs)];
+  const groups = Map.groupBy(radar.rows, ({ v }) => v.family);
+  assert.equal(entries.length, groups.size, 'The filtered board shows every ranked family in the summary');
+  const families = radar.families.filter(([key]) => groups.has(key));
+  for (const [i, [key]] of families.entries()) {
+    const group = groups.get(key), top = group[0];
+    const values = group.map(({ v }) => v.implied);
+    const middle = (values[Math.floor((values.length - 1) / 2)] + values[Math.floor(values.length / 2)]) / 2;
+    const farm = group.filter(({ plan }) => plan.verdict === 'farm').length;
+    assert(entries[i][0].includes(`<td>${group.length} / ${farm}</td><td>${model.usd(middle)}</td>`),
+      'Rendered family counts and median for ' + key);
+    const href = entries[i][0].match(/<a href="([^"]*)"/)?.[1].replaceAll('&amp;', '&');
+    assert.equal(new URLSearchParams(href?.slice(1)).get('selected'), top.p.slug, 'Family leader links to its detail');
+  }
+}
 assert(!filteredCapture.innerHTML.includes('held-out term checks'), 'Term audit stays off the filtered capture');
 checkMarkupCoverage(filteredCapture.innerHTML, 'Filtered board');
 assert.equal(renderedModelCheck(filteredCapture.innerHTML), expectedModelCheck, 'Filtered model check display');

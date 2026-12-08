@@ -103,6 +103,7 @@ planCapital:dollars(plan.capital),decision:esc(RadarFarm.rowDecision(r,plan)).re
 	const controls=keys=>markup(keys,key=>select(key));
 	const scenarioPercent=radarSettings.watchOdds??75;const movers=RadarFarm.growthSensitivity(filtered,{fit,asOf:snapshot.as_of,...settings,chain});
 return populate(evidence.boardLayout,{split:unfiltered?page.capitalSplit(rows,state,planFor,pins):'',
+familySummary:page.familySummaryPanel(radar,model,slug=>protocol(bySlug.get(slug))),
 worked:unfiltered?`<p><b>${protocol(first,'#1 '+esc(first.p.name))}</b> · ${evidence.worked}</p>`:'',covered,watch,parity,typicalFarm:small(typicalFarm),farmCount:kpiFarms.length,
 holdout:page.valueMetrics(valueCheck,' / '),forward:page.valueMetrics(valueCheck.walkForward,' / '),launchLabel,
 oddsBasis:launch.fitted?'fitted':`${settings.odds===undefined?50:+state.odds}% scenario`,status:status(passed===checks.length),checksLink:link(checkCount+' checks',{tab:'model',section:'checks'}),

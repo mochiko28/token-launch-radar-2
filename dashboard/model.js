@@ -59,6 +59,18 @@ function digest(rows) {
  var h=2166136261;var s=JSON.stringify(rows);for(var i=0;i<s.length;i++)h=imul(h^s.charCodeAt(i),16777619)>>>0;return h.toString(16).padStart(8,'0');}
 function quantile(a,t) {var i=(a.length-1)*t,lo=floor(i);return a[lo]+(a[min(lo+1,a.length-1)]-a[lo])*(i-lo);}
 function median(values) { return quantile(values.sort(asc), .5); }
+function familySummary(rows) {
+ const groups = Map.groupBy(rows, ({ v }) => v.family);
+ return [...groups.keys()].sort().map(family => {
+  const group = groups.get(family);
+  const top = group.reduce((best, row) =>
+   row.v.implied > best.v.implied || (row.v.implied === best.v.implied && bySlug(row.p, best.p) < 0) ? row : best);
+  return {
+   family, count: group.length, farmCount: group.filter(({ plan }) => plan.verdict === 'farm').length,
+   medianValue: median(group.map(({ v }) => v.implied)), top: { slug: top.p.slug, name: top.p.name }
+  };
+ });
+}
 function predict(f,q) {return q.tc*exp(f.fams[q.f].ln+f.b*q.x);}
 function fitRankScale(pts,curve,score,asOf,medianAge,dropped) {
 if(dropped.includes('rank'))return()=>1;const keys=dropped.includes('rankFamily')?[]:FAMILIES.map(([key])=>key);
@@ -151,7 +163,7 @@ function filterSummary(rows,planFor) {
 function closestPeers(priced,{p,v}) {
 	const distance=t=>Math.abs(Math.log(t.tvl/p.tvl_usd));
 return[...priced].sort((a,b)=>(a.family!==v.family)-(b.family!==v.family)||distance(a)-distance(b)).slice(0,4);}
-var api={closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,boardScope,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,calibrationPoints,
+var api={closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,boardScope,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,calibrationPoints,familySummary,
  valueBreakdown(row,opts) {
 	const{p,v}=row,{fit,asOf}=opts;const reference={...p,tvl_usd:M.ref_tvl,change_7d:0,listed_at:asOf,category:'',chains:p.chains.slice(0,1)};
 	const variants=[reference];for(const key of['tvl_usd','change_7d','listed_at','category','chains']){variants.push({...variants.at(-1),[key]:p[key]});}variants.push(p);

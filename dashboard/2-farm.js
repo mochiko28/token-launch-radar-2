@@ -15,11 +15,6 @@ function rowDecision(row, plan) {
  const cue=caution?'verify token status':`${dollars(plan.drop)} if rewarded`;
  return `${verb} · ${threshold} · ${cue}`;
 }
-function thresholdOdds(odds) {
- if(odds==null||odds>1)return'never';
- const percent=(100*odds).toFixed(2);
- return(+percent/100<odds?(+percent+.01).toFixed(2):percent)+'%';
-}
 function planWaterfall(drop,cost,minutes,hour,capital,days,launch_odds) {
  drop=cents(drop);cost=cents(cost);
  const labor=cents(minutes/60*hour),carry=cents(capital*M.carry_rate*days/365);
@@ -139,6 +134,11 @@ function alertAction({row,rule,plan}) {
 if(rule==='tvl'||rule==='age')return{kind:'recheck'};const{verdict,net,launch_odds,break_even_odds,farm_odds}=plan;
 if(verdict==='farm')return{kind:'farm'};if(row.v.caution)return{kind:'watch',caution:true};const cutoff=net<0?break_even_odds:farm_odds;
 if(cutoff!=null&&cutoff<=1)return{kind:'watch',gap:cutoff-launch_odds};return{kind:'watch',cover:M.target_cover};}
+function thresholdOdds(odds) {
+ if(odds==null||odds>1)return'never';
+ const percent=(100*odds).toFixed(2);
+ return(+percent/100<odds?(+percent+.01).toFixed(2):percent)+'%';
+}
 function planText(template,name,chain,stake,side) {
  const asset=/^(Bitcoin|Lightning)/.test(chain)?'BTC':'USDC';const fields={S:dollars(stake),s:dollars(side),N:name,C:chain};return template.replace(/USDC/g,asset).replace(/\{([SsNC])\}/g,(_,key)=>fields[key]);}
 function total(steps,min) {

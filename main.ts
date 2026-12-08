@@ -704,7 +704,7 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
     <div class=board-grid>
       <details class=highlights{open}><summary>Top farm, basket &amp; chart</summary>{featured}</details>
       {summary}{checklist}{alerts}<div class=scroll style="border-radius:8px"><table class=board><thead><tr>{headers}</thead><tbody>{body}</tbody></table></div>
-    </div>
+    </div>{familySummary}
     <style>
       #alert-strip,.board-proof,.scope-summary{display:flex;flex-wrap:wrap;gap:0 16px}
       #alert-strip{overflow-wrap:anywhere;color:var(--muted);line-height:16px}
@@ -723,6 +723,30 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       #capital-split :is(th,td):not(:first-child){text-align:right}
       #capital-split small{font-size:13px}
       #capital-split tbody span{display:block;overflow-wrap:anywhere}
+      #family-summary{width:min(100%,560px);margin-block:8px;font-size:13px;line-height:15px}
+      #family-summary header{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:0 4px}
+      #family-summary h2{font-size:14px}
+      #family-summary small{font-size:inherit}
+      #family-summary :is(th,td){padding:2px 4px}
+      #family-summary td:last-child{overflow-wrap:anywhere}
+      #family-summary th[scope=row]{background:transparent}
+      #family-summary tr>:is(:nth-child(2),:nth-child(3)){text-align:right}
+      #family-summary a{color:var(--green);text-decoration:underline}
+      @media (min-width:1024px) and (max-width:1100px){
+        main:has(#portfolio){position:relative}
+        main:has(#portfolio) #family-summary{
+          position:absolute;top:4px;right:10px;width:242px;margin:0;padding:2px 3px;
+          border:1px solid var(--line);border-radius:4px
+        }
+        .family-summary-scroll{max-height:62px;overflow-y:auto;scrollbar-width:thin}
+        #family-summary table{table-layout:fixed}
+        #family-summary thead{position:sticky;top:0}
+        #family-summary :is(th,td){padding:0 2px}
+        #family-summary tr>:is(:nth-child(2),:nth-child(3)){padding-inline:1px}
+        #family-summary thead th:first-child{width:47px}
+        #family-summary thead th:nth-child(2){width:54px}
+        #family-summary thead th:nth-child(3){width:49px}
+      }
       @media (min-width:1440px){
         .cover-intro:has(#biggest-movers){position:relative;display:grid;grid-template-columns:minmax(0,1fr) 374px;gap:16px}
         .cover-intro:has(#biggest-movers) .board-proof{column-gap:10px}
