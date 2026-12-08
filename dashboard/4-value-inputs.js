@@ -1,9 +1,9 @@
-var RadarInputs = (() => {
+var RadarInputs=(() => {
 'use strict';
 
-var DAY = 86400000;
-var {abs,exp,floor,log,max,min} = Math;
-var M = {
+var DAY=86400000;
+var {abs,exp,floor,log,max,min}=Math;
+var M={
  version: 'radar-fit-10',
  ref_tvl: 1e8,
  ratio_floor: 0.02,
@@ -24,31 +24,31 @@ var M = {
  product_haircut: 0.65
 };
 
-var FAM_OF = {}, FAMILIES = [];
+var FAM_OF={},FAMILIES=[];
 function useFamilies(families) {
  FAMILIES = families;
  FAM_OF = Object.fromEntries(families.flatMap(([key, ,cats]) => cats.map(c => [c,key])));
 }
 
-function family(p) { return FAM_OF[p.category] || 'infra'; }
-function clamp(x, lo, hi) { return max(lo, min(hi, x)); }
-var sevenDayGrowth = p => clamp(p.change_7d ?? 0,M.growth_floor,M.growth_cap);
-function hasToken(p) { return p.gecko_id != null || p.symbol != null || p.mcap_usd != null; }
+function family(p) { return FAM_OF[p.category]||'infra'; }
+function clamp(x, lo, hi) { return max(lo,min(hi,x)); }
+var sevenDayGrowth=p => clamp(p.change_7d??0,M.growth_floor,M.growth_cap);
+function hasToken(p) { return p.gecko_id!=null||p.symbol!=null||p.mcap_usd!=null; }
 function snapshotTokenStatus(p) {
  if (p.mcap_usd > 0) return 'trading';
  return hasToken(p) ? 'recorded' : 'pre-token';
 }
-function tokenKey(p) { return p.gecko_id || p.symbol || p.slug; }
-function bySlug(a, b) { return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0; }
+function tokenKey(p) { return p.gecko_id||p.symbol||p.slug; }
+function bySlug(a, b) { return a.slug<b.slug?-1:a.slug>b.slug?1:0; }
 function trackedDays(asOf, listed) {
  if (!listed) return null;
  var d = floor((Date.parse(asOf + 'T00:00:00Z') - Date.parse(listed + 'T00:00:00Z'))/DAY);
  return isFinite(d) ? max(0,d) : null;
 }
-var LIQUID = /^Liquid (Staking|Restaking)$/;
-var VERSIONED = /\s([Vv]\d+(\.\d+)?|\d+\.\d+)$/;
-var WRAPPED = /\b(wrapped|staked|staking)\b/i;
-var EXCHANGE = /^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/;
+var LIQUID=/^Liquid (Staking|Restaking)$/;
+var VERSIONED=/\s([Vv]\d+(\.\d+)?|\d+\.\d+)$/;
+var WRAPPED=/\b(wrapped|staked|staking)\b/i;
+var EXCHANGE=/^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/;
 function firstWord(n) { return n.toLowerCase().split(/[\s.-]+/)[0]; }
 function tokenWords(snap) {
  var w = Object.create(null);
@@ -98,8 +98,8 @@ function fitLogit(T, w0, steps = 25, ridge = M.score_ridge) {
  }
  return w;
 }
-function sig(z) { return 1/(1 + exp(-z)); }
-function dot(w, x) { return x.reduce((s, v, i) => s + v*w[i], 0); }
+function sig(z) { return 1/(1+exp(-z)); }
+function dot(w, x) { return x.reduce((s, v, i) => s+v*w[i],0); }
 
 function fitTokenScore(snap, dropped) {
  var peers = snap.protocols.filter(p => p.tvl_usd > 0 && !productOf(p));
@@ -107,16 +107,16 @@ function fitTokenScore(snap, dropped) {
  var mid = known[known.length >> 1] ?? 365, fams = FAMILIES.slice(0,-1);
  var features = ['intercept','scoreTvl','age','scoreGrowth',...fams.map(() => 'scoreFamily')];
  var active = features.map(term => !dropped.includes(term) && !dropped.includes('score'));
- var X = (p, a) => scoreInputs(p,a,fams).map((x, i) => active[i] ? x : 0);
+ var X=(p, a) => scoreInputs(p,a,fams).map((x, i) => active[i]?x:0);
  var ridge = M.score_ridge;
  var pts = peers.map(p => {var a = trackedDays(snap.as_of,p.listed_at); return {x: X(p,a ?? mid),y: hasToken(p) ? 1 : 0};});
- var predict = w => (p, a) => active[0] ? sig(dot(w,X(p,a))) : 1;
+ var predict=w => (p, a) => active[0]?sig(dot(w,X(p,a))):1;
  var w = fitLogit(pts,null,25,ridge), F = predict(w);
- var boot = rnd => predict(fitLogit(pts.map(() => pts[floor(rnd()*pts.length)]),w,4,ridge));
+ var boot=rnd => predict(fitLogit(pts.map(() => pts[floor(rnd()*pts.length)]),w,4,ridge));
 
  return {boot,w,active,ridge,n: pts.length,with_token: pts.filter(q => q.y).length,F};
 }
-var api = {M,useFamilies,family,clamp,sevenDayGrowth,hasToken,snapshotTokenStatus,tokenKey,bySlug,trackedDays,LIQUID,firstWord,tokenWords,productOf,productFlag,scoreInputs,fitTokenScore,fitLogit,solve,sig,dot};
+var api={M,useFamilies,family,clamp,sevenDayGrowth,hasToken,snapshotTokenStatus,tokenKey,bySlug,trackedDays,LIQUID,firstWord,tokenWords,productOf,productFlag,scoreInputs,fitTokenScore,fitLogit,solve,sig,dot};
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarInputs;

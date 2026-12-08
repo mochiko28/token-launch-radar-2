@@ -106,7 +106,7 @@ function reportLayout(name, width, height, { elements, ...layout }) {
         (board && (layout.pins?.chip !== 'Pinned 3' || layout.pins.starred !== 3)) ||
         (checkWraps && (!strip?.total || strip.visible !== strip.total || strip.lines !== 1 ||
           !movers?.visible || movers.total !== 4 || movers.singleLines !== 7)))) ||
-      (name === '2-detail' && (layout.farmSteps !== 8 || !grid || grid.top < grid.stepsBottom ||
+      (name === '2-detail' && (layout.farmSteps !== 8 || !layout.calendar || !grid || grid.top < grid.stepsBottom ||
         grid.bottom > height || grid.rows !== 3 || layout.detailAlerts !== 1 || layout.valueBreakdownLines !== 2 ||
         !comparison?.visible || comparison.rows !== 12 || comparison.singleLineCells !== 36 ||
         !comparison.notes || !comparison.driver || !comparison.verdict)) ||

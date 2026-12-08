@@ -545,7 +545,9 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         {breakEvenLine}
       </section>
     </div>
-    <section class=panel id=steps><h2>Farm steps</h2>{planHeader}{steps}</section>
+    <section class=panel id=steps><h2>Farm steps</h2>{planHeader}<div class=calendar>
+      <button type=button id=plan-calendar aria-describedby=calendar-preview>Add plan to calendar (.ics)</button>
+      <small id=calendar-preview>{calendar}</small></div>{steps}</section>
     <div class=detail-scenarios>
       <section class="panel plan" id=sensitivity><h3 title="Auto uses the selected launch odds, chain and hourly rate">Expected net by total capital</h3>
         {sensitivityTable}</section>{compareNotes}{compare}
@@ -597,6 +599,16 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .stress tr>*{text-align:right}
       .waterfall tr:last-child,.net-waterfall tr:nth-child(8){background:var(--gain);font-weight:700}
       #steps{margin-top:6px;padding:6px 16px}
+      #steps #plan-calendar{padding:2px 8px}
+      #calendar-preview{font-size:13px;line-height:16px}
+      @media (min-width:900px){
+        #steps{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:6px}
+        #steps h2{grid-area:1/1}
+        #steps>small:first-of-type{grid-area:2/1}
+        #steps .calendar{grid-area:1/2/span 2;text-align:right}
+        #steps>small:last-of-type,#steps .steps{grid-column:1/-1}
+      }
+      @media (900px <= width <= 1000px){#steps>small:first-of-type{font-size:13px;line-height:19.6px}}
       #steps .steps{line-height:16px}
       #steps :is(th,td){padding:2px 4px}
       #steps tr>:nth-child(-n+4){width:1%}

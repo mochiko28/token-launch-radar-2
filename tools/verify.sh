@@ -390,10 +390,11 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
     'launchOddsModel', 'launchOddsCheck', 'modelCheck', 'walkForwardCheck', 'termCheck', 'coverageLedger', 'watchlistChecklist',
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
-    'compareProtocols', 'togglePin', 'pinnedFirst']) {
+    'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
+  assert(projection.includes('`RRULE:FREQ=WEEKLY;COUNT=${count}`'), 'Projection shows the calendar recurrence rule');
   const farmSource = readFileSync(join(dashboard, '2-farm.js'), 'utf8');
   for (const name of ['portfolioPlan', 'compareProtocols']) {
     const source = farmSource.match(new RegExp(`^function ${name}\\([^]*?^\\}`, 'm'));
@@ -1743,6 +1744,65 @@ for (const row of sensitivityRows) {
   checkSensitivity(row, { odds: radar.launch.fitted ? row.v.launch_odds : .65, hour: 40, chain: row.p.chains[0], deposit: 10000 });
 }
 console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ p }) => p.slug).join(', '), 'at default and edited settings.');
+
+{
+  const { p, plan } = sensitivityRows[0];
+  const offset = (date, days) => {
+    const day = new Date(date + 'T00:00:00Z');
+    day.setUTCDate(day.getUTCDate() + days);
+    return day.toISOString().slice(0, 10);
+  };
+  const start = offset(snapshot.as_of, 1);
+  const fixture = { ...p, name: 'Vault, Inc.; \\Test\r\n' + '日🙂'.repeat(30) };
+  const calendar = farmModel.planToIcs(plan, fixture, start);
+  assert.equal(calendar, farmModel.planToIcs(structuredClone(plan), { ...fixture }, start), 'Calendar is deterministic');
+  assert(calendar.startsWith('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:') && calendar.endsWith('END:VCALENDAR\r\n'));
+  assert(!/[\r\n]/.test(calendar.replaceAll('\r\n', '')), 'Calendar exclusively uses CRLF');
+  const physical = calendar.split('\r\n');
+  assert(physical.some(line => line.startsWith(' ')), 'Long multibyte content is folded');
+  assert(physical.every(line => Buffer.byteLength(line) <= 75), 'Every physical line is at most 75 octets');
+  const unfolded = calendar.replaceAll('\r\n ', '');
+  const events = [...unfolded.matchAll(/BEGIN:VEVENT\r\n([\s\S]+?)\r\nEND:VEVENT\r\n/g)].map(([, event]) => event);
+  const expected = plan.execution.filter(({ action }) => action !== 'Preflight' && action !== 'Claim');
+  assert.equal(events.length, 6, 'One event component for each exported farm step');
+  const uids = events.map(event => event.match(/^UID:(.+)$/m)?.[1]);
+  assert(uids.every(Boolean) && new Set(uids).size === 6, 'UIDs are present and distinct');
+  const stamp = snapshot.as_of.replaceAll('-', '') + 'T000000Z';
+  for (const [i, event] of events.entries()) {
+    assert(event.includes(`DTSTAMP:${stamp}\r\n`), 'DTSTAMP is the snapshot date at midnight UTC');
+    assert(event.includes('SUMMARY:Vault\\, Inc.\\; \\\\Test\\n' + '日🙂'.repeat(30) + ' · ' + expected[i].action),
+      'Escaped punctuation and Unicode survive unfolding');
+    const { when } = expected[i];
+    const day = when === 'Pre-fund' ? -1 : when.startsWith('Weeks') ? 6 : parseInt(when.split(' ')[1], 10);
+    assert(event.includes(`DTSTART;VALUE=DATE:${offset(start, day).replaceAll('-', '')}\r\n`));
+  }
+  const monitor = events[expected.findIndex(({ action }) => action === 'Monitor')];
+  assert.match(monitor, /(?:^|\r\n)RRULE:FREQ=WEEKLY;COUNT=13$/);
+  const exit = expected.at(-1);
+  assert.equal(exit.action, 'Exit');
+  assert(events.at(-1).includes(`DESCRIPTION:${exit.amount.replaceAll(',', '\\,')} · ${exit.condition.replaceAll(',', '\\,')}`),
+    'Exit description retains the plan trigger and action');
+
+  const [detail, browser] = openPage(page, '#tab=board');
+  detail.querySelector = readWhatIf;
+  browser.location.hash = '#' + page.captures.detail;
+  runInContext('render()', browser);
+  assert(detail.innerHTML.includes('Add plan to calendar (.ics)</button>'));
+  assert(detail.innerHTML.includes(`6 events · first ${snapshot.as_of} Review · last ${offset(start, 90)} Exit · weekly monitor ×13`));
+  let blob, clicked, revoked;
+  const link = { click() { clicked = true; } };
+  Object.assign(browser, { Blob, TextEncoder, setTimeout: callback => callback(), URL: class extends URL {
+    static createObjectURL(value) { blob = value; return 'blob:calendar'; }
+    static revokeObjectURL(value) { revoked = value; }
+  } });
+  browser.document.createElement = tag => { assert.equal(tag, 'a'); return link; };
+  detail.events.get('click')({ target: { id: 'plan-calendar' } });
+  assert(clicked && revoked === link.href, 'Blob download clicks its link and releases the URL');
+  assert.equal(link.download, `${p.slug}-farm-plan.ics`);
+  assert.equal(blob.type, 'text/calendar;charset=utf-8');
+  assert.equal(await blob.text(), farmModel.planToIcs(plan, p, start), 'Detail downloads the selected plan');
+  console.log('Farm calendar dates, component count, weekly recurrence, UTF-8 folding, escaping, deterministic bytes and Blob download verified.');
+}
 
 if (page.captures.detail) {
   const params = new URLSearchParams(page.captures.detail);

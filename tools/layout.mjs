@@ -168,6 +168,8 @@ export function measureLayout() {
       singleLines: singleLine('#biggest-movers :is(li,small,h2)'), bottom: round(movers.rect.bottom)
     } }),
     detailAlerts: count('#detail-alerts'),
+    calendar: singleLine('#plan-calendar') === 1 && singleLine('#calendar-preview') === 1 &&
+      boxes.get(document.querySelector('#plan-calendar')).rect.bottom <= boxes.get(document.querySelector('#calendar-preview')).rect.top,
     valueBreakdownLines: singleLine('#value-breakdown>small'),
     ...(comparison && {
       comparison: {
