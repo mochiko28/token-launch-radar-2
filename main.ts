@@ -131,6 +131,7 @@ try {
   writeFileSync(join(stage, 'dashboard', '0-captures.md'), '## Dashboard guide\n\n' + guide + '\n');
   const boardJson = JSON.stringify({ rows });
   writeFileSync(join(stage, 'board.json'), boardJson + '\n');
+  cpSync(join(root, 'base.css'), join(stage, 'base.css'));
   // Classic script data works when index.html is opened directly from disk.
   const defaults = { tab: 'board', scope: 'all', verdict: 'any', deposit: '0', budget: '50000', sort: 'rank', dir: 'asc' };
   const filterLabels = { scope: 'Scope', verdict: 'Plan', family: 'Family', chain: 'Filter &amp; plan chain',
@@ -144,14 +145,13 @@ try {
     'Object.assign(globalThis.radarData, ' + JSON.stringify(data) + ');\n' +
     'globalThis.radarData.board = ' + boardJson + ';\n' +
     'if (typeof document === "object") {\n' +
-    `document.querySelector('style[data-base]').textContent = ${JSON.stringify(readFileSync(join(root, 'lib/base.css'), 'utf8'))};\n` +
     'globalThis.radarData.page = ' + readFileSync(join(root, 'lib/page.js'), 'utf8') + '\n}\n');
   writeFileSync(join(stage, 'dossier.json'), buildDossier(stage, { text_max_bytes: 65536 }));
 
   for (const directory of directories) {
     rmSync(join(out, directory), { recursive: true, force: true });
   }
-  for (const file of [...directories, 'board.json', 'data.js', 'dossier.json']) {
+  for (const file of [...directories, 'board.json', 'base.css', 'data.js', 'dossier.json']) {
     renameSync(join(stage, file), join(out, file));
   }
 } finally {

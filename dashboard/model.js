@@ -169,7 +169,6 @@ function medianMiss(tests) {
 }
 
 function valueMetrics(tests, hits = 0) {
- // Twice the centered midranks.
  const ranks = a => a.map(x => a.reduce((r, y) => r + Math.sign(x - y), 0));
  const x = ranks(tests.map(p => p.implied)), y = ranks(tests.map(p => p.actual));
  const n = tests.length, scale = Math.sqrt(dot(x, x) * dot(y, y));
