@@ -119,7 +119,7 @@ const valueTerms=[
 ['rank','Rank calibration'],['rankFamily','Rank family'],['multichain','Rank multichain'],['rankGrowth','Rank 7d growth'],['haircut','Product haircut'],['tvlBlend','TVL ridge blend']];
 function termCheck(snap,medianAge) {
  const measure=(dropped,bands)=>({
-grouped:modelCheck(snap,api,medianAge,dropped,bands),forward:walkForwardCheck(snap,dropped)});const after=measure([],true);
+grouped:modelCheck(snap,{calibrate,valueMetrics,tickerFolds,residualBand},medianAge,dropped,bands),forward:walkForwardCheck(snap,dropped)});const after=measure([],true);
  const terms=valueTerms.map(([id,label])=>{const without=measure([id],false);const deltas=['grouped','forward'].map(split=>['miss','rho'].map(metric=>
 without[split][metric]==null||after[split][metric]==null?null:without[split][metric]-after[split][metric]));return{id,label,deltas};});return{terms,after};}
 function calibrationPoints(pricedTokens) {
@@ -165,9 +165,18 @@ function filterSummary(rows,planFor) {
 function closestPeers(priced,{p,v}) {
 	const distance=t=>Math.abs(Math.log(t.tvl/p.tvl_usd));
 return[...priced].sort((a,b)=>(a.family!==v.family)-(b.family!==v.family)||distance(a)-distance(b)).slice(0,4);}
-var api={closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,boardScope,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,calibrationPoints,familySummary,
- valueBreakdown(row,opts) {
+function valueBreakdown(row,opts) {
 	const{p,v}=row,{fit,asOf}=opts;const reference={...p,tvl_usd:M.ref_tvl,change_7d:0,listed_at:asOf,category:'',chains:p.chains.slice(0,1)};
 	const variants=[reference];for(const key of['tvl_usd','change_7d','listed_at','category','chains']){variants.push({...variants.at(-1),[key]:p[key]});}variants.push(p);
 	const stages=variants.map(q=>impliedValue(q,fit,asOf,v.age_used,q===p?v.haircut:1).implied);const parts=stages.map((amount,i)=>i?amount-stages[i-1]:amount);
-	const total=parts.reduce((sum,amount)=>sum+amount,0);return{parts,total};}};return api;})();if(typeof module==='object')module.exports=RadarModel;
+	const total=parts.reduce((sum,amount)=>sum+amount,0);return{parts,total};}
+function valueDrivers(row, model) {
+ const { parts, total } = valueBreakdown(row, model);
+ let positive = null, negative = null;
+ for (const [index, amount] of parts.entries()) {
+  if (amount > (positive ? positive.amount : 0)) positive = { index, amount };
+  if (amount < (negative ? negative.amount : 0)) negative = { index, amount };
+ }
+ return { parts, total, positive, negative };
+}
+return{closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,boardScope,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,calibrationPoints,familySummary,valueBreakdown,valueDrivers};})();if(typeof module==='object')module.exports=RadarModel;

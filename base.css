@@ -139,6 +139,10 @@ th,td{text-align:left;padding:8px}
   background-repeat: no-repeat;
 }
 .board td.value { --muted: rgb(84 97 90); }
+.board .value-drivers {
+  font-size: 13px;
+  line-height: 1.2;
+}
 .board tr:has(.decision-Farm) { --verdict-accent: var(--green); }
 .board tr:has(.decision-Watch) { --verdict-accent: var(--amber); }
 .board tr[data-row] > td:first-child {

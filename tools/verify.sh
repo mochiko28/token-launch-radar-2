@@ -498,7 +498,7 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
   for (const name of ['impliedValue', 'farmPlan', 'proRataReward', 'optimalCapital', 'planWaterfall', 'farmThreshold',
     'launchOddsModel', 'launchOddsCheck', 'modelCheck', 'walkForwardCheck', 'termCheck', 'coverageLedger', 'watchlistChecklist',
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
-    'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
+    'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'valueDrivers', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
     'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress', 'allocateCapital',
     'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'delayCost']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
@@ -970,6 +970,10 @@ const caption = `n=${fitTokens.size} · median |log10 miss| ${chartMiss.toFixed(
 const fullFit = refit(new Set());
 const breakdowns = new Map();
 const compareTerms = new Map();
+function strongest(parts, sign) {
+  return parts.map((amount, index) => ({ index, amount })).filter(({ amount }) => sign * amount > 0)
+    .sort((a, b) => sign * (b.amount - a.amount) || a.index - b.index)[0] ?? null;
+}
 for (const row of rows) {
   const p = protocols.get(row.slug);
   const point = predict(p, fullFit);
@@ -991,8 +995,13 @@ for (const row of rows) {
   const parts = [...stages, point].map((amount, i) => amount - (stages[i - 1] ?? 0));
   assert(parts.every(Number.isSafeInteger), row.slug + ': integer USD parts');
   assert.equal(parts.reduce((sum, amount) => sum + amount, 0), point, row.slug + ': independently reconciled total');
-  assert.deepEqual(model.valueBreakdown(modelRows.get(row.slug), { fit: capFit, asOf: snapshot.as_of }),
+  const inputRow = modelRows.get(row.slug);
+  const inputModel = { fit: capFit, asOf: snapshot.as_of };
+  assert.deepEqual(model.valueBreakdown(inputRow, inputModel),
     { parts, total: point }, row.slug + ': individual value contributions and total');
+  assert.deepEqual(model.valueDrivers(inputRow, inputModel), {
+    parts, total: point, positive: strongest(parts, 1), negative: strongest(parts, -1)
+  }, row.slug + ': driver parts, implied value and both signs');
   breakdowns.set(row.slug, [...parts, point]);
 
   const neutralStages = [reference, tvl, growth, tracked, family, p, p].map((q, i) => {
@@ -1009,6 +1018,35 @@ for (const row of rows) {
   });
 }
 console.log('Value breakdown independently reconciled to the board implied value for', breakdowns.size, 'rows.');
+{
+  const asOf = '2026-11-14';
+  const p = Object.freeze({ tvl_usd: config.ref_tvl * 2, change_7d: 7, listed_at: '2024-01-01',
+    category: 'Derivatives', chains: Object.freeze(['First', 'Second']) });
+  const row = Object.freeze({ p, v: Object.freeze({ age_used: 365, haircut: 1 }) });
+  const families = Object.freeze(Object.fromEntries(radar.families.map(([key]) => [
+    key, Object.freeze({ key, multiple: 1 / config.ref_tvl })
+  ])));
+  const fixture = values => Object.freeze({
+    asOf,
+    fit: Object.freeze({
+      families, dropped: Object.freeze([]), growth: () => 0, rankScale: () => 1, slope: 0,
+      score: Object.freeze({ F(q) {
+        const stage = q.chains.length > 1 ? 5 : q.category ? 4 : q.listed_at !== asOf ? 3 :
+          q.change_7d ? 2 : q.tvl_usd === p.tvl_usd ? 1 : 0;
+        return values[stage] * config.ref_tvl / q.tvl_usd;
+      } })
+    })
+  });
+  const tied = fixture([50, 120, 190, 150, 110, 110]);
+  const expected = { parts: [50, 70, 70, -40, -40, 0, 0], total: 110,
+    positive: { index: 1, amount: 70 }, negative: { index: 3, amount: -40 } };
+  assert.deepEqual(model.valueDrivers(row, tied), expected, 'Value driver ties favor the first detail term');
+  const flat = fixture([50, 50, 50, 50, 50, 50]);
+  assert.deepEqual(model.valueDrivers(row, flat), { parts: [50, 0, 0, 0, 0, 0, 0], total: 50,
+    positive: { index: 0, amount: 50 }, negative: null }, 'Reference contributes positively and zero has no sign');
+  assert.deepEqual(model.valueDrivers(row, tied), expected, 'Value driver results are deterministic with frozen inputs');
+}
+console.log('Verified value driver selection for all ranked rows, ties in detail order, zero deltas and determinism.');
 assert(cover.innerHTML.includes('token-record score × rank calibration × haircut'), 'Board formula includes rank calibration');
 const holdoutTitle = '<b>HOLDOUT CHECK</b> · 5 folds';
 const expectedModelCheck = `${holdoutTitle} · ${n} priced / ${recorded} token records · ${medianMiss?.toFixed(1) ?? '—'}× median miss · ` +
@@ -1710,7 +1748,7 @@ const decisions = [];
 for (const [i, [, html]] of bodyRows.entries()) {
   const { slug, implied_low_usd: low, implied_high_usd: high, farm } = rows[i];
   const rangeTitle = `${valuePercent}% residual band · ${usdExact(low)}–${usdExact(high)}`;
-  assert(html.includes(`<td class=value title="${rangeTitle}">`), slug + ': rendered exact range');
+  assert(html.includes(`<td class=value title="${rangeTitle} · `), slug + ': rendered exact range');
   const expected = [slug, farm.verdict, farm.net_usd];
   assert.deepEqual([...pagePlans[i]], expected, slug + ': page plan verdict and net');
   const rendered = html.match(/<span class="badge (farm|marginal|skip)">\1<\/span> <b class="[^"]*">([^<]+)<\/b>/);
@@ -1863,6 +1901,8 @@ function verifyFeatured(html, top) {
 }
 verifyFeatured(cover.innerHTML, radar.rows.filter(({ plan }) => plan.verdict === 'farm')
   .sort((a, b) => exact(b.plan.net) - exact(a.plan.net) || a.rank - b.rank)[0]);
+const chipRows = new Map([0, 1, 4].map(i => [rows[i].slug, bodyRows[i][1]]));
+let chipsVerified = 0;
 for (const { slug, farm, farm_steps } of rows) {
   context.location.hash = '#' + new URLSearchParams({ selected: slug });
   runInContext('render()', context);
@@ -1879,6 +1919,22 @@ for (const { slug, farm, farm_steps } of rows) {
     `Family ${delta(family)} · Chains ${delta(chainDelta)} · Token separation ${delta(haircut)}`;
   const reconciliation = `Parts reconcile to ${money(total)} · Inputs applied in order from $100M TVL, 0% growth, 0d age, infrastructure, single-chain.`;
   assert.deepEqual(breakdown.slice(1).map(plain), [drivers, reconciliation], slug + ': value contributions match CSV and the board');
+  if (chipRows.has(slug)) {
+    const terms = plain(breakdown[1]).split(' · ').map(text => {
+      const [, label, sign, amount] = text.match(/^(.+) ([+−]?)\$([\d,]+)$/);
+      return { label, amount: Number(amount.replaceAll(',', '')) * (sign === '−' ? -1 : 1) };
+    });
+    const shortLabels = { Reference: 'Ref.', '7d growth': '7d', 'Token separation': 'Token' };
+    const strongestTerm = sign => terms[strongest(terms.map(({ amount }) => amount), sign)?.index];
+    const [up, down] = [strongestTerm(1), strongestTerm(-1)];
+    const short = term => term ? shortLabels[term.label] ?? term.label : '—';
+    const describe = (term, sign) => term ? `Largest ${sign} contribution: ${term.label} ${delta(term.amount)}` : `No ${sign} contribution`;
+    const chip = chipRows.get(slug).match(/<small class=value-drivers><span role=img aria-label="([^"]+)">([^<]+)<\/span><\/small>/);
+    assert.deepEqual(chip?.slice(1), [
+      `${describe(up, 'positive')} · ${describe(down, 'negative')}`, `↑${short(up)} ↓${short(down)}`
+    ], slug + ': board driver labels and amounts match the rendered detail decomposition');
+    chipsVerified++;
+  }
   if (slug === new URLSearchParams(page.captures.detail).get('selected')) {
     console.log('Rendered value interval:', interval);
     console.log('Rendered value breakdown:', drivers, '\n' + reconciliation);
@@ -1951,6 +2007,8 @@ for (const { slug, farm, farm_steps } of rows) {
       plan.steps.map(step => escapeHtml(step.action)), slug + ': research remains available alongside the execution estimate');
   }
 }
+assert.equal(chipsVerified, 3, 'Verified three board chips against rendered detail decompositions');
+console.log('Verified three board chips against rendered detail decompositions.');
 console.log('Slider defaults match the farm decision for', rows.length + '/' + rows.length, 'rows.');
 
 const farmKind = ({ p, v }) => p.category === 'Prediction Market' ? 'predict'

@@ -447,13 +447,20 @@ function boardEvidence(ranking) {
   const boardFamily = { ...labels, infra: 'Chains, bridges and infrastructure' };
   const csv = Object.create(null);
   const neutralScoreFit = { ...fit, score: { F: () => 1 } };
+  const driverLabels = ['Reference', 'TVL', '7d growth', 'Age', 'Family', 'Chains', 'Token separation'];
+  const shortDrivers = ['Ref.', 'TVL', '7d', 'Age', 'Family', 'Chains', 'Token'];
+  const money = value => '$' + Math.abs(value).toLocaleString('en-US');
+  const delta = amount => (amount < 0 ? '−' : amount > 0 ? '+' : '') + money(amount);
   const details = Object.fromEntries(rows.map(row => {
     const { p, v, rank, rlo, rhi, watch } = row;
-    const { parts, total } = model.valueBreakdown(row, { fit, asOf: snapshot.as_of });
+    const { parts, total, positive, negative } = model.valueDrivers(row, { fit, asOf: snapshot.as_of });
     const neutral = model.valueBreakdown(row, { fit: neutralScoreFit, asOf: snapshot.as_of });
-    const money = value => '$' + Math.abs(value).toLocaleString('en-US');
-    const driverLabels = ['Reference', 'TVL', '7d growth', 'Age', 'Family', 'Chains', 'Token separation'];
-    const terms = parts.map((amount, i) => `<span>${driverLabels[i]} <b>${i && amount ? (amount < 0 ? '−' : '+') : ''}${money(amount)}</b></span>`).join(' · ');
+    const terms = parts.map((amount, i) => `<span>${driverLabels[i]} <b>${i ? delta(amount) : money(amount)}</b></span>`).join(' · ');
+    const driverText = (driver, sign) => driver
+      ? `Largest ${sign} contribution: ${driverLabels[driver.index]} ${delta(driver.amount)}`
+      : `No ${sign} contribution`;
+    const driverTitle = `${driverText(positive, 'positive')} · ${driverText(negative, 'negative')}`;
+    const driverChip = `<small class=value-drivers><span role=img aria-label="${driverTitle}">↑${positive ? shortDrivers[positive.index] : '—'} ↓${negative ? shortDrivers[negative.index] : '—'}</span></small>`;
     const breakdown = `<div id=value-breakdown title="Each input changes the preceding fit by the amount shown. Each fit rounds to whole USD with a $1 floor."><small>${terms}</small>
       <small><b>Parts reconcile to ${money(total)}</b> · Inputs applied in order from ${model.usd(config.ref_tvl)} TVL, 0% growth, 0d age, infrastructure, single-chain.</small></div>`;
     const features = [1, Math.log(p.tvl_usd / config.ref_tvl), Math.log(1 + v.age_used / 365), Math.log(v.drift),
@@ -487,7 +494,7 @@ function boardEvidence(ranking) {
   <td><b>${rank}</b><small>${rlo}–${rhi}</small>{pin}
   <td class=name title="${boardText(p.name)} · ${category} · ${chainList()}"><b>{protocol}</b><small style="display:flex;align-items:baseline;gap:1px">${watchMark}<span>${category} <span style="display:inline-block">· ${chainList(1)}</span></span></small>
   <td>${boardText(boardFamily[v.family])}<td class=tvl style="--bar:{tvlBar}%">${boardMoney(p.tvl_usd)}<small title="Time tracked: ${age}">${tracked}</small><td class="${growthTone}">${growthText}<td>{breakEvenOdds}
-  <td class=value title="${100 * config.value_coverage}% residual band · ${model.dollars(v.low)}–${model.dollars(v.high)}"><b>${boardMoney(v.implied)}</b>${model.band(v)}<small>${model.usd(v.low)}–${boardMoney(v.high)}</small>
+  <td class=value title="${100 * config.value_coverage}% residual band · ${model.dollars(v.low)}–${model.dollars(v.high)} · ${driverTitle}"><b>${boardMoney(v.implied)}</b>${model.band(v)}<small>${model.usd(v.low)}–${boardMoney(v.high)}</small>${driverChip}
   <td style="--bar:{scoreBar}%">${score}<td>${apr}
   <td>${caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small><small class=decision title="{planCapital} plan capital"><span>{decision}</span></small>`;
     const metrics = `<details><summary>More protocol metrics</summary><p>TVL 7d change ${growthText} · ` +
@@ -906,7 +913,10 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       }
       .board .decision{display:flex;justify-content:flex-end;font-size:13px;line-height:1.2}
       .board .decision b{color:var(--ink)}
-      @media (max-width:1280px){.scroll:not(.alerts~.scroll) .board td.value{padding-bottom:16px}}
+      @media (max-width: 1280px) {
+        .scroll:not(.alerts~.scroll) .board td.value { padding-bottom: 16px; }
+        .board .value-drivers { display: none; }
+      }
       @media (max-width:720px){
         .fields{grid-template-columns:repeat(2,minmax(0,1fr));}
         .fields>details>summary,.fields .export,.fields :is(#copy-view,#pinned-filter){line-height:18px;padding-block:6px;white-space:normal}
