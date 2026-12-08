@@ -371,7 +371,7 @@ if (existsSync(projectionFile)) {
   assert.match(projection, /function rowDecision\(row, plan\) \{\n[^]*?thresholdOdds\(plan\.break_even_odds\)[^]*?return `\$\{verb\} · \$\{threshold\} · \$\{cue\}`;\n\}/,
     'Projection contains the complete row decision and its fixed-capital break-even input');
   for (const name of ['impliedValue', 'farmPlan', 'farmSensitivity', 'proRataReward', 'optimalCapital', 'planWaterfall', 'farmThreshold', 'modelCheck', 'walkForwardCheck', 'termCheck',
-    'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget', 'budgetSchedule', 'budgetStress']) {
+    'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget', 'budgetSchedule', 'budgetStress', 'valueInterval']) {
     assert(projection.includes('function ' + name + '('), 'Projection contains ' + name);
   }
   const portfolioSource = readFileSync(join(dashboard, '2-farm.js'), 'utf8').match(/^function portfolioPlan\(rows, settings\) \{[^]*?^\}/m);
@@ -731,7 +731,7 @@ function forwardWindows(predictFold) {
   const forward = [], past = [];
   for (const [i, { group, excluded, sharesToken }] of datedFolds.entries()) {
     const predict = predictFold(excluded);
-    const test = group.map(p => ({ ...flatPoint(p), model: predict(p) }));
+    const test = group.map(p => ({ ...flatPoint(p), model: predict(p), date: p.listed_at }));
     if (i) forward.push({ test, prior: past.filter(({ p }) => !sharesToken(p)).map(({ point }) => point) });
     past.push(...group.map((p, j) => ({ p, point: test[j] })));
   }
@@ -739,6 +739,9 @@ function forwardWindows(predictFold) {
 }
 const forward = forwardWindows(excluded => { const fit = refit(excluded, new Set(), true); return p => predict(p, fit); });
 const forwardModel = scoreWindows(forward, 'model'), forwardBaseline = scoreWindows(forward, 'flat');
+const forwardDates = forward.filter(window => window.prior.length).flatMap(window => window.test.map(point => point.date)).sort();
+assert.deepEqual([computed.walkForward.start, computed.walkForward.end], [forwardDates[0], forwardDates.at(-1)],
+  'Walk-forward value error uses the actual scored first-tracked window');
 for (const [label, actual, expected] of [
   ['Grouped baseline', computed.baseline, foldBaseline],
   ['Walk-forward model', computed.walkForward, forwardModel],
@@ -838,7 +841,30 @@ const csvFields = ('rank,rank_range_low,rank_range_high,protocol,slug,on_watchli
   'tvl_usd,tvl_change_7d_pct,tracked_days,implied_value_usd,implied_low_usd,implied_high_usd,token_record_score,drop_apr_fraction,' +
   'verdict,capital_usd,net_if_rewarded_usd,net_apr_fraction,drop_if_rewarded_usd,all_in_cost_usd,mechanism,risk,' +
   'round_trip_usd,plan_chain,hour_value_usd_per_hour,gas_and_fees_usd,hands_on_cost_usd,opportunity_cost_usd,net_usd_per_hands_on_hour,launch_odds,break_even_odds,expected_reward_usd,expected_net_usd,' +
-  'radar_farm_window_pp,radar_min_7d_tvl_move_pct,radar_watch_launch_odds_pct,radar_watch_depositor_share_pct,decision').split(',');
+  'radar_farm_window_pp,radar_min_7d_tvl_move_pct,radar_watch_launch_odds_pct,radar_watch_depositor_share_pct,decision,' +
+  'walk_forward_value_low_usd,walk_forward_value_high_usd').split(',');
+function unroundedReward(p, v, plan) {
+  const eligible = plan.tranches.reduce((days, [amount, start]) => days + amount * (plan.days - start), 0);
+  const others = p.tvl_usd * v.drift * (Math.min(v.age_used, config.season_days) + plan.days);
+  return v.apr / 365 * eligible / (1 + eligible / others);
+}
+function verifyValueInterval(row, plan) {
+  const { p, v } = row;
+  const base = v.implied;
+  const low = Math.max(1, Math.round(base / forwardModel.miss));
+  const high = Math.round(base * forwardModel.miss);
+  const verdict = value => {
+    const drop = exact(unroundedReward(p, v, plan) / base * value);
+    const expected_reward = exact(plan.launch_odds * drop);
+    return verdictOf({ expected_reward, all_in: plan.all_in }, v.caution);
+  };
+  const result = { low, base, high, lowDecision: verdict(low), highDecision: verdict(high) };
+  assert.deepEqual(farmModel.valueInterval(row, { error: computed.walkForward.miss, plan }), result,
+    `${p.slug}: independently recomputed value endpoints and farm decisions`);
+  return result;
+}
+assert.deepEqual(farmModel.valueInterval(radar.rows[0], { error: null }),
+  { low: null, base: radar.rows[0].v.implied, high: null }, 'Unavailable error stays unavailable');
 const defaultRadar = { farmWindow: 5, tvlMove: 0, watchOdds: undefined, watchShare: 100 * config.drop_share };
 const captureRadar = { farmWindow: 3, tvlMove: 200, watchOdds: 70, watchShare: 20 };
 function recomputePortfolio({ hour = config.hour_usd, deposit = 0, chain, odds, scenarioPercent }) {
@@ -889,7 +915,7 @@ function recomputeBudget(budget, settings, groups) {
   const price = (p, v, amount) => {
     const plan = model.farmPlan(p, v, amount, settings.hour, settings.chain);
     const { cost, net } = verifyWaterfall(plan);
-    return { cost, net };
+    return { cost, net, rawNet: unroundedReward(p, v, plan) * v.launch_odds - cost };
   };
   for (const group of ['farm', 'watch']) {
     const candidates = radar.rows.filter(({ p }) => groups[group].slugs.includes(p.slug)).map(row => {
@@ -906,15 +932,15 @@ function recomputeBudget(budget, settings, groups) {
       const capital = allocated / 100;
       const decisionOdds = group === 'farm' ? settings.odds ?? v.launch_odds : settings.scenarioPercent / 100;
       const decision = model.farmPlan(p, { ...v, launch_odds: decisionOdds }, capital, settings.hour, settings.chain);
-      const { cost, net } = price(p, v, capital);
+      const { cost, net, rawNet } = price(p, v, capital);
       if (net <= 0 || verdictOf(decision, v.caution) !== 'farm') continue;
-      positions.push({ protocol: p.name, capital, expectedNet: net, cost, row });
+      positions.push({ protocol: p.name, capital, expectedNet: net, cost, row, rawNet });
       remaining -= allocated;
     }
   }
   const sum = field => exact(positions.reduce((total, position) => total + position[field], 0));
-  return { funded: positions.map(({ cost, ...funded }) => funded),
-    unfunded: remaining / 100, expectedNet: sum('expectedNet'), noDropLoss: sum('cost') };
+  return { funded: positions.map(({ cost, rawNet, ...funded }) => funded),
+    unfunded: remaining / 100, expectedNet: sum('rawNet'), noDropLoss: sum('cost') };
 }
 function verifyBudgetBlock(html, budget, { funded, unfunded, expectedNet, noDropLoss }) {
   const amounts = [budget - unfunded, unfunded, expectedNet, noDropLoss].map(usdExact);
@@ -938,20 +964,15 @@ function recomputeStress(funded, { hour, chain }) {
   const positions = funded.map(({ row: { p, v }, capital }) => {
     const plan = model.farmPlan(p, v, capital, hour, chain);
     const { cost } = verifyWaterfall(plan);
-    const eligible = plan.tranches.reduce((days, [amount, start]) => days + amount * (plan.days - start), 0);
-    const others = p.tvl_usd * v.drift * (Math.min(v.age_used, config.season_days) + plan.days);
-    const reward = v.apr / 365 * eligible / (1 + eligible / others);
+    const reward = unroundedReward(p, v, plan);
     return { reward, costCents: Math.round(cost * 100), modelOdds: v.launch_odds };
   });
   const prices = [-50, 0, 50], odds = [25, null, 75];
   function netAt(price, chance) {
-    return positions.reduce((total, { reward, costCents, modelOdds }) => {
-      const drop = exact(reward * (100 + price) / 100);
-      const expected = exact(drop * (chance ?? modelOdds));
-      return total + Math.round(expected * 100) - costCents;
-    }, 0);
+    const gross = positions.reduce((total, { reward, modelOdds }) => total + reward * (chance ?? modelOdds), 0);
+    return gross * (100 + price) / 100 - positions.reduce((total, p) => total + p.costCents, 0) / 100;
   }
-  const grid = odds.map(pct => prices.map(price => netAt(price, pct == null ? null : pct / 100) / 100));
+  const grid = odds.map(pct => prices.map(price => exact(netAt(price, pct == null ? null : pct / 100))));
   let breakEvenPct = '';
   if (positions.length) {
     for (let basisPoints = 0; basisPoints <= 10_000; basisPoints++) {
@@ -965,14 +986,14 @@ function recomputeStress(funded, { hour, chain }) {
 function checkBudgetStress(funded, settings, expected, expectedNet) {
   const { breakEvenOdds, ...grid } = farmModel.budgetStress(funded, settings);
   assert.deepEqual(grid, { prices: expected.prices, odds: expected.odds, grid: expected.grid },
-    'All nine stress cells match independently rounded fixed-position net');
+    'All nine stress cells match fixed-position net rounded after summation');
   assert.equal(grid.grid[1][1], expectedNet, 'Model odds at base price match funded budget net');
   if (expected.breakEvenPct === '') assert.equal(breakEvenOdds, null);
   else {
-    assert(breakEvenOdds >= 0 && breakEvenOdds <= 1 && expected.netAt(0, breakEvenOdds) >= 0,
+    assert(breakEvenOdds >= 0 && breakEvenOdds <= 1 && Math.abs(expected.netAt(0, breakEvenOdds)) < 1e-8,
       'Base price breaks even at the returned common odds');
-    if (breakEvenOdds > 0) assert(expected.netAt(0, previousFloat(breakEvenOdds)) < 0,
-      'The preceding float is below break-even');
+    if (breakEvenOdds > 0) assert(expected.netAt(0, Math.max(0, breakEvenOdds - 1e-8)) < 0,
+      'Odds just below the unrounded threshold leave a loss');
     assert.equal(oddsText(breakEvenOdds), expected.breakEvenPct + '%', 'First displayed odds at break-even');
   }
 }
@@ -1116,7 +1137,8 @@ function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare }
   const format = n => exact(n).toFixed(2);
   for (const [i, [slug, plan]] of entries.entries()) {
     const waterfall = verifyWaterfall(plan);
-    const { p, v, rlo, rhi, rank, watch } = modelRows.get(slug);
+    const row = modelRows.get(slug), { p, v, rlo, rhi, rank, watch } = row;
+    const { low, high } = verifyValueInterval(row, plan);
     assert.equal(plan.verdict, verdictOf(plan, v.caution), `${slug}: current plan verdict`);
     const fields = [rank, rlo, rhi, p.name, slug, watch, p.category, p.chains.join(', '), family.get(v.family),
       p.tvl_usd, p.change_7d, v.age, v.implied, v.low, v.high, v.score, v.apr, plan.verdict,
@@ -1124,7 +1146,7 @@ function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare }
       format(plan.round_trip), plan.chain, plan.hour,
       ...[plan.cost, plan.labor, plan.carry, plan.net_per_hour].map(format),
       plan.launch_odds, waterfall.odds, format(plan.expected_reward), format(plan.net), farmWindow, tvlMove,
-      watchOdds ?? 100 * plan.launch_odds, watchShare, expectedDecision(plan, v, waterfall)].map(value => value == null ? '' : String(value));
+      watchOdds ?? 100 * plan.launch_odds, watchShare, expectedDecision(plan, v, waterfall), low, high].map(value => value == null ? '' : String(value));
     assert.deepEqual(records[i], fields, slug + ': CSV order and values at exported precision');
   }
 }
@@ -1237,6 +1259,23 @@ function readWhatIf(selector) {
 }
 pageView.querySelector = readWhatIf;
 const plain = html => html.replace(/<[^>]+>/g, '').trim();
+function verifyIntervalBlock(html, row, plan) {
+  const expected = verifyValueInterval(row, plan);
+  const money = value => '$' + value.toLocaleString('en-US');
+  const title = `<div id=value-interval><div><small title="Walk-forward median miss ${forwardModel.miss}×.`;
+  const start = html.indexOf(title);
+  assert(start >= 0, `${row.p.slug}: detail labels the measured error`);
+  const block = html.slice(start).split('</div></div>')[0];
+  const values = `Low ${money(expected.low)} · Base ${money(expected.base)} · High ${money(expected.high)}`;
+  const basis = `Walk-forward ~${forwardModel.miss.toFixed(2)}× median miss · ${forwardModel.n} priced records`;
+  const decision = ['low', 'high'].flatMap(end => {
+    const verdict = expected[end + 'Decision'];
+    return verdict === plan.verdict ? [] : [`Flips to ${verdict.toUpperCase()} at the ${end} end`];
+  }).join(' · ') || 'Decision holds across the range';
+  const window = `First-tracked ${forwardDates[0]} to ${forwardDates.at(-1)} · ${decision}`;
+  assert.equal(plain(block).replace(/\s+/g, ' '), `${values} ${basis} ${window}`, `${row.p.slug}: rendered value interval`);
+  return { values, basis, window };
+}
 const stepHead = '<th>Action<th>Amount<th>When<th>Fee<th>Condition';
 const stepRows = html => [...html.matchAll(/<tr><th scope=row>([^<]+)<td>([^<]+)<td>([^<]+(?:<br>[^<]+)?)<td>([^<]+)<td>(.*?)(?=<tr|<\/tbody>)/g)];
 function verifySteps(html, farm, steps, prefix, exportedSteps, limit) {
@@ -1273,6 +1312,9 @@ for (const { slug, farm, farm_steps } of rows) {
   runInContext('render()', context);
   const [deposit, share, result] = whatIf.elements;
   checkMarkupCoverage(pageView.innerHTML, slug + ' detail');
+  const row = modelRows.get(slug);
+  const interval = verifyIntervalBlock(pageView.innerHTML, row, row.plan);
+  if (slug === new URLSearchParams(page.captures.detail).get('selected')) console.log('Rendered value interval:', interval);
   checkMarkupCoverage(result.innerHTML, slug + ' what-if');
   for (const step of farm_steps) checkCoverage(step, slug + ' exported farm step');
   const decision = pageView.innerHTML.match(/<h2>From value to farm decision<\/h2>\s*<p>([^<]+)<small>([^<]+)<\/small><\/p>\s*<p>Net APR if rewarded <b>([^<]+)<\/b><\/p>/);
@@ -1377,6 +1419,8 @@ function checkSensitivity({ p, v }, { odds = v.launch_odds, hour = config.hour_u
   if (deposit) params.set('deposit', deposit);
   context.location.hash = '#' + params;
   runInContext('render()', context);
+  const plan = model.farmPlan(p, { ...v, launch_odds: odds }, deposit, hour, chain);
+  verifyIntervalBlock(pageView.innerHTML, modelRows.get(p.slug), plan);
   const panel = pageView.innerHTML.match(/<section class="panel plan" id=sensitivity>(.*?)<\/section>/s)?.[1];
   assert(panel, p.slug + ': sensitivity panel');
   const labels = ['½× Auto', 'Auto', '2× Auto'];
@@ -1409,7 +1453,7 @@ for (const match of [row => page.tables.weekly[farmKind(row)]?.[0] > 0, row => f
 }
 for (const row of sensitivityRows) {
   checkSensitivity(row);
-  checkSensitivity(row, { odds: radar.launch.fitted ? row.v.launch_odds : .65, hour: 40, chain: row.p.chains[0], deposit: 5000 });
+  checkSensitivity(row, { odds: radar.launch.fitted ? row.v.launch_odds : .65, hour: 40, chain: row.p.chains[0], deposit: 10000 });
 }
 console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ p }) => p.slug).join(', '), 'at default and edited settings.');
 
@@ -1424,7 +1468,7 @@ if (page.captures.detail) {
   assert(!pageView.innerHTML.includes('held-out term checks'), 'Term audit stays off the detail capture');
   assert.equal(renderedModelCheck(pageView.innerHTML), expectedModelCheck, 'Detail model check display');
   assert.equal(stepRows(pageView.innerHTML.match(/<section class=panel id=steps>(.*?)<\/section>/s)[1]).length, 8, 'Detail capture step count');
-  const detailRange = pageView.innerHTML.match(/([\d.]+)% residual band<small>[^<]+<\/small><\/div><\/div><div class=quote><small[^>]*><b>HOLDOUT CHECK<\/b>/)?.[1];
+  const detailRange = pageView.innerHTML.match(/([\d.]+)% residual band<small>[^<]+<\/small><\/div><\/div><div class=detail-checks><small[^>]*><b>HOLDOUT CHECK<\/b>/)?.[1];
   assert.equal(Number(detailRange), valuePercent, 'Model check follows the detail value range');
   const peerSection = pageView.innerHTML.match(/<section class=closest>(.*?)<\/section>/s)?.[1];
   assert(peerSection, 'Closest priced peers section');
@@ -1704,6 +1748,13 @@ for (const [i, { settings, view }] of portfolioCases.entries()) {
   checkBudgetStress(actual.funded, actualSettings, stress, allocation.expectedNet);
   const rendered = checkPortfolio(view.innerHTML, settings, expected, allocation, stress);
   if (i === 0) {
+    if (actual.funded.length && actual.funded.every(({ row }) => row.v.launch_odds === .5)) {
+      const base75 = stress.netAt(0, .75), highModel = stress.netAt(50, null);
+      assert(Math.abs(base75 - highModel) < 1e-8, 'Equal odds × price factors give equal unrounded net');
+      const { grid } = farmModel.budgetStress(actual.funded, actualSettings);
+      assert.equal(grid[2][1], grid[1][2], 'Equal unrounded nets display the same dollars and cents');
+      console.log('Equivalent stress cells:', base75, highModel, 'unrounded USD;', grid[2][1], 'displayed USD');
+    }
     console.log('Portfolio capture:', JSON.stringify(rendered));
     console.log('Portfolio members:', JSON.stringify({ farm: expected.farm.slugs, watch: expected.watch.slugs }));
     console.log('Capital budget capture ($100,000):', JSON.stringify({ ...allocation, funded: allocation.funded.map(({ row, ...position }) => position) }));
@@ -1733,8 +1784,10 @@ const mixedOdds = radar.rows.slice(0, 2).map((row, i) => ({
 }));
 const frozenOdds = structuredClone(mixedOdds);
 const fixtureStress = recomputeStress(mixedOdds, { hour: 20 });
-const fixtureNet = exact(mixedOdds.reduce((sum, { row: { p, v }, capital }) =>
-  sum + model.farmPlan(p, v, capital, 20).net, 0));
+const fixtureNet = exact(mixedOdds.reduce((sum, { row: { p, v }, capital }) => {
+  const plan = model.farmPlan(p, v, capital, 20);
+  return sum + unroundedReward(p, v, plan) * v.launch_odds - plan.all_in;
+}, 0));
 checkBudgetStress(mixedOdds, { hour: 20, odds: .9 }, fixtureStress, fixtureNet);
 assert.deepEqual(mixedOdds, frozenOdds, 'Stress analysis leaves the funded positions intact');
 console.log('Portfolio, capital budget, stress and funded schedule independently verified for capture, default and capped manual assumptions, including live input and CSV.');

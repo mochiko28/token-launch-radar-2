@@ -44,6 +44,7 @@ const calibrationLabel = 'TVL ridge blend · inner median log miss';
 const rows = model.boardRows(radar);
 const columns = boardColumns();
 const evidence = { ...evaluate(radar, snapshot), ...boardEvidence(radar) };
+evidence.valueIntervalError = radar.valueCheck.walkForward;
 evidence.plots = chartEvidence(radar, evidence);
 evidence.report = modelReport(evidence, radar);
 evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model, evidence.report.whatIf);
@@ -165,7 +166,8 @@ function csvColumns() {
     'drop_if_rewarded_usd', 'all_in_cost_usd', 'mechanism', 'risk', 'round_trip_usd', 'plan_chain', 'hour_value_usd_per_hour',
     'gas_and_fees_usd', 'hands_on_cost_usd', 'opportunity_cost_usd', 'net_usd_per_hands_on_hour',
     'launch_odds', 'break_even_odds', 'expected_reward_usd', 'expected_net_usd',
-    'radar_farm_window_pp', 'radar_min_7d_tvl_move_pct', 'radar_watch_launch_odds_pct', 'radar_watch_depositor_share_pct', 'decision'
+    'radar_farm_window_pp', 'radar_min_7d_tvl_move_pct', 'radar_watch_launch_odds_pct', 'radar_watch_depositor_share_pct', 'decision',
+    'walk_forward_value_low_usd', 'walk_forward_value_high_usd'
   ].join(',');
 }
 
@@ -500,7 +502,7 @@ function boardEvidence(radar) {
 
 function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatIf) {
   const billRate = (100 * carry_rate).toFixed(2) + '%';
-  return `<div class=toolbar>{back}<small id=detail-alerts><b>Radar alerts</b> · {alerts}</small>{comparePicker}</div>{radarNote}{header}<div class=quote>{checkLine}</div>{compare}
+  return `<div class=toolbar>{back}<small id=detail-alerts><b>Radar alerts</b> · {alerts}</small>{comparePicker}</div>{radarNote}{header}<div class=detail-checks>{checkLine}{interval}</div>{compare}
     <div class="detail columns plan">
       <section class=closest><h3>Closest priced peers</h3>{peers}
         <small>{peerBasis}</small><small><b>Token-record score</b> {score} · ${oddsBasis}</small>
@@ -551,7 +553,10 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .intro>:nth-child(2){flex:1}
       .intro strong{display:block;font-size:32px;line-height:1.15}
       .quote{text-align:right}
-      #view>.quote{text-align:left;line-height:16px;text-wrap:balance}
+      .detail-checks{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);column-gap:12px;line-height:16px;padding-bottom:4px}
+      .detail-checks>small{text-wrap:balance}
+      #value-interval{display:contents;text-align:right}
+      #value-interval>div:last-child{grid-column:1/-1}
       .quote strong{color:var(--green)}
       .quote small>b,.closest>small>b{color:var(--ink)}
       .eq{flex-wrap:wrap}
@@ -568,11 +573,12 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .what-if output{display:block}
       .stress tr>*{text-align:right}
       .waterfall tr:last-child,.net-waterfall tr:nth-child(8){background:var(--gain);font-weight:700}
-      #steps{margin-top:8px;padding:8px 16px}
+      #steps{margin-top:6px;padding:6px 16px}
       #steps .steps{line-height:16px}
       #steps :is(th,td){padding:3px 4px}
       #steps tr>:nth-child(-n+4){width:1%}
       @media (max-width:800px){
+        .detail-checks{grid-template-columns:minmax(0,1fr);row-gap:4px}
         .intro{display:grid;grid-template-columns:1fr auto}
         .intro>:nth-child(2){grid-area:1/1}
         .intro .quote{grid-area:1/2/span 2}
@@ -580,13 +586,13 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         .intro>:first-child strong{font-size:18px}
         .detail>.closest,#steps{padding:8px}
       }
-      main:has(#sensitivity){padding-top:16px}
+      main:has(#sensitivity){padding-top:12px}
       .detail.plan{margin-top:0}
       .detail.plan>section{padding-block:8px}
       .net-waterfall th{background:none;text-wrap:balance}
       #steps tbody tr:nth-child(2) td:last-child{text-wrap:balance}
       @media (max-width:1000px){#steps tbody tr:is(:nth-child(2),:nth-child(4)) td:last-child{font-size:13px}}
-      #sensitivity{margin-top:16px;padding-block:4px}
+      #sensitivity{margin-top:8px;padding-block:4px}
       .sensitivity tr>*{text-align:right}
       .sensitivity td:not(:first-child) span{position:relative;display:inline-block;padding-right:1.25em}
       .sensitivity span i{position:absolute;right:0;font-style:normal}

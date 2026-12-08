@@ -186,7 +186,7 @@ function residualBand(errors) {
 
 function checkPredictions(windows, predictValue = p => max(1, round(.25 * p.tvl_usd))) {
  const tests = [];
- let hits = 0;
+ let hits = 0, start, end;
  for (const [test, earlier] of windows) {
   if (!earlier.length) continue;
   const band = residualBand(earlier.map(p => log(p.mcap_usd / predictValue(p))));
@@ -194,9 +194,11 @@ function checkPredictions(windows, predictValue = p => max(1, round(.25 * p.tvl_
    const implied = predictValue(p), { low, high } = valueRange(implied, band);
    hits += low <= p.mcap_usd && p.mcap_usd <= high;
    tests.push({ actual: p.mcap_usd, implied });
+   if (p.listed_at && (!start || p.listed_at < start)) start = p.listed_at;
+   if (p.listed_at && (!end || p.listed_at > end)) end = p.listed_at;
   }
  }
- return valueMetrics(tests, hits);
+ return { ...valueMetrics(tests, hits), start, end };
 }
 
 const tokenIds = p => [tokenKey(p), p.symbol?.toLowerCase()].filter(Boolean);

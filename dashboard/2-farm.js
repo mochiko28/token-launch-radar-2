@@ -128,6 +128,7 @@ function farmPlan(p, v, dep, hour, on, share = M.drop_share) {
  var [stress, , base] = stressCase;
  var loss = { capital, side, stake }[base || 'stake']*stressRate(kind);
  return {...waterfall,capital,autoCap,stake: capital,mechanism,risk,round_trip: trip,stress,stress_usd: loss,hour: hr,chain,gas: gas(chain),
+  unroundedDrop: share * reward,
   eligible: cents(tranches.reduce((a,t) => a + t[0],0)),eligibleDays,tvlDays,tranches,steps: st,execution,minutes,days,
   conditional_apr: waterfall.net_if_rewarded/capital*(365/days),need_share: need,verdict,research,
   farm_odds: farmThreshold(drop, all, caution)};
@@ -238,7 +239,7 @@ function allocateBudget(rows, budget, settings) {
    if (plan.net <= 0 || farmVerdict(cents(cents(odds * plan.drop) - plan.all_in), plan.all_in, row.v.caution) !== 'farm') continue;
    funded.push({ protocol: row.p.name, capital: plan.capital, expectedNet: plan.net, row });
    unfunded = cents(unfunded - plan.capital);
-   expectedNet += plan.net;
+   expectedNet += plan.unroundedDrop * plan.launch_odds - plan.all_in;
    noDropLoss += plan.all_in;
   }
  }
@@ -276,25 +277,28 @@ function budgetSchedule(funded, settings) {
 }
 function budgetStress(funded, settings) {
  const prices = [-50, 0, 50], odds = [25, null, 75];
- const plans = prices.map(price => funded.map(({ capital, row: { p, v } }) =>
-  farmPlan(p, v, capital, settings.hour, settings.chain, M.drop_share * (1 + price / 100))));
- const grid = odds.map(pct => plans.map(group => cents(group.reduce((sum, { drop, launch_odds, all_in }) =>
-  sum + cents(cents((pct == null ? launch_odds : pct / 100) * drop) - all_in), 0))));
- const base = plans[1];
+ const base = funded.map(({ capital, row: { p, v } }) => farmPlan(p, v, capital, settings.hour, settings.chain));
+ const grid = odds.map(pct => prices.map(price => cents(base.reduce((sum, { unroundedDrop, launch_odds, all_in }) => {
+  const factor = (pct == null ? launch_odds : pct / 100) * (1 + price / 100);
+  return sum + (unroundedDrop * factor - all_in);
+ }, 0))));
  const cost = cents(base.reduce((sum, plan) => sum + plan.all_in, 0));
- let breakEvenOdds = null;
- if (base.length && cents(base.reduce((sum, plan) => sum + plan.drop, 0)) >= cost) {
-  let low = 0, high = cost ? 1 : 0;
-  for (let mid; (mid = (low + high) / 2) > low && mid < high;) {
-   const reward = cents(base.reduce((sum, plan) => sum + cents(mid * plan.drop), 0));
-   if (reward < cost) low = mid;
-   else high = mid;
-  }
-  breakEvenOdds = high;
- }
+ const gross = base.reduce((sum, plan) => sum + plan.unroundedDrop, 0);
+ const breakEvenOdds = base.length && gross >= cost ? (cost ? cost / gross : 0) : null;
  return { prices, odds, grid, breakEvenOdds };
 }
-var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction, rowDecision, thresholdOdds, portfolioPlan, allocateBudget, budgetSchedule, budgetStress };
+function valueInterval(row, settings) {
+ const { error, plan } = settings, base = row.v.implied;
+ if (error == null) return { low: null, base, high: null };
+ const low = max(1, round(base / error)), high = round(base * error);
+ const [lowDecision, highDecision] = [low, high].map(value => {
+  const drop = cents(plan.unroundedDrop * (value / base));
+  const net = cents(cents(plan.launch_odds * drop) - plan.all_in);
+  return farmVerdict(net, plan.all_in, row.v.caution);
+ });
+ return { low, base, high, lowDecision, highDecision };
+}
+var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction, rowDecision, thresholdOdds, portfolioPlan, allocateBudget, budgetSchedule, budgetStress, valueInterval };
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarFarm;
