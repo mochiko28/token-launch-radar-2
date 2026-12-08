@@ -31,6 +31,7 @@ import accounting from './lib/accounting.js';
 import { buildDossier, PLAIN_NAME, TEXT_FILE } from './vendor/makefun-board.ts';
 
 const [, , output, input] = process.argv;
+const refresh = sandbox => runInContext('render()', sandbox);
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 const snapshot = json(input);
 const boardPath = join(output, 'board.json');
@@ -335,12 +336,14 @@ for (const row of rows.values()) {
     ? `at most ${model.dollars(trip)} (modeled fees before claim)`
     : `below ${model.dollars(quote)} (10% of modeled drop if rewarded)`;
   assert(execution[1].includes(`Quote entry, upkeep and exit ${lead}`), row.slug + ': preflight fee threshold');
-  assert(execution[1].startsWith('Fund only if '));
+  assert.match(execution[1], /^Fund only if /);
   assert(execution.at(-2).includes(`Exit early if TVL < ${model.usd(protocols.get(row.slug).tvl_usd * .75)}`));
   assert(execution.at(-2).includes('or the team reports an incident'));
   assert(execution.at(-1).includes("Use only the protocol's own app."));
-  assert(execution.at(-1).includes(`Fitted conditional cap ${model.usd(v.fitted)}`));
-  assert(execution.at(-1).includes(`Sell if opening circulating market cap exceeds ${model.usd(v.cap_high)} (${100 * config.cap_coverage}% diagnostic band high)`));
+  const claim = execution.at(-1);
+  const fittedCap = model.usd(v.fitted), upperCap = model.usd(v.cap_high);
+  assert(claim.includes('Fitted conditional cap ' + fittedCap));
+  assert(claim.includes(`Sell if opening circulating market cap exceeds ${upperCap} (${config.cap_coverage * 100}% diagnostic band high)`));
 }
 console.log('Verified pro-rata rewards, exact capital splits and grid optimality for', rows.length, 'plans.', verdictCounts);
 function previousFloat(value) {
@@ -437,24 +440,28 @@ assert.equal(watch + outside, rows.length, 'Accounting ranked count');
 const fitMembers = radar.priced.reduce((sum, {members}) => sum + members, 0);
 assert.equal(fit, fitMembers, 'Calibration protocol count');
 assert.equal(watch + outside + fit + unused + aside.length, snapshot.protocols.length, 'Exclusion count');
-const { ablation, bands, pooling, scores } = page.evidence;
-const { value_coverage: valueCoverage, cap_coverage: capCoverage } = radar.model;
-const valuePercent = 100 * valueCoverage;
+const evidence = page.evidence;
+const { ablation, bands, pooling, scores } = evidence;
+const valueCoverage = radar.model.value_coverage;
+const capCoverage = radar.model.cap_coverage;
+const valueCoveragePercent = valueCoverage * 100;
 for (const term of ablation.slice(1)) {
   assert(term.values.every(Number.isFinite), 'Finite miss factors');
-  assert.equal(term.wins, term.change.filter(delta => delta < 0).length, term.name);
-  assert.equal(term.kept, term.wins >= 2, term.name);
+  const improvements = term.change.reduce((count, delta) => count + Number(delta < 0), 0);
+  assert.equal(term.wins, improvements, term.name);
+  assert.equal(term.kept, improvements >= 2, term.name);
 }
-assert.equal(ablation.length, 6, 'Value-only ablation');
+assert.equal(ablation.length, 6, 'Six terms in the value ablation');
 assert.equal(ablation.find(term => term.name.startsWith('PLACEBO')).kept, false, 'Placebo verdict');
 assert.equal(pooling.kept, ablation.at(-1).kept, 'Pooling verdict');
-assert.equal(pooling.adopt, ablation.at(-1).wins === 3, 'Pooling adoption rule');
-assert.equal(scores.length, 3, 'Odds splits');
-for (const score of scores) {
-  assert(score.n > 0 && Number.isFinite(score.auc) && Number.isFinite(score.brier), 'Odds metrics');
-  assert.equal(score.win, score.auc > score.flatAuc && score.brier < score.flatBrier, 'Odds baseline comparison');
-}
-assert.deepEqual(bands.map(band => band.level), [...new Set([capCoverage, valueCoverage])], 'Band levels');
+assert.equal(pooling.adopt, ablation.at(-1).wins === scores.length, 'Pooling must win all three splits');
+assert.equal(scores.length, 3, 'Three odds holdout splits');
+scores.forEach(({ n, auc, brier, flatAuc, flatBrier, win }) => {
+  assert(n > 0, 'Odds split has observations');
+  assert([auc, brier].every(Number.isFinite), 'Finite odds metrics');
+  assert.equal(win, flatAuc < auc && flatBrier > brier, 'Odds baseline comparison');
+});
+assert.deepEqual(bands.map(({ level }) => level), Array.from(new Set([capCoverage, valueCoverage])), 'Band levels');
 for (const band of bands) {
   assert(band.counts.every(({ inside, n }) => n > 0 && inside >= 0 && inside <= n), 'Coverage counts');
   for (const [index, split] of [[0, 'LOO'], [2, 'Family']]) {
@@ -524,33 +531,37 @@ async function checkProjectedGlobals(projection) {
   }
 }
 
-const level = '(\\d+(?:\\.\\d+)?)\\s*(?:%|percent\\b)';
-const subject = '(?:bands?|ranges?|intervals?|coverage(?: levels?)?)';
-const levelFirst = new RegExp(`\\b${level}\\s+(?!held-out\\b)((?:[\\w-]+\\s+){0,4}?)${subject}\\b`, 'gi');
-const subjectFirst = new RegExp(`\\b((?:diagnostic\\s+)?${subject})\\s*(?:[:(]\\s*|(?:of|at|level)\\s+)${level}(?!\\s+held-out\\b)`, 'gi');
-function checkCoverage(text, source) {
-  text = text.replace(/&nbsp;|&#160;/gi, ' ').replace(/&#37;/g, '%');
-  for (const line of text.split('\n')) {
-    const labels = [...Array.from(line.matchAll(levelFirst), ([label, percent, qualifier]) => [label, percent, qualifier]),
-      ...Array.from(line.matchAll(subjectFirst), ([label, qualifier, percent]) => [label, percent, qualifier])];
-    for (const [label, percent, qualifier] of labels) {
-      assert(Number(percent) === valuePercent || /(?:^|\s)diagnostic(?:\s|$)/i.test(qualifier),
-        `${source}: ${JSON.stringify(label)} must use ${valuePercent}% coverage or be labelled diagnostic`);
-    }
+const percentage = String.raw`(\d+(?:\.\d+)?)\s*(?:%|percent\b)`;
+const coverageLabel = '(?:bands?|ranges?|intervals?|coverage(?: levels?)?)';
+const prefix = new RegExp(String.raw`\b${percentage}\s+(?!held-out\b)((?:[\w-]+\s+){0,4}?)${coverageLabel}\b`, 'gi');
+const suffix = new RegExp(String.raw`\b((?:diagnostic\s+)?${coverageLabel})\s*(?:[:(]\s*|(?:of|at|level)\s+)${percentage}(?!\s+held-out\b)`, 'gi');
+function checkValueCoverage(text, source) {
+  const lines = text.replace(/&nbsp;|&#160;/gi, ' ').replaceAll('&#37;', '%').split('\n');
+  const diagnostic = /(?:^|\s)diagnostic(?:\s|$)/i;
+  const checkLabel = (label, percent, description) => assert(
+    Number(percent) === valueCoveragePercent || diagnostic.test(description),
+    `${source}: ${JSON.stringify(label)} must use ${valueCoveragePercent}% coverage or be labelled diagnostic`);
+  for (const textLine of lines) {
+    for (const [label, percent, description] of textLine.matchAll(prefix)) checkLabel(label, percent, description);
+    for (const [label, description, percent] of textLine.matchAll(suffix)) checkLabel(label, percent, description);
   }
-}
-function checkMarkupCoverage(html, source) {
-  const text = html.replace(/\s+/g, ' ').replace(/<(?:(?:"[^"]*"|'[^']*')|[^'">])*>/g, tag => {
-    for (const [, doubleQuoted, singleQuoted, bare] of tag.matchAll(/\s(?:title|aria-label|alt)=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
-      checkCoverage(doubleQuoted ?? singleQuoted ?? bare, source + ' tooltip or label');
+} // Coverage labels can put the percentage before or after the subject.
+function checkPageCoverage(html, source) {
+  const tags = /<(?:(?:"[^"]*"|'[^']*')|[^'">])*>/g;
+  const attributes = /\s(?:title|aria-label|alt)=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+  const blocks = /^<\/?(?:td|th|p|li|div|section|br|h[1-6]|option|title)\b/i;
+  const replaceTag = tag => {
+    for (const match of tag.matchAll(attributes)) {
+      checkValueCoverage(match[1] ?? match[2] ?? match[3], `${source} tooltip or label`);
     }
-    return /^<\/?(?:td|th|p|li|div|section|br|h[1-6]|option|title)\b/i.test(tag) ? '\n' : '';
-  });
-  checkCoverage(text, source);
-}
-checkMarkupCoverage(index, 'Dashboard index');
+    return blocks.test(tag) ? '\n' : '';
+  };
+  const plainText = html.replace(/\s+/g, ' ').replace(tags, replaceTag);
+  checkValueCoverage(plainText, source);
+} // Preserve separators between labels and check accessible text separately.
+checkPageCoverage(index, 'Index page');
 const readmeSource = readFileSync('README.md', 'utf8');
-checkCoverage(readmeSource, 'README');
+checkValueCoverage(readmeSource, 'README');
 assert(readmeSource.includes(`FARM needs odds-adjusted reward ≥ ${config.target_cover}× all-in cost and no caution. MARGINAL meets all-in cost without qualifying for FARM. SKIP falls below all-in cost.`));
 assert(page.evidence.report.boardAssumptions.includes(`FARM requires odds-adjusted reward ≥ ${config.target_cover}× all-in cost and no caution. MARGINAL meets all-in cost without qualifying for FARM. SKIP falls below all-in cost.`));
 const [, captions] = readmeSource.match(/^## Dashboard guide(?: ##)?\n([^]*?)^## Build$/m);
@@ -640,7 +651,7 @@ const viewDir = join(dirname(output), 'view');
   assert(projection.includes('baseline: mean(tests, q => (q.rate - q.y)**2)'), 'Projection shows baseline Brier arithmetic');
   assert(projection.includes('scenario (no dated history in snapshot)'), 'Projection labels the sealed-snapshot scenario');
   await checkProjectedGlobals(projection);
-  checkCoverage(projection, 'Dossier projection');
+  checkValueCoverage(projection, 'Dossier projection');
   console.log('Projected text:', escapedBytes, '/', budget, 'escaped B; declarations and README captions verified.');
 } // Dossier projection checks
 function openPage(data, hash) {
@@ -744,7 +755,7 @@ for (const fixture of viewStates) {
   assert.match(restoredBudget.innerHTML, /id=capital-budget [^>]*value=1234\.56>/);
   console.log('Verified view hash round trips, invalid fields, pin IDs and comparison pairs, loading and hashchange, and both clipboard paths.');
 }
-checkMarkupCoverage(pageView.innerHTML, 'Model & checks');
+checkPageCoverage(pageView.innerHTML, 'Model checks view');
 const modelOdds = JSON.parse(runInContext('JSON.stringify({ n: launch.n, ...launch.check })', context));
 assert.deepEqual(modelOdds, { n: radar.launch.n, ...radar.launch.check }, 'Live launch checks agree with the build');
 if (!radar.launch.n) assert(pageView.innerHTML.includes('LAUNCH ODDS CHECK</b> · unavailable: 0 dated observations</small>'));
@@ -761,11 +772,12 @@ assert(evidenceChecks >= 15 && pageView.innerHTML.includes('Holdout metric match
 assert.match(pageView.innerHTML, /In-browser self-checks · 11\/11/, 'Page self-checks');
 if (page.evidence.farmTrap) assert.equal(pageView.innerHTML.split(page.evidence.farmTrap.note).length, 2, 'Single traced case in checks');
 console.log(`Holdout metric parity matches ${parityLabel} build values.`);
-for (const tab of ['audit', 'aside', 'trading']) {
-  context.location.hash = '#tab=' + tab;
-  runInContext('render()', context);
-  checkMarkupCoverage(pageView.innerHTML, tab);
-}
+const auditTabs = ['audit', 'aside', 'trading'];
+for (const auditTab of auditTabs) {
+  context.location.hash = `#tab=${auditTab}`;
+  refresh(context);
+  checkPageCoverage(pageView.innerHTML, auditTab);
+} // Coverage in the evidence tabs
 
 const [cover, coverContext, masthead] = openPage(page, '#tab=board');
 const { stamp, tabs } = masthead;
@@ -875,7 +887,7 @@ const timeTag = `<time datetime="${snapshot.as_of}" title="${snapshot.source}">S
 assert.equal(stamp.innerHTML, timeTag + `<small>${config.version}</small>`,
   'Masthead shows snapshot provenance');
 console.log(`Snapshot verified: ${snapshot.as_of} · fetched ${fetched} · ${config.version}`);
-checkMarkupCoverage(cover.innerHTML, 'Board');
+checkPageCoverage(cover.innerHTML, 'Ranked board');
 const ledger = cover.innerHTML.match(/<small id=coverage-ledger><b>COVERAGE LEDGER<\/b> · (.*?)<\/small>/s)?.[1]
   .replace(/<[^>]+>/g, '').replaceAll(/\s+/g, ' ');
 const coveragePattern = /^(\d+) protocols = (\d+) ranked \((\d+) watchlist \+ (\d+) others\) \+ (\d+) token records \+ (\d+) product screens \((.+)\)(?: \+ (\d+) without positive TVL)?$/;
@@ -1137,46 +1149,48 @@ const chartRecords = [...fitTokens].map(([slug, [, actual]]) => ({ slug, actual,
 const chartMiss = midpoint(chartRecords.map(({ actual, implied }) => Math.abs(Math.log10(implied) - Math.log10(actual))));
 const chartHits = chartRecords.filter(({ actual, implied }) =>
   actual >= Math.round(implied * bounds[0]) && actual <= Math.round(implied * bounds[1])).length;
-const caption = `n=${fitTokens.size} · median |log10 miss| ${chartMiss.toFixed(3)} · ${(100 * chartHits / fitTokens.size).toFixed(1)}% inside the ${valuePercent}% band`;
+const caption = `n=${fitTokens.size} · median |log10 miss| ${chartMiss.toFixed(3)} · ${(100 * chartHits / fitTokens.size).toFixed(1)}% inside the ${valueCoveragePercent}% band`;
 const fullFit = refit(new Set());
-const breakdowns = new Map();
+const valuePartsBySlug = new Map();
 const compareTerms = new Map();
 function strongest(parts, sign) {
   return parts.map((amount, index) => ({ index, amount })).filter(({ amount }) => sign * amount > 0)
     .sort((a, b) => sign * (b.amount - a.amount) || a.index - b.index)[0] ?? null;
 }
 for (const row of rows) {
-  const p = protocols.get(row.slug);
-  const point = predict(p, fullFit);
-  assert.equal(row.implied_value_usd, point, row.slug + ': point value');
-  assert.equal(row.implied_low_usd, Math.round(point * bounds[0]), row.slug + ': range low');
-  assert.equal(row.implied_high_usd, Math.round(point * bounds[1]), row.slug + ': range high');
-
-  const reference = { ...p, tvl_usd: 100_000_000, change_7d: 0, listed_at: snapshot.as_of, category: '', chains: [] };
-  const tvl = { ...reference, tvl_usd: p.tvl_usd };
-  const growth = { ...tvl, change_7d: p.change_7d };
-  const tracked = { ...growth, listed_at: p.listed_at };
-  const family = { ...tracked, category: p.category };
-  const stages = [reference, tvl, growth, tracked, family, p].map(q => {
-    const { fit, fallback, ridge, weight } = fullFit;
-    const { family, cap, score } = factors(q, fit, undefined, fallback);
-    const base = cap * score * rankFactor(q, family, fullFit);
-    return weight ? roundValue(base, ridge(q, 1), weight) : Math.max(1, Math.round(base));
-  });
-  const parts = [...stages, point].map((amount, i) => amount - (stages[i - 1] ?? 0));
-  assert(parts.every(Number.isSafeInteger), row.slug + ': integer USD parts');
-  assert.equal(parts.reduce((sum, amount) => sum + amount, 0), point, row.slug + ': independently reconciled total');
+  const { slug: rowId } = row;
+  const p = protocols.get(rowId);
+  const projectedValue = predict(p, fullFit);
+  assert.equal(row.implied_value_usd, projectedValue, row.slug + ': point value');
+  assert.equal(row.implied_low_usd, Math.round(projectedValue * bounds[0]), row.slug + ': range low');
+  assert.equal(row.implied_high_usd, Math.round(projectedValue * bounds[1]), row.slug + ': range high');
+  const reference = { ...p, tvl_usd: 1e8, change_7d: 0, listed_at: snapshot.as_of, category: '', chains: [] };
+  const tvl = Object.assign({}, reference, { tvl_usd: p.tvl_usd });
+  const growth = Object.assign({}, tvl, { change_7d: p.change_7d });
+  const tracked = Object.assign({}, growth, { listed_at: p.listed_at });
+  const family = Object.assign({}, tracked, { category: p.category });
+  const { fit: trialFit, fallback: trialFallback, ridge: trialRidge, weight: trialWeight } = fullFit;
+  const valueAtStage = candidate => {
+    const { family, cap, score } = factors(candidate, trialFit, undefined, trialFallback);
+    const adjusted = cap * score * rankFactor(candidate, family, fullFit);
+    return trialWeight ? roundValue(adjusted, trialRidge(candidate, 1), trialWeight) : Math.max(1, Math.round(adjusted));
+  };
+  const stages = [reference, tvl, growth, tracked, family, p].map(valueAtStage);
+  const parts = stages.concat(projectedValue).map((value, i) => value - (i ? stages[i - 1] : 0));
+  assert(parts.every(Number.isSafeInteger), `${rowId}: integer USD parts`);
+  const sum = parts.reduce((total, amount) => total + amount, 0);
+  assert.equal(sum, projectedValue, `${rowId}: independently reconciled total`);
   const inputRow = modelRows.get(row.slug);
   const inputModel = { fit: capFit, asOf: snapshot.as_of };
   assert.deepEqual(model.valueBreakdown(inputRow, inputModel),
-    { parts, total: point }, row.slug + ': individual value contributions and total');
+    { total: projectedValue, parts }, `${rowId}: individual value contributions and total`);
   assert.deepEqual(model.valueDrivers(inputRow, inputModel), {
-    parts, total: point, positive: strongest(parts, 1), negative: strongest(parts, -1)
+    parts, total: projectedValue, positive: strongest(parts, 1), negative: strongest(parts, -1)
   }, row.slug + ': driver parts, implied value and both signs');
-  breakdowns.set(row.slug, [...parts, point]);
+  valuePartsBySlug.set(rowId, parts.concat(projectedValue));
 
   const neutralStages = [reference, tvl, growth, tracked, family, p, p].map((q, i) => {
-    const { fit, fallback, ridge, weight } = fullFit;
+    const { weight, ridge, fallback, fit } = fullFit;
     const { family, cap, haircut } = factors(q, fit, undefined, fallback);
     const adjustment = i === 6 ? haircut : 1;
     const base = cap * rankFactor(q, family, fullFit) * adjustment;
@@ -1185,10 +1199,10 @@ for (const row of rows) {
   const [start, size, drift, aged, , , neutral] = neutralStages;
   compareTerms.set(row.slug, {
     'Base & other': start + neutral - aged,
-    TVL: size - start, '7d growth': drift - size, Age: aged - drift, 'Token score': point - neutral
+    TVL: size - start, '7d growth': drift - size, Age: aged - drift, 'Token score': projectedValue - neutral
   });
-}
-console.log('Value breakdown independently reconciled to the board implied value for', breakdowns.size, 'rows.');
+} // Independent value-driver recount.
+console.log('Reconciled value drivers for', valuePartsBySlug.size, 'board rows.');
 {
   const asOf = '2026-11-14';
   const p = Object.freeze({ tvl_usd: config.ref_tvl * 2, change_7d: 7, listed_at: '2024-01-01',
@@ -1221,7 +1235,7 @@ console.log('Verified value driver selection for all ranked rows, ties in detail
 assert(cover.innerHTML.includes('token-record score × rank calibration × haircut'), 'Board formula includes rank calibration');
 const holdoutTitle = '<b>HOLDOUT CHECK</b> · 5 folds';
 const expectedModelCheck = `${holdoutTitle} · ${n} priced / ${recorded} token records · ${medianMiss?.toFixed(1) ?? '—'}× median miss · ` +
-  `${share == null ? '—' : (100 * share).toFixed(1) + '%'} hit (${valuePercent}% band) · Spearman ${rho?.toFixed(2) ?? '—'} · TVL ridge blend · inner median log miss`;
+  `${share == null ? '—' : (100 * share).toFixed(1) + '%'} hit (${valueCoveragePercent}% band) · Spearman ${rho?.toFixed(2) ?? '—'} · TVL ridge blend · inner median log miss`;
 const renderedModelCheck = html => /<small[^>]*>(<b>HOLDOUT CHECK<\/b>[^<]*)<\/small>/.exec(html)?.[1];
 assert.equal(renderedModelCheck(cover.innerHTML), expectedModelCheck, 'Board model check display');
 console.log('Model check verified:', expectedModelCheck.replace(/<\/?b>/g, ''));
@@ -1281,12 +1295,12 @@ for (const [label, actual, expected] of [
   }
 }
 const checkFigures = ({ miss, inside, rho }) => `${miss.toFixed(2)}×/${(100 * inside).toFixed(1)}%/${rho.toFixed(2)}`;
-const walkDisplay = `<b>WALK-FORWARD</b> (${forwardModel.n}) · Median miss / ${valuePercent}% hit / Spearman · ` +
+const walkDisplay = `<b>WALK-FORWARD</b> (${forwardModel.n}) · Median miss / ${valueCoveragePercent}% hit / Spearman · ` +
   `Model ${checkFigures(forwardModel)} · 0.25× TVL ${checkFigures(forwardBaseline)} · Holdout TVL ${checkFigures(foldBaseline)}`;
 const shownWalk = html => html.match(/<small class=walk-check\b[^>]*>(.*?)<\/small>/)?.[1];
 assert.equal(shownWalk(cover.innerHTML), walkDisplay, 'Board walk-forward and baseline display');
-context.location.hash = '#tab=model';
-runInContext('render()', context);
+context.location.hash = '#' + 'tab=model';
+refresh(context);
 assert.equal(renderedModelCheck(pageView.innerHTML), expectedModelCheck, 'Model section grouped check display');
 assert.equal(shownWalk(pageView.innerHTML), walkDisplay, 'Model section walk-forward and baseline display');
 console.log('Walk-forward and baselines verified:', walkDisplay.replace(/<\/?b>/g, ''));
@@ -1344,8 +1358,8 @@ assert(cover.innerHTML.includes(`${belowFloor} with ${floorLabel}`), 'Below-floo
 assert.equal(cover.innerHTML.match(/<option value="below">([^<]+)/)?.[1], floorLabel, 'The TVL filter uses the watchlist threshold');
 assert(!page.evidence.farmTrap || !cover.innerHTML.includes(page.evidence.farmTrap.note), 'Traced case stays in checks');
 assert.deepEqual(page.columns.map(([key]) => key), ['rank', 'name', 'family', 'tvl', 'growth', 'breakEven', 'value', 'score', 'apr', 'net'], 'Board columns');
-assert.match(cover.innerHTML, /<th title="Break-even launch odds for \$0 expected net"[^>]*><a[^>]*>Odds to<br>break even<\/a>/,
-  'Board spells out the zero-net launch odds column');
+const breakEvenHeading = /<th title="Break-even launch odds for \$0 expected net"[^>]*><a[^>]*>Odds to<br>break even<\/a>/;
+assert.match(cover.innerHTML, breakEvenHeading, 'Rendered launch odds column names the zero-net threshold');
 assert(cover.innerHTML.includes('>TVL<small>Tracked</small></a>'), 'Board labels tracked age');
 const rowPattern = /<tr data-row>([^]*?)(?=<tr|<\/tbody>)/g;
 const bodyRows = Array.from(cover.innerHTML.matchAll(rowPattern));
@@ -1378,7 +1392,8 @@ const csvFields = ('rank,rank_range_low,rank_range_high,protocol,slug,' +
   'capital_usd,net_if_rewarded_usd,net_apr_fraction,drop_if_rewarded_usd,all_in_cost_usd,mechanism,risk,' +
   'round_trip_usd,plan_chain,hour_value_usd_per_hour,gas_and_fees_usd,hands_on_cost_usd,opportunity_cost_usd,net_usd_per_hands_on_hour,launch_odds,break_even_odds,expected_reward_usd,expected_net_usd,' +
   'radar_farm_window_pp,radar_min_7d_tvl_move_pct,radar_watch_launch_odds_pct,radar_watch_depositor_share_pct,decision,' +
-  'walk_forward_value_low_usd,walk_forward_value_high_usd,value_reference_usd,value_tvl_delta_usd,value_growth_delta_usd,value_age_delta_usd,' +
+  'walk_forward_value_low_usd,walk_forward_value_high_usd,' +
+  'value_reference_usd,value_tvl_delta_usd,value_growth_delta_usd,value_age_delta_usd,' +
   'value_family_delta_usd,value_chains_delta_usd,value_token_separation_delta_usd,value_reconciled_usd,' +
   'implied_at_zero_growth_usd,observed_vs_zero_growth_usd,observed_vs_zero_growth_pct,' +
   'decision_at_zero_growth,decision_depends_on_7d_growth,pinned').split(',');
@@ -1415,9 +1430,11 @@ function expectedGrowthMove(row, plan, deposit) {
     return { drop, capital, launch_odds: plan.launch_odds, cost, net, odds: drop > 0 ? cost / drop : null };
   }).sort((a, b) => b.net - a.net || a.capital - b.capital)[0];
   const zeroDecision = expectedDecision(best, v, best);
-  const action = /^\w+/.exec(expectedDecision(plan, v))[0], zeroAction = /^\w+/.exec(zeroDecision)[0];
-  const changed = action !== zeroAction;
-  const move = { ...values, zeroDecision, changed, transition: changed ? `${action} → ${zeroAction}` : '' };
+  const action = expectedDecision(plan, v).match(/^\w+/)[0];
+  const zeroAction = zeroDecision.match(/^\w+/)[0];
+  const changed = zeroAction !== action;
+  const transition = changed ? `${action} → ${zeroAction}` : '';
+  const move = { ...values, zeroDecision, changed, transition };
   growthResults.set(plan, move);
   return move;
 }
@@ -1428,42 +1445,54 @@ const defaultMoves = radar.rows.flatMap(row => {
 }).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta) || (a.slug < b.slug ? -1 : 1));
 const liveMoves = farmModel.growthSensitivity(radar.rows, { fit: capFit, asOf: snapshot.as_of });
 assert.deepEqual(liveMoves.map(({ row, ...move }) => ({ slug: row.p.slug, ...move })), defaultMoves,
-  'Independently recomputed mover order, fixed-fit values and action-only changes');
+   'Mover order and fixed-fit values agree with the independent recount');
 const moverPanel = cover.innerHTML.match(/<section id=biggest-movers[^>]*>(.*?)<\/section>/s)?.[1];
 const topMoves = defaultMoves.slice(0, 4);
-const flips = defaultMoves.filter(move => move.changed);
+const flips = defaultMoves.filter(({ changed }) => changed);
 assert.equal(Boolean(moverPanel), Boolean(topMoves.length), 'Biggest movers shows only with measurements');
 if (moverPanel) {
-  assert(moverPanel.includes('Implied value at measured (clipped) 7d growth<br>minus value at 0%, as % of the 0% value'));
-  const moverLines = [...moverPanel.matchAll(/<li data-mover="([^"]+)"><a[^>]+>([^<]+)<\/a> 7d (\S+) → <span title="([^"]+)">([^<]+)<\/span>(.*?)<\/li>/g)];
-  const usd = amount => amount.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-  const compact = amount => amount.toLocaleString('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 2 });
-  const sign = amount => amount > 0 ? '+' : amount < 0 ? '−' : '';
-  const pctText = amount => sign(amount) + Math.abs(amount).toFixed(1) + '%';
-  assert.deepEqual(moverLines.map(line => line.slice(1)), topMoves.map(({ slug, delta, percent, transition }) => [
-    slug, escapeHtml(protocols.get(slug).name), pctText(protocols.get(slug).change_7d), sign(delta) + usd(Math.abs(delta)),
-    `${sign(delta)}${compact(Math.abs(delta))} (${pctText(percent)})`, transition ? ` <b>${transition}</b>` : ''
-  ]), 'Rendered mover order, measured growth, signed value and action transitions');
-  assert(moverPanel.includes(`<small>${flips.length} of ${zeroGrowth.size} verdicts flip at 0% growth</small>`),
-    'Movers count all measured board rows');
-  const coefficient = fullFit.fit.score.w[3];
-  assert(moverPanel.includes(`(${coefficient.toFixed(2).replace('-', '−')} × log(1+g))`), 'Movers show the fitted growth coefficient');
-  const changedCoefficient = runInContext(`{
-    const original = fit.score.w[3];
-    fit.score.w[3] = 0.375;
-    try { boardView(); } finally { fit.score.w[3] = original; }
-  }`, coverContext);
-  assert(changedCoefficient.includes('Falling TVL lowers token-record score (0.38 × log(1+g))'),
-    'Board renders the current coefficient and follows its sign');
-  if (flips.length) {
-    const renderedFlip = runInContext(`page.biggestMovers(
-      RadarFarm.growthSensitivity(rows, { fit, asOf: snapshot.as_of }).filter(move => move.changed).slice(0, 1),
-      protocol, fit.score.w[3])`, coverContext);
-    assert(renderedFlip.includes(`<b>${flips[0].transition}</b>`), 'Mover with an action flip shows both actions');
-  }
+   assert(moverPanel.includes('Implied value at measured (clipped) 7d growth' +
+     '<br>minus value at 0%, as % of the 0% value'));
+   const pattern = /<li data-mover="([^"]+)"><a[^>]+>([^<]+)<\/a> 7d (\S+) → <span title="([^"]+)">([^<]+)<\/span>(.*?)<\/li>/g;
+   const actual = Array.from(moverPanel.matchAll(pattern), match => match.slice(1));
+   assert.equal(actual.length, topMoves.length, 'Mover count');
+   const wholeDollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+   const compact = new Intl.NumberFormat('en-US', { currency: 'USD', style: 'currency', maximumFractionDigits: 2, notation: 'compact' });
+   const sign = amount => amount < 0 ? '−' : amount > 0 ? '+' : '';
+   const pctText = amount => `${sign(amount)}${Math.abs(amount).toFixed(1)}%`;
+   const expected = topMoves.map(({ slug, delta, percent, transition }) => {
+     const { name, change_7d } = protocols.get(slug);
+     const magnitude = Math.abs(delta), prefix = sign(delta);
+     const value = `${prefix}${compact.format(magnitude)} (${pctText(percent)})`;
+     const badge = transition ? ` <b>${transition}</b>` : '';
+     return [slug, escapeHtml(name), pctText(change_7d), prefix + wholeDollars.format(magnitude), value, badge];
+   });
+   assert.deepEqual(actual, expected, 'Mover HTML matches observed growth, signed values and transitions');
+   assert(moverPanel.includes(`<small>${flips.length} of ${zeroGrowth.size} verdicts flip at 0% growth</small>`));
+   const growthWeight = fullFit.fit.score.w[3];
+   const printedWeight = growthWeight.toFixed(2).replace('-', '−');
+   assert(moverPanel.includes(`(${printedWeight} × log(1+g))`), 'Movers show the fitted growth coefficient');
+   const testPositiveWeight = `{
+     const weights = fit.score.w;
+     const saved = weights[3];
+     weights[3] = 0.375;
+     try { boardView(); } finally { weights[3] = saved; }
+   }`;
+   const positiveWeight = runInContext(testPositiveWeight, coverContext);
+   assert(positiveWeight.includes('Falling TVL lowers token-record score (0.38 × log(1+g))'),
+     'Mover explanation follows a positive growth weight');
+   if (flips.length > 0) {
+     const testFlip = `{
+       const inputs = { fit, asOf: snapshot.as_of };
+       const mover = RadarFarm.growthSensitivity(rows, inputs).find(entry => entry.changed);
+       page.biggestMovers([mover], protocol, fit.score.w[3]);
+     }`;
+     const withFlip = runInContext(testFlip, coverContext);
+     assert(withFlip.includes(`<b>${flips[0].transition}</b>`), 'Both verdicts are shown for a mover that flips');
+   } // One-row transition fixture
 }
 console.log('Biggest movers independently verified for', defaultMoves.length, 'measured protocols;',
-  flips.length, 'verdict flips. Top movers:', JSON.stringify(topMoves));
+   flips.length, 'changed verdicts. Ranked movers:', JSON.stringify(topMoves));
 function unroundedReward(p, v, plan) {
   const eligible = plan.tranches.reduce((days, [amount, start]) => days + amount * (plan.days - start), 0);
   const others = p.tvl_usd * v.drift * (Math.min(v.age_used, config.season_days) + plan.days);
@@ -1857,8 +1886,9 @@ function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare }
       format(plan.round_trip), plan.chain, plan.hour,
       ...[plan.cost, plan.labor, plan.carry, plan.net_per_hour].map(format),
       plan.launch_odds, waterfall.odds, format(plan.expected_reward), format(plan.net), farmWindow, tvlMove,
-      watchOdds ?? 100 * plan.launch_odds, watchShare, expectedDecision(plan, v, waterfall), low, high,
-      ...breakdowns.get(slug), move?.zero, move?.delta, move?.percent, move?.zeroDecision,
+      watchOdds ?? plan.launch_odds * 100, watchShare,
+      expectedDecision(plan, v, waterfall), low, high,
+      ...valuePartsBySlug.get(slug), move?.zero, move?.delta, move?.percent, move?.zeroDecision,
       move?.changed, pins.has(slug)].map(value => value == null ? '' : String(value));
     assert.deepEqual(records[index], fields, `${slug}: CSV order and values at exported precision`);
   });
@@ -1923,7 +1953,7 @@ assert.deepEqual(page.tvlRange, [minTvl, maxTvl], 'TVL bars use the full ranked 
 const decisions = [];
 for (const [i, [, html]] of bodyRows.entries()) {
   const { slug, implied_low_usd: low, implied_high_usd: high, farm } = rows[i];
-  const rangeTitle = `${valuePercent}% residual band · ${usdExact(low)}–${usdExact(high)}`;
+  const rangeTitle = `${valueCoveragePercent}% residual band · ${usdExact(low)}–${usdExact(high)}`;
   assert(html.includes(`<td class=value title="${rangeTitle} · `), slug + ': rendered exact range');
   const expected = [slug, farm.verdict, farm.net_usd];
   assert.deepEqual([...pagePlans[i]], expected, slug + ': page plan verdict and net');
@@ -1983,7 +2013,7 @@ assert(broken.innerHTML.includes(`Row 1 (${rows[0].slug}): farm.cost_usd`), 'Par
 assert(broken.innerHTML.includes(`Row ${removed.rank} (${removed.slug}): missing from board.json`), 'Parity identifies a missing row');
 
 context.location.hash = '#verdict=farm';
-runInContext('render()', context);
+refresh(context);
 const farmCount = runInContext(`rows.filter(row => planFor(row).verdict === 'farm').length`, context);
 assert(pageView.innerHTML.includes(`<strong>${farmCount} FARM</strong>`), 'FARM KPI counts page verdicts');
 assert.equal((pageView.innerHTML.match(/<tr data-row>/g) || []).length, farmCount, 'FARM filter counts page verdicts');
@@ -2054,18 +2084,22 @@ function verifySteps(html, farm, steps, prefix, exportedSteps, limit) {
   assert(html.includes(stepHead), 'Shared ordered farm step headings');
   const rendered = stepRows(html);
   assert.equal(rendered.length, limit ?? steps.length, 'Rendered farm step count');
-  for (const [i, [, action, amount, when, fee, condition]] of rendered.entries()) {
+  for (const [i, match] of rendered.entries()) {
+    const [, action, amount, when, fee, condition] = match;
     const step = steps[i];
     assert.match(amount, /\d/, 'Concrete amount');
     assert.equal(action, escapeHtml(step.action));
     assert.equal(amount, escapeHtml(step.amount));
-    const fullTiming = `${escapeHtml(step.when)} · ${model.mins(step.min)}`;
+    const fullTiming = [escapeHtml(step.when), model.mins(step.min)].join(' · ');
     const timingLabel = limit ? `${escapeHtml(step.when)} · ${step.min} minutes` : fullTiming;
     assert.equal(when, timingLabel);
     assert.equal(fee, model.dollars(step.usd));
     const folded = limit && step.preview;
     assert.equal(condition, folded ? `<details><summary>${escapeHtml(folded)}</summary>${escapeHtml(step.condition)}</details>` : escapeHtml(step.condition));
-    if (exportedSteps) assert.equal(escapeHtml(exportedSteps[i]), [action, amount, fullTiming, `${fee} fee`, escapeHtml(step.condition)].join(' | '));
+    if (exportedSteps) {
+      const expected = [action, amount, fullTiming, fee + ' fee', escapeHtml(step.condition)].join(' | ');
+      assert.equal(escapeHtml(exportedSteps[i]), expected);
+    }
   }
 }
 const exported = new Map(rows.map(row => [row.slug, row]));
@@ -2082,20 +2116,23 @@ const chipRows = new Map([0, 1, 4].map(i => [rows[i].slug, bodyRows[i][1]]));
 let chipsVerified = 0;
 for (const { slug, farm, farm_steps } of rows) {
   context.location.hash = '#' + new URLSearchParams({ selected: slug });
-  runInContext('render()', context);
+  refresh(context);
   const [deposit, share, result] = whatIf.elements;
-  checkMarkupCoverage(pageView.innerHTML, slug + ' detail');
+  checkPageCoverage(pageView.innerHTML, `${slug} detail`);
   const row = modelRows.get(slug);
   const interval = verifyIntervalBlock(pageView.innerHTML, row, row.plan);
-  const breakdown = pageView.innerHTML.match(/<div id=value-breakdown[^>]*><small>(.*?)<\/small>\s*<small>(.*?)<\/small><\/div>/s);
-  assert(breakdown, slug + ': rendered value breakdown');
-  const [reference, tvl, growth, tracked, family, chainDelta, haircut, total] = breakdowns.get(slug);
-  const money = n => '$' + Math.abs(n).toLocaleString('en-US');
-  const delta = n => (n > 0 ? '+' : n < 0 ? '−' : '') + money(n);
-  const drivers = `Reference ${money(reference)} · TVL ${delta(tvl)} · 7d growth ${delta(growth)} · Age ${delta(tracked)} · ` +
-    `Family ${delta(family)} · Chains ${delta(chainDelta)} · Token separation ${delta(haircut)}`;
-  const reconciliation = `Parts reconcile to ${money(total)} · Inputs applied in order from $100M TVL, 0% growth, 0d age, infrastructure, single-chain.`;
-  assert.deepEqual(breakdown.slice(1).map(plain), [drivers, reconciliation], slug + ': value contributions match CSV and the board');
+  const detailHtml = pageView.innerHTML;
+  const breakdown = /<div id=value-breakdown[^>]*><small>(.*?)<\/small>\s*<small>(.*?)<\/small><\/div>/s.exec(detailHtml);
+  assert(breakdown, `${slug}: missing rendered value breakdown`);
+  const [reference, tvl, growth, tracked, family, chainDelta, haircut, total] = valuePartsBySlug.get(slug);
+  const money = amount => `$${Math.abs(amount).toLocaleString('en-US')}`;
+  const delta = amount => `${amount < 0 ? '−' : amount > 0 ? '+' : ''}${money(amount)}`;
+  const labels = ['TVL', '7d growth', 'Age', 'Family', 'Chains', 'Token separation'];
+  const amounts = [tvl, growth, tracked, family, chainDelta, haircut];
+  const drivers = [`Reference ${money(reference)}`, ...labels.map((label, i) => `${label} ${delta(amounts[i])}`)].join(' · ');
+  const reconciliation = `Parts reconcile to ${money(total)} · ` +
+    'Inputs applied in order from $100M TVL, 0% growth, 0d age, infrastructure, single-chain.';
+  assert.deepEqual(breakdown.slice(1).map(plain), [drivers, reconciliation], `${slug}: value contributions match CSV and the board`);
   if (chipRows.has(slug)) {
     const terms = plain(breakdown[1]).split(' · ').map(text => {
       const [, label, sign, amount] = text.match(/^(.+) ([+−]?)\$([\d,]+)$/);
@@ -2112,12 +2149,13 @@ for (const { slug, farm, farm_steps } of rows) {
     ], slug + ': board driver labels and amounts match the rendered detail decomposition');
     chipsVerified++;
   }
-  if (slug === new URLSearchParams(page.captures.detail).get('selected')) {
-    console.log('Rendered value interval:', interval);
-    console.log('Rendered value breakdown:', drivers, '\n' + reconciliation);
-  }
-  checkMarkupCoverage(result.innerHTML, slug + ' what-if');
-  for (const step of farm_steps) checkCoverage(step, slug + ' exported farm step');
+  const detailSlug = new URLSearchParams(page.captures.detail).get('selected');
+  if (detailSlug === slug) {
+    console.log('Detail range:', interval);
+    console.log('Detail drivers:', drivers, '\n' + reconciliation);
+  } // Record the captured detail's decomposition.
+  checkPageCoverage(result.innerHTML, `${slug} what-if`);
+  farm_steps.forEach(step => checkValueCoverage(step, `${slug} exported farm step`));
   const decision = pageView.innerHTML.match(/<h2>From value to farm decision<\/h2>\s*<p>([^<]+)<small>([^<]+)<\/small><\/p>\s*<p>Net APR if rewarded <b>([^<]+)<\/b><\/p>/);
   assert(decision, 'Missing farm decision for ' + slug);
   const [, dropLabel, band, netApr] = decision;
@@ -2134,7 +2172,7 @@ for (const { slug, farm, farm_steps } of rows) {
   const impliedValue = model.usd(v.implied);
   assert(pageView.innerHTML.includes(`<strong>${impliedValue}</strong>`), slug + ': detail and board rank value');
   const residualBand = `${model.usd(v.low)} – ${model.usd(v.high)}`;
-  assert(pageView.innerHTML.includes(residualBand + ` · ${valuePercent}% residual band`));
+  assert(pageView.innerHTML.includes(residualBand + ` · ${valueCoveragePercent}% residual band`));
   assert(pageView.innerHTML.includes(`<small>Rank calibration</small><b>×${rankFactor(protocols.get(slug), v.family, fullFit).toFixed(3)}</b>`),
     slug + ': detail formula uses the independently fitted rank factor');
   const tokenScore = (v.score * 100).toFixed(1) + '%';
@@ -2228,7 +2266,7 @@ function checkSensitivity({ p, v }, { odds = v.launch_odds, hour = config.hour_u
   if (chain) params.set('chain', chain);
   if (deposit) params.set('deposit', deposit);
   context.location.hash = '#' + params;
-  runInContext('render()', context);
+  refresh(context);
   const plan = model.farmPlan(p, { ...v, launch_odds: odds }, deposit, hour, chain);
   verifyIntervalBlock(pageView.innerHTML, modelRows.get(p.slug), plan);
   const panel = pageView.innerHTML.match(/<section class="panel plan" id=sensitivity>(.*?)<\/section>/s)?.[1];
@@ -2622,7 +2660,7 @@ if (page.captures.detail) {
   assert.equal(slug, (watchFarms[0] ?? rows.find(row => row.slug === 'keyrock' && row.on_watchlist) ?? rows.find(row => row.on_watchlist)).slug,
     'Detail capture uses the top watchlist FARM, top FARM overall, or Keyrock fallback');
   context.location.hash = '#' + page.captures.detail;
-  runInContext('render()', context);
+  refresh(context);
   const selected = rows.find(row => row.slug === slug);
   assert.equal(target, (rows[selected.rank] ?? rows[selected.rank - 2]).slug, 'Capture compares against an adjacent rank');
   function verifyComparison(first, second, options = {}) {
@@ -2715,7 +2753,7 @@ if (page.captures.detail) {
   assert.equal(renderedModelCheck(pageView.innerHTML), expectedModelCheck, 'Detail model check display');
   assert.equal(stepRows(pageView.innerHTML.match(/<section class=panel id=steps>(.*?)<\/section>/s)[1]).length, 8, 'Detail capture step count');
   const detailRange = pageView.innerHTML.match(/([\d.]+)% residual band<small>[^<]+<\/small><\/div><\/div><div class=detail-checks><small[^>]*><b>HOLDOUT CHECK<\/b>/)?.[1];
-  assert.equal(Number(detailRange), valuePercent, 'Model check follows the detail value range');
+  assert.equal(+detailRange, valueCoveragePercent, 'Detail and model check use the same value range');
   const peerSection = pageView.innerHTML.match(/<section class=closest>(.*?)<\/section>/s)?.[1];
   assert.ok(peerSection, 'Detail shows the closest priced peers section');
   const peerRows = peerSection.match(/<tr><td>[^<]+(?:<td>[^<]+){4}/g) || [];
@@ -2768,10 +2806,10 @@ if (page.captures.detail) {
     verifyComparison(slug, matching.slug);
   }
   context.location.hash = '#' + new URLSearchParams({ selected: target, compare: slug, deposit: '10000', hour: '40', odds: '65' });
-  runInContext('render()', context);
+  refresh(context);
   verifyComparison(target, slug, { deposit: 10000, hour: 40, odds: radar.launch.fitted ? undefined : .65 });
   context.location.hash = '#' + page.captures.detail;
-  runInContext('render()', context);
+  refresh(context);
 
   runInContext(`(() => {
     const selectedRow = bySlug.get(state.selected);
@@ -2807,7 +2845,7 @@ assert.doesNotMatch(filteredCapture.innerHTML, /<small id=radar-signals\b/, 'Sna
   }
 }
 assert(!filteredCapture.innerHTML.includes('held-out term checks'), 'Term audit stays off the filtered capture');
-checkMarkupCoverage(filteredCapture.innerHTML, 'Filtered board');
+checkPageCoverage(filteredCapture.innerHTML, 'Filtered board capture');
 const filteredModelCheck = renderedModelCheck(filteredCapture.innerHTML);
 assert.equal(filteredModelCheck, expectedModelCheck, 'Filtered model check display');
 assert.equal(shownWalk(filteredCapture.innerHTML), walkDisplay, 'Filtered walk-forward and baseline display');
@@ -2911,7 +2949,7 @@ const editedPlans = radar.rows.filter(row => row.p.chains.includes(chain))
   .map(row => [row.p.slug, model.farmPlan(row.p, row.v, capital, hours, chain)])
   .sort(([first, a], [second, b]) => exact(b.net) - exact(a.net) || modelRows.get(first).rank - modelRows.get(second).rank);
 verifyCSV(edited.innerHTML, editedPlans, defaultRadar, capital);
-console.log(`Coverage wording verified across dashboard views, tooltips, farm steps and documentation (${valuePercent}% value range).`);
+console.log(`Checked ${valueCoveragePercent}% value-range language in views, tooltips, exported farm steps and documentation.`);
 function scopeSummary(html) {
   const content = html.match(/<div class="[^"]*\bscope-summary\b[^"]*"[^>]*>(.*?)<\/div>/s)?.[1];
   assert(content, 'Filtered scope summary');
@@ -3080,7 +3118,7 @@ function checkAlertDetails(view, context, alerts, inputs) {
     const route = new URLSearchParams(inputs);
     route.set('selected', slug);
     context.location.hash = '#' + route;
-    runInContext('render()', context);
+    refresh(context);
     const detail = view.innerHTML.match(/<small id=detail-alerts>(.*?)<\/small>/s)?.[1];
     assert(detail, slug + ': detail radar alerts are visible in the markup');
     const rules = [...detail.matchAll(/<span data-rule=(\w+)>([^<]+)<\/span>/g)]
@@ -3122,7 +3160,7 @@ checkDecisionAlerts(coverContext, defaultPlans);
 checkAlertDetails(pageView, context, defaultAlerts.alerts, defaultFilters);
 if (defaultAlerts.link) {
   context.location.hash = defaultAlerts.link;
-  runInContext('render()', context);
+  refresh(context);
   assert(pageView.innerHTML.includes(`<h1>${defaultAlerts.alerts[0].name}</h1>`) && pageView.innerHTML.includes('id=steps'),
     'An alert link opens its protocol and farm steps');
 }

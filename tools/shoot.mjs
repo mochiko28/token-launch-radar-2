@@ -196,7 +196,7 @@ async function captureChrome() {
       if (navigation.errorText) throw new Error(navigation.errorText);
       const expression = `location.href === ${JSON.stringify(url)} &&
         document.documentElement.dataset.ready === 'true' &&
-        document.querySelector('#view').innerText.toLowerCase().includes(${JSON.stringify(marker.toLowerCase())})`;
+        document.getElementById('view').innerText.toLowerCase().includes(${JSON.stringify(marker.toLowerCase())})`;
       let ready = false;
       for (let attempt = 0; attempt < 120 && !ready; attempt++) {
         const { result } = await page('Runtime.evaluate', { expression });

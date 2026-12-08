@@ -189,7 +189,7 @@ export function measureLayout() {
     detailAlerts: count('#detail-alerts'),
     calendar: singleLine('#plan-calendar') === 1 && singleLine('#calendar-preview') === 1 &&
       boxes.get(document.querySelector('#plan-calendar')).rect.bottom <= boxes.get(document.querySelector('#calendar-preview')).rect.top,
-    valueBreakdownLines: singleLine('#value-breakdown>small'),
+    valueBreakdownLines: singleLine(['#value-breakdown', 'small'].join(' > ')),
     ...(calibration && { calibration: {
       visible: visible(calibration.rect), top: round(calibration.rect.top), bottom: round(calibration.rect.bottom),
       captionLines: singleLine('#calibration-stats'),

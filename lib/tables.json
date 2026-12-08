@@ -149,10 +149,11 @@
  ],
  "act": {
   "vault": [
-   ["Deposit", "USDC", "Use the largest vault", "Use the vault page for the largest USDC vault {N} curates on {C}."],
-   ["Diversify", "{s} USD", "Use two curated {N} vaults (second in ETH or BTC if available)."],
-   "Redeem both shares via vault page. Queues may take 1–2 days",
-   "{N}'s {C} USDC vault has no whitelist, specifies instant or queued withdrawals, and marks deposits eligible on its points page",
+   ["Deposit", "USDC",
+    "Use the largest vault", "Use the vault page for the largest USDC vault {N} curates on {C}."],
+   ["Diversify", "{s} USD",
+    "Use two curated {N} vaults (second in ETH or BTC if available)."],
+   "Redeem both shares via vault page. Queues may take 1–2 days", "{N}'s {C} USDC vault has no whitelist, specifies instant or queued withdrawals, and marks deposits eligible on its points page",
    [
     "a 2% haircut if the curator takes a bad-debt loss or the withdrawal queue forces a discounted exit",
     0.02,
@@ -253,8 +254,10 @@
   "cheaper": " (lower modeled gas than {main})",
   "weekly": "Check the position and points or rewards page. Re-deposit any claimed rewards in one transaction with no new principal.",
   "unwind": "Exit early if TVL < {threshold} (25% below snapshot {tvl}) or the team reports an incident. {action}.",
-  "claim": "Use only the protocol's own app. Fitted conditional cap {fitted}. Sell if opening circulating market cap exceeds {high} ({coverage}% diagnostic band high).",
-  "preflight": "Fund only if {checks}. Quote entry, upkeep and exit {limit}.",
+  "claim":
+   "Use only the protocol's own app. Fitted conditional cap {fitted}. Sell if opening circulating market cap exceeds {high} ({coverage}% diagnostic band high).",
+  "preflight":
+   "Fund only if {checks}. Quote entry, upkeep and exit {limit}.",
   "tripLimit": "at most {fee} (modeled fees before claim)",
   "quoteLimit": "below {fee} (10% of modeled drop if rewarded)",
   "research": "Research only. Check whether {checks}.",

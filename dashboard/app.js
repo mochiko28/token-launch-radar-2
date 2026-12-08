@@ -92,13 +92,11 @@ function boardView() {
 	const insights=page.farmInsights(evidence.insightsLayout,plots.radar,filtered,
 		page.farmBasket(farms,+state.budget,planFor,protocol,model),radarLabels);
 	const controls=fields=>markup(fields,key=>select(key));
-	return page.boardMarkup(data, radar, state, settings, {
-		...selection, rules, shown, pins, insights, featured: farms[0],
-		highlightsOpen, radarSettings, alerts, headers: boardHeaders(data.columns, sort, dir, link)
-	}, {
-		covered, watch, watchRows, parity, mismatches, typicalFarm, farmCount, launchLabel, status, passed,
-		checkCount, checks, digest, holdoutOK, holdoutParity, checkLine, walkLine, launchLine, ledger
-	}, { model, link, protocol, bySlug, controls, disclosure, openPanels, select, oddsInput, planFor, planHeader, planSteps, signedUsd, planCost });
+	const results={...selection,rules,shown,pins,insights,featured:farms[0],
+		highlightsOpen,radarSettings,alerts,headers:boardHeaders(data.columns,sort,dir,link)};
+	const facts={covered,watch,watchRows,parity,mismatches,typicalFarm,farmCount,launchLabel,status,passed,
+		checkCount,checks,digest,holdoutOK,holdoutParity,checkLine,walkLine,launchLine,ledger};
+	return page.boardMarkup(data,radar,state,settings,results,facts,{model,link,protocol,bySlug,controls,disclosure,openPanels,select,oddsInput,planFor,planHeader,planSteps,signedUsd,planCost});
 }
 function modelView() {
 return page.modelView(evidence,bySlug.get(evidence.farmTrap?.slug),planFor,protocol,{
@@ -117,7 +115,8 @@ function render() {
 settings=page.planSettings(state,config.hour_usd,launch.fitted);cache.clear();if(state.tab==='board'){radarSettings=page.radarParameters(state,config.drop_share*100);
 alerts=RadarValue.radarAlerts(rows,alertPlan,radarSettings).map(alert=>({...alert,action:RadarFarm.alertAction(alert)}));}
 page.renderPage({labels:evidence.tabs,state,invalid:parsed.invalid,views:tabs,view,link,
-getSelected:slug=>bySlug.get(slug),detail,setupWhatIf});}page.bindNavigation(view,{url,render,wideBoard:page.wideMedia,disclosures:openPanels,state:()=>state,open:()=>highlightsOpen,
+getSelected:bySlug.get.bind(bySlug),detail,setupWhatIf});}
+page.bindNavigation(view,{url,render,wideBoard:page.wideMedia,disclosures:openPanels,state:()=>state,open:()=>highlightsOpen,
 setOpen:open=>{highlightsOpen=open;}});
 page.bindCalendar(view,()=>bySlug.get(state.selected),planFor,snapshot.as_of);
 page.bindPortfolio(view,rows,()=>({...settings,chain:state.chain,scenarioOdds:(radarSettings.watchOdds??75)/100}),

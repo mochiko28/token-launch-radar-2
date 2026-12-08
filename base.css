@@ -1,17 +1,8 @@
-:root {
-  --ink: #202d28;
-  --muted: #56665f;
-  --card: #fffefa;
-  --line: #dfe4da;
-  --divider: #e7ebe2;
-  --wash: #eef1e9;
-  --stripe: #f2f5ef;
-  --heading: #104b3b;
-  --green: rgb(23 98 71);
-  --amber: #754d08;
-  --gain: #e8efe7;
-  --loss: #96352f;
-}
+:root { --ink: #202d28; --muted: #56665f; --heading: #104b3b;
+  --card: #fffefa; --wash: #eef1e9; --stripe: #f2f5ef;
+  --line: #dfe4da; --divider: #e7ebe2;
+  --green: rgb(23 98 71); --amber: #754d08;
+  --gain: #e8efe7; --loss: #96352f; }
 *{box-sizing:border-box}
 body{margin:0;background:#f6f6f0;color:var(--ink);
   font:14px/1.4 "Adwaita Sans",sans-serif;
@@ -21,12 +12,9 @@ body{margin:0;background:#f6f6f0;color:var(--ink);
 h1{font-size:32px;line-height:1.15}
 .brand,h2{font-size:18px}
 h3{margin-top:16px;font-size:14px}
-h2, h3,
-#value-calibration > div > b,
-#stress-result > div > b,
-#schedule-result > header > b {
-  color: var(--heading);
-}
+:is(h2, h3) { color: var(--heading); }
+#value-calibration > div > b, #stress-result > div > b,
+#schedule-result > header > b { color: var(--heading); }
 figcaption{text-align:center}
 figcaption p i:nth-child(2){padding:5px}
 small,.badge{font-size:14px}
@@ -38,9 +26,7 @@ small,caption,.caption,figcaption,label,th{color:var(--muted)}
 .portfolio-table .exit-pill.near{background:#f9efd9;color:var(--amber)}
 .portfolio-table .exit-pill.hit{background:#f9eae6;color:var(--loss)}
 .proof b,.board th,.steps tbody th,.checklist b,
-.intro .quote strong {
-  color: var(--ink);
-}
+.intro .quote strong { color: var(--ink); }
 sup{font-size:inherit;line-height:0;}
 code{font-family:'Adwaita Mono',monospace}
 a{color:inherit;text-decoration:none}
@@ -51,15 +37,12 @@ a:hover,.audits a,.export{
 summary{cursor:pointer;}
 .shell{padding-inline:32px 32px}
 main{padding-block:24px 24px}
-.topbar, th, td {
-  border-bottom: 1px solid var(--divider);
-}
-main .checklist li {
-  border-bottom-color: var(--divider);
-}
-main .alerts li, main #stress-result, main #schedule-result {
-  border-top-color: var(--divider);
-}
+th, td, .topbar { border-bottom: solid 1px var(--divider); }
+main {
+  .checklist li { border-bottom-color: var(--divider); }
+  .alerts li { border-top-color: var(--divider); }
+  :is(#stress-result, #schedule-result) { border-top-color: var(--divider); }
+} /* Dividers inside main. */
 .topbar,nav,.toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .topbar{min-height:56px}
 nav a{padding:8px}
@@ -105,36 +88,25 @@ label :is(input,select){margin-top:4px;}
   }
 }
 .farm,.gain,.value,.steps summary,.featured a:is(:hover,[href*="section"]){color:var(--green)}
-.skip,.loss{color:var(--loss)}
+:is(.skip, .loss) { color: var(--loss); }
 .watch,.risk{color:var(--amber)}
 #compare .delta.gain { color: var(--green); }
 #compare .delta.loss { color: var(--loss); }
-.badge.marginal {
-  color: var(--muted);
-}
-.badge:is(.farm, .skip, .watch, .marginal),
-.board .decision b,
-#value-interval > div:last-child b,
-#compare-verdict {
-  background: color-mix(in srgb, currentColor 9%, var(--card));
-  border-radius: 16px;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 20%, var(--card));
-}
+.marginal.badge { color: var(--muted); }
+.badge:is(.marginal, .watch, .skip, .farm), .board .decision b,
+#compare-verdict, #value-interval > div:last-child b {
+  background: color-mix(in srgb, var(--card), currentColor 9%);
+  border-radius: 16px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--card), currentColor 20%); }
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse}
 th,td{text-align:left;padding:8px}
 .board{table-layout:fixed;
   min-width:960px;line-height:1.2;
-  td {
-    padding-block: 0;
-    border-bottom-color: var(--stripe);
-  }
+  & td { padding-block: 0; border-bottom-color: var(--stripe); }
   tr[data-row]{height:64px}
   .badge{font-size:13px}
 }
-.board tbody tr:nth-child(even):not(:hover, [data-rule-match]) td {
-  background-color: var(--stripe);
-}
+.board tbody tr:not([data-rule-match], :hover):nth-child(even) td { background-color: var(--stripe); }
 .board tr[data-row] > td[style^="--bar:"] {
   background-image: linear-gradient(#17624714 0 0);
   background-position: right center;
@@ -151,49 +123,22 @@ th,td{text-align:left;padding:8px}
 .board tr[data-row] > td:first-child {
   box-shadow: inset 3px 0 var(--verdict-accent, var(--muted));
 }
-
-/* Use the board palette for data tables, leaving subtotal highlights in place. */
-:where(table:not(.board)) {
-  thead th {
-    color: var(--ink);
-    background-color: var(--wash);
-  }
-  tbody tr {
-    background-color: var(--card);
-  }
-  tbody tr:nth-child(even) {
-    background-color: var(--stripe);
-  }
-  tbody th {
-    background-color: transparent;
-  }
-  tfoot tr, tfoot th {
-    background-color: var(--wash);
-  }
-}
-
-/* The waterfall opens with a reward row instead of column labels. */
-.net-waterfall tbody tr:first-child {
-  background-color: var(--wash);
-}
-.net-waterfall tbody tr:first-child th {
-  color: var(--ink);
-}
-/* Inset edges separate unframed panels without adding to their box sizes. */
-:is(.checklist, .radar, #alert-strip, #value-calibration, #stress-result, #schedule-result) {
-  background-color: var(--card);
-  border-radius: 4px;
-  box-shadow: inset 0 0 0 1px var(--divider);
-}
-:is(#stress-result, #schedule-result) {
-  background-color: var(--stripe);
-}
+/* Set table surface colors without increasing selector specificity. */
+:where(table:not(.board)) thead th { background-color: var(--wash); color: var(--ink); }
+:where(table:not(.board)) tbody tr { background-color: var(--card); }
+:where(table:not(.board)) tbody tr:nth-child(2n) { background-color: var(--stripe); }
+:where(table:not(.board)) tbody th { background-color: transparent; }
+:where(table:not(.board)) tfoot :is(tr, th) { background-color: var(--wash); }
+/* Give the waterfall reward row the same treatment as a table heading. */
+.net-waterfall tbody tr:first-child { background-color: var(--wash); }
+.net-waterfall tbody tr:first-child th { color: var(--ink); }
+/* Use an inset edge so the panels keep their current dimensions. */
+:is(#alert-strip, #value-calibration, #stress-result, #schedule-result, .checklist, .radar) {
+  background-color: var(--card); border-radius: 4px; box-shadow: 0 0 0 1px var(--divider) inset; }
+:is(#schedule-result, #stress-result) { background-color: var(--stripe); }
 .checklist li:nth-child(even),
 .alerts ol > li:nth-child(even),
-#alert-strip > [data-rule]:nth-child(even of [data-rule]) {
-  background-color: var(--stripe);
-}
-
+#alert-strip > [data-rule]:nth-child(even of [data-rule]) { background-color: var(--stripe); }
 .name{
   overflow-wrap:anywhere;
   .badge{flex:none;padding-inline:2px}
