@@ -215,4 +215,10 @@ function valueMix(rows) {
  ranked.sort(function (a, b) { return b.value - a.value || (a.family > b.family) - (a.family < b.family); });
  return { total: total, groups: ranked };
 }
-return{closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,boardScope,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,calibrationPoints,familySummary,valueBreakdown,valueDrivers,radarSignals,farmTally,valueMix};})();if(typeof module==='object')module.exports=RadarModel;
+function dataHealth(rows) {
+ return {
+  missingGrowth: rows.filter(function (row) { return !Number.isFinite(row.p.change_7d); }).length,
+  missingDates: rows.filter(function (row) { return !row.p.listed_at; }).length
+ };
+}
+return{closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,boardScope,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,calibrationPoints,familySummary,valueBreakdown,valueDrivers,radarSignals,farmTally,valueMix,dataHealth};})();if(typeof module==='object')module.exports=RadarModel;

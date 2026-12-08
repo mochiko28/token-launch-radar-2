@@ -58,8 +58,10 @@ function evaluateRules(rows,rules) {
 return rules.map(({field,op,value})=>rows.filter(row=>{const actual=row[field];
 if(field==='family')return actual===value||row.familyLabel===value;if(actual==null)return false;return op==='<'?actual<value:op==='>'?actual>value:actual===value;}));}
 const url=changes=>viewToHash(page.changedView(defaults,{...state,...changes}));
-const select=(key,label=data.filterLabels[key],options=filters[key])=>
-page.selectField(evidence.fieldLayout,key,label,options,state[key]);
+const select=(key,label,options)=>
+  page.selectField(evidence.fieldLayout,key,
+    label===undefined?data.filterLabels[key]:label,
+    options===undefined?filters[key]:options,state[key]);
 const oddsInput=value=>launch.fitted?'':populate(evidence.oddsInput,{value});
 function planFor(row,{deposit=settings.deposit,share=config.drop_share,odds=settings.odds}={}) {
 	const{p,v}=row,{hour}=settings,{chain}=state;const launch_odds=odds??v.launch_odds;
@@ -81,16 +83,14 @@ const planCost=({research,all_in,minutes})=>`${research?'If run':'All-in'} ${dol
 const planHeader=plan=>populate(evidence.stepLayout.header,{cost:planCost(plan),days:plan.days,net:signedUsd(plan.net)});
 const disclosure=page.disclosure.bind(null,evidence.optionsLayout,openPanels);
 function boardView() {
-	const { chain, sort, dir } = state;
+	const { sort, dir } = state;
 	const rules=page.alertRules(rows,state,parseRule,evaluateRules,planFor,familyLabels,url);
 	const selection = page.boardSelection(rows, state, details, rules, planFor, model.boardScope);
-	const { filtered } = selection;
-	sortRows(filtered,sorters[sort],dir);const pins=new Set(page.pinIds(state.pins));const shown=pinnedFirst(state.pinnedOnly?filtered.filter(r=>pins.has(r.p.slug)):filtered,pins);
+	sortRows(selection.filtered,sorters[sort],dir);
 	const isFarm=r=>planFor(r).verdict==='farm';
-	const farms=filtered.filter(isFarm).sort((a,b)=>net(b)-net(a)||a.rank-b.rank);
 	const controls=fields=>markup(fields,key=>select(key));
 	return page.boardMarkup(data, radar, state, settings, {
-		...selection, rules, shown, pins, farms,
+		...selection, rules,
 		highlightsOpen, radarSettings, alerts, headers: boardHeaders(data.columns, sort, dir, link)
 	}, {
 		covered, watch, watchRows, parity, mismatches, launchLabel, status, passed,

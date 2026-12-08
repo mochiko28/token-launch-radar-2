@@ -62,6 +62,31 @@ assert.equal(page.digest, model.digest(rows), 'Shipped board digest');
 model.use(page.tables);
 const radar = model.build(snapshot);
 assert.deepEqual(rows, model.boardRows(radar), 'Board model parity');
+const healthRecount = { missingGrowth: 0, missingDates: 0 };
+for (const { slug } of rows) {
+  const { change_7d, listed_at } = protocols.get(slug);
+  if (change_7d === null) healthRecount.missingGrowth++;
+  if (listed_at === null) healthRecount.missingDates++;
+}
+{
+  const { dataHealth } = model;
+  const record = p => Object.freeze({ p: Object.freeze(p) });
+  const complete = record({ change_7d: 0, listed_at: '2026-01-01' });
+  const noGrowth = record({ change_7d: null, listed_at: '2026-01-01' });
+  const noDate = record({ change_7d: -25, listed_at: null });
+  assert.deepEqual(dataHealth([]), { missingGrowth: 0, missingDates: 0 });
+  assert.deepEqual(dataHealth([complete]), { missingGrowth: 0, missingDates: 0 }, 'Zero change is reported data');
+  assert.deepEqual(dataHealth([noGrowth]), { missingGrowth: 1, missingDates: 0 });
+  assert.deepEqual(dataHealth([noDate]), { missingGrowth: 0, missingDates: 1 });
+  assert.deepEqual(dataHealth([record({})]), { missingGrowth: 1, missingDates: 1 });
+  const fixture = Object.freeze([complete, noGrowth, noDate, record({ change_7d: NaN, listed_at: null })]);
+  const expected = { missingGrowth: 2, missingDates: 2 };
+  assert.deepEqual(dataHealth(fixture), expected);
+  assert.deepEqual(dataHealth(fixture), expected, 'Repeated calls with frozen inputs');
+  assert.deepEqual(dataHealth(fixture.slice().reverse()), expected, 'Row order does not affect the missing counts');
+  assert.deepEqual(dataHealth(radar.rows), healthRecount, 'Missing inputs match a direct recount of ranked snapshot protocols');
+  console.log('Ranked data gaps:', healthRecount.missingGrowth, 'missing 7-day TVL changes and', healthRecount.missingDates, 'missing first-tracked dates.');
+}
 const mixRecount = new Map();
 for (const { slug, implied_value_usd } of rows) {
   const { category } = protocols.get(slug);
@@ -595,7 +620,7 @@ const viewDir = join(dirname(output), 'view');
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'valueDrivers', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
     'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress', 'allocateCapital',
-    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'fundedWork', 'delayCost', 'radarSignals', 'farmTally', 'valueMix']) {
+    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'fundedWork', 'delayCost', 'radarSignals', 'farmTally', 'valueMix', 'dataHealth']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -769,6 +794,28 @@ for (const tab of ['audit', 'aside', 'trading']) {
 
 const [cover, coverContext, masthead] = openPage(page, '#tab=board');
 const { stamp, tabs } = masthead;
+{
+  const [view, browser] = openPage(page, page.captures.board);
+  const line = () => [...view.innerHTML.matchAll(/<small id=data-health\b[^>]*><b>Data gaps<\/b> · ([^<]+)<\/small>/g)]
+    .map(([, text]) => text);
+  const labels = [[healthRecount.missingGrowth, 'TVL Δ'], [healthRecount.missingDates, 'dates']]
+    .filter(([count]) => count >= 2).map(pair => pair.join(' '));
+  const expected = labels.length ? [labels.join(' · ')] : [];
+  assert.deepEqual(line(), expected, 'The board shows the missing inputs from the direct recount');
+  browser.location.hash = page.captures.board + '&pinnedOnly=1';
+  runInContext('render()', browser);
+  assert.deepEqual(line(), expected, 'Pinned-only mode retains the all-ranks data health population');
+  browser.location.hash = page.captures.filtered;
+  runInContext('render()', browser);
+  assert.deepEqual(line(), [], 'The filtered board has no all-ranks data health line');
+  browser.location.hash = page.captures.board;
+  browser.RadarModel.dataHealth = () => ({ missingGrowth: 2, missingDates: 1 });
+  runInContext('render()', browser);
+  assert.deepEqual(line(), ['2 TVL Δ'], 'Singleton gaps are omitted independently');
+  browser.RadarModel.dataHealth = () => ({ missingGrowth: 0, missingDates: 1 });
+  runInContext('render()', browser);
+  assert.deepEqual(line(), [], 'The data health line is omitted when no gaps qualify');
+}
 {
   const [view, browser] = openPage(page, page.captures.board);
   const line = () => view.innerHTML.match(/<span id=value-mix\b[^>]*><b>Value mix<\/b> · ([^<]+)<\/span>/)?.[1];

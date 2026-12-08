@@ -846,7 +846,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b></span>
         <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Walk-forward <b>{forward}</b></span>
         <span title="{launchLabel}">${radar.model.farm_days}-day launch odds <b>{oddsBasis}</b></span>
-      </div></div>{movers}{split}</div><div class=cover-bottom><div>{alertStrip}</div>{radarLine}</div>
+      </div></div>{movers}{split}</div><div class=cover-bottom><div>{alertStrip}</div>{radarLine}</div>{dataHealth}
     </header>`;
   return `${cover}
     <div class="toolbar fields"><label>Search<input data-field=q type=search value="{search}"></label>{filters}
@@ -872,6 +872,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       .cover-bottom>div{max-width:100%}
       #radar-signals{color:var(--ink);font-size:13px;line-height:16px}
       #value-mix{display:inline-block;margin-left:12px;color:var(--ink);font-size:13px}
+      #data-health{color:var(--ink);font-size:13px;line-height:16px}
       #alert-strip a,.alerts a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
       .board-proof{line-height:16px;margin-block:8px}
       #board-summary>:is(.formula,p){margin-top:8px}
@@ -918,6 +919,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         main:has(#biggest-movers) .fields{margin-block:4px 2px}
         main:has(#biggest-movers) .highlights{margin-bottom:0}
         .cover-intro:has(#biggest-movers){position:relative;display:grid;grid-template-columns:minmax(0,1fr) 374px;gap:16px}
+        #data-health{position:absolute;top:15px;left:159px;max-width:190px}
         .cover-intro:has(#biggest-movers) .board-proof{column-gap:10px}
         .cover-intro:has(#biggest-movers) #capital-split[data-compact]{position:absolute;right:390px;top:0;width:192px;padding:4px 6px;margin:0}
         .cover-intro:has(#biggest-movers) #capital-split[data-compact][data-watch-note]{top:-16px}
