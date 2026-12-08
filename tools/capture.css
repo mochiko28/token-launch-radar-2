@@ -16,7 +16,7 @@
   }
   & #board-summary :is(.formula, #value-mix, p) { font-size: 16px; line-height: 20px; }
   & #board-summary .formula { text-wrap: balance; }
-  & #board-summary #value-mix { display: block; margin-left: 0; }
+  & #board-summary #value-mix { display: none; }
   & #board-summary p { margin-top: 3px; }
   & #board-summary p b:last-child { color: var(--heading); }
 
@@ -54,14 +54,20 @@
   & #radar-signals { font-size: 14px; line-height: 18px; }
   & #validation-strip { font-size: 16px; line-height: 21px; margin-block: 3px; }
   & #validation-strip b { font-size: 18px; }
-  & .featured.with-cap-miss { gap: 0 16px; grid-template-columns: minmax(0, 36fr) minmax(0, 64fr); }
-  & .featured h2 { font-size: 21px; }
+  & .featured:has(#cover-actions) { gap: 3px; grid-template-columns: minmax(0, 1fr); }
+  & .featured:has(#cover-actions) > div:first-child { display: flex; align-items: baseline; gap: 12px; }
+  & .featured h2 { font-size: 21px; margin: 0; }
   & .featured small { font-size: 15px; line-height: 19px; }
   & .featured .gain { font-size: 17px; }
-  & .featured .insights { margin-top: 2px; }
+  & .featured :is(.insights, #farm-verdicts) { display: none; }
   & .featured .cap-holdouts { font-size: 15px; justify-content: space-between; }
+  & #cover-actions { margin: 0; font-size: 17px; line-height: 20px; }
+  & #cover-actions > div { padding: 2px 6px; }
+  & #cover-actions > div:nth-child(odd) { background: var(--wash); }
+  & #cover-actions dt { display: inline; color: var(--heading); }
+  & #cover-actions dd { display: inline; margin: 0 0 0 8px; }
   & .board { font-size: 17px; line-height: 1.24; }
-  & .board tr[data-row] { height: 60px; }
+  & .board tr[data-row] { height: 57px; }
   & .board tbody > tr:nth-child(n+16) { display: none; }
   & .board th { font-size: 16px; padding: 4px 6px; }
   & .board td { padding: 2px 6px; vertical-align: middle; }
@@ -174,8 +180,7 @@
 
 [data-capture="3-filtered"] #view {
   & .board-heading h1 { font-size: 30px; }
-  & :is(#trading-cohort, .board-heading small) { font-size: 15px; }
-  & :is(.formula, .board-proof, .filter-context > details, .highlights) { display: none; }
+  & :is(.board-heading > :not(h1), .formula, .board-proof, .filter-context > details, .highlights, .scope-summary) { display: none; }
   & .fields { grid-template-columns: 1fr 1fr 1fr 1.22fr auto; font-size: 14px; margin-block: 2px; gap: 3px; }
   & .fields > label { display: flex; align-items: center; gap: 4px; }
   & .fields > label > :is(input, select) { margin: 0; height: 25px; padding-inline: 3px; }
@@ -198,8 +203,6 @@
   & #alert-rules :is(small, .rule-results) { font-size: 17px; line-height: 1.3; }
   & .rule-results { grid-column: 1/-1; display: flex; gap: 8px 14px; flex-wrap: wrap; }
 
-  & .scope-summary { padding: 3px 8px; gap: 0 12px; font-size: 15px; line-height: 21px; }
-  & .scope-summary b { font-size: 15px; }
   & .scope-summary + .scroll { margin-block: 4px 8px; }
   & .board { min-width: 0; }
   & .board tr[data-row] { height: 48px; }
@@ -229,6 +232,13 @@
   & .alerts > ol > li > a { overflow-wrap: normal; }
   & .alert-trigger { flex-wrap: wrap; gap: 0 3px; justify-content: end; }
   & .alert-trigger b { min-width: 0; }
+  & #portfolio:has(#funded-actions) + .alerts {
+    & #act-now { display: none; }
+    & ol { margin-block: 3px 0; }
+    & ol > li { display: block; }
+    & .alert-trigger { display: block; text-align: left; }
+    & .next-action { display: inline; margin-left: 5px; white-space: nowrap; }
+  }
   & .alerts .checklist {
     position: absolute;
     top: 9px;
@@ -241,4 +251,12 @@
   & #portfolio > header { justify-content: space-between; }
   & #portfolio > header > small { display: none; }
   & #portfolio > small:first-of-type { font-size: 15px; line-height: 1.2; font-weight: 650; }
+  & #portfolio:has(#funded-actions) > :not(header, small, #funded-actions) { display: none; }
+  & #portfolio:has(#funded-actions) > :is(#portfolio-schedule, #portfolio-exposure) { display: none; }
+  & #portfolio > #value-backtest { font-size: 15px; }
+  & #funded-actions { font-size: 17px; line-height: 1.25; margin-top: 4px; }
+  & #funded-actions > div { padding: 4px 0; border-top: 1px solid var(--line); }
+  & #funded-actions p { margin: 0; }
+  & #funded-actions p + p { margin-top: 2px; }
+  & #funded-actions b { color: var(--heading); }
 }

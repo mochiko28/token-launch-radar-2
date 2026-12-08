@@ -8,11 +8,9 @@
 
 Launch Radar uses the sealed DefiLlama snapshot to rank eligible protocols without token records. The cap holdouts use screened trading groups with token records.
 ## Dashboard guide ##
-- Ranks.
-- Farm plans.
-- Schedule.
-
-Shortlist by implied value, then compare expected reward with all-in cost.
+- Ranked board.
+- Farm audit and execution.
+- Filtered board and funded actions.
 ## Build
 
 Use Node 22.18 or later in the Node 22 series. The entrypoint defaults to `/input/snapshot.json` and `/output`.

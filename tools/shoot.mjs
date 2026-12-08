@@ -219,6 +219,16 @@ function arrangeCapture(name) {
     portfolio.querySelector('header').after(portfolio.querySelector('#budget-result > small'));
     const backtest = portfolio.querySelector('#value-backtest');
     if (backtest) portfolio.querySelector(':scope > small').after(backtest);
+    const actions = portfolio.querySelector('#funded-actions');
+    if (actions) {
+      (backtest || portfolio.querySelector(':scope > small')).after(actions);
+      const radar = document.querySelector('.alerts');
+      radar.before(portfolio);
+      for (const action of radar.querySelectorAll('.next-action')) {
+        action.textContent = action.textContent.split(' · ', 1)[0];
+        action.parentElement.querySelector(':scope > a').after(action);
+      }
+    }
   }
 }
 
@@ -266,11 +276,13 @@ function reportLayout(capture, measurement) {
       '1-board': layout.boardRows === 15 && layout.coverRanks.every((rank, i) => rank === i + 1) &&
         layout.coverPlans === layout.boardRows && layout.coverCosts === layout.boardRows &&
         strip?.total === strip?.visible && validation?.visible && validation.items === validation.singleLineItems &&
-        movers?.visible && movers.singleLines >= movers.total + 2 && layout.featuredTable?.visible,
+        movers?.visible && movers.singleLines >= movers.total + 2 && layout.coverHoldouts === 3 &&
+        layout.coverActions.join(',') === 'Preflight,Fund,Exit,Claim',
       '2-detail': layout.farmSteps === 8 && layout.farmProgress?.boxes === 8 && layout.farmProgress.checked === 2 &&
         layout.farmProgress.statusAboveTable && layout.auditStrip?.visible && layout.farmConditions === layout.farmSteps,
       '3-filtered': layout.boardRows >= 1 && userRules?.input === 1 && userRules.results === 2 &&
-        userRules.errors === 1 && layout.alerts.total === layout.alerts.visible && layout.auditStrip?.visible
+        userRules.errors === 1 && layout.alerts.total === layout.alerts.visible && layout.auditStrip?.visible &&
+        layout.fundedActions.total > 0 && layout.fundedActions.visible === layout.fundedActions.total
     };
     if (!fits || !coverage[name] || layout.overflows.length || layout.legibility.overlaps.length || layout.legibility.tightCells.length) {
       process.exitCode = 1;
