@@ -515,6 +515,19 @@ function openPage(data, hash) {
   return [view, context, masthead];
 }
 const [pageView, context] = openPage(page, '#tab=model');
+{
+  const barPercent = runInContext('page.barPercent', context);
+  const scores = [-1, 0, .25, .5, .75, 1, 2];
+  const tvls = [0, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 1e7];
+  const range = Object.freeze([100, 1e6]);
+  const widths = () => [scores.map(score => barPercent(score)), tvls.map(tvl => barPercent(tvl, range))];
+  const first = widths();
+  assert.deepEqual(first, [[0, 0, 25, 50, 75, 100, 100], [0, 0, 0, 0, 25, 50, 75, 100, 100]],
+    'Data bars are bounded and monotone, with equal widths per TVL decade and linear scores');
+  assert.equal(barPercent(100, [100, 100]), 0, 'A flat TVL range has zero width');
+  assert.deepEqual(widths(), first, 'Data bar widths are deterministic');
+  console.log('Data bar widths verified for bounds, monotonicity, TVL log scale and determinism.');
+}
 const viewStates = [
   page.defaults,
   { ...page.defaults, q: 'A&B + 100% = 東京', scope: 'watch', verdict: 'marginal', dir: 'desc', sort: 'name' },
@@ -1544,6 +1557,9 @@ const pagePlans = runInContext(`rows.map(row => {
   return [row.p.slug, plan.verdict, Number(plan.net.toFixed(2)) || 0];
 })`, coverContext);
 assert.equal(pagePlans.length, rows.length, 'Page plan count');
+const rankedTvls = rows.map(({ slug }) => protocols.get(slug).tvl_usd);
+const minTvl = Math.min(...rankedTvls), maxTvl = Math.max(...rankedTvls);
+assert.deepEqual(page.tvlRange, [minTvl, maxTvl], 'TVL bars use the full ranked set');
 const decisions = [];
 for (const [i, [, html]] of bodyRows.entries()) {
   const { slug, implied_low_usd: low, implied_high_usd: high, farm } = rows[i];
@@ -1558,12 +1574,13 @@ for (const [i, [, html]] of bodyRows.entries()) {
   const compact = html.replace(/<span class=unit>([BMK])<\/span>/g, '$1');
   const days = v.age == null ? '—' : `${v.age}d`;
   const age = v.age >= 365 ? `${(v.age / 365).toFixed(1)}y` : days;
-  assert(compact.includes(`<td class=tvl>${model.usd(p.tvl_usd)}<small title="Time tracked: ${days}">${age}</small><td class="`),
+  const tvlBar = minTvl === maxTvl ? 0 : Math.round(100 * (Math.log(p.tvl_usd) - Math.log(minTvl)) / (Math.log(maxTvl) - Math.log(minTvl)));
+  assert(compact.includes(`<td class=tvl style="--bar:${tvlBar}%">${model.usd(p.tvl_usd)}<small title="Time tracked: ${days}">${age}</small><td class="`),
     slug + ': compact board TVL and tracked age');
   const waterfall = verifyWaterfall(plan);
   assert(html.includes(`<td>${oddsText(waterfall.odds)}\n  <td class=value`), slug + ': board break-even odds');
   assert(compact.includes(`>${model.usd(v.implied)}</b>`) && compact.includes(`>${model.usd(low)}–${model.usd(high)}</small>`));
-  assert(html.includes(`<td>${(100 * v.score).toFixed(1)}%<td>${(100 * v.apr).toFixed(1)}%`), slug + ': board score and APR');
+  assert(html.includes(`<td style="--bar:${Math.round(100 * v.score)}%">${(100 * v.score).toFixed(1)}%<td>${(100 * v.apr).toFixed(1)}%`), slug + ': board score and APR');
   assert(html.includes(`<small>${plan.research ? 'If run' : 'All-in'} ${usdExact(farm.all_in_cost_usd)} · ${model.mins(farm.minutes)}</small>`),
     slug + ': board all-in cost and time');
   const decision = expectedDecision(plan, v, waterfall);

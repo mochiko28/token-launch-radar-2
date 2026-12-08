@@ -140,7 +140,9 @@ try {
   const defaults = { tab: 'board', scope: 'all', verdict: 'any', deposit: '0', budget: '50000', capitalBudget: '100000', splitBudget: '100000', sort: 'rank', dir: 'asc' };
   const filterLabels = { scope: 'Scope', verdict: 'Plan', family: 'Family', chain: 'Filter &amp; plan chain',
     budget: 'Basket cap', sort: 'Sort by', dir: 'Order', deposit: 'Capital' };
+  const tvls = radar.rows.map(({ p }) => p.tvl_usd);
   const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), filterLabels, csvHeader: csvColumns(), digest: model.digest(rows),
+    tvlRange: [Math.min(...tvls), Math.max(...tvls)],
     columns, captures, portfolioWatchOdds: +filterShot.watchOdds, farmColumns: ['verdict', 'stake', 'net_if_rewarded', 'conditional_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour',
       'cost', 'labor', 'carry', 'net_per_hour', 'launch_odds', 'break_even_odds', 'expected_reward', 'net'],
     csvMoney: ['net', 'net_if_rewarded', 'expected_reward', 'drop', 'all_in', 'round_trip', 'cost', 'labor', 'carry', 'net_per_hour'],
@@ -417,9 +419,9 @@ function boardEvidence(radar) {
     const boardRow = `<tr data-row{ruleMatch}>
   <td><b>${rank}</b><small>${rlo}–${rhi}</small>{pin}
   <td class=name title="${boardText(p.name)} · ${category} · ${chainList()}"><b>{protocol}</b><small style="display:flex;align-items:baseline;gap:1px">${watchMark}<span>${category} <span style="display:inline-block">· ${chainList(1)}</span></span></small>
-  <td>${boardText(boardFamily[v.family])}<td class=tvl>${boardMoney(p.tvl_usd)}<small title="Time tracked: ${age}">${tracked}</small><td class="${growthTone}">${growthText}<td>{breakEvenOdds}
+  <td>${boardText(boardFamily[v.family])}<td class=tvl style="--bar:{tvlBar}%">${boardMoney(p.tvl_usd)}<small title="Time tracked: ${age}">${tracked}</small><td class="${growthTone}">${growthText}<td>{breakEvenOdds}
   <td class=value title="${100 * config.value_coverage}% residual band · ${model.dollars(v.low)}–${model.dollars(v.high)}"><b>${boardMoney(v.implied)}</b>${model.band(v)}<small>${model.usd(v.low)}–${boardMoney(v.high)}</small>
-  <td>${score}<td>${apr}
+  <td style="--bar:{scoreBar}%">${score}<td>${apr}
   <td>${caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small><small class=decision title="{planCapital} plan capital"><span>{decision}</span></small>`;
     const metrics = `<details><summary>More protocol metrics</summary><p>TVL 7d change ${growthText} · ` +
       `Time tracked ${age} · Drop APR if rewarded ${apr}</p>`;

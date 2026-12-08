@@ -118,6 +118,12 @@ th,td{padding:8px;text-align:left}
 .board tbody tr:nth-child(even):not(:hover, [data-rule-match]) td {
   background-color: var(--stripe);
 }
+.board tr[data-row] > td[style^="--bar:"] {
+  background-image: linear-gradient(#17624714 0 0);
+  background-position: right center;
+  background-size: var(--bar) 32px;
+  background-repeat: no-repeat;
+}
 .board td.value {
   --muted: #54615a;
 }

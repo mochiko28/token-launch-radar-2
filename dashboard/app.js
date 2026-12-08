@@ -96,6 +96,7 @@ function boardView() {
 	const basket=page.farmBasket(farms,+state.budget,planFor,protocol,model);const{frame,dots:marks}=plots.radar;const dots=[...filtered].sort((a,b)=>a.rank-b.rank).map(({p})=>marks[p.slug]);
 	const insights=populate(evidence.insightsLayout,{...basket,chart:frame+markup(dots,p=>p.mark)+radarLabels(dots)+'</svg>'});
 	const body=markup(shown,r=>{const plan=planFor(r);return populate(details[r.p.slug].boardRow,{ruleMatch:rules.matched.has(r)?' data-rule-match':'',
+tvlBar:page.barPercent(r.p.tvl_usd,data.tvlRange),scoreBar:page.barPercent(r.v.score),
 protocol:protocol(r),pin:page.pinButton(r,pins),verdict:badge(plan.verdict),net:signedUsd(plan.net),risk:esc(plan.risk),trip:planCost(plan),breakEvenOdds:page.thresholdOdds(plan.break_even_odds),
 planCapital:dollars(plan.capital),decision:esc(RadarFarm.rowDecision(r,plan)).replace(/^\w+/,'<b class=decision-$&>$&</b>')});});
 	const parityDetail=mismatches.length?populate(evidence.mismatchLayout,{count:mismatches.length,items:markup(mismatches,row=>`<li>${esc(row)}</li>`)
