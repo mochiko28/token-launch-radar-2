@@ -14,8 +14,8 @@ const table=page.table.bind(null,evidence.tableLayout);
 const bySlug=new Map(rows.map(r=>[r.p.slug,r])),
 familyLabels=Object.fromEntries(families),watch=snapshot.watchlist.length;
 const board=model.boardRows(radar),digest=model.digest(board);
-const watched=RadarValue.watchlistChecklist(snapshot,shipped);
-const covered=watched.filter(r=>r.rank!=null).length;
+const watchRows=RadarValue.watchlistChecklist(snapshot,shipped);
+const covered=watchRows.filter(r=>r.rank!=null).length;
 const {mismatches,parity}=page.boardParity(board,shipped);
 const {total,ranked,watchRanked,tokens,products,noTvl}=ledger;
 const accountingOK=total===ranked+tokens+products+noTvl&&
@@ -38,8 +38,8 @@ const launchLine=page.launchEvidence(launch,evidence);
 const status=pass=>pass?badge('PASS','farm'):badge('FAIL','skip');
 const signedUsd=page.signedUsd.bind(null,dollars);
 let state,settings,alerts,radarSettings,highlightsOpen;
-const disclosures=new Set;
-const wideBoard = window.matchMedia?.('(width >= 1360px)');
+const openPanels=new Set();
+const wideMedia=window.matchMedia?.('(min-width: 1360px)');
 const cache=new Map();
 const validComparison=({selected,compare})=>Boolean(selected&&compare!==selected);
 function viewToHash(state) {
@@ -83,7 +83,7 @@ const protocol=({p},text=esc(p.name),section='')=>link(text,{tab:'board',selecte
 const planSteps=page.planSteps.bind(null,evidence.stepLayout,config,model);
 const planCost=plan=>`${plan.research?'If run':'All-in'} ${dollars(plan.all_in)} · ${mins(plan.minutes)}`;
 const planHeader=plan=>populate(evidence.stepLayout.header,{cost:planCost(plan),days:plan.days,net:signedUsd(plan.net)});
-const disclosure=page.disclosure.bind(null,evidence.optionsLayout,disclosures);
+const disclosure=page.disclosure.bind(null,evidence.optionsLayout,openPanels);
 function boardView() {
 	const{q='',scope,chain,verdict,sort,dir,family}=state;const rules=page.alertRules(rows,state,parseRule,evaluateRules,planFor,familyLabels,url);
 	const scoped=model.boardScope(rows,state,details,planFor);const filtered=scoped.filter(r=>(!family||r.v.family===family)&&(!rules.active||rules.active.has(r)));
@@ -111,16 +111,16 @@ oddsBasis:launch.fitted?'fitted':`${settings.odds===undefined?50:+state.odds}% s
 digest,holdoutCheck:`${status(holdoutOK)} ${holdoutParity}`,parityDetail,checkLine,walkLine,launchLine,...ledger,search:esc(q),
 equality:mismatches.length?'≠':'=',noTvl:noTvl?` + ${noTvl} without positive TVL`:'',
 ...page.boardOptions(evidence.assumptionsLayout,filtered,settings,showRules,rules.panel,
-{controls,disclosure,disclosures,select,oddsInput,planFor,model}),
+{controls,disclosure,disclosures:openPanels,select,oddsInput,planFor,model}),
 auditLinks:link('Model fit &amp; holdout checks',{tab:'model'})+' '+link(evidence.auditLink,{tab:'audit'}),
-csv:page.csvLink(data,model,planFor,shown,radarSettings,RadarFarm.rowDecision,movers,pins),open:wideBoard?.matches||highlightsOpen?' open':'',
+csv:page.csvLink(data,model,planFor,shown,radarSettings,RadarFarm.rowDecision,movers,pins),open:wideMedia?.matches||highlightsOpen?' open':'',
 pinCount:pins.size,pinsOnly:!!state.pinnedOnly,copyButton:page.copyButton,fragment:showRules?page.fragmentCaption():'',
 featured:page.featuredPlan(evidence.featuredLayout,featured,plan,insights,
 	{protocol,planHeader,planSteps,dollars}),
 summary,headers:boardHeaders(data.columns,sort,dir,link),movers:unfiltered?page.biggestMovers(movers,protocol,fit.score.w[3]):'',
 alertStrip:unfiltered?page.alertStrip(alerts,protocol,radarSettings,config.drop_share*100,dollars):'',alerts:unfiltered?'':page.alertPanel(alerts,protocol,radarSettings,dollars)+
 page.portfolioBlock(rows,{...settings,chain},scenarioPercent,dollars,config.target_cover,+state.capitalBudget),
-checklist:unfiltered?'':page.boardChecklist(evidence,watched,covered,watch,
+checklist:unfiltered?'':page.boardChecklist(evidence,watchRows,covered,watch,
 	slug=>planFor(bySlug.get(slug))),
 body:body||`<tr><td colspan=${data.columns.length}>No matches.`});
 }
@@ -141,7 +141,7 @@ function render() {
 settings=page.planSettings(state,config.hour_usd,launch.fitted);cache.clear();if(state.tab==='board'){radarSettings=page.radarParameters(state,config.drop_share*100);
 alerts=RadarValue.radarAlerts(rows,alertPlan,radarSettings).map(alert=>({...alert,action:RadarFarm.alertAction(alert)}));}
 page.renderPage({labels:evidence.tabs,state,invalid:parsed.invalid,views:tabs,view,link,
-getSelected:slug=>bySlug.get(slug),detail,setupWhatIf});}page.bindNavigation(view,{url,render,wideBoard,disclosures,state:()=>state,open:()=>highlightsOpen,
+getSelected:slug=>bySlug.get(slug),detail,setupWhatIf});}page.bindNavigation(view,{url,render,wideBoard:wideMedia,disclosures:openPanels,state:()=>state,open:()=>highlightsOpen,
 setOpen:open=>{highlightsOpen=open;}});view.addEventListener('click',({target})=>{if(target.id==='plan-calendar'){const row=bySlug.get(state.selected);
 page.downloadCalendar(planFor(row),row.p,snapshot.as_of);}});page.bindPortfolio(view,rows,()=>({...settings,chain:state.chain,
 scenarioOdds:(radarSettings.watchOdds??75)/100}),dollars,value=>{state.capitalBudget=value;return url({});});

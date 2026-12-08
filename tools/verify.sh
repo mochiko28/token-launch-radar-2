@@ -448,7 +448,7 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
   for (const sort of ['[...dates].sort(([a], [b]) => a - b)', 'tests.sort((a, b) => a.p - b.p)',
     'points.map(q => q.group))].sort()', '.sort((a, b) => b.tvl_usd - a.tvl_usd || bySlug(a, b))',
     '.sort((a, b) => a.priority - b.priority || bySlug(a.row.p, b.row.p))',
-    'rows.sort((a, b) => b.v.implied - a.v.implied || bySlug(a.p, b.p))',
+    '.sort((a, b) => b.v.implied - a.v.implied || bySlug(a.p, b.p))',
     'radarLabels, sortRows, boardHeaders', 'const sorters = {', 'quantile(a.sort(asc), 0.5)', 'quantile(values.sort(asc), .5)']) {
     assert(projection.includes(sort), 'Projection shows baseline sort: ' + sort);
   }
