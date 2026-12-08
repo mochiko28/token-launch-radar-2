@@ -143,6 +143,7 @@ try {
   const tvls = radar.rows.map(({ p }) => p.tvl_usd);
   const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), filterLabels, csvHeader: csvColumns(), digest: model.digest(rows),
     tvlRange: [Math.min(...tvls), Math.max(...tvls)],
+    aprMax: Math.max(...radar.rows.map(({ v }) => v.apr)) || 1,
     columns, captures, portfolioWatchOdds: +filterShot.watchOdds, farmColumns: ['verdict', 'stake', 'net_if_rewarded', 'conditional_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour',
       'cost', 'labor', 'carry', 'net_per_hour', 'launch_odds', 'break_even_odds', 'expected_reward', 'net'],
     csvMoney: ['net', 'net_if_rewarded', 'expected_reward', 'drop', 'all_in', 'round_trip', 'cost', 'labor', 'carry', 'net_per_hour'],
@@ -421,7 +422,7 @@ function boardEvidence(radar) {
   <td class=name title="${boardText(p.name)} · ${category} · ${chainList()}"><b>{protocol}</b><small style="display:flex;align-items:baseline;gap:1px">${watchMark}<span>${category} <span style="display:inline-block">· ${chainList(1)}</span></span></small>
   <td>${boardText(boardFamily[v.family])}<td class=tvl style="--bar:{tvlBar}%">${boardMoney(p.tvl_usd)}<small title="Time tracked: ${age}">${tracked}</small><td class="${growthTone}">${growthText}<td>{breakEvenOdds}
   <td class=value title="${100 * config.value_coverage}% residual band · ${model.dollars(v.low)}–${model.dollars(v.high)}"><b>${boardMoney(v.implied)}</b>${model.band(v)}<small>${model.usd(v.low)}–${boardMoney(v.high)}</small>
-  <td style="--bar:{scoreBar}%">${score}<td>${apr}
+  <td style="--bar:{scoreBar}%">${score}<td style="--bar:{aprBar}%">${apr}
   <td>${caution}{verdict} {net}<small>{trip}</small><small class=risk>{risk}</small><small class=decision title="{planCapital} plan capital"><span>{decision}</span></small>`;
     const metrics = `<details><summary>More protocol metrics</summary><p>TVL 7d change ${growthText} · ` +
       `Time tracked ${age} · Drop APR if rewarded ${apr}</p>`;

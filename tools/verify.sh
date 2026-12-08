@@ -528,6 +528,20 @@ const [pageView, context] = openPage(page, '#tab=model');
   assert.deepEqual(widths(), first, 'Data bar widths are deterministic');
   console.log('Data bar widths verified for bounds, monotonicity, TVL log scale and determinism.');
 }
+const tintStyle = runInContext('page.tintStyle', context);
+{
+  const values = [-200, -100, -50, -.01, -0, 0, .01, 50, 100, 200];
+  const tints = () => values.map(value => tintStyle(value, 100));
+  const first = tints();
+  assert.deepEqual(first, [
+    ' style="--tint:#96352f1f"', ' style="--tint:#96352f1f"', ' style="--tint:#96352f10"',
+    ' style="--tint:#96352f01"', '', '', ' style="--tint:#17624701"',
+    ' style="--tint:#17624710"', ' style="--tint:#1762471f"', ' style="--tint:#1762471f"'
+  ], 'Diverging tint uses bounded alpha, matching intensity for both signs and neutral zero');
+  assert.equal(tintStyle(0, 0), '', 'A zero-only grid is neutral');
+  assert.deepEqual(tints(), first, 'Diverging tints are deterministic');
+  console.log('Diverging tints verified for bounds, sign, neutral zero and determinism.');
+}
 const viewStates = [
   page.defaults,
   { ...page.defaults, q: 'A&B + 100% = 東京', scope: 'watch', verdict: 'marginal', dir: 'desc', sort: 'name' },
@@ -1363,6 +1377,9 @@ function verifyStressBlock(html, { grid, breakEvenPct }) {
     ['Launch odds', '-50%', 'Base (0%)', '+50%'],
     ...grid.map((nets, i) => [['25%', 'Model per plan', '75%'][i], ...nets.map(usdExact)])
   ], 'Funded budget stress cells, axes and units');
+  const maxMagnitude = Math.max(...grid.flat().map(Math.abs));
+  assert.deepEqual([...html.matchAll(/<td class="[^"]*"([^>]*)>/g)].map(([, style]) => style),
+    grid.flat().map(net => tintStyle(net, maxMagnitude)), 'Budget stress tint uses the whole grid scale');
   const threshold = breakEvenPct === '' ? '—' : breakEvenPct + '%';
   assert(html.includes(`id=stress-break-even>Break-even launch odds at base price · <b>${threshold}</b>`));
 }
@@ -1461,6 +1478,11 @@ function checkPortfolio(html, settings, expected, allocation, stress) {
   assert.deepEqual(trs.slice(1), groups.map(({ slugs, capital, allIn, hours, modelNet, noDropLoss }, i) =>
     [`${i ? 'Watch → Farm at ' + settings.scenarioPercent + '%' : 'Farm'} · ${slugs.length} ${slugs.length === 1 ? 'protocol' : 'protocols'}`,
       usdExact(capital), usdExact(allIn), hours.toFixed(2) + ' h', usdExact(modelNet), usdExact(noDropLoss)]));
+  const maxCapital = Math.max(...groups.map(({ capital }) => capital)) || 1;
+  const maxNet = Math.max(...groups.map(({ modelNet }) => Math.abs(modelNet))) || 1;
+  assert.deepEqual([...panel.split('</table>')[0].matchAll(/style="--bar:(\d+)%"/g)].map(([, width]) => +width),
+    groups.flatMap(({ capital, modelNet }) => [Math.round(100 * capital / maxCapital), Math.round(100 * Math.abs(modelNet) / maxNet)]),
+    'Portfolio bars use zero to the maximum capital and net magnitude');
   const encoded = panel.match(/download=portfolio.csv href="data:text\/csv;charset=utf-8,([^"]+)"/)?.[1];
   assert(encoded, 'Portfolio has a separate CSV export');
   assert(panel.includes('Capital budget (USD)<input id=capital-budget type=number min=0 step=.01 value=100000>'),
@@ -1560,6 +1582,8 @@ assert.equal(pagePlans.length, rows.length, 'Page plan count');
 const rankedTvls = rows.map(({ slug }) => protocols.get(slug).tvl_usd);
 const minTvl = Math.min(...rankedTvls), maxTvl = Math.max(...rankedTvls);
 assert.deepEqual(page.tvlRange, [minTvl, maxTvl], 'TVL bars use the full ranked set');
+const maxApr = Math.max(...[...modelRows.values()].map(({ v }) => v.apr)) || 1;
+assert.equal(page.aprMax, maxApr, 'Drop APR bars use the full ranked set');
 const decisions = [];
 for (const [i, [, html]] of bodyRows.entries()) {
   const { slug, implied_low_usd: low, implied_high_usd: high, farm } = rows[i];
@@ -1580,7 +1604,8 @@ for (const [i, [, html]] of bodyRows.entries()) {
   const waterfall = verifyWaterfall(plan);
   assert(html.includes(`<td>${oddsText(waterfall.odds)}\n  <td class=value`), slug + ': board break-even odds');
   assert(compact.includes(`>${model.usd(v.implied)}</b>`) && compact.includes(`>${model.usd(low)}–${model.usd(high)}</small>`));
-  assert(html.includes(`<td style="--bar:${Math.round(100 * v.score)}%">${(100 * v.score).toFixed(1)}%<td>${(100 * v.apr).toFixed(1)}%`), slug + ': board score and APR');
+  const aprBar = Math.max(0, Math.round(100 * v.apr / maxApr));
+  assert(html.includes(`<td style="--bar:${Math.round(100 * v.score)}%">${(100 * v.score).toFixed(1)}%<td style="--bar:${aprBar}%">${(100 * v.apr).toFixed(1)}%`), slug + ': board score and APR');
   assert(html.includes(`<small>${plan.research ? 'If run' : 'All-in'} ${usdExact(farm.all_in_cost_usd)} · ${model.mins(farm.minutes)}</small>`),
     slug + ': board all-in cost and time');
   const decision = expectedDecision(plan, v, waterfall);
@@ -1846,12 +1871,15 @@ function checkSensitivity({ p, v }, { odds = v.launch_odds, hour = config.hour_u
     p.slug + ': Auto total capital scenarios and above-cap marker');
   const basis = `Auto picks the highest tested net at ${(100 * odds).toFixed(2)}% odds. Cap ${usdExact(cap)} (lower of 1% of TVL and $100K).`;
   assert(panel.includes(basis + (capital[2] > cap ? ' † Above Auto cap.' : '') + '</small>'), p.slug + ': Auto objective and cap note');
-  const lines = [...panel.matchAll(/<tr><td>(\d+)%((?:<td>[^]*?<\/span>){3})/g)];
+  const lines = [...panel.matchAll(/<tr><td>(\d+)%((?:<td[^>]*>[^]*?<\/span>){3})/g)];
   assert.deepEqual(lines.map(([, percent]) => +percent / 100), rates, p.slug + ': launch odds scenarios');
   assert.deepEqual(lines.map(([, , cells]) => [...cells.matchAll(/<span title="(\w+)"><b class="[^"]*">([^<]+)<\/b>( <i>✓<\/i>)?<\/span>/g)]
     .map(([, verdict, money, mark]) => [verdict, money, !!mark])),
   grid.map(line => line.map(({ net, verdict }) => [verdict, usdExact(net), net >= 0])),
   p.slug + ': independently recomputed net, verdict and break-even marker');
+  const maxMagnitude = Math.max(...grid.flat().map(({ net }) => Math.abs(net)));
+  assert.deepEqual(lines.map(([, , cells]) => [...cells.matchAll(/<td([^>]*)>/g)].map(([, style]) => style)),
+    grid.map(line => line.map(({ net }) => tintStyle(net, maxMagnitude))), p.slug + ': net tint uses the whole grid scale');
   let oddsChanges = 0, capitalChanges = 0;
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
     if (i > 0 && grid[i][j].verdict !== grid[i - 1][j].verdict) oddsChanges++;
@@ -2126,8 +2154,17 @@ if (page.captures.detail) {
   assert.equal(Number(detailRange), valuePercent, 'Model check follows the detail value range');
   const peerSection = pageView.innerHTML.match(/<section class=closest>(.*?)<\/section>/s)?.[1];
   assert(peerSection, 'Closest priced peers section');
-  const peerRows = peerSection.match(/<tr><td>[^<]+(?:<td>[^<]+){4}/g) || [];
+  const peerRows = peerSection.match(/<tr><td>[^<]+(?:<td[^>]*>[^<]+){4}/g) || [];
   assert.equal(peerRows.length, Math.min(4, radar.priced.length), 'Peer count');
+  const peers = model.closestPeers(radar.priced, modelRows.get(slug));
+  const logWidths = key => {
+    const logs = peers.map(peer => Math.log(peer[key]));
+    const low = Math.min(...logs), high = Math.max(...logs);
+    return logs.map(log => high === low ? 0 : Math.round(100 * (log - low) / (high - low)));
+  };
+  const tvlWidths = logWidths('tvl'), capWidths = logWidths('actual');
+  assert.deepEqual(peerRows.map(tr => [...tr.matchAll(/style="--bar:(\d+)%"/g)].map(([, width]) => +width)),
+    peers.map((_, i) => [tvlWidths[i], capWidths[i]]), 'Peer TVL and cap bars use separate log ranges within the table');
   assert.match(peerSection, /<small>Same family first, then nearest TVL\./);
   const odds = modelRows.get(slug).v.score;
   assert(peerSection.includes(`<b>Token-record score</b> ${(100 * odds).toFixed(1)}%`), 'Token-record score matches model');
@@ -2187,7 +2224,7 @@ if (page.captures.detail) {
     render();
   }`, context);
   const changedPeers = pageView.innerHTML.match(/<section class=closest>(.*?)<\/section>/s)?.[1];
-  assert.match(changedPeers, /<\/thead>\s*<tr><td>Snapshot peer check<td>Test<td>[^<]+<td>[^<]+<td>×1\.0/);
+  assert.match(changedPeers, /<\/thead>\s*<tr><td>Snapshot peer check<td>Test<td[^>]*>[^<]+<td[^>]*>[^<]+<td>×1\.0/);
   assert.match(changedPeers, /<b>Token-record score<\/b> 12\.5%/, 'Detail recomputes peer table and score');
 }
 const [filteredCapture, filteredContext] = openPage(page, page.captures.filtered);

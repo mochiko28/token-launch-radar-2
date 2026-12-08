@@ -118,12 +118,13 @@ th,td{padding:8px;text-align:left}
 .board tbody tr:nth-child(even):not(:hover, [data-rule-match]) td {
   background-color: var(--stripe);
 }
-.board tr[data-row] > td[style^="--bar:"] {
-  background-image: linear-gradient(#17624714 0 0);
+:is(.board tr[data-row], table) td:is([style^="--bar:"], [style^="--tint:"]) {
+  background-image: linear-gradient(var(--tint, #17624714) 0 0);
   background-position: right center;
-  background-size: var(--bar) 32px;
+  background-size: var(--bar, 100%) 32px;
   background-repeat: no-repeat;
 }
+.portfolio-table td.loss[style^="--bar:"] { --tint: #96352f14; }
 .board td.value {
   --muted: #54615a;
 }
