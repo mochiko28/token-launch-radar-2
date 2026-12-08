@@ -1,6 +1,6 @@
 var RadarLaunch=(()=>{
 'use strict';
-const{M,hasToken,productOf,firstWord,scoreInputs,trackedDays,fitLogit,dot,sig}=
+const{M,hasRecord,productOf,firstWord,scoreInputs,trackedDays,fitLogit,dot,sig}=
 typeof module==='object'?require('./1-value.js'):RadarValue;
 function launchSamples(snap,families) {
  const snapshots=[...(snap.history??[]).filter(s=>s.as_of<snap.as_of),snap];
@@ -12,9 +12,9 @@ function launchSamples(snap,families) {
 	const end=date+M.farm_days*86400000;
 	if(!dates.has(end))return[];
 	const later=seen.slice(i+1).filter(([day])=>day<=end);
-	const recorded=new Set(later.flatMap(([,s])=>s.protocols.filter(hasToken).map(p=>p.slug)));
+	const recorded=new Set(later.flatMap(([,s])=>s.protocols.filter(hasRecord).map(p=>p.slug)));
 	const observed=new Set(dates.get(end).protocols.map(p=>p.slug));
-	return protocols.filter(p=>!hasToken(p)&&p.tvl_usd>0&&!productOf(p)&&
+	return protocols.filter(p=>!hasRecord(p)&&p.tvl_usd>0&&!productOf(p)&&
 	 (recorded.has(p.slug)||observed.has(p.slug))).map(p=>({
 		end,date,group:groups.get(p.slug),x:launchInputs(p,as_of,families),y:Number(recorded.has(p.slug))
 	 }));

@@ -1,11 +1,11 @@
 var RadarValue=(()=>{
 'use strict';
 var inputs=typeof module==='object'?require('./4-value-inputs.js'):RadarInputs;
-var{M,family,hasToken,bySlug,trackedDays,productFlag,valueRange}=inputs;
+var{M,family,hasRecord,bySlug,trackedDays,productFlag,valueRange}=inputs;
 var{abs,exp,log,max,min,pow,round}=Math;
-function classifyTokenStatus(p) {
- if (p.mcap_usd > 0) return 'trading';
- return hasToken(p) ? 'recorded' : 'pre-token';
+function classifyTokenRecord(p) {
+ if (p.mcap_usd > 0) return 'priced-token-record';
+ return hasRecord(p) ? 'token-record' : 'no-token-record';
 }
 function watchlistChecklist({protocols,watchlist},rows) {
  const ranks=new Map(rows.map(r=>[r.slug,r.rank]));
@@ -79,7 +79,7 @@ hits+=p.hit;
 return p;
 });
 });
-return{...valueMetrics(tests,hits),total:snap.protocols.filter(hasToken).length,band:band(tests),folds,tests};
+return{...valueMetrics(tests,hits),total:snap.protocols.filter(hasRecord).length,band:band(tests),folds,tests};
 }
 function valueBacktest(pricedTokens, cutoff) {
  var peers = pricedTokens.filter(function (p) {
@@ -95,6 +95,6 @@ function valueBacktest(pricedTokens, cutoff) {
  function hits(key) { return top(key).filter(actual.has, actual).length; }
  return { n: peers.length, modelHits: hits('heldOut'), tvlHits: hits('tvl') };
 }
-return{...inputs,classifyTokenStatus,watchlistChecklist,radarAlerts,modelCheck,impliedValue,blendValue,rankByValue,valueBacktest};
+return{...inputs,classifyTokenRecord,watchlistChecklist,radarAlerts,modelCheck,impliedValue,blendValue,rankByValue,valueBacktest};
 })();
 if(typeof module==='object')module.exports=RadarValue;

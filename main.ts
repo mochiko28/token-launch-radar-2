@@ -78,7 +78,7 @@ evidence.checkLine = `<small title="Ticker groups. Median-centered bands use inn
 const forecastLine = (title: string, content: string) => `<small class=walk-check tabindex=0 title="${title}">${content}</small>`;
 evidence.walkLine = forecastLine(`{n} priced records ordered by DefiLlama first-tracked date. ${holdoutGloss}`,
   `<b>WALK-FORWARD</b> ({n}) · Median miss / ${100 * radar.model.value_coverage}% hit / Spearman · Model {model} · 0.25× TVL {flat} · Holdout TVL {holdout}`);
-evidence.launchLine = forecastLine('Lower Brier means more accurate probabilities. Higher AUC means better separation between launches and other cases. Each fifth shows predicted/observed probabilities and count, grouped holdout then walk-forward · {title}',
+evidence.launchLine = forecastLine('Lower Brier means more accurate probabilities. Higher AUC means better separation between newly observed token records and other cases. Each fifth shows predicted/observed probabilities and count, grouped holdout then walk-forward · {title}',
   `<b>${radar.model.farm_days}D LAUNCH ODDS</b> · Grouped {results}`);
 evidence.launchUnavailable = `<small class=walk-check><b>${radar.model.farm_days}D LAUNCH ODDS CHECK</b> · unavailable: 0 dated observations</small>`;
 evidence.oddsInput = '<label>Launch odds scenario (%)<input data-field=odds type=number min=0 max=100 step=any value={value}></label>';
@@ -601,14 +601,14 @@ function boardEvidence(ranking) {
     return { r, ratio: v.fitted / p.tvl_usd, p95: band?.p95 ?? null };
   });
   const auditFlags = audit.map(({ r: { p, v }, p95, ratio }) => ({
-    token: accounting.hasToken(p), excluded: accounting.hasToken(p) || Boolean(productOf(p, true)),
+    token: accounting.hasRecord(p), excluded: accounting.hasRecord(p) || Boolean(productOf(p, true)),
     outlier: p95 != null && p95 < ratio, clipped: p.change_7d != null && v.growth !== p.change_7d
   })); // audit flags
   const growth = value => value == null ? '—' : `${value.toFixed(1)}%`;
   const multiple = value => value == null ? '—' : `×${value.toFixed(2)}`;
   const auditRows = audit.map(({ r: { p, v, rank, rlo, rhi, flag, wordMatch, watch, below }, ratio, p95 }, i) => {
     const auditFlag = auditFlags[i];
-    const exclusion = accounting.hasToken(p) ? 'Token recorded' : productOf(p, true);
+    const exclusion = accounting.hasRecord(p) ? 'Token recorded' : productOf(p, true);
     const productNote = LIQUID.test(p.category) ? 'Liquid-staking issuer: verify token status and rewards' : flag;
     const review = wordMatch ? 'Possible link to ' + wordMatch : productNote || (!watch && !below ? 'At or above TVL floor' : '');
     const flags = [v.growth_imputed && 'Growth imputed', auditFlag.clipped && 'Growth clipped',
@@ -625,7 +625,7 @@ function boardEvidence(ranking) {
   });
   const { aside, segments } = accounting.account(snapshot, radar);
   const [[, watch], [, outside], [, fitted], [, other]] = segments;
-  const boardScreened = aside.filter(record => !accounting.hasToken(record.p)).length;
+  const boardScreened = aside.filter(record => !accounting.hasRecord(record.p)).length;
   const tradingScreened = aside.length - boardScreened;
   const accounted = segments.reduce((sum, [, count]) => sum + count, 0);
   const primaryColors = ['#a77322', '#207456', '#486f90', '#aaa792'];
@@ -643,7 +643,7 @@ function boardEvidence(ranking) {
     'Watchlist rows bypass the product screen. The trading screen for token records also applies to Liquid Staking, Liquid Restaking and version suffixes such as V2 or 2.0.';
   const asideRows = aside.map(({ p, kind }) => {
     const chains = p.chains.join(', ') || 'Chain unreported';
-    const screen = accounting.hasToken(p) ? 'Trading screen' : 'Board';
+    const screen = accounting.hasRecord(p) ? 'Trading screen' : 'Board';
     return [p.name, p.category, model.usd(p.tvl_usd), chains, screen, kind];
   });
   const reviewTables = {
@@ -878,7 +878,8 @@ function buildBoardLayout({ equation, accountingBar, below, report }) {
   const valueChecks = '{checkLine}{walkLine}{launchLine}';
   const cover = `<header class=cover>
     <div class=cover-intro><div id=board-summary>
-      <section class=board-heading><h1>{ranked} pre-token protocols</h1>{tradingCohort}</section>
+      <section class=board-heading><h1>{ranked} without token records, by implied value</h1>{tradingCohort}
+        <small>No record ≠ no token: status is inferred from snapshot fields</small></section>
       <small class=formula>${equation}{valueMix}{capComparison}</small>{worked}
       <div class="board-proof caption">
         ${boardParityProof}
@@ -963,9 +964,9 @@ function buildBoardLayout({ equation, accountingBar, below, report }) {
         ${captureSelector('movers')} #view .fields { margin-block: 3px 2px; }
         ${captureSelector('movers')} #view .highlights { margin-bottom: 0; }
         .cover-intro:has(#biggest-movers){position:relative;display:grid;grid-template-columns:minmax(0,1fr) 374px;gap:16px}
-        ${captureSelector('movers')} .board-proof{column-gap:10px;margin-block:5px 3px}
+        ${captureSelector('movers')} .board-proof{column-gap:10px;margin-block:0}
         ${captureSelector('movers')} #board-summary .formula,
-        ${captureSelector('movers')} #board-summary p{margin-top:5px}
+        ${captureSelector('movers')} #board-summary p{margin-top:2px}
         ${captureSelector('movers')} #biggest-movers{padding-block:2px;line-height:14px}
         .cover-intro:has(#biggest-movers) #capital-split[data-compact]{position:absolute;right:390px;top:0;width:192px;padding:4px 6px;margin:0}
         .cover-intro:has(#biggest-movers) #capital-split[data-watch-note][data-compact] { top: -16px; }
@@ -1139,7 +1140,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
   const dropBasis = 'Drop if rewarded = conditional market cap × depositor share × eligible dollar-days ÷ (carried TVL dollar-days + eligible dollar-days).';
   const report = { // Evidence also used by the dashboard controls.
     splits,
-    cohorts: `${priced.length} trading tokens · Cap holdouts on ${dates.folds} tracking dates · ` +
+    cohorts: `${priced.length} priced token groups · Cap holdouts on ${dates.folds} tracking dates · ` +
       `${dates.first} to ${dates.last}`,
     termsNote: 'Miss = exp(median absolute log cap error). Keep on lower miss in ≥2 of 3 splits. ' +
       'Δ is vs the named reference. Shrunk pooling needs 3 wins to ship.',
@@ -1169,7 +1170,7 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
     pooling: ['Family|Peers|Cap log adjustment|Rank family factor', pooling.families.map(f =>
       [familyLabels.get(f.family), f.n, signed(f.adjustment), multiple(fit.rankScale(f.family))])],
     weights: ['Input|Weight', fit.score.w.flatMap((weight, i) => fit.score.active[i] ? [[scoreInputs[i], weight.toFixed(4)]] : [])],
-    oddsNote: `Ridge ${fit.score.ridge} · ${fit.score.with_token}/${fit.score.n} have a token ID, symbol or market cap.`,
+    oddsNote: `Ridge ${fit.score.ridge} · ${fit.score.with_record}/${fit.score.n} have a token ID, symbol or market cap.`,
     boardAssumptions: `${controlsNote} ${farmNote} ${aprNote} ${stress}`,
     whatIf: `<form class=what-if>
       <h3>Pro-rata what-if</h3>
@@ -1317,7 +1318,7 @@ function evaluate({ fit, model: config, families }, snap) {
   const ageOf = p => p.listed_at ? Math.max(0, (Date.parse(snap.as_of) - Date.parse(p.listed_at)) / 86400000) : null;
   const familyByCategory = new Map(families.flatMap(([family, , categories]) => categories.map(c => [c, family])));
   const scorePoints = snap.protocols.filter(p => p.tvl_usd > 0 && !accounting.exclusion(p, true))
-    .map(p => ({ p, f: familyByCategory.get(p.category) || 'infra', y: Number(accounting.hasToken(p)) }));
+    .map(p => ({ p, f: familyByCategory.get(p.category) || 'infra', y: Number(accounting.hasRecord(p)) }));
   const fitScore = train => scoreFit(train, fit.score, families, ageOf);
   const scoreSplits = [leaveOneOut(scorePoints), datedFolds(scorePoints), familyFolds(scorePoints)];
   const scoreFolds = scoreSplits.map(folds => scorePredictions(folds, fitScore));
@@ -1436,10 +1437,10 @@ function evaluate({ fit, model: config, families }, snap) {
   const capTicks = Array.from({ length: high - low + 1 }, (_, i) => 10 ** (low + i));
   // A held-out family always receives a zero intercept and ties the base curve.
   const descriptions = [
-    `Hold out one observation at a time (${scores[0].n} score records, ${points.length} trading tokens).`,
+    `Hold out one observation at a time (${scores[0].n} score records, ${points.length} priced token groups).`,
     'From the oldest ≈60% of dated observations, expand in tracking-date order and test each later tracking-date cohort using earlier cohorts ' +
-      `(${scores[1].n} score records, ${bands[0].counts[1].n} trading tokens).`,
-    `Hold out an entire family at a time (${scores[2].n} score records, ${points.length} trading tokens).`
+      `(${scores[1].n} score records, ${bands[0].counts[1].n} priced token groups).`,
+    `Hold out an entire family at a time (${scores[2].n} score records, ${points.length} priced token groups).`
   ];
   // The page independently derives metrics in this same display order.
   const heldOut = scoreFolds.map((score, i) => ({

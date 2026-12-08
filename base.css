@@ -50,15 +50,17 @@ nav [aria-current]{background:var(--gain);color:var(--green)}
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 16px;
+  gap: 0 8px;
 }
+.board-heading h1 { flex-basis: 100%; font-size: 28px; }
+.board-heading small { font-size: 13px; }
 #trading-cohort {
   display: inline-block;
-  padding: 3px 9px;
+  padding: 1px 9px;
   border-radius: 4px;
   background: #e7edf2;
   color: #254963;
-  font-size: 14px;
+  font-size: 13px;
 }
 .panel,.board,input,select{background:var(--card)}
 .panel{padding:16px;border-radius:8px}
@@ -183,10 +185,7 @@ th,td{text-align:left;padding:8px}
     font-size: 13px;
     line-height: 18px;
   }
-  [data-board-unfiltered=true] #view .board-proof {
-    padding-top: 4px;
-    font-size: 13px;
-  }
+  [data-board-unfiltered=true] #view .board-proof { font-size: 13px; }
   [data-board-unfiltered=true] #view .board-proof b { font-size: 14px; }
   [data-board-unfiltered=true] #view #biggest-movers,
   [data-board-unfiltered=true] #view #capital-split[data-compact] {

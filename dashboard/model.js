@@ -4,7 +4,7 @@ var value=typeof module==='object'?require('./1-value.js'):RadarValue;
 var farm=typeof module==='object'?require('./2-farm.js'):RadarFarm;
 var odds=typeof module==='object'?require('./1-launch.js'):RadarLaunch;
 var {modelCheck,fitTokenScore,M,useFamilies,family,clamp,sevenDayGrowth,trackedDays,impliedValue,solve,dot,
-hasToken,tokenKey,bySlug,rankByValue,classifyTokenStatus,productOf,productFlag,tokenWords,firstWord,LIQUID,valueRange,blendValue}=value;
+hasRecord,tokenKey,bySlug,rankByValue,classifyTokenRecord,productOf,productFlag,tokenWords,firstWord,LIQUID,valueRange,blendValue}=value;
 var {useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars}=farm;
 var {abs,ceil,exp,floor,imul,log,max,min,round}=Math;
 var FAMILIES=[],asc=(a,b)=>a-b;
@@ -12,7 +12,7 @@ function use(t){
 FAMILIES=t.families;useFamilies(FAMILIES);useFarm(t);M.hour_usd=t.hour_usd;M.drop_share=t.drop_share;}
 function byDate({p:a},{p:b}){
 return a.listed_at<b.listed_at?-1:a.listed_at>b.listed_at?1:bySlug(a,b);}
-const pricedPeer=p=>classifyTokenStatus(p)==='trading'&&p.tvl_usd>0&&!productOf(p);
+const pricedPeer=p=>classifyTokenRecord(p)==='priced-token-record'&&p.tvl_usd>0&&!productOf(p);
 function calibrateBase(snap,medianAge,dropped,diagnostics){
  var growth=dropped.includes('drift')?()=>0:sevenDayGrowth;var slope=!dropped.includes('slope');var eligible=snap.protocols.filter(pricedPeer);var pts=Array.from(Map.groupBy(eligible,tokenKey).values(),peers=>{var p=peers.reduce((a,b)=>b.tvl_usd>a.tvl_usd?b:a);var tvl=peers.reduce((s,q)=>s+q.tvl_usd,0),mcap=max(...peers.map(q=>q.mcap_usd));var tc=tvl*(1+growth(p)/100);return{p,tvl,tc,mcap,members:peers.length,f:family(p),x:log(tc/M.ref_tvl),y:log(clamp(mcap/tc,M.ratio_floor,M.ratio_cap)),
 sx:log(tvl/M.ref_tvl),sy:log(clamp(mcap/tvl,M.ratio_floor,M.ratio_cap))};});var k=!dropped.includes('capFamily')&&useFamilyMultiples(pts,slope)?M.family_prior:Infinity;var full=fitCurve(pts,k,slope);var sorted=diagnostics?pts.map((q,i)=>{q.fit=round(predict(full,q));q.loo=predict(fitCurve(pts.filter((_,j)=>j!==i),k,slope),q);return log(q.mcap/q.loo);}).sort(asc):[0];var tail=(1-M.cap_coverage)/2;var score=fitTokenScore(snap,dropped);return{dropped,growth,k,slope:full.b,base:exp(full.all),families:full.fams,n:pts.length,points:pts,score,
@@ -28,10 +28,10 @@ function calibrate(snap,medianAge=365,dropped=[],diagnostics=true,chronological=
 abs(log(max(1,round(blendValue(base,anchor,weight)))/actual))));if(loss<best){best=loss;fit.blendWeight=weight;}}if(fit.blendWeight)fit.tvlRidge=fitTvlRidge(fit.points,as_of,medianAge);return fit;}
 function tickerFolds(protocols){
  const key=p=>(p.symbol||tokenKey(p)).toLowerCase();
- const groups=new Map([...new Set(protocols.filter(hasToken).map(key))].map((ticker,i)=>[ticker,i%5]));
- const foldOf=p=>hasToken(p)?groups.get(key(p)):-1;
+ const groups=new Map([...new Set(protocols.filter(hasRecord).map(key))].map((ticker,i)=>[ticker,i%5]));
+ const foldOf=p=>hasRecord(p)?groups.get(key(p)):-1;
  const folds=Array.from({length:5},(_,i)=>protocols.filter(p=>foldOf(p)===i&&p.mcap_usd>0));return{folds,foldOf};}
-const rankedProtocols = (all, watch) => all.filter(p => classifyTokenStatus(p) === 'pre-token'
+const rankedProtocols=(all,watch)=>all.filter(p=>classifyTokenRecord(p)==='no-token-record'
  && p.tvl_usd > 0 && (watch.has(p.slug) || !productOf(p, true)));
 function groupedTrainingFolds(protocols){
  const{folds,foldOf}=tickerFolds(protocols);return folds.map((test,i)=>[test,protocols.filter(p=>foldOf(p)!==i)]);}

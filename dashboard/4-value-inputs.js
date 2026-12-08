@@ -12,7 +12,7 @@ function clamp(x,lo,hi) {return max(lo,min(hi,x));}
 function valueRange(implied,[lo,hi]=[1,1]) {
  return{low:Math.round(implied*lo),high:Math.round(implied*hi)};}
 var sevenDayGrowth=p=>clamp(p.change_7d??0,M.growth_floor,M.growth_cap);
-function hasToken(p) {return p.gecko_id!=null||p.symbol!=null||p.mcap_usd!=null;}
+function hasRecord(p) {return p.gecko_id!=null||p.symbol!=null||p.mcap_usd!=null;}
 function tokenKey(p) {return p.gecko_id||p.symbol||p.slug;}
 function bySlug(a,b) {return a.slug<b.slug?-1:a.slug>b.slug?1:0;}
 function trackedDays(asOf,listed) {
@@ -23,14 +23,14 @@ var WRAPPED=/\b(wrapped|staked|staking)\b/i;
 var EXCHANGE=/^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/;
 function firstWord(n) {return n.toLowerCase().split(/[\s.-]+/)[0];}
 function tokenWords(snap) {
- var w=Object.create(null);snap.protocols.forEach(p=>{if(hasToken(p)&&firstWord(p.name).length>=3)w[firstWord(p.name)]=p.name;});return w;}
+ var w=Object.create(null);snap.protocols.forEach(p=>{if(hasRecord(p)&&firstWord(p.name).length>=3)w[firstWord(p.name)]=p.name;});return w;}
 function productOf(p,forBoard) {
 if(p.category==='CEX')return'exchange';if(p.category==='Restaked BTC'||/bridge/i.test(p.category||'')||(!forBoard&&LIQUID.test(p.category)))return p.category.toLowerCase();
 if(!forBoard&&VERSIONED.test(p.name))return'versioned pool';if(WRAPPED.test(p.name))return'wrapped or staked';if(EXCHANGE.test(p.name))return'exchange product';return null;}
 function productFlag(p) {
 if(LIQUID.test(p.category))return'liquid staking: check receipt and governance token status';var base=p.name.replace(VERSIONED,'');return base!==p.name?'version suffix: check for a shared token with '+base:'';}
 function coverageLedger({protocols},{rows}) {
- const ranked=new Set(rows.map(r=>r.p));const watchRanked=rows.filter(r=>r.watch).length;const tokens=protocols.filter(hasToken).length;const rules=protocols.filter(p=>!ranked.has(p)&&!hasToken(p)).map(p=>productOf(p,true));
+ const ranked=new Set(rows.map(r=>r.p));const watchRanked=rows.filter(r=>r.watch).length;const tokens=protocols.filter(hasRecord).length;const rules=protocols.filter(p=>!ranked.has(p)&&!hasRecord(p)).map(p=>productOf(p,true));
  const count=rule=>rules.filter(r=>r===rule).length,noTvl=count(null);
  return{total:protocols.length,ranked:ranked.size,watchRanked,outside:ranked.size-watchRanked,
 tokens,products:rules.length-noTvl,noTvl,cex:count('exchange'),
@@ -47,10 +47,10 @@ function dot(w,x) {return x.reduce((s,v,i)=>s+v*w[i],0);}
 function fitTokenScore(snap,dropped) {
  var peers=snap.protocols.filter(p=>p.tvl_usd>0&&!productOf(p));var known=peers.map(p=>trackedDays(snap.as_of,p.listed_at)).filter(a=>a!=null).sort((a,b)=>a-b);var mid=known[known.length>>1]??365,fams=FAMILIES.slice(0,-1);var features=['intercept','scoreTvl','age','scoreGrowth',...fams.map(()=>'scoreFamily')];var active=features.map(term=>!dropped.includes(term)&&!dropped.includes('score'));
  var X=(p,a)=>scoreInputs(p,a,fams).map((x,i)=>active[i]?x:0);
- var ridge=M.score_ridge;var pts=peers.map(p=>{var a=trackedDays(snap.as_of,p.listed_at);return{x:X(p,a??mid),y:hasToken(p)?1:0};});
+ var ridge=M.score_ridge;var pts=peers.map(p=>{var a=trackedDays(snap.as_of,p.listed_at);return{x:X(p,a??mid),y:hasRecord(p)?1:0};});
  var predict=w=>(p,a)=>active[0]?sig(dot(w,X(p,a))):1;
  var w=fitLogit(pts,null,25,ridge),F=predict(w);
  var boot=rnd=>predict(fitLogit(pts.map(()=>pts[floor(rnd()*pts.length)]),w,4,ridge));
-return{boot,w,active,ridge,n:pts.length,with_token:pts.filter(q=>q.y).length,F};}
-var api={M,useFamilies,family,clamp,valueRange,sevenDayGrowth,hasToken,tokenKey,bySlug,trackedDays,LIQUID,firstWord,tokenWords,productOf,productFlag,scoreInputs,fitTokenScore,fitLogit,solve,sig,dot,coverageLedger};
+return{boot,w,active,ridge,n:pts.length,with_record:pts.filter(q=>q.y).length,F};}
+var api={M,useFamilies,family,clamp,valueRange,sevenDayGrowth,hasRecord,tokenKey,bySlug,trackedDays,LIQUID,firstWord,tokenWords,productOf,productFlag,scoreInputs,fitTokenScore,fitLogit,solve,sig,dot,coverageLedger};
 return api;})();if(typeof module==='object')module.exports=RadarInputs;

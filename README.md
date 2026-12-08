@@ -6,7 +6,7 @@
 [rank-badge]: https://make.fun/badge/token-radar-01/mochiko28/token-launch-radar-2/rank.svg
 [reward-badge]: https://make.fun/badge/token-radar-01/mochiko28/token-launch-radar-2/reward.svg
 
-Launch Radar uses the sealed DefiLlama snapshot to rank eligible protocols without a token record.
+Launch Radar uses the sealed DefiLlama snapshot to rank eligible protocols without token records. The cap holdouts use screened trading groups with token records.
 ## Dashboard guide ##
 - Ranks.
 - Farm plans.
@@ -54,9 +54,9 @@ The radar takes up to two alerts per rule, ordered by nearest reachable FARM thr
 
 **Funded schedule** starts on Day 0. Week 1 covers Days 0–6. Recurring steps land at each week's end or at the plan's exit day. The monitoring step includes a fixed-capital break-even review. Schedule CSV includes all actions, weekly step costs and hours, and conditional claim totals. Step costs cover gas and fees. The schedule updates with the capital budget.
 
-The sealed snapshot supplies current status only. The 50% default is a scenario (no dated history in snapshot). Edit launch odds from 0% to 100% in the board’s assumptions or the detail’s Plan assumptions. The URL preserves the scenario and the CSV uses it. Launch odds check is unavailable: 0 dated observations.
+The sealed snapshot supplies token record fields for a single date. The 50% default is a scenario (no dated history in snapshot). Edit launch odds from 0% to 100% in the board’s assumptions or the detail’s Plan assumptions. The URL preserves the scenario and the CSV uses it. Launch odds check is unavailable: 0 dated observations.
 
-The dashboard can fit launch odds offline when the input includes a `history` array of dated snapshots with `as_of` and `protocols` in the same schema. Training starts from token-free observations with a snapshot exactly 90 days later. A record observed on any follow-up within that window is positive. An absent protocol with no observed record is censored. Ridge logistic regression uses baseline TVL, clipped growth, age and family. Five-fold holdout groups protocols by first name word, keeping each slug together. Walk-forward uses labels resolved by the prediction date and excludes the test groups. Each split compares Brier error with its training-rate forecast and reports AUC and five equal-count calibration groups. The target is a newly observed token record. Reward receipt still depends on depositor eligibility and allocation.
+The dashboard can fit launch odds offline when the input includes a `history` array of dated snapshots with `as_of` and `protocols` in the same schema. Training starts from observations without token records and requires a snapshot exactly 90 days later. A record observed on any follow-up within that window is positive. An absent protocol with no observed record is censored. Ridge logistic regression uses baseline TVL, clipped growth, age and family. Five-fold holdout groups protocols by first name word, keeping each slug together. Walk-forward uses labels resolved by the prediction date and excludes the test groups. Each split compares Brier error with its training-rate forecast and reports AUC and five equal-count calibration groups. The target is a newly observed token record. Reward receipt still depends on depositor eligibility and allocation.
 
 ## Capture and verify
 

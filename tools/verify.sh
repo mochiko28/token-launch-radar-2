@@ -52,6 +52,7 @@ for (const [index, row] of rows.entries()) {
   assert.equal(row.name, protocols.get(row.slug).name);
   assert(row.name.trim(), 'Empty name');
   assert.equal(row.rank, index + 1, 'Rank sequence');
+  assert.equal(row.token_status, 'no-token-record', 'Board row token record status');
   const value = row.implied_value_usd;
   assert(Number.isInteger(value) && value > 0 && value <= 100_000_000_000_000, 'Invalid value: ' + row.slug);
   assert(index === 0 || value <= rows[index - 1].implied_value_usd, 'Monotone values');
@@ -477,7 +478,7 @@ for (let cohort = 0; cohort < 4; cohort++) {
 }
 const latest = { as_of: date(400), protocols: [], history: oddsFixture };
 const launchFit = launchOddsModel(latest, radar.families);
-assert.equal(launchFit.n, 40, 'Only mature token-free observations have a horizon label');
+assert.equal(launchFit.n, 40, 'Only mature observations without token records have a horizon label');
 assert(launchFit.fitted);
 assert.deepEqual(launchOddsModel({ ...latest, history: [...oddsFixture].reverse() }, radar.families).check, launchFit.check,
   'Chronology and grouped splits are deterministic');
@@ -660,11 +661,11 @@ const viewDir = join(dirname(output), 'view');
   assert.match(projection, /function impliedValue\([^]*?\n const age=trackedDays\(asOf,p\.listed_at\);\n const ageUsed=age\?\?medianAge;\n const score=fit\.score\.F\(p,ageUsed\);/,
     'Projection shows the immutable age and score bindings');
   const valueSource = readFileSync(join(dashboard, '1-value.js'), 'utf8');
-  const classifier = valueSource.match(/^function classifyTokenStatus\([^]*?^\}/m);
-  assert(classifier && projection.includes(classifier[0]), 'Projection contains the complete classifyTokenStatus');
-  assert.match(projection, /^const rankedProtocols = .*classifyTokenStatus\(p\) === 'pre-token'/m,
+  const classifier = valueSource.match(/^function classifyTokenRecord\([^]*?^\}/m);
+  assert(classifier && projection.includes(classifier[0]), 'Projection contains the complete classifyTokenRecord');
+  assert.match(projection, /^const rankedProtocols\s*=.*classifyTokenRecord\(p\)\s*===\s*'no-token-record'/m,
     'Projection shows the classifier gating the ranked board');
-  assert(projection.includes("const pricedPeer=p=>classifyTokenStatus(p)==='trading'"),
+  assert(projection.includes("const pricedPeer=p=>classifyTokenRecord(p)==='priced-token-record'"),
     'Projection shows the classifier gating trading fit peers');
   for (const sort of ['[...dates].sort(([a], [b]) => a - b)', 'tests.sort((a, b) => a.p - b.p)',
     'points.map(q => q.group))].sort()', '.sort((a, b) => b.tvl_usd - a.tvl_usd || bySlug(a, b))',
@@ -843,7 +844,7 @@ const trackingDates = capFit.points.map(point => point.p.listed_at).filter(Boole
 const firstHoldout = Math.floor(0.6 * trackingDates.length);
 const testDates = Array.from(new Set(trackingDates.slice(firstHoldout)));
 const capTestRange = `${testDates[0]} to ${testDates.at(-1)}`;
-const capTestLabel = `${radar.priced.length} trading tokens · Cap holdouts on ${testDates.length} tracking dates · ${capTestRange}`;
+const capTestLabel = `${radar.priced.length} priced token groups · Cap holdouts on ${testDates.length} tracking dates · ${capTestRange}`;
 assert(pageView.innerHTML.includes(capTestLabel), 'Walk-forward cap test date window');
 const evidenceChecks = page.evidence.heldOut.reduce((n, fold) => n + fold.expected.length, 0);
 const parityLabel = `${evidenceChecks}/${evidenceChecks}`;
@@ -870,23 +871,23 @@ function screenProtocol(p, token) {
 const tradingKeys = new Set();
 const accounted = (() => {
   const watchlist = new Set(snapshot.watchlist);
-  const counted = new Map([['Watchlist ranked', 0], ['Outside list ranked', 0], ['Trading fit', 0], ['Tokens left out', 0]]);
+  const counted = new Map([['Watchlist ranked', 0], ['Outside list ranked', 0], ['Trading fit', 0], ['Other token records', 0]]);
   for (const p of snapshot.protocols) {
     const token = [p.gecko_id, p.symbol, p.mcap_usd].some(field => field != null);
     const watch = watchlist.has(p.slug), reason = screenProtocol(p, token);
     const trading = p.mcap_usd > 0;
-    assert.equal(value.classifyTokenStatus(p), trading ? 'trading' : token ? 'recorded' : 'pre-token',
-      `${p.slug}: snapshot token classification`);
+    assert.equal(value.classifyTokenRecord(p), trading ? 'priced-token-record' : token ? 'token-record' : 'no-token-record',
+      `${p.slug}: snapshot token record classification`);
     if (trading && p.tvl_usd > 0 && !reason) tradingKeys.add(p.gecko_id || p.symbol || p.slug);
     const ranked = !token && p.tvl_usd > 0 && (watch || !reason);
     assert.equal(seen.has(p.slug), ranked, `${p.slug}: rank eligibility independently recounted`);
     const label = ranked ? (watch ? 'Watchlist ranked' : 'Outside list ranked') : reason ||
-      (token ? p.tvl_usd > 0 && p.mcap_usd > 0 ? 'Trading fit' : 'Tokens left out' : 'No positive TVL');
+      (token ? p.tvl_usd > 0 && p.mcap_usd > 0 ? 'Trading fit' : 'Other token records' : 'No positive TVL');
     counted.set(label, (counted.get(label) || 0) + 1);
   }
   const strip = /<div class="account callout wash inset">.*?<\/div><\/div>/s.exec(cover.innerHTML)?.[0];
   assert(strip?.includes(`${snapshot.protocols.length} of ${snapshot.protocols.length} protocols accounted for`));
-  const fitted = counted.get('Trading fit'), other = counted.get('Tokens left out');
+  const fitted = counted.get('Trading fit'), other = counted.get('Other token records');
   const screened = snapshot.protocols.length - seen.size - fitted - other;
   assert(strip.includes(`${seen.size} ranked · ${fitted} trading fit · ${other} other unscreened token records · ${screened} board or fit screens`));
   const legend = [...strip.matchAll(/<span><i style="color:[^"]*"><\/i>([^<]+) <b>(\d+)<\/b><\/span>/g)]
@@ -904,14 +905,16 @@ assert.deepEqual(new Set(radar.priced.map(({ p }) => p.gecko_id || p.symbol || p
 function verifyTokenCohorts(html) {
   const heading = /<section class=board-heading>(.*?)<\/section>/s.exec(html)?.[1];
   assert(heading, 'Board shows token status cohorts at the heading');
-  assert(heading.includes(`<h1>${seen.size} pre-token protocols</h1>`), 'Title identifies the ranked cohort');
+  assert(heading.includes(`<h1>${seen.size} without token records, by implied value</h1>`), 'Title identifies the ranked cohort');
   assert.match(heading, /<a href="#tab=trading(?:&amp;[^"]*)?"><span id=trading-cohort>/,
     'Trading cohort links to the priced tokens view');
-  assert(heading.includes(`<b>${tradingKeys.size} trading tokens</b> in cap holdouts`),
+  assert(heading.includes(`<b>${tradingKeys.size} with token records</b> (trading, used as cap holdouts)`),
     'Trading cohort count matches the independent recount');
+  assert(heading.includes('<small>No record ≠ no token: status is inferred from snapshot fields</small>'),
+    'Board explains what missing snapshot fields can establish');
 }
 verifyTokenCohorts(cover.innerHTML);
-console.log(`Token status independently recounted: ${seen.size} pre-token protocols ranked, ${tradingKeys.size} trading tokens in cap holdouts.`);
+console.log(`Token status independently recounted: ${seen.size} protocols without token records ranked, ${tradingKeys.size} priced token groups in cap holdouts.`);
 {
   const [view, browser] = openPage(page, page.captures.board);
   function summary() {
@@ -1057,10 +1060,10 @@ assert.equal(total, snapshot.protocols.length, 'Ledger snapshot total');
 assert.equal(ranked, rows.length, 'Ledger ranked count matches board rows');
 assert.equal(listed, watch, 'Ledger ranked watchlist count');
 assert.equal(listed + more, ranked, 'Ledger ranked split');
-assert.equal(recorded, snapshot.protocols.filter(accounting.hasToken).length, 'Ledger token records');
+assert.equal(recorded, snapshot.protocols.filter(accounting.hasRecord).length, 'Ledger token records');
 assert.equal(productCounts.reduce((sum, n) => sum + n, 0), screened, 'Ledger product-screen split');
 assert.equal(ranked + recorded + screened + noTvl, total, 'Ledger sums to snapshot total');
-const recordedScreens = aside.filter(entry => accounting.hasToken(entry.p)).length;
+const recordedScreens = aside.filter(entry => accounting.hasRecord(entry.p)).length;
 const boardScreens = aside.length - recordedScreens;
 assert.equal(boardScreens, screened + noTvl, 'Board and fit screen scopes');
 assert.equal(recorded, fit + unused + recordedScreens, 'Token records reconcile with screen and fit counts');
@@ -1192,8 +1195,8 @@ function independentBlendWeight(protocols, chronological, fallback) {
         token(q) === token(p) || (p.symbol && q.symbol?.toLowerCase() === p.symbol.toLowerCase())))];
     });
   } else {
-    const groups = [...new Set(protocols.filter(accounting.hasToken).map(ticker))];
-    const fold = p => accounting.hasToken(p) ? groups.indexOf(ticker(p)) % 5 : -1;
+    const groups = [...new Set(protocols.filter(accounting.hasRecord).map(ticker))];
+    const fold = p => accounting.hasRecord(p) ? groups.indexOf(ticker(p)) % 5 : -1;
     splits = Array.from({ length: 5 }, (_, i) => [
       protocols.filter(p => priced(p) && fold(p) === i), protocols.filter(p => fold(p) !== i)
     ]);
