@@ -3817,3 +3817,4 @@ console.log('Verified byte-identical builds,', rows.length, 'model rows,', snaps
   'watchlist coverage,', sourceBytes, 'source bytes,', Buffer.byteLength(text), 'dossier text bytes and', dossier.length, 'dossier bytes.');
 JS
 bash tools/verify.sh --layout-only "$scratch/first"
+node tools/shoot.mjs "$scratch/first" --check-capture

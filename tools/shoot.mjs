@@ -10,9 +10,13 @@ import { measureLegibility } from './legibility.mjs';
 import { measureWraps as wrapsInPage } from './wraps.mjs';
 
 const [output, destination, shot] = process.argv.slice(2);
-const mode = new Map([['--measure-wraps', 'wraps'], ['--check-layout', 'layout']]).get(destination) || 'capture';
+const mode = new Map([
+  ['--measure-wraps', 'wraps'],
+  ['--check-layout', 'layout'],
+  ['--check-capture', 'projected']
+]).get(destination) || 'capture';
 if (!(output && destination)) {
-  const modes = ['SCREENSHOTS', '--check-layout', '--measure-wraps'];
+  const modes = ['SCREENSHOTS', '--check-layout', '--check-capture', '--measure-wraps'];
   throw new Error(`Usage: node tools/shoot.mjs BUILD ${modes.join('|')} [SHOT]`);
 }
 const chrome = process.env.CHROME || findChrome();
@@ -23,6 +27,7 @@ const { captures: { board, detail, filtered }, snapshot } = globalThis.radarData
 const whenLayout = mode === 'layout' && JSON.parse(fs.readFileSync(new URL('wrap-baseline.json', import.meta.url), 'utf8'));
 const snapshotDigest = crypto.createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
 const checkWraps = Boolean(whenLayout && whenLayout.snapshot === snapshotDigest);
+const styled = mode === 'capture' || mode === 'projected';
 if (whenLayout && !checkWraps) console.log('Wrap baseline is for a different snapshot.');
 const fields = mode === 'wraps'
   ? ['viewport: [innerWidth, innerHeight]']
@@ -32,8 +37,8 @@ const pageProbe = `({ ${fields.join(', ')} })`;
 if (!detail) throw new Error('No watchlist protocol with a full farm plan');
 const shots = [
   ['1-board', board ?? 'tab=board', 1440, 1440, 1, 'Board parity'],
-  ['2-detail', detail, 960, 1200, 1.2, 'Closest priced peers'],
-  ['3-filtered', filtered, 1024, 1280, 1.125, 'watchlist checklist'],
+  ['2-detail', detail, ...(styled ? [800, 1000, 1.44] : [960, 1200, 1.2]), 'Closest priced peers'],
+  ['3-filtered', filtered, ...(styled ? [800, 1000, 1.44] : [1024, 1280, 1.125]), 'watchlist checklist'],
 ].filter(([name]) => !shot || name === shot);
 if (!shots.length) throw new Error('Unknown shot: ' + shot);
 const scratch = fs.mkdtempSync(join(tmpdir(), 'radar-browser-'));
@@ -92,6 +97,84 @@ function dashboardUrl(fragment, directory = output) {
   return address.href;
 }
 
+function arrangeCapture(name) {
+  function fold(content, label) {
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = label;
+    details.append(summary);
+    content.replaceWith(details);
+    details.append(content);
+  }
+
+  if (name === '2-detail') {
+    const steps = document.querySelector('#steps');
+    const waterfall = document.querySelector('.net-waterfall').closest('section');
+    waterfall.after(steps.querySelector('#exit-watch'), steps.querySelector('#delay-cost'));
+    const summary = document.createElement('section');
+    summary.id = 'capture-waterfall';
+    summary.className = 'panel';
+    summary.append(waterfall.querySelector('h3').cloneNode(true));
+    const metrics = document.createElement('dl');
+    for (const row of waterfall.querySelectorAll('tr:is(:nth-child(3), :nth-child(n+7))')) {
+      const item = document.createElement('div');
+      const label = document.createElement('dt');
+      const value = document.createElement('dd');
+      label.textContent = row.cells[0].textContent;
+      value.textContent = row.cells[1].textContent;
+      item.append(label, value);
+      metrics.append(item);
+    }
+    summary.append(metrics);
+    steps.before(summary);
+    for (const row of document.querySelectorAll('#steps tbody tr')) {
+      const condition = row.lastElementChild;
+      const sentences = condition.textContent.trim().split(/(?<=[.!?]) (?=[A-Z])/);
+      if (sentences.length < 2) continue;
+      const label = row.querySelector('th').textContent === 'Claim' ? sentences.pop() : sentences.shift();
+      const rest = document.createElement('span');
+      rest.textContent = sentences.join(' ');
+      condition.replaceChildren(rest);
+      fold(rest, label);
+    }
+  } else if (name === '3-filtered') {
+    const audit = document.querySelector('#filter-audit > div');
+    const comparison = document.querySelector('#cap-comparison');
+    if (comparison) audit.insertBefore(comparison, audit.lastElementChild);
+    const checklist = document.querySelector('.checklist');
+    const heading = checklist.querySelector('h2');
+    fold(checklist.querySelector('ul'), heading.textContent);
+    heading.remove();
+    document.querySelector('#radar-alerts').after(checklist);
+    const portfolio = document.querySelector('#portfolio');
+    portfolio.querySelector('header').after(portfolio.querySelector('#budget-result > small'));
+    const backtest = portfolio.querySelector('#value-backtest');
+    if (backtest) portfolio.querySelector(':scope > small').after(backtest);
+  }
+}
+
+function stageDashboard() {
+  const staging = join(scratch, 'build');
+  fs.mkdirSync(staging);
+  for (const file of ['dashboard', 'data.js', 'base.css']) {
+    fs.cpSync(resolve(output, file), join(staging, file), { recursive: file === 'dashboard' });
+  }
+  const index = join(staging, 'dashboard/index.html');
+  const original = fs.readFileSync(index, 'utf8');
+  const css = styled ? fs.readFileSync(new URL('capture.css', import.meta.url), 'utf8') : '';
+  return (name, hash, script = '') => {
+    const page = styled ? original.replace('<html lang=en>', `<html lang=en data-capture="${name}">`) : original;
+    const layout = styled ? `<style>\n${css}</style><script>
+      addEventListener('load', () => {
+        (${arrangeCapture})(${JSON.stringify(name)});
+        document.documentElement.dataset.captureReady = 'true';
+      }, { once: true });
+    </script>` : '';
+    fs.writeFileSync(index, page + layout + script);
+    return dashboardUrl(hash, staging);
+  };
+}
+
 function reportLayout(capture, measurement) {
   const [name, , width, height] = capture;
   const { elements, ...layout } = measurement;
@@ -108,6 +191,21 @@ function reportLayout(capture, measurement) {
   const sharedView = layout.sharedView;
   const validation = layout.validationStrip;
   const userRules = layout.userRules;
+  if (mode === 'projected') {
+    const fits = Object.values(layout.captureRegions).every(({ visible, font, minimum }) => visible && font >= minimum);
+    const coverage = {
+      '1-board': layout.boardRows >= 15 && layout.boardDecisions === layout.boardRows &&
+        strip?.total === strip?.visible && validation?.items === validation?.singleLineItems && layout.featuredTable?.visible,
+      '2-detail': layout.farmSteps === 8 && layout.farmProgress?.boxes === 8 && layout.farmProgress.checked === 2 &&
+        layout.farmProgress.statusAboveTable && layout.auditStrip?.visible,
+      '3-filtered': layout.boardRows >= 1 && userRules?.input === 1 && userRules.results === 2 &&
+        userRules.errors === 1 && layout.alerts.total === layout.alerts.visible && layout.auditStrip?.visible
+    };
+    if (!fits || !coverage[name] || layout.overflows.length || layout.legibility.overlaps.length || layout.legibility.tightCells.length) {
+      process.exitCode = 1;
+    }
+    return;
+  }
   const hasLayoutFailure = layout.overflows.length || layout.legibility.overlaps.length || layout.legibility.tightCells.length ||
       !fontSizes.length || Math.min(...fontSizes) < 13 ||
       !sharedView.copy || (name !== '2-detail' && !sharedView.besideExport) ||
@@ -185,6 +283,7 @@ async function budgeted(capture) {
 }
 
 async function captureChrome() {
+  const preparePage = styled ? stageDashboard() : null;
   const browser = spawn(chrome, [
     '--headless', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu',
     '--no-first-run', '--disable-background-networking', '--remote-debugging-pipe',
@@ -198,12 +297,13 @@ async function captureChrome() {
     for (const capture of shots) {
       const [name, hash, width, height, deviceScaleFactor, marker] = capture;
       await page('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
-      const url = dashboardUrl(hash);
-      if (name === '3-filtered') await page('Page.navigate', { url: 'about:blank' });
+      const url = preparePage ? preparePage(name, hash) : dashboardUrl(hash);
+      if (preparePage || name === '3-filtered') await page('Page.navigate', { url: 'about:blank' });
       const navigation = await page('Page.navigate', { url });
       if (navigation.errorText) throw new Error(navigation.errorText);
       const expression = `location.href === ${JSON.stringify(url)} &&
         document.documentElement.dataset.ready === 'true' &&
+        (!${styled} || document.documentElement.dataset.captureReady === 'true') &&
         document.getElementById('view').innerText.toLowerCase().includes(${JSON.stringify(marker.toLowerCase())})`;
       let ready = false;
       for (let attempt = 0; attempt < 120 && !ready; attempt++) {
@@ -297,14 +397,7 @@ function probeInFirefox(child, name) {
   }).then(JSON.parse);
 } // Decode after the browser releases its profile.
 async function measureFirefox() {
-  const staging = join(scratch, 'build');
-  fs.mkdirSync(staging);
-  for (const file of ['dashboard', 'data.js', 'base.css']) {
-    const src = resolve(output, file);
-    if (file !== 'base.css' || fs.existsSync(src)) fs.cpSync(src, join(staging, file), { recursive: file === 'dashboard' });
-  }
-  const index = join(staging, 'dashboard/index.html');
-  const original = fs.readFileSync(index, 'utf8');
+  const preparePage = stageDashboard();
   for (const capture of shots) {
     const [name, hash, width, height, scale, marker] = capture;
     // Firefox writes the probe to stdout without opening a debugging port.
@@ -316,23 +409,23 @@ async function measureFirefox() {
           await document.fonts.ready.then(waitForPaint);
           const rendered = document.getElementById('view').innerText.toLowerCase();
           const ready = document.documentElement.dataset.ready === 'true';
-          if (!ready || !rendered.includes(${JSON.stringify(marker.toLowerCase())})) throw new Error('View did not render: ' + location.hash);
+          const styledReady = !${styled} || document.documentElement.dataset.captureReady === 'true';
+          if (!ready || !styledReady || !rendered.includes(${JSON.stringify(marker.toLowerCase())})) throw new Error('View did not render: ' + location.hash);
           sendReport(${pageProbe});
         } catch (cause) {
           sendReport({ error: String(cause) });
         }
       }, { once: true });
     </script>`; // The probe reports measurements to the parent process.
-    fs.writeFileSync(index, original + script);
-    const profile = join(scratch, capture[0]);
+    const profile = join(scratch, name);
     fs.mkdirSync(profile, { recursive: true });
     const preferences = [
       'user_pref("browser.dom.window.dump.enabled", true);',
       'user_pref("layout.css.devPixelsPerPx", "1");', ''
     ];
     fs.writeFileSync(join(profile, 'user.js'), preferences.join('\n'));
-    const address = frameUrl(name, dashboardUrl(hash, staging), width, height, scale);
-    const child = launchFirefox(profile, [width * scale, height * scale], [], address, ['ignore', 'pipe', 'pipe']);
+    const address = frameUrl(name, preparePage(name, hash, script), width, height, scale);
+    const child = launchFirefox(profile, [Math.round(width * scale), Math.round(height * scale)], [], address, ['ignore', 'pipe', 'pipe']);
     const result = await probeInFirefox(child, name);
     if (result.error) throw new Error(`${name}: ${result.error}`);
     reportLayout(capture, result);
@@ -355,17 +448,18 @@ async function run(binary, args, options = {}) {
 
 // Firefox renders a PNG, then uses the same JPEG size search as Chromium.
 async function captureFirefox() {
+  const preparePage = stageDashboard();
   for (const [name, hash, width, height, scale] of shots) {
     const profile = join(scratch, name);
     const png = join(scratch, name + '.png');
     const ppm = join(scratch, name + '.ppm');
     const jpg = join(scratch, name + '.jpg');
-    const pixelsWide = width * scale, pixelsHigh = height * scale;
+    const pixelsWide = Math.round(width * scale), pixelsHigh = Math.round(height * scale);
     fs.mkdirSync(profile);
     fs.writeFileSync(join(profile, 'user.js'),
       'user_pref("toolkit.shutdown.fastShutdownStage", 1);\n' +
       'user_pref("layout.css.devPixelsPerPx", "1");\n');
-    const page = dashboardUrl(hash);
+    const page = preparePage(name, hash);
     const address = scale === 1 ? page : frameUrl(name, page, width, height, scale);
     const browser = launchFirefox(profile, [pixelsWide, pixelsHigh], ['--screenshot', png], address, 'ignore');
     let failure;

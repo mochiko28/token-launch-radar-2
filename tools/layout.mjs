@@ -1,5 +1,6 @@
 // Geometry checks run in the page so their coordinates are CSS pixels.
 export const measureLayout = function layoutReport() {
+  const capture = document.documentElement.dataset.capture;
   const panels = '.panel,.closest,.checklist,.scroll,.proof,.basket,.callout,.what-if,#biggest-movers,#alert-rules';
   const closedDetails = 'details:not([open])';
   const boxes = new Map(), fontCounts = {}, issues = [];
@@ -46,6 +47,7 @@ export const measureLayout = function layoutReport() {
     if (clippedByDisclosure(element)) return;
     const bounds = element.getBoundingClientRect();
     if (!(bounds.width && bounds.height)) return;
+    if (capture && bounds.top >= innerHeight) return;
     const computed = getComputedStyle(element);
     if (['hidden', 'collapse'].includes(computed.visibility)) return;
     const left = bounds.left + px(computed.borderLeftWidth);
@@ -129,7 +131,8 @@ export const measureLayout = function layoutReport() {
   const schedule = boxes.get(document.querySelector('#schedule-result'));
   const budget = boxes.get(document.querySelector('#budget-result'));
   const radar = boxes.get(document.querySelector('.alerts'));
-  const alerts = [...document.querySelectorAll('.alerts li')];
+  const alertRows = '.alerts > ol > li';
+  const alerts = document.querySelectorAll(alertRows);
   function singleLine(selector) {
     let total = 0;
     for (const item of document.querySelectorAll(selector)) {
@@ -181,6 +184,24 @@ export const measureLayout = function layoutReport() {
     };
   }
   const report = { viewport: [innerWidth, innerHeight], fonts: fontCounts, overflows: issues };
+  if (capture) {
+    const minimumFonts = {
+      '1-board': { '.cover h1': 32, '#validation-strip': 15, '.board thead': 16 },
+      '2-detail': { '#rank-audit': 18, '#steps .steps': 16, '#capture-waterfall': 17 },
+      '3-filtered': { '#filter-audit': 17, '#alert-rules': 17, '#radar-parameters': 17, '.alerts ol': 17,
+        '.checklist summary': 15, '#portfolio > small:first-of-type': 15 }
+    };
+    report.captureRegions = Object.fromEntries(Object.entries(minimumFonts[capture]).map(([selector, minimum]) => {
+      const element = document.querySelector(selector);
+      const box = boxes.get(element);
+      return [selector, {
+        visible: inView(element),
+        font: box ? px(box.font) : 0,
+        minimum,
+        bottom: box ? round(box.rect.bottom) : null
+      }];
+    }));
+  }
   return Object.assign(report, {
     boardRows: count('.board tr[data-row]'), boardDecisions: singleLine('.board .decision'), farmSteps: count('#steps tbody tr'),
     ...(steps && { farmProgress: {
@@ -195,7 +216,7 @@ export const measureLayout = function layoutReport() {
       starred: count('.board .pin[aria-pressed=true]')
     } }),
     checklist: count(checklistItems),
-    alerts: { total: alerts.length, visible: count('.alerts li'), singleLineActions: singleLine('.next-action') },
+    alerts: { total: alerts.length, visible: count(alertRows), singleLineActions: singleLine('.next-action') },
     ...(noteBox && {
       radarControls: count('.radar-fields label'), actNow: singleLine('#act-now'),
       radarNoteLines: fullyInView(noteBox.rect) ? round(noteBox.rect.height / px(getComputedStyle(note).lineHeight)) : 0
