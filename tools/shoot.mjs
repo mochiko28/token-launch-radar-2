@@ -20,6 +20,7 @@ await import(pathToFileURL(resolve(output, 'data.js')));
 const { captures: { board, detail, filtered }, snapshot } = globalThis.radarData;
 const baseline = checkLayout ? JSON.parse(readFileSync(new URL('./wrap-baseline.json', import.meta.url), 'utf8')) : null;
 const snapshotHash = createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+const boardCaptureWidth = 1428; // Keep the 1440 px layout and leave out 12 px of the right margin.
 const checkWraps = baseline?.snapshot === snapshotHash;
 if (checkLayout && !checkWraps) console.log('Wrap baseline is for a different snapshot.');
 const probe = measureOnly
@@ -217,7 +218,8 @@ async function captureChrome() {
         continue;
       }
       save(name, await budgeted(async quality => {
-        const { data } = await page('Page.captureScreenshot', { format: 'jpeg', quality, fromSurface: true });
+        const clip = name === '1-board' ? { x: 0, y: 0, width: boardCaptureWidth, height, scale: 1 } : undefined;
+        const { data } = await page('Page.captureScreenshot', { format: 'jpeg', quality, fromSurface: true, clip });
         return Buffer.from(data, 'base64');
       }));
     }
@@ -374,7 +376,8 @@ async function captureFirefox() {
     if (pixels.readUInt32BE(16) !== pixelsWide || pixels.readUInt32BE(20) !== pixelsHigh) {
       throw new Error('Unexpected Firefox capture dimensions for ' + name);
     }
-    await run('ffmpeg', ['-v', 'error', '-threads', '1', '-i', png, '-frames:v', '1', '-y', ppm]);
+    const crop = name === '1-board' ? ['-vf', `crop=${boardCaptureWidth}:${pixelsHigh}:0:0`] : [];
+    await run('ffmpeg', ['-v', 'error', '-threads', '1', '-i', png, ...crop, '-frames:v', '1', '-y', ppm]);
     save(name, await budgeted(async quality => {
       await run('cjpeg', ['-quality', String(quality), '-sample', '1x1', '-optimize', '-outfile', jpg, ppm]);
       return readFileSync(jpg);
