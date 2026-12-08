@@ -259,7 +259,7 @@ async function checkFirefox() {
   for (const [name, hash, width, height, scale, marker] of shots) {
     // Use a file-only probe so headless Firefox needs no debugging server.
     writeFileSync(index, html + `<script>
-      addEventListener('load', async () => {
+      window.addEventListener('load', async function measureCapture() {
         try {
           const fontLoads = document.fonts.ready;
           await fontLoads;

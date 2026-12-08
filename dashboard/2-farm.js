@@ -22,7 +22,7 @@ function planWaterfall(drop,cost,minutes,hour,capital,days,launch_odds) {
  const expected_reward = cents(launch_odds * drop), net = cents(expected_reward - all_in);
  const break_even_odds = drop > 0 ? all_in / drop : null;
  return {drop,launch_odds,expected_reward,cost,labor,carry,all_in,net_if_rewarded,net,break_even_odds,net_per_hour:cents(net/(minutes/60))};
-}
+} // Fixed capital
 function portfolioPlan(rows,settings) {
  const {deposit=0,hour,chain,odds,scenarioOdds}=settings;
  const farm=[],watch=[];

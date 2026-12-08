@@ -7,13 +7,10 @@
 [reward-badge]: https://make.fun/badge/token-radar-01/mochiko28/token-launch-radar-2/reward.svg
 
 Launch Radar uses the sealed DefiLlama snapshot to rank eligible protocols without a token record.
-
-## Dashboard guide
-
+## Dashboard guide ##
 - Ranks.
 - Farm plans.
 - Schedule.
-
 ## Build
 
 Use Node 22.18 or later in the Node 22 series. The entrypoint defaults to `/input/snapshot.json` and `/output`.
@@ -26,7 +23,7 @@ MAKEFUN_OUTPUT_DIR=./out \
 To use the dashboard offline, open `./out/dashboard/index.html` with `data.js` in `./out`. The URL hash stores the current view, comparison, filters and sort.
 
 The base implied value multiplies conditional cap by the fitted token-record score, ridge calibration and any product haircut. A convex log blend shrinks toward a regularized estimate anchored to 0.25× TVL. The board rounds to at least $1. The diagnostic cap band uses leave-one-token-out residuals. The displayed 80% value band centers on the median grouped five-fold log residual and uses a finite-sample distance quantile for its radius.
-
+<!-- CSV and board exports -->
 **Export shown rows (CSV)** downloads the current table order and plan settings offline, including waterfall components. The score and APR fields are fractions, and 7-day TVL change is in percent. In `board.json`, `cost_usd` is gas and fees including claim, and `round_trip_usd` excludes the claim fee. The legacy `net_apr_if_launched` field annualizes modeled net if rewarded over total plan capital.
 <!-- Model and plan notes -->
 **Model & checks** reports median miss, band hits and Spearman for grouped holdout and first-tracked-date walk-forward. It compares the model with fixed 0.25× TVL and shows changes in miss and Spearman when each term is omitted and the fit repeated. Inner validation minimizes median absolute log miss over blend weights from 0 to 1 in eighths. Grouped test bands use inner holdouts. Walk-forward uses strictly earlier dates for fitting, blend selection and band calibration. The dates, cap and TVL come from a single snapshot.

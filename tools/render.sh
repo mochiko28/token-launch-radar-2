@@ -6,7 +6,7 @@ input="${1:-/input/snapshot.json}"
 if [[ $# -eq 0 && ! -f "$input" ]]; then input=/work/kit/input/snapshot.json; fi
 build="${MAKEFUN_OUTPUT_DIR:-/work/.tmp/out-rw88}"
 mkdir -p /work/.tmp
-captures="$(mktemp -d /work/.tmp/radar-captures.XXXXXX)"
+captures=$(mktemp --directory /work/.tmp/radar-captures.XXXXXX)
 trap 'rm -rf -- "$captures"' EXIT
 
 MAKEFUN_OUTPUT_DIR="$build" node main.ts --input "$input"
