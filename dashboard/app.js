@@ -15,10 +15,7 @@ function vaultWins(peers) {
  return model.capWins(peers.filter(p=>p.family==='vault'));
 }
 const vault=vaultWins(priced);
-function capRho() {
- return page.capRankLine(priced,model.valueMetrics);
-}
-const rho=capRho();
+const capChecks=page.capHoldoutChecks(priced,model);
 const table=page.table.bind(null,evidence.tableLayout);
 const bySlug=new Map(rows.map(r=>[r.p.slug,r])),
 familyLabels=Object.fromEntries(families),watch=snapshot.watchlist.length;
@@ -98,7 +95,7 @@ sortRows(selection.filtered,sorters[sort],dir);
 	const results=page.boardResults(rows,selection,state,evidence,{pinnedFirst,isFarm,net,planFor,protocol,model,radarLabels});
 	const controls=fields=>markup(fields,key=>select(key));
 	const facts={covered,watch,watchRows,parity,mismatches,launchLabel,status,passed,
-	checkCount,checks,digest,holdoutOK,holdoutParity,checkLine,walkLine,launchLine,ledger,capWins,vault,rho};
+	checkCount,checks,digest,holdoutOK,holdoutParity,checkLine,walkLine,launchLine,ledger,capWins,vault,capChecks};
 return page.boardMarkup(data,radar,state,settings,{...results,rules,highlightsOpen,radarSettings,alerts},facts,{model,link,protocol,bySlug,controls,disclosure,openPanels,select,oddsInput,planFor,planHeader,planSteps,signedUsd,planCost,boardHeaders});}
 function modelView(){
 return page.modelView(evidence,bySlug.get(evidence.farmTrap?.slug),planFor,protocol,{

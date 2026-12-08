@@ -128,7 +128,7 @@ evidence.checklistItem = `<li data-watch="{slug}" title="{verdict}"><b class=gai
 evidence.exportLink = `<a class=export download=radar.csv href="data:text/csv;charset=utf-8,{csv}">Export shown rows (CSV)</a>`;
 const planPreview = '<div class=preview>{steps}</div>';
 evidence.featuredLayout = `<section class="panel wash inset featured"><div><h2>Top FARM by net · {name}</h2>
-  <small>{capital} capital · {chain} · {fees} fees</small>{header}{more}{verdicts}{insights}</div>${planPreview}</section>`;
+  <small>{capital} capital · {chain} · {fees} fees</small>{header}{more}{verdicts}{bias}{insights}</div>${planPreview}</section>`;
 evidence.insightsLayout = `<details class=insights><summary>FARM basket &amp; launch radar</summary><div class="detail columns">
   <div class="basket panel wash"><h2>FARM basket by net</h2><p>{basket}</p>{basketTotals}<small>Excludes cautioned rows.</small></div>
   <figure class=radar><h2>Launch radar</h2>{chart}${chartPlots.radar.legend}</figure></div></details>
@@ -1082,11 +1082,14 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       .featured{
         display: grid; align-items: start; gap: 24px; grid-template-columns: minmax(0, 32fr) minmax(0, 68fr);
         & small { line-height: 16px; }
-        a[href*="section"]{display:inline-block;margin-top:8px}
+        a[href*="section"]{display:inline-block;margin-top:2px}
       }
+      .featured h2{margin-bottom:4px}
       #farm-verdicts{display:inline-block;color:var(--ink);font-size:13px}
       .featured a + #farm-verdicts{margin-left:12px}
       #cap-rank-holdout{display:block;color:var(--ink);line-height:16px}
+      #cap-bias-holdout{display:block;color:var(--ink);font-size:13px}
+      #cap-bias-holdout + .insights{margin-top:2px}
       .preview .steps{
         margin:0;line-height:16px;
         :is(th,td){padding-block:2px}

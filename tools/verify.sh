@@ -2965,6 +2965,17 @@ if (page.captures.detail) {
 const [filteredCapture, filteredContext] = openPage(page, page.captures.filtered);
 {
   const peers = radar.priced.filter(p => [p.actual, p.heldOut, p.tvl].every(x => x > 0 && Number.isFinite(x)));
+  const medianRatio = predict => {
+    const ratios = peers.map(p => predict(p) / p.actual).sort((a, b) => a - b);
+    return ((ratios[Math.floor((ratios.length - 1) / 2)] + ratios[Math.floor(ratios.length / 2)]) / 2).toFixed(2);
+  };
+  const biasLine = /<small id=cap-bias-holdout [^>]+><b>Cap bias holdout<\/b> · ([^<]+)<\/small>/;
+  const expectedBias = peers.length
+    ? `Median fit/cap ${medianRatio(p => p.heldOut)}× vs ${medianRatio(p => 0.25 * p.tvl)}× (TVL/4, n=${peers.length})`
+    : undefined;
+  assert.equal(cover.innerHTML.match(biasLine)?.[1], expectedBias, 'Ranked board shows the direct held-out cap bias recount');
+  assert.doesNotMatch(filteredCapture.innerHTML, biasLine);
+  console.log('Cap bias holdout verified:', expectedBias);
   const wins = peers.filter(({ actual, heldOut, tvl }) =>
     Math.abs(Math.log(heldOut / actual)) < Math.abs(Math.log(tvl / (4 * actual)))).length;
   const comparison = /<span id=cap-comparison [^>]+> · <b>Cap holdout<\/b> · ([^<]+)<\/span>/;
