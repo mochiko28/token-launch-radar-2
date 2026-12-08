@@ -246,8 +246,8 @@ async function checkFirefox() {
   mkdirSync(build);
   cpSync(resolve(output, 'dashboard'), join(build, 'dashboard'), { recursive: true });
   cpSync(resolve(output, 'data.js'), join(build, 'data.js'));
-  const baseStyles = resolve(output, 'base.css');
-  if (existsSync(baseStyles)) cpSync(baseStyles, join(build, 'base.css'));
+  const sharedCss = resolve(output, 'base.css');
+  if (existsSync(sharedCss)) cpSync(sharedCss, join(build, 'base.css'));
   const index = join(build, 'dashboard', 'index.html');
   const html = readFileSync(index, 'utf8');
   for (const [name, hash, width, height, scale, marker] of shots) {

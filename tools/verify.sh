@@ -438,8 +438,13 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
   const budget = (entry_tokens - image_tokens) * 3;
   const escapedBytes = Buffer.byteLength(JSON.stringify(projection)) - 2;
   assert(escapedBytes <= budget, 'Kit escaped projection text budget');
-  assert(projection.includes('<link rel=stylesheet href=../base.css>\n<link rel=stylesheet href=style.css>\n'),
-    'Both stylesheet links are visible in cascade order');
+  const stylesheetPaths = [...projection.matchAll(/^<link\s+([^>\n]+)>$/gm)]
+    .map(([, tag]) => Object.fromEntries(
+      [...tag.matchAll(/([\w-]+)=(?:"([^"]*)"|'([^']*)'|([^\s]+))/g)]
+        .map(([, key, doubleQuoted, singleQuoted, bare]) => [key, doubleQuoted ?? singleQuoted ?? bare])))
+    .filter(({ rel }) => rel === 'stylesheet')
+    .map(({ href }) => href);
+  assert.deepEqual(stylesheetPaths, ['../base.css', 'style.css'], 'Both stylesheet links are visible in cascade order');
   for (const sort of ['[...dates].sort(([a], [b]) => a - b)', 'tests.sort((a, b) => a.p - b.p)',
     'points.map(q => q.group))].sort()', '.sort((a, b) => b.tvl_usd - a.tvl_usd || bySlug(a, b))',
     '.sort((a, b) => a.priority - b.priority || bySlug(a.row.p, b.row.p))',

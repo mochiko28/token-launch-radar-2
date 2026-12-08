@@ -15,8 +15,7 @@ const exitReading = require('./lib/exit-reading.js');
 const portfolioExits = require('./lib/portfolio-exits.js');
 const { weeklyActivity, riskLabels, planCopy, act, ...tableDefaults } =
   JSON.parse(readFileSync(join(root, 'lib', 'tables.json'), 'utf8'));
-const tables = {
-  ...tableDefaults,
+const tables = { ...tableDefaults,
   weekly: Object.fromEntries(weeklyActivity.map(({ family, share, transactions }) => [family, [share, transactions]])),
   mechanisms: Object.fromEntries(riskLabels.map(({ family, tag, risk }) => [family, [tag, risk]])),
   plan_text: planCopy,
@@ -161,13 +160,14 @@ try {
   writeFileSync(join(stage, 'dashboard', '0-captures.md'), '## Dashboard guide\n\n' + guide + '\n');
   const boardJson = JSON.stringify({ rows });
   writeFileSync(join(stage, 'board.json'), boardJson + '\n');
-  cpSync(join(root, 'base.css'), join(stage, 'base.css'));
+  const styleFile = 'base.css';
+  cpSync(join(root, styleFile), join(stage, styleFile));
   // Classic script data works when index.html is opened directly from disk.
   const defaults = { tab: 'board', scope: 'all', verdict: 'any', deposit: '0', budget: '50000', capitalBudget: '100000', splitBudget: '100000', sort: 'rank', dir: 'asc' };
   const filterLabels = { scope: 'Scope', verdict: 'Plan', family: 'Family', chain: 'Filter &amp; plan chain',
     budget: 'Basket cap', sort: 'Sort by', dir: 'Order', deposit: 'Capital' };
   const tvls = radar.rows.map(({ p }) => p.tvl_usd);
-  const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), filterLabels, csvHeader: csvColumns(), digest: model.digest(rows),
+  const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), filterLabels, csvHeader: csvHeader(), digest: model.digest(rows),
     tvlRange: [Math.min(...tvls), Math.max(...tvls)],
     columns, captures, portfolioWatchOdds: +filterShot.watchOdds, farmColumns: ['verdict', 'stake', 'net_if_rewarded', 'conditional_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour',
       'cost', 'labor', 'carry', 'net_per_hour', 'launch_odds', 'break_even_odds', 'expected_reward', 'net'],
@@ -187,18 +187,20 @@ try {
   for (const directory of directories) {
     rmSync(join(out, directory), { recursive: true, force: true });
   }
-  for (const file of [...directories, 'board.json', 'base.css', 'data.js', 'dossier.json']) {
+  const published = directories.concat('board.json', styleFile, 'data.js', 'dossier.json');
+  for (const file of published) {
     renameSync(join(stage, file), join(out, file));
   }
 } finally {
   rmSync(stage, { recursive: true, force: true });
 }
 
-function csvColumns() {
-  return [
+function csvHeader() {
+  const exportFields = [
     'rank', 'rank_range_low', 'rank_range_high', 'protocol', 'slug', 'on_watchlist', 'category', 'chains', 'family',
     'tvl_usd', 'tvl_change_7d_pct', 'tracked_days', 'implied_value_usd', 'implied_low_usd', 'implied_high_usd',
-    'token_record_score', 'drop_apr_fraction', 'verdict', 'capital_usd', 'net_if_rewarded_usd', 'net_apr_fraction',
+    'token_record_score', 'drop_apr_fraction', 'verdict', 'capital_usd',
+    'net_if_rewarded_usd', 'net_apr_fraction',
     'drop_if_rewarded_usd', 'all_in_cost_usd', 'mechanism', 'risk', 'round_trip_usd', 'plan_chain', 'hour_value_usd_per_hour',
     'gas_and_fees_usd', 'hands_on_cost_usd', 'opportunity_cost_usd', 'net_usd_per_hands_on_hour',
     'launch_odds', 'break_even_odds', 'expected_reward_usd', 'expected_net_usd',
@@ -208,9 +210,9 @@ function csvColumns() {
     'value_family_delta_usd', 'value_chains_delta_usd', 'value_token_separation_delta_usd', 'value_reconciled_usd',
     'implied_at_zero_growth_usd', 'observed_vs_zero_growth_usd', 'observed_vs_zero_growth_pct',
     'decision_at_zero_growth', 'decision_depends_on_7d_growth', 'pinned'
-  ].join(',');
-}
-
+  ];
+  return exportFields.join(',');
+};
 function boardFilters(rows) {
   const chains = [...new Set(rows.flatMap(r => r.p.chains))].sort().map(chain => [chain, chain]);
   const allFamilies = ['', 'All families'];
@@ -252,21 +254,27 @@ function chartEvidence(ranking, { capTicks, details }) {
   const colors = Object.fromEntries(families.map(([key], i) => [key, palette[i]]));
   const left = 66; // Space for the vertical axis and tick labels.
   const percent = value => Number((value * 100).toFixed(1)) + '%';
-  const scale = (v, ticks) => Math.min(1, Math.max(0, Math.log(v / ticks[0]) / Math.log(ticks.at(-1) / ticks[0])));
-  function plot(right, bottom, xTicks, yTicks, axisX, axisY, formatX, formatY) {
+  const scale = (value, ticks) => {
+    const min = ticks[0];
+    const fraction = Math.log(value / min) / Math.log(ticks.at(-1) / min);
+    return Math.min(1, Math.max(0, fraction));
+  };
+  const plot = (right, bottom, xTicks, yTicks, axisX, axisY, formatX, formatY) => {
     const x = value => scale(value, xTicks) * (right - left) + left;
-    const y = value => bottom - scale(value, yTicks) * (bottom - 14);
-    const axes = { right, bottom, axisX, axisY,
-      xTicks: xTicks.map(value => [x(value), formatX(value)]),
-      yTicks: yTicks.map(value => [y(value), formatY(value)]) };
+    const y = tick => bottom - scale(tick, yTicks) * (bottom - 14);
+    const axes = {
+      right, bottom, axisX, axisY,
+      xTicks: xTicks.map(tick => [x(tick), formatX(tick)]),
+      yTicks: yTicks.map(tick => [y(tick), formatY(tick)]),
+    };
     const dot = (name, first, value, r, color = '#176549', ageNote = '') => {
       const cx = x(first), cy = y(value);
       const tooltip = `${name} · ${formatX(first)}${ageNote} · ${formatY(value)}`;
       const mark = `<circle fill="${color}" opacity=".68" cx="${cx}" cy="${cy}" r="${r}"><title>${svgText(tooltip)}</title></circle>`;
       return { name, cx, cy, r, mark };
     };
-    return { axes, dot };
-  }
+    return { dot, axes };
+  };
   function frame(axes, parity = false, width = axes.right + 26) {
     const { right, bottom, axisX, axisY, xTicks, yTicks, minWidth } = axes;
     const label = (text, x, y, anchor = 'middle') => `<text x="${x}" y="${y}" text-anchor=${anchor}>${text}</text>`;
@@ -292,15 +300,16 @@ function chartEvidence(ranking, { capTicks, details }) {
   const radar = plot(340, 223, trackedDayTicks, dropAprTicks,
     'Time tracked', 'Drop APR if rewarded', days => time.get(days) || `${days}d`, percent);
   radar.axes.xTicks = radar.axes.xTicks.slice(1, -1);
-  function labelOptions({ cx, cy, name }) {
-    const w = 4 + 8 * name.length, h = 16;
+  function labelOptions({ cx, cy, name: label }) {
+    const w = 4 + 8 * label.length, h = 16;
     const offsets = [[15, -18], [-15, -18], [15, 6], [-15, 6], [25, -30], [-25, 20]];
     const options = offsets.map(([dx, dy]) => {
-      const x = cx + dx - (dx < 0 ? w : 0), y = cy + dy;
+      const x = dx < 0 ? cx + dx - w : cx + dx;
+      const y = cy + dy;
       const end = dx < 0 ? x + w : x;
       const anchor = dx < 0 ? ' text-anchor=end' : '';
       const textX = end + (dx < 0 ? -2 : 2);
-      const mark = `<path stroke="#839098" d="M${cx} ${cy}L${end} ${y + 8}"/><text x="${textX}"${anchor} y="${y + 12}">${svgText(name)}</text>`;
+      const mark = `<path stroke="#839098" d="M${cx} ${cy}L${end} ${y + 8}"/><text x="${textX}"${anchor} y="${y + 12}">${svgText(label)}</text>`;
       return { x, y, w, h, mark };
     });
     return options.filter(({ x, y }) => left <= x && x + w <= radar.axes.right && 12 <= y && y + h <= radar.axes.bottom);
@@ -416,15 +425,12 @@ function chartEvidence(ranking, { capTicks, details }) {
     return [p.slug, { mark, box, labels: labelOptions(dot) }];
   });
   const fittedDots = priced.map(token => calibration.dot(token.p.name, token.actual, token.loo, 3));
-  return {
-    colors, curveFrames,
-    radar: { frame: frame({ ...radar.axes, minWidth: 366 }), legend, dots: Object.fromEntries(radarDots) },
-    calibration: { frame: frame(calibration.axes, true), dots: fittedDots }
-  };
-}
-
-function boardEvidence(radar) {
-  const { rows, priced, model: config, families, fit } = radar;
+  const radarChart = { frame: frame({ ...radar.axes, minWidth: 366 }), legend, dots: Object.fromEntries(radarDots) };
+  const capChart = { frame: frame(calibration.axes, true), dots: fittedDots };
+  return { colors, curveFrames, radar: radarChart, calibration: capChart };
+} // chartEvidence
+function boardEvidence(ranking) {
+  const { rows, priced, model: config, families, fit } = ranking;
   const scoreInputs = ['Intercept', 'ln(spot TVL / reference TVL)', 'ln(1 + days tracked / 365)', 'ln(7d drift)',
     ...families.slice(0, -1).map(([, label]) => label)];
   const labels = Object.fromEntries(families);
@@ -445,7 +451,7 @@ function boardEvidence(radar) {
       ...families.slice(0, -1).map(([key]) => Number(v.family === key))];
     const contributions = fit.score.w.map((weight, i) => [scoreInputs[i], weight * features[i]])
       .filter((_, i) => i && fit.score.active[i]);
-    const drivers = contributions.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3)
+    const drivers = contributions.sort(([, a], [, b]) => Math.abs(b) - Math.abs(a)).slice(0, 3)
       .map(([label, n]) => `${svgText(label)} ${n > 0 ? '+' : ''}${n.toFixed(3)}`).join(' · ');
     const intercept = fit.score.w[0].toFixed(4);
     const scoreDrivers = `<h3>Largest fitted score terms</h3><small>Log-odds of a token record · intercept ${intercept} · ${drivers}</small>` +
@@ -542,7 +548,7 @@ function boardEvidence(radar) {
     <div class=stack>${segments.map(([, n], i) => `<i style="background:${colors[i]};flex:${n}"></i>`).join('')}</div>
     <div class="legend caption">${segments.map(([label, n], i) =>
       `<span><i style="color:${colors[i]}"></i>${svgText(label)} <b>${n}</b></span>`).join('')}</div></div>`;
-  const tables = {
+  const reviewTables = {
     audit: ['Conditional cap ÷ spot TVL compared with the 95th-percentile trading ratio in its spot-TVL bucket.',
       'Rank|Protocol|Token status|7d reported → used|Conditional ratio / peer p95|Refit ranks|Review', auditRows],
     aside: [`${aside.length} exclusions: ${boardScreened} board exclusions and ${aside.length - boardScreened} trading-fit exclusions among token records. The board screens for CEX, bridge and Restaked BTC categories, whole words wrapped, staked or staking, and names starting with a listed exchange. Watchlist rows bypass the product screen. The trading screen for token records also applies to Liquid Staking, Liquid Restaking and version suffixes such as V2 or 2.0.`,
@@ -555,7 +561,7 @@ function boardEvidence(radar) {
       ['Protocol', 'Family', 'Combined TVL', 'Protocols', 'Snapshot cap', 'Full-fit cap', 'Held-out cap fit', 'Fit / cap'].join('|'),
       tradingRows
     ]
-  };
+  } as const;
   const auditLine = Object.entries({ token: 'token records', excluded: 'product-rule matches',
     clipped: 'growth clips', outlier: 'ratio outliers' }).map(([key, label]) => `${auditFlags.filter(f => f[key]).length} ${label}`).join(' · ');
   const peerFactor = fit.k === Infinity ? fit.base.toFixed(3) : 'family multiple';
@@ -568,7 +574,7 @@ function boardEvidence(radar) {
   const { p: first, v: value } = rows[0];
   const worked = `${model.usd(first.tvl_usd)} snapshot TVL · ${value.growth.toFixed(1)}% 7d change used · ` +
     `${value.age_used}d tracked${value.age == null ? ' (imputed)' : ''} → <b>${model.usd(value.implied)}</b> implied`;
-  const below = rows.filter(r => r.below).length;
+  const below = rows.filter(({ below }) => below).length;
   const compare = [['', 'Choose protocol'], ...rows.map(({ rank, p }) => [p.slug, `#${rank} ${p.name}`])];
   const trap = rows.find(({ p, plan }) => p.slug === 'sentora-curator' && plan.verdict === 'skip' && plan.drop >= plan.cost);
   const { dollars } = model;
@@ -582,7 +588,7 @@ function boardEvidence(radar) {
   const atTarget = farms.filter(({ plan }) => plan.expected_reward >= config.target_cover * (2 * plan.all_in)).length;
   const stress = `With double costs or half the depositor share at the same launch odds, ${coverCosts} of ${farms.length} default FARM plans cover costs and ${atTarget} meet the ${config.target_cover}× target.`;
   const oddsBasis = 'Fits token records from snapshot TVL, age, ' + '7d change and family.';
-  return { below, stress, scoreInputs, details, auditLine, tables, equation, worked, csv, compare, farmTrap, accountingBar, fitted, oddsBasis };
+  return { below, stress, scoreInputs, details, auditLine, tables: reviewTables, equation, worked, csv, compare, farmTrap, accountingBar, fitted, oddsBasis };
 }
 
 function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatIf) {
