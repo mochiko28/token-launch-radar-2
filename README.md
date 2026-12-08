@@ -23,7 +23,7 @@ MAKEFUN_OUTPUT_DIR=./out \
   node main.ts --input /input/snapshot.json
 ```
 
-Open `./out/dashboard/index.html` from disk with `data.js` beside the dashboard directory. The URL hash preserves the view, comparison, filters and sort.
+To use the dashboard offline, open `./out/dashboard/index.html` with `data.js` in `./out`. The URL hash stores the current view, comparison, filters and sort.
 
 The base implied value multiplies conditional cap by the fitted token-record score, ridge calibration and any product haircut. A convex log blend shrinks toward a regularized estimate anchored to 0.25× TVL. The board rounds to at least $1. The diagnostic cap band uses leave-one-token-out residuals. The displayed 80% value band centers on the median grouped five-fold log residual and uses a finite-sample distance quantile for its radius.
 
@@ -68,4 +68,4 @@ bash tools/verify.sh /input/snapshot.json
 
 Render captures the board, protocol detail and filtered board, then rebuilds the dossier. Verify checks byte parity across two builds and tests the shipped rows, metrics, exports and capture constraints. Set `VERIFY_PROJECTOR` to the local kit projector script if it is outside `/work/.tmp/judge/project.mjs`. Verify uses its reported token figures to check the escaped text budget and checks which source is visible.
 
-Set `CHROME` for a Chromium executable outside the Playwright cache. The Firefox fallback uses `FIREFOX`, FFmpeg and `cjpeg`.
+Set `CHROME` to select Chromium outside the Playwright cache. For the Firefox fallback, set `FIREFOX` as needed and install FFmpeg and `cjpeg`.

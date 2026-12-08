@@ -709,12 +709,13 @@ assert.equal(stamp.innerHTML, timeTag + `<small>${config.version}</small>`,
 console.log('Snapshot verified:', snapshot.as_of, '· fetched', fetched, '·', config.version);
 checkMarkupCoverage(cover.innerHTML, 'Board');
 const ledger = cover.innerHTML.match(/<small id=coverage-ledger><b>COVERAGE LEDGER<\/b> · (.*?)<\/small>/s)?.[1]
-  .replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
-const parts = ledger?.match(/^(\d+) protocols = (\d+) ranked \((\d+) watchlist \+ (\d+) others\) \+ (\d+) token records \+ (\d+) product screens \((.+)\)(?: \+ (\d+) without positive TVL)?$/);
+  .replace(/<[^>]+>/g, '').replaceAll(/\s+/g, ' ');
+const coveragePattern = /^(\d+) protocols = (\d+) ranked \((\d+) watchlist \+ (\d+) others\) \+ (\d+) token records \+ (\d+) product screens \((.+)\)(?: \+ (\d+) without positive TVL)?$/;
+const parts = ledger?.match(coveragePattern);
 assert(parts, 'Rendered coverage ledger');
 const [total, ranked, listed, more, recorded, screened] = parts.slice(1, 7).map(Number);
 const noTvl = Number(parts[8] || 0);
-const productCounts = parts[7].split(' · ').map(label => Number(label.match(/ (\d+)$/)?.[1]));
+const productCounts = parts[7].split(' · ').map(segment => Number(/ (\d+)$/.exec(segment)?.[1]));
 assert.equal(total, snapshot.protocols.length, 'Ledger snapshot total');
 assert.equal(ranked, rows.length, 'Ledger ranked count matches board rows');
 assert.equal(listed, watch, 'Ledger ranked watchlist count');
@@ -1119,16 +1120,19 @@ assert(pageView.innerHTML.includes('<td>Walk-forward<td>' + auditFigures(forward
 console.log('Term check agreement:', audit.terms.length, 'browser/build rows and independently scored refits.');
 
 assert(cover.innerHTML.includes('rebuilt rows = embedded board.json rows'));
-assert.deepEqual([model.usd(9_700_000), model.usd(50_000_000), model.usd(1_300_000_000), model.usd(999_990)],
-  ['$9.7M', '$50M', '$1.3B', '$1M'], 'Compact dollar units');
-assert.deepEqual([model.mins(5), model.mins(60), model.mins(65), model.mins(135)],
-  ['5m', '1h', '1h 5m', '2h 15m'], 'Hands-on durations retain minutes');
-assert(cover.innerHTML.includes(`<b>${model.usd(rows[0].implied_value_usd)}</b> implied`), 'Cover valuation matches rank 1');
-assert(cover.innerHTML.includes(`${model.usd(radar.rows[0].p.tvl_usd)} snapshot TVL`), 'Cover TVL matches rank 1');
-const floorLabel = `TVL below ${model.usd(snapshot.floor_usd)}`;
-assert(cover.innerHTML.includes(`${radar.rows.filter(({ p }) => p.tvl_usd < snapshot.floor_usd).length} with ${floorLabel}`),
-  'Board TVL floor and below-floor count');
-assert.equal(cover.innerHTML.match(/<option value="below">([^<]+)/)?.[1], floorLabel, 'Filter and KPI use the same TVL floor');
+assert.deepEqual([9_700_000, 50_000_000, 1_300_000_000, 999_990].map(amount => model.usd(amount)),
+  ['$9.7M', '$50M', '$1.3B', '$1M'], 'Dollar units stay compact');
+assert.deepEqual([5, 60, 65, 135].map(duration => model.mins(duration)),
+  ['5m', '1h', '1h 5m', '2h 15m'], 'Hands-on durations include minute remainders');
+const rankOneValue = model.usd(rows[0].implied_value_usd);
+assert(cover.innerHTML.includes(`<b>${rankOneValue}</b> implied`), 'Cover valuation matches rank 1');
+const rankOneTvl = model.usd(radar.rows[0].p.tvl_usd);
+assert(cover.innerHTML.includes(`${rankOneTvl} snapshot TVL`), 'Cover TVL matches rank 1');
+const watchlistFloor = snapshot.floor_usd;
+const floorLabel = `TVL below ${model.usd(watchlistFloor)}`;
+const belowFloor = radar.rows.filter(({ p }) => p.tvl_usd < watchlistFloor).length;
+assert(cover.innerHTML.includes(`${belowFloor} with ${floorLabel}`), 'Below-floor count matches the watchlist threshold');
+assert.equal(cover.innerHTML.match(/<option value="below">([^<]+)/)?.[1], floorLabel, 'The TVL filter uses the watchlist threshold');
 assert(!page.evidence.farmTrap || !cover.innerHTML.includes(page.evidence.farmTrap.note), 'Traced case stays in checks');
 assert.deepEqual(page.columns.map(([key]) => key), ['rank', 'name', 'family', 'tvl', 'growth', 'breakEven', 'value', 'score', 'apr', 'net'], 'Board columns');
 assert.match(cover.innerHTML, /<th title="Break-even launch odds for \$0 expected net"[^>]*><a[^>]*>Odds to<br>break even<\/a>/,
@@ -1666,8 +1670,9 @@ for (const [i, [, html]] of bodyRows.entries()) {
   const rendered = html.match(/<span class="badge (farm|marginal|skip)">\1<\/span> <b class="[^"]*">([^<]+)<\/b>/);
   assert.deepEqual(rendered?.slice(1), [farm.verdict, usdExact(farm.net_usd)], slug + ': rendered verdict and net');
   const { p, v, plan } = modelRows.get(slug);
-  const chain = escapeHtml(p.chains[0] || 'Chain unreported') + (p.chains.length > 1 ? ` +${p.chains.length - 1}` : '');
-  assert(html.includes(`· ${chain}</span>`), slug + ': board chain summary');
+  const [primaryChain, ...otherChains] = p.chains;
+  const chainSummary = escapeHtml(primaryChain || 'Chain unreported') + (otherChains.length ? ` +${otherChains.length}` : '');
+  assert(html.includes(`· ${chainSummary}</span>`), slug + ': board chain summary');
   const compact = html.replaceAll(/<span class=unit>([BMK])<\/span>/g, '$1');
   const days = v.age == null ? '—' : `${v.age}d`;
   const age = v.age >= 365 ? `${(v.age / 365).toFixed(1)}y` : days;
@@ -1841,10 +1846,13 @@ for (const { slug, farm, farm_steps } of rows) {
   const { plan, p, v, rlo, rhi } = modelRows.get(slug);
   assert.equal(netApr, (100 * plan.conditional_apr).toFixed(1) + '%');
   assert(pageView.innerHTML.includes(`Refit ranks ${rlo}–${rhi} · ${config.rank_refits} draws`));
-  assert(pageView.innerHTML.includes(`Tracked since ${p.listed_at || 'unreported'}</small>`), slug + ': tracking date');
-  const chains = (p.chains.join(', ') || 'Chain unreported').replace(/[&<>]/g, escapeHtml);
-  assert(pageView.innerHTML.includes(`<p>${chains}</div>`), slug + ': full detail chain list');
-  assert(pageView.innerHTML.includes(`<strong>${model.usd(v.implied)}</strong>`), slug + ': detail and board rank value');
+  const trackedSince = p.listed_at || 'unreported';
+  assert(pageView.innerHTML.includes(`Tracked since ${trackedSince}</small>`), slug + ': tracking date');
+  const chainNames = p.chains.join(', ');
+  const chainList = (chainNames || 'Chain unreported').replace(/[&<>]/g, escapeHtml);
+  assert(pageView.innerHTML.includes(`<p>${chainList}</div>`), slug + ': full detail chain list');
+  const impliedValue = model.usd(v.implied);
+  assert(pageView.innerHTML.includes(`<strong>${impliedValue}</strong>`), slug + ': detail and board rank value');
   const residualBand = `${model.usd(v.low)} – ${model.usd(v.high)}`;
   assert(pageView.innerHTML.includes(residualBand + ` · ${valuePercent}% residual band`));
   assert(pageView.innerHTML.includes(`<small>Rank calibration</small><b>×${rankFactor(protocols.get(slug), v.family, fullFit).toFixed(3)}</b>`),
@@ -1852,7 +1860,8 @@ for (const { slug, farm, farm_steps } of rows) {
   const tokenScore = (v.score * 100).toFixed(1) + '%';
   assert(pageView.innerHTML.includes('<b>Token-record score</b> ' + tokenScore));
   assert(pageView.innerHTML.includes('Fees before claim ' + usdExact(farm.round_trip_usd)));
-  assert(pageView.innerHTML.includes(`No-reward net <b class="loss">${usdExact(-farm.all_in_cost_usd)}</b>`));
+  const noRewardNet = usdExact(-farm.all_in_cost_usd);
+  assert(pageView.innerHTML.includes(`No-reward net <b class="loss">${noRewardNet}</b>`));
   assert(pageView.innerHTML.includes(`NET WATERFALL <span class="badge ${farm.verdict}">${farm.verdict}</span> · ${escapeHtml(plan.chain)}`),
     slug + ': waterfall verdict and chain match the board');
   assert(pageView.innerHTML.includes(`Plan capital <b>${usdExact(plan.stake)}</b> · ${plan.days} days`), slug + ': visible plan capital');
@@ -2525,7 +2534,7 @@ assert.equal(summaryByLabel['median rank value'], filteredRows.length
   ? model.usd(model.median(filteredRows.map(({ v }) => v.implied))) : '—', 'Filtered median rank value');
 const checklistPattern = /<section class=checklist>(.*?)<\/section>/s;
 const checklist = checklistPattern.exec(filteredCapture.innerHTML)?.[1];
-assert(checklist?.includes(`${watch}/${watch} on board`), 'Watchlist checklist heading');
+assert(checklist?.includes(`${watch}/${watch} on board`), 'Watchlist heading shows full coverage');
 const entries = [...checklist.matchAll(/<li data-watch="([^"]+)" title="([^"]+)"><b class=gain><span>✓<\/span>#(\d+)<\/b> ([^<]+)<\/li>/g)];
 const ranks = new Map(rows.map(row => [row.slug, row.rank]));
 const tvlOf = slug => protocols.get(slug).tvl_usd;

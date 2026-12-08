@@ -2,7 +2,7 @@ var RadarFarm=(()=>{
 'use strict';
 var {M,bySlug,impliedValue}=typeof module==='object'?require('./1-value.js'):RadarValue;
 var {abs,floor,max,min,round,sqrt}=Math;
-var tables;
+let tables;
 function useFarm(t) {tables=t;}
 function gas(chain) {return tables.gas[chain]??tables.gas_default;}
 function text(key,fields) {return tables.plan_text[key].replace(/\{(\w+)\}/g,(_,field)=>fields[field]);}
@@ -163,8 +163,10 @@ function total(steps,min) {
  let cost=0;for(const step of steps){cost+=step.usd;min+=step.min;}return{cost,min};}
 function stepText({action,amount,when,min,usd,condition}) {
 return`${action} | ${amount} | ${when} · ${mins(min)} | ${dollars(usd)} fee | ${condition}`;}
-function mins(m) {
- const h=floor(m/60),rest=m%60;return h?`${h}h${rest?` ${rest}m`:''}`:`${rest}m`;}
+function mins(minutes) {
+ const hours=floor(minutes/60),rest=minutes%60;
+ return hours?`${hours}h${rest?` ${rest}m`:''}`:`${rest}m`;
+}
 function step(action,amount,when,usd,min,condition,preview) {
 return{action,amount,when,usd,min,condition,preview};}
 function stressRate(kind) {

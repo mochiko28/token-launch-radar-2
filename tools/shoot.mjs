@@ -28,7 +28,7 @@ if (!detail) throw new Error('No watchlist protocol with a full farm plan');
 const shots = [
   ['1-board', board ?? 'tab=board', 1440, 1440, 1, 'Board parity'],
   ['2-detail', detail, 960, 1200, 1.2, 'Closest priced peers'],
-  ['3-filtered', filtered, 1024, 1280, 1.125, 'watchlist checklist']
+  ['3-filtered', filtered, 1024, 1280, 1.125, 'watchlist checklist'],
 ];
 const scratch = mkdtempSync(join(tmpdir(), 'radar-browser-'));
 if (!checkLayout && !measureOnly) mkdirSync(destination, { recursive: true });

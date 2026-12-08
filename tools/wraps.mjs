@@ -45,8 +45,7 @@ export function measureWraps() {
     line.parts.push({ flow, value });
   }
 
-  while (walker.nextNode()) {
-    const node = walker.currentNode;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const { parentElement: parent } = node;
     if ((node.nodeType === Node.TEXT_NODE && !node.data.trim()) || parent.closest('script,style,option,title,.sr-only')) continue;
     let hidden = false;

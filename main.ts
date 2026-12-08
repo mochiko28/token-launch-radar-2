@@ -70,7 +70,7 @@ evidence.valueIntervalError = radar.valueCheck.walkForward;
 evidence.plots = chartEvidence(radar, evidence);
 evidence.report = modelReport(evidence, radar);
 evidence.detailLayout = detailLayout(evidence.oddsBasis, radar.model, evidence.report.whatIf);
-evidence.boardLayout = boardLayout(evidence, rows.length);
+evidence.boardLayout = buildBoardLayout(evidence, rows.length);
 evidence.checkLine = `<small title="Ticker groups. Median-centered bands use inner holdouts. Miss = median of max(implied/cap, cap/implied)."><b>HOLDOUT CHECK</b> · 5 folds · {n} priced / {total} token records · {miss}× median miss · {inside} hit (${100 * radar.model.value_coverage}% band) · Spearman {rho} · ${calibrationLabel}</small>`;
 evidence.walkLine = `<small class=walk-check tabindex=0 title="{n} priced records ordered by DefiLlama first-tracked date"><b>WALK-FORWARD</b> ({n}) · Median miss / ${100 * radar.model.value_coverage}% hit / Spearman · Model {model} · 0.25× TVL {flat} · Holdout TVL {holdout}</small>`;
 evidence.launchLine = `<small class=walk-check tabindex=0 title="Fifths in order (predicted/observed, count), grouped holdout then walk-forward · {title}"><b>${radar.model.farm_days}D LAUNCH ODDS</b> · Grouped {results}</small>`;
@@ -164,8 +164,11 @@ try {
   cpSync(join(root, styleFile), join(stage, styleFile));
   // Classic script data works when index.html is opened directly from disk.
   const defaults = { tab: 'board', scope: 'all', verdict: 'any', deposit: '0', budget: '50000', capitalBudget: '100000', splitBudget: '100000', sort: 'rank', dir: 'asc' };
-  const filterLabels = { scope: 'Scope', verdict: 'Plan', family: 'Family', chain: 'Filter &amp; plan chain',
-    budget: 'Basket cap', sort: 'Sort by', dir: 'Order', deposit: 'Capital' };
+  const filterLabels = {
+    scope: 'Scope', verdict: 'Plan', family: 'Family',
+    chain: 'Filter &amp; plan chain', budget: 'Basket cap',
+    sort: 'Sort by', dir: 'Order', deposit: 'Capital'
+  };
   const tvls = radar.rows.map(({ p }) => p.tvl_usd);
   const data = { snapshot, tables, evidence, defaults, filters: boardFilters(radar.rows), filterLabels, csvHeader: csvHeader(), digest: model.digest(rows),
     tvlRange: [Math.min(...tvls), Math.max(...tvls)],
@@ -218,7 +221,9 @@ function boardFilters(rows) {
   const allFamilies = ['', 'All families'];
   return {
     scope: [['all', 'All ranked'], ['watch', 'Watchlist'], ['outside', 'Outside watchlist'],
-      ['below', `TVL below ${model.usd(snapshot.floor_usd)}`], ['top', 'Ranks 1–20']],
+      ['below', `TVL below ${model.usd(snapshot.floor_usd)}`],
+      ['top', 'Ranks 1–20']
+    ],
     verdict: [['any', 'Any verdict'], ['farm', 'Farm'], ['marginal', 'Marginal'], ['skip', 'Skip'],
       ['profitable', 'Farm + expected net > $0']],
     deposit: [['0', 'Auto · highest net'], ['1000', '$1K'], ['10000', '$10K'],
@@ -249,11 +254,13 @@ function panelMarkup(heading, body) {
 function chartEvidence(ranking, { capTicks, details }) {
   const { rows, priced, families, fit, model: config } = ranking;
   const { usd } = model;
-  const time = new Map([[30, '30d'], [180, '6mo'], [365, '1y'], [730, '2y'], [1095, '3y'], [1825, '5y']]);
+  const ageLabels = new Map([
+    [30, '30d'], [180, '6mo'], [365, '1y'], [730, '2y'], [1095, '3y'], [1825, '5y']
+  ]);
   const palette = ['#1b7561', '#3b65a7', '#ad5b26', '#8e4179', '#7c6719', '#5b5995', '#9e3f41', '#417580'];
   const colors = Object.fromEntries(families.map(([key], i) => [key, palette[i]]));
   const left = 66; // Space for the vertical axis and tick labels.
-  const percent = value => Number((value * 100).toFixed(1)) + '%';
+  const percent = fraction => `${Number((100 * fraction).toFixed(1))}%`;
   const scale = (value, ticks) => {
     const min = ticks[0];
     const fraction = Math.log(value / min) / Math.log(ticks.at(-1) / min);
@@ -278,10 +285,10 @@ function chartEvidence(ranking, { capTicks, details }) {
   function frame(axes, parity = false, width = axes.right + 26) {
     const { right, bottom, axisX, axisY, xTicks, yTicks, minWidth } = axes;
     const label = (text, x, y, anchor = 'middle') => `<text x="${x}" y="${y}" text-anchor=${anchor}>${text}</text>`;
-    const tickOffset = { '6mo': -3, '2y': -2, '3y': 5, '5y': 9 };
+    const ageLabelOffsets = { '6mo': -3, '2y': -2, '3y': 5, '5y': 9 };
     const gridline = path => `<path stroke="#e9e5db" d="${path}"/>`;
     const vertical = xTicks.map(([x, text]) => gridline(`M${x} 14V${bottom}`) +
-      label(text, x + (tickOffset[text] ?? 0), bottom + 15));
+      label(text, x + (ageLabelOffsets[text] ?? 0), bottom + 15));
     const horizontal = yTicks.map(([y, text]) => gridline(`M${left} ${y}H${right}`) +
       label(text, left - 8, y + 3, 'end'));
     const grid = vertical.concat(horizontal).join('');
@@ -295,10 +302,10 @@ function chartEvidence(ranking, { capTicks, details }) {
       ${xLabel}
       <g transform="translate(14 ${bottom / 2}) rotate(-90)">${yLabel}</g>`;
   }
-  const trackedDayTicks = [1, ...time.keys(), 2100];
+  const trackedDayTicks = [1, ...ageLabels.keys(), 2100];
   const dropAprTicks = [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1];
   const radar = plot(340, 223, trackedDayTicks, dropAprTicks,
-    'Time tracked', 'Drop APR if rewarded', days => time.get(days) || `${days}d`, percent);
+    'Time tracked', 'Drop APR if rewarded', days => ageLabels.get(days) ?? `${days}d`, percent);
   radar.axes.xTicks = radar.axes.xTicks.slice(1, -1);
   function labelOptions({ cx, cy, name: label }) {
     const w = 4 + 8 * label.length, h = 16;
@@ -407,13 +414,15 @@ function chartEvidence(ranking, { capTicks, details }) {
     const watchBadge = watch ? '<span class="badge watch">On the watchlist</span>' : '';
     const range = `${money(v.low)} – ${money(v.high)} · ${100 * config.value_coverage}% residual band`;
     const tvlMultiple = `×${v.multiple.toFixed(2)} snapshot TVL`;
+    const listed = svgText(p.listed_at || 'unreported');
+    const chains = svgText(p.chains.join(', ') || 'Chain unreported');
     // Snapshot identity and rank stay fixed when plan settings change.
     detail.header = `<div class=intro><div><strong>#${rank}</strong><small>of ${rows.length}</small>
       <b title="Central 80% of seeded bootstrap refit ranks">${refit}</b></div>
       <div><h1>${svgText(p.name)}</h1><p>${svgText(fit.families[v.family].label)} · ${svgText(p.category)}</p>
       <span class=badge>No token record</span> ${watchBadge}
-      <small style="display:inline">Tracked since ${svgText(p.listed_at || 'unreported')}</small>
-      <p>${svgText(p.chains.join(', ') || 'Chain unreported')}</div>
+      <small style="display:inline">Tracked since ${listed}</small>
+      <p>${chains}</div>
       <div class=quote>${'<small>IMPLIED RANK VALUE</small>'}<strong>${money(v.implied)}</strong>
         ${range}<small>${tvlMultiple}</small></div></div>`;
   }
@@ -455,7 +464,7 @@ function boardEvidence(ranking) {
       .map(([label, n]) => `${svgText(label)} ${n > 0 ? '+' : ''}${n.toFixed(3)}`).join(' · ');
     const intercept = fit.score.w[0].toFixed(4);
     const scoreDrivers = `<h3>Largest fitted score terms</h3><small>Log-odds of a token record · intercept ${intercept} · ${drivers}</small>` +
-      (v.age == null ? `<small>Imputed age ${v.age_used}d</small>` : '');
+      (v.age != null ? '' : `<small>Imputed age ${v.age_used}d</small>`);
     csv[p.slug] = [rank, rlo, rhi, p.name, p.slug, watch, p.category, p.chains.join(', '), labels[v.family],
       p.tvl_usd, p.change_7d, v.age, v.implied, v.low, v.high,
       v.score, v.apr];
@@ -492,10 +501,13 @@ function boardEvidence(ranking) {
     ];
     let running = 1;
     const waterfall = factors.map(([label, factor], i) => {
-      const input = i === 4 ? `${(100 * factor).toFixed(1)}%` : i ? `×${factor.toFixed(3)}` : model.usd(factor);
+      const input = i === 0 ? model.usd(factor) : i === 4 ? `${(100 * factor).toFixed(1)}%` : `×${factor.toFixed(3)}`;
       return [label, input, model.usd(running *= factor)];
     });
-    const equation = waterfall.map(([label, input], i) => `<div><small>${label}</small><b>${i === 4 ? '×' : ''}${input}</b></div>`).join('');
+    const equation = waterfall.map(([label, input], index) => {
+      const multiplier = index === 4 ? '×' : '';
+      return `<div><small>${label}</small><b>${multiplier}${input}</b></div>`;
+    }).join('');
     const capRow = waterfall[3];
     capRow[2] += '<small>Conditional market cap</small>';
     if (v.anchor != null) {
@@ -565,15 +577,15 @@ function boardEvidence(ranking) {
   const auditLine = Object.entries({ token: 'token records', excluded: 'product-rule matches',
     clipped: 'growth clips', outlier: 'ratio outliers' }).map(([key, label]) => `${auditFlags.filter(f => f[key]).length} ${label}`).join(' · ');
   const peerFactor = fit.k === Infinity ? fit.base.toFixed(3) : 'family multiple';
-  const ref = model.usd(config.ref_tvl);
-  const base = `C × ${peerFactor} × (C / ${ref})<sup>${fit.slope.toFixed(3)}</sup> × token-record score × rank calibration × haircut`;
+  const referenceTvl = model.usd(config.ref_tvl);
+  const base = `C × ${peerFactor} × (C / ${referenceTvl})<sup>${fit.slope.toFixed(3)}</sup> × token-record score × rank calibration × haircut`;
   const weight = fit.blendWeight;
   const equation = weight
     ? `Implied value = max($1, round(Base<sup>${1 - weight}</sup> × TVL ridge<sup>${weight}</sup>))<span class=wide><br>Base = ${base}. C = snapshot TVL × clipped 7d drift.</span>`
     : `Implied value = max($1, round(${base}))<span class=wide><br>C = snapshot TVL × clipped 7d drift. All-data TVL ridge weight 0%.</span>`;
   const { p: first, v: value } = rows[0];
-  const worked = `${model.usd(first.tvl_usd)} snapshot TVL · ${value.growth.toFixed(1)}% 7d change used · ` +
-    `${value.age_used}d tracked${value.age == null ? ' (imputed)' : ''} → <b>${model.usd(value.implied)}</b> implied`;
+  const tracked = `${value.age_used}d tracked${value.age == null ? ' (imputed)' : ''}`;
+  const worked = `${model.usd(first.tvl_usd)} snapshot TVL · ${value.growth.toFixed(1)}% 7d change used · ${tracked} → <b>${model.usd(value.implied)}</b> implied`;
   const below = rows.filter(({ below }) => below).length;
   const compare = [['', 'Choose protocol'], ...rows.map(({ rank, p }) => [p.slug, `#${rank} ${p.name}`])];
   const trap = rows.find(({ p, plan }) => p.slug === 'sentora-curator' && plan.verdict === 'skip' && plan.drop >= plan.cost);
@@ -596,12 +608,16 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
   const closestHeading = '<h3>Closest priced peers</h3>';
   const valueHeading = '<h2>From value to farm decision</h2>';
   const panelStart = '<section class=panel>';
+  const noRewardNote = '<small>No-reward net {sunkCost}</small>';
+  const stressHeading = '<h3>Net if rewarded under stress</h3>';
+  const endColumns = `</section>
+    </div>`;
   return `<div class=toolbar>{back}<small id=detail-alerts><b>Radar alerts</b> · {alerts}</small>{comparePicker}{copyButton}</div>{radarNote}{header}<div class=detail-checks>{checkLine}{interval}{breakdown}</div>
     <div class="detail columns plan">
       <section class=closest>${closestHeading}{peers}
         <small>{peerBasis}</small><small><b>Token-record score</b> {score} · ${oddsBasis}</small>
         <div id=farm-risk class="callout wash inset farm-risk"><b>{risk}</b> {mechanism}<br>Modeled stress loss {loss}
-          <small>{stressNote}</small><small>No-reward net {sunkCost}</small>{caution}</div>
+          <small>{stressNote}</small>${noRewardNote}{caution}</div>
       </section>
       ${panelStart}
         <h3>NET WATERFALL {planBadge} · {route}</h3>
@@ -621,8 +637,7 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
         <small><b>{farmRule}</b> · ${target_cover}× all-in, no caution</small>
         <small>Expected net · {sensitivity}</small>
         {breakEvenLine}
-      </section>
-    </div>
+      ${endColumns}
     <section class=panel id=steps><h2>Farm steps</h2>{planHeader}<div class=calendar>
       <button type=button id=plan-calendar aria-describedby=calendar-preview>Add plan to calendar (.ics)</button>
       <small id=calendar-preview>{calendar}</small></div>{steps}</section>
@@ -632,15 +647,14 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
     </div>
     <div class="detail columns"><section class=panel><h2>How rank value is built</h2><div class=eq>{equation}</div>{chart}
       <div class="build columns">{valueTable}${whatIf}</div>{peerBand}{scoreDrivers}
-      <h3>Net if rewarded under stress</h3>{stressTable}
+      ${stressHeading}{stressTable}
       <h3>Plan assumptions</h3><p>Gas {gas}/tx · Time \${hour}/h · Fees before claim {fees}</p>{oddsInput}
       <p>Depositor share for ${target_cover}× all-in cost <b>{needed}</b></p>{research}</section>
       ${panelStart}${valueHeading}
         <p>${(100 * drop_share).toFixed(0)}% depositor share · {planCapital} capital<small>{band}</small></p>
         <p>Net APR if rewarded <b>{netApr}</b></p>
         {metrics}<p>{dropFormula}</p>
-      </section>
-    </div><style>
+      ${endColumns}<style>
       #detail-alerts{margin-right:auto}
       .toolbar{flex-wrap:wrap}
       .toolbar>a{white-space:nowrap}
@@ -753,10 +767,11 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       .detail .band>em[style="left:100%"]{margin-left:-2px}
       .detail svg g[transform]{translate:1px}
     </style>`.trimEnd();
-}
-
-function boardLayout({ equation, accountingBar, below, report }, count) {
+} // detailLayout
+// The board shares the model equation and assumptions with the detail view.
+function buildBoardLayout({ equation, accountingBar, below, report }, count) {
   const heading = `${count} without token records, by implied value`;
+  const coverage = '{total} protocols = {ranked} ranked ({watchRanked} watchlist + {outside} others)';
   return `<header class=cover>
     <div class=cover-intro><div id=board-summary>
       <h1>${heading}</h1><small class=formula>${equation}</small>{worked}
@@ -772,7 +787,7 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       <details class=context><summary>Coverage &amp; audits</summary><section class="plan-fields panel columns">
         <p>{status} · rebuilt rows {equality} embedded board.json rows · {parity} rows matched · {checksLink} · digest <code>{digest}</code></p>
         {parityDetail}<p>{holdoutCheck}</p>
-        <small id=coverage-ledger><b>COVERAGE LEDGER</b> · {total} protocols = {ranked} ranked ({watchRanked} watchlist + {outside} others)
+        <small id=coverage-ledger><b>COVERAGE LEDGER</b> · ${coverage}
         + {tokens} token records + {products} product screens (CEX {cex} · bridge {bridge} · staked/wrapped {wrapped} · Restaked BTC {restaked} · exchange product {exchange}){noTvl}</small>
         {checkLine}{walkLine}{launchLine}${accountingBar}
         <p>{outside} outside watchlist · ${below} with TVL below ${model.usd(snapshot.floor_usd)}</p>
@@ -948,8 +963,8 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       }
       @media (min-width:1360px){.highlights>summary{display:none}}
       @media (width <= 800px){.featured{grid-template-columns:minmax(0,1fr)}}</style>`;
-}
-
+} // buildBoardLayout
+// Build the report panels and the evidence used by the browser checks.
 function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plots, equation }, { families, fit, priced, model: config }) {
   const splits = ['LOO', 'Tracking-date holdout',
     'Family hold-out'];
@@ -989,7 +1004,8 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
       `Refit ranks use the central 80% of ${config.rank_refits} seeded refits with the all-data blend weight fixed.`
     ],
     rules: `Haircut ${multiple(config.product_haircut)} for Liquid Staking, Liquid Restaking or version-suffixed names, ${multiple(1)} otherwise. Receipt tokens can obscure governance token status, and versions can share a token. The dollar output is rounded and floored at $1.`,
-    scoreNote: `7d drift = 1 + TVL change ÷ 100. Change is clipped to ${config.growth_floor}%…${config.growth_cap}% with 0% for missing values. Score coefficients are rounded.`,
+    scoreNote: '7d drift = 1 + TVL change ÷ 100. ' +
+      `Change is clipped to ${config.growth_floor}%…${config.growth_cap}% with 0% for missing values. Score coefficients are rounded.`,
     terms: [[...header('Term / reference'), 'Verdict'], ablation.map(term => [
       [term.name, term.reference && 'vs ' + term.reference],
       ...term.values.map((v, i) => [three(v) + '×', term.change && 'Δ ' + signed(term.change[i])]),
@@ -1010,12 +1026,13 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
   };
   const { termsNote, terms, rules, fitNotes, pooling: familyTable, oddsNote, weights, ...page } = report;
   const haircutNotes = [rules];
-  const [termsPanel, rulesPanel, fitPanel, weightsPanel] = [
+  const panelData = [
     ['Conditional-cap diagnostics', [termsNote], terms],
     ['Rule-based haircut', haircutNotes],
     ['Value fit', fitNotes, familyTable],
     ['Token-record coefficients', [oddsNote], weights]
-  ].map(([heading, notes, rows]) => {
+  ] as const;
+  const [termsPanel, rulesPanel, fitPanel, weightsPanel] = panelData.map(([heading, notes, rows]) => {
     const body = '<p>' + notes.map(svgText).join('<p>');
     const contents = rows && tableMarkup(rows[0], rows[1].map(row => row.map(cell => Array.isArray(cell)
       ? `<b>${svgText(cell[0])}</b>${cell[1] ? `<small>${svgText(cell[1])}</small>` : ''}` : svgText(cell))));
@@ -1025,20 +1042,23 @@ function modelReport({ ablation, bands, pooling, scoreInputs, dates, stress, plo
   const calibrationDots = dots.map(({mark}) => mark).join('');
   const calibration = panelMarkup('Held-out fits vs snapshot market cap',
     `<p>Leave one token out · parity line${frame}${calibrationDots}</svg>`);
-  const layout = `<h1>Model &amp; checks</h1><small>${svgText(report.cohorts)}</small>
-    <div class=panel>${equation}<small>${svgText(report.scoreNote)}</small>
+  const scoreNote = `<small>${svgText(report.scoreNote)}</small>`;
+  const scorePanel = panelMarkup('Token-record score · {verdict}', '<p>' + svgText(report.oddsTest) + '{odds}');
+  const coveragePanel = panelMarkup('Cap miss and band coverage', '{capTests}<p>' + svgText(report.coverageNote));
+  const reportLayout = `<h1>Model &amp; checks</h1><small>${svgText(report.cohorts)}</small>
+    <div class=panel>${equation}${scoreNote}
       <p class="proof callout wash inset">{holdoutCheck}<small>${svgText(report.holdoutNote)}</small>{checkLine}{walkLine}{launchLine}
       <small>Walk-forward orders first-tracked dates and uses strictly earlier rows for fitting, blend selection and median-centered bands. The second quarter seeds the residuals. Cap and TVL come from one snapshot. The 0.25× TVL baseline uses its own residuals.</small></div>
     {termEvidence}<div class="evidence columns model-grid"><div>${termsPanel}
-      ${panelMarkup('Token-record score · {verdict}', '<p>' + svgText(report.oddsTest) + '{odds}')}</div>
-      <div>${calibration}${panelMarkup('Cap miss and band coverage', '{capTests}<p>' + svgText(report.coverageNote))}${rulesPanel}</div>
+      ${scorePanel}</div>
+      <div>${calibration}${coveragePanel}${rulesPanel}</div>
     </div><div class="evidence columns">${fitPanel}<section class=panel id=checks><h2>In-browser self-checks · {checkCount}</h2>{browser}</section></div>${weightsPanel}
     <style>.term-check :is(th,td){padding-inline:4px}
       .checks{padding:0}
       .checks li{display:flex;gap:8px;padding-block:8px;border-bottom:1px solid var(--line)}
       .checks code{margin-left:auto}
       @media (width > 1100px){.model-grid{grid-template-columns:3fr 2fr}}</style>`;
-  return { ...page, layout };
+  return { ...page, layout: reportLayout };
 }
 
 function quantile(values, fraction) {
