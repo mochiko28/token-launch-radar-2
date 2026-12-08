@@ -959,7 +959,7 @@ const { stamp, tabs } = masthead;
   assert.match(split(), /value="5000"/);
   assert.notEqual(split(), before, 'Editing the split budget recomputes the panel');
   const fixture = [
-    { slug: 'fixture-farm', name: 'Fixture Farm', apr: .5 },
+    { slug: 'fixture-farm', name: 'Farm Example', apr: .5 },
     { slug: 'fixture-watch', name: 'Fixture & Co.', apr: .23 }
   ].map(({ slug, name, apr }) => {
     const p = { category: 'CDP', tvl_usd: 5800000, chains: ['Ethereum'], slug, name };
@@ -2465,7 +2465,7 @@ console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ 
   assert(uids.every(Boolean) && new Set(uids).size === 6, 'UIDs are present and distinct');
   const stamp = snapshot.as_of.replaceAll('-', '') + 'T000000Z';
   for (const [i, event] of events.entries()) {
-    assert(event.includes(`DTSTAMP:${stamp}\r\n`), 'DTSTAMP is the snapshot date at midnight UTC');
+    assert(event.includes(`DTSTAMP:${stamp}\r\n`), 'DTSTAMP is the snapshot date at 00:00 UTC');
     assert(event.includes('SUMMARY:Vault\\, Inc.\\; \\\\Test\\n' + '日🙂'.repeat(30) + ' · ' + expected[i].action),
       'Escaped punctuation and Unicode survive unfolding');
     const { when } = expected[i];
@@ -2568,8 +2568,8 @@ console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ 
 {
   const { portfolioExposure } = farmModel;
   const entries = [
-    ['beta', 'Beta Curator', 'Ethereum', 'vault', 20],
-    ['alpha', 'Alpha Curator', 'Solana', 'vault', 60],
+    ['beta', 'Beta Vault', 'Ethereum', 'vault', 20],
+    ['alpha', 'Alpha Vault', 'Solana', 'vault', 60],
     ['gamma', 'Gamma', 'Ethereum', 'lend', 20],
     ['zero', 'Unfunded', 'Bitcoin', 'infra', 0]
   ];
@@ -2583,14 +2583,14 @@ console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ 
   for (const group of [result.chains, result.families, result.protocols]) {
     assert(Math.abs(group.reduce((sum, { share }) => sum + share, 0) - 100) < 1e-10, 'Funded shares sum to 100%');
   }
-  assert.deepEqual(result.largest, { slug: 'alpha', name: 'Alpha Curator', share: 60 });
+  assert.deepEqual(result.largest, { slug: 'alpha', name: 'Alpha Vault', share: 60 });
   assert.equal(result.concentrated, true);
   assert.equal(result.cap, 50);
   const single = portfolioExposure(new Map([['beta', plans.get('beta')]]), rows);
   assert.equal(single.capital, 20);
   assert.equal(single.chains[0].share, 100);
   assert.equal(single.families[0].share, 100);
-  assert.deepEqual(single.largest, { slug: 'beta', name: 'Beta Curator', share: 100 });
+  assert.deepEqual(single.largest, { slug: 'beta', name: 'Beta Vault', share: 100 });
   assert.equal(single.concentrated, true);
   assert.deepEqual(portfolioExposure(new Map([['beta', { capital: 20, chain: 'its main chain' }]]), rows).chains,
     [{ name: 'Chain unreported', share: 100 }]);
