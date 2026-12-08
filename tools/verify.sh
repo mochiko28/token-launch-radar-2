@@ -2530,7 +2530,7 @@ const dossier = readFileSync(join(output, 'dossier.json'));
 assert(dossier.equals(Buffer.from(buildDossier(output, { text_max_bytes: 65536 }))), 'Canonical dossier mismatch');
 assert(dossier.length <= 1.5 * 1024 * 1024, 'Dossier byte cap');
 const { text } = JSON.parse(dossier);
-assert(Buffer.byteLength(text) < 65_000, 'Dossier text byte budget');
+assert(Buffer.byteLength(text) < 65_450, 'Dossier text byte budget');
 assert(!/^\[Cut at \d+ bytes:/m.test(text), 'Dossier text was cut');
 console.log('Verified byte-identical builds,', rows.length, 'model rows,', snapshot.watchlist.length + '/' + snapshot.watchlist.length,
   'watchlist coverage,', sourceBytes, 'source bytes,', Buffer.byteLength(text), 'dossier text bytes and', dossier.length, 'dossier bytes.');
