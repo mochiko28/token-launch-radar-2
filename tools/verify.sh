@@ -595,7 +595,7 @@ const viewDir = join(dirname(output), 'view');
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'valueDrivers', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
     'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress', 'allocateCapital',
-    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'delayCost', 'radarSignals', 'farmTally', 'valueMix']) {
+    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'fundedWork', 'delayCost', 'radarSignals', 'farmTally', 'valueMix']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -1719,6 +1719,23 @@ function verifyScheduleBlock(html, { actions, weeks }) {
   assert.deepEqual(shown, weeks.slice(0, shown.length).map(w => [w.week, usdExact(w.cost), w.hours.toFixed(2)]), 'Visible weekly totals agree');
   assert(shown.length === weeks.length || html.includes('More in Schedule CSV'), 'The preview accounts for all dated work');
   return csv;
+}
+function verifyFundedWork(html, { funded, expectedNet }, settings, { actions }) {
+  const plans = new Map(funded.map(({ row: { p, v }, capital }) =>
+    [p.slug, farmModel.farmPlan(p, v, capital, settings.hour, settings.chain)]));
+  const minutes = actions.reduce((sum, action) => sum + action.minutes, 0);
+  const fees = actions.reduce((sum, action) => sum + Math.round(action.cost * 100), 0) / 100;
+  const netPerHour = minutes ? exact(expectedNet / (minutes / 60)) : null;
+  assert.deepEqual(farmModel.fundedWork(plans, expectedNet), { minutes, fees, netPerHour },
+    'Funded workload matches a direct recount of all executed and conditional plan actions');
+  const result = html.match(/<span id=funded-work[^>]*>(.*?)<\/span>/)?.[1];
+  if (funded.length) {
+    const rate = netPerHour === null ? '—' : usdExact(netPerHour);
+    assert.equal(result, `<strong>Full-plan workload</strong> · ${farmModel.mins(minutes)} hands-on · ${usdExact(fees)} gas &amp; fees · ${rate} expected net/h`);
+  } else {
+    assert.equal(result, undefined, 'An empty funded schedule has no workload line');
+  }
+  return { minutes, fees, netPerHour };
 }
 function checkPortfolio(html, settings, expected, allocation, stress) {
   const panel = html.match(/<aside class="panel" id=portfolio[^>]*>(.*?)<\/aside>/s)?.[1];
@@ -3137,6 +3154,22 @@ const portfolioCases = [
       ...(!radar.launch.fitted && { odds: 75 }) }))[0] }
 ];
 const portfolioRows = structuredClone(radar.rows);
+{
+  const { fundedWork } = farmModel;
+  const first = Object.freeze({ minutes: 20, cost: .1 });
+  const second = Object.freeze({ minutes: 100, cost: .2 });
+  const plans = new Map([['first', first], ['second', second]]);
+  assert.deepEqual(fundedWork(new Map(), 0), { minutes: 0, fees: 0, netPerHour: null });
+  assert.deepEqual(fundedWork(new Map([['fee', { minutes: 0, cost: .01 }]]), 1),
+    { minutes: 0, fees: .01, netPerHour: null }, 'Zero hours has no rate');
+  assert.deepEqual(fundedWork(new Map([['first', first]]), 0), { minutes: 20, fees: .1, netPerHour: 0 });
+  const expected = { minutes: 120, fees: .3, netPerHour: 21.36 };
+  assert.deepEqual(fundedWork(plans, 42.72), expected, 'Portfolio rate uses total time and net');
+  assert.deepEqual(fundedWork(plans, 42.72), expected, 'Repeated calls and frozen plans');
+  assert.deepEqual(fundedWork(new Map([...plans].reverse()), 42.72), expected, 'Order independence');
+  assert.deepEqual(fundedWork(plans, -42.72), { ...expected, netPerHour: -21.36 }, 'A projected loss gives a negative rate');
+  assert.deepEqual([...plans], [['first', first], ['second', second]], 'Inputs stay intact');
+}
 for (const [i, { settings, view }] of portfolioCases.entries()) {
   const expected = recomputePortfolio(settings);
   const actualSettings = { ...settings, scenarioOdds: settings.scenarioPercent / 100 };
@@ -3146,7 +3179,9 @@ for (const [i, { settings, view }] of portfolioCases.entries()) {
   assert.deepEqual(actual, allocation, 'Independent $100,000 capital budget');
   const schedule = recomputeSchedule(allocation.funded, settings);
   assert.deepEqual(farmModel.budgetSchedule(actual.funded, actualSettings), schedule, 'Independent funded schedule');
-  verifyScheduleBlock(view.innerHTML.split('<section id=schedule-result')[1], schedule);
+  const scheduleHtml = view.innerHTML.split('<section id=schedule-result')[1];
+  verifyScheduleBlock(scheduleHtml, schedule);
+  const workload = verifyFundedWork(scheduleHtml, allocation, settings, schedule);
   const stress = recomputeStress(allocation.funded, settings);
   checkBudgetStress(actual.funded, actualSettings, stress, allocation.expectedNet);
   const rendered = checkPortfolio(view.innerHTML, settings, expected, allocation, stress);
@@ -3162,6 +3197,7 @@ for (const [i, { settings, view }] of portfolioCases.entries()) {
     console.log('Portfolio members:', JSON.stringify({ farm: expected.farm.slugs, watch: expected.watch.slugs }));
     console.log('Capital budget capture ($100,000):', JSON.stringify({ ...allocation, funded: allocation.funded.map(({ row, ...position }) => position) }));
     console.log('Schedule capture:', JSON.stringify({ actions: schedule.actions.length, weeks: schedule.weeks }));
+    console.log('Funded workload sums, boundaries, determinism and direct recount:', JSON.stringify(workload));
     console.log('Budget stress capture:', JSON.stringify(stress));
     const result = {}, editedStress = {}, editedSchedule = {}, exitWatch = {}, nextWeeks = {}, exposure = {}, farmPill = {}, watchPill = {};
     const csv = { dataset: { base: view.innerHTML.match(/data-base="([^"]+)"/)[1] } };
@@ -3186,7 +3222,9 @@ for (const [i, { settings, view }] of portfolioCases.entries()) {
       assert.deepEqual(decodeURIComponent(csv.href.split(',')[1]).trimEnd().split('\r\n').slice(3), [
         ...budgetCSV(budget, edited), ...stressCSV(stress)
       ]);
-      verifyScheduleBlock(editedSchedule.innerHTML, recomputeSchedule(edited.funded, settings));
+      const schedule = recomputeSchedule(edited.funded, settings);
+      verifyScheduleBlock(editedSchedule.innerHTML, schedule);
+      verifyFundedWork(editedSchedule.innerHTML, edited, settings, schedule);
     }
   }
 }
