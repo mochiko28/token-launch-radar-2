@@ -106,13 +106,16 @@ function reportLayout(capture, measurement) {
   const grid = layout.sensitivity;
   const { alertStrip: strip, movers, portfolio, schedule, stress, comparison, calibration } = layout;
   const sharedView = layout.sharedView;
+  const validation = layout.validationStrip;
   const userRules = layout.userRules;
   const hasLayoutFailure = layout.overflows.length || layout.legibility.overlaps.length || layout.legibility.tightCells.length ||
       !fontSizes.length || Math.min(...fontSizes) < 13 ||
       !sharedView.copy || (name !== '2-detail' && !sharedView.besideExport) ||
       (name === '1-board' && (layout.boardRows < 15 || layout.boardDecisions !== layout.boardRows || layout.boardControls !== 4 ||
         (board && (layout.pins?.chip !== 'Pinned 3' || layout.pins.starred !== 3)) ||
-        (checkWraps && (!strip?.total || strip.visible !== strip.total || strip.lines !== 1 ||
+        (checkWraps && (!validation?.visible || validation.height > 40 || validation.items !== 5 ||
+          validation.singleLineItems !== 5 || !layout.featuredTable?.visible ||
+          !strip?.total || strip.visible !== strip.total || strip.lines !== 1 ||
           !movers?.visible || movers.total !== 4 || movers.singleLines !== 7)))) ||
       (name === '2-detail' && (layout.farmSteps !== 8 || layout.farmProgress?.boxes !== 8 ||
         layout.farmProgress.checked !== 2 || !layout.farmProgress.statusAboveTable || !layout.farmProgress.exitWatch || !layout.farmProgress.delayCost ||

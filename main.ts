@@ -687,7 +687,7 @@ function boardEvidence(ranking) {
   const atTarget = farms.filter(({ plan }) => plan.expected_reward >= config.target_cover * (2 * plan.all_in)).length;
   const stress = `With double costs or half the depositor share at the same launch odds, ${coverCosts} of ${farms.length} default FARM plans cover costs and ${atTarget} meet the ${config.target_cover}× target.`;
   const oddsBasis = 'Fits token records from snapshot TVL, age, ' + '7d change and family.';
-  return { below, stress, scoreInputs, details, auditLine, tables: reviewTables, equation, worked, csv, compare, farmTrap, accountingBar, fitted, oddsBasis };
+  return { below, stress, scoreInputs, details, auditLine, tables: reviewTables, equation, worked, csv, compare, farmTrap, accountingBar, accounted, fitted, oddsBasis };
 } // boardEvidence
 // Capture state is reflected on the root element by the browser renderer.
 function captureSelector(view: string) { return `html[data-board-${view}=true]`; }
@@ -886,7 +886,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         ${['Holdout', 'Walk-forward'].map((name, index) =>
           `<span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman. ${holdoutGloss}">${name} <b>{${index ? 'forward' : 'holdout'}}</b></span>`).join('\n        ')}
         ${`<span title="{launchLabel}">${radar.model.farm_days}-day launch odds <b>{oddsBasis}</b></span>`}
-      </div></div>{movers}{split}</div><div class=cover-bottom><div>{alertStrip}</div>{radarLine}</div>{rankStability}
+      </div></div>{movers}{split}</div><div class=cover-bottom><div>{alertStrip}</div>{radarLine}</div>{rankStability}{validation}
     </header>`;
   return `${cover}
     <div class="toolbar fields"><label>Search<input data-field=q type=search value="{search}"></label>{filters}
@@ -910,6 +910,9 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       #alert-strip { line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
       .cover-bottom{display:flex;flex-wrap:wrap;gap:0 8px}
       .cover-bottom>div{max-width:100%}
+      #validation-strip{display:flex;gap:12px;align-items:center;overflow-x:auto;white-space:nowrap;
+        padding:2px 8px;border-radius:4px;background:var(--wash);color:var(--muted);font-size:13px;line-height:16px}
+      #validation-strip b{color:var(--heading)}
       #radar-signals{color:var(--ink);font-size:13px;line-height:16px}
       #value-mix{display:inline-block;margin-left:12px;color:var(--ink);font-size:13px}
       #rank-stability{display:none;color:var(--ink);font-size:13px;line-height:16px}
@@ -955,13 +958,16 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
         #family-summary thead th:nth-child(3){width:49px}
       }
       @media (min-width: 1440px) {
-        ${captureSelector('movers')} .topbar { min-height: 46px; }
+        ${captureSelector('movers')} .topbar { min-height: 42px; }
         #rank-stability{display:block;position:absolute;top:15px;left:159px;white-space:nowrap}
-        ${captureSelector('movers')} #view { padding-top: 4px; }
-        ${captureSelector('movers')} #view .fields { margin-block: 4px 2px; }
+        ${captureSelector('movers')} #view { padding-top: 2px; }
+        ${captureSelector('movers')} #view .fields { margin-block: 3px 2px; }
         ${captureSelector('movers')} #view .highlights { margin-bottom: 0; }
         .cover-intro:has(#biggest-movers){position:relative;display:grid;grid-template-columns:minmax(0,1fr) 374px;gap:16px}
-        .cover-intro:has(#biggest-movers) .board-proof{column-gap:10px;}
+        ${captureSelector('movers')} .board-proof{column-gap:10px;margin-block:5px 3px}
+        ${captureSelector('movers')} #board-summary .formula,
+        ${captureSelector('movers')} #board-summary p{margin-top:5px}
+        ${captureSelector('movers')} #biggest-movers{padding-block:2px;line-height:14px}
         .cover-intro:has(#biggest-movers) #capital-split[data-compact]{position:absolute;right:390px;top:0;width:192px;padding:4px 6px;margin:0}
         .cover-intro:has(#biggest-movers) #capital-split[data-watch-note][data-compact] { top: -16px; }
         .cover-intro:has(#biggest-movers):has(#capital-split[data-compact]) #board-summary>:is(h1,.formula,p){padding-right:198px}
@@ -1341,11 +1347,13 @@ function evaluate({ fit, model: config, families }, snap) {
       }
       const centered = new Map();
       for (const group of groups.values()) {
-        const x = mean(group.map(size)), y = mean(group.map(target));
-        for (const q of group) centered.set(q, [size(q) - x, target(q) - y]);
+        const features = q => [size(q), ...extra(q)];
+        const means = features(group[0]).map((_, i) => mean(group.map(q => features(q)[i])));
+        const y = mean(group.map(target));
+        for (const q of group) centered.set(q, { x: features(q).map((x, i) => x - means[i]), y: target(q) - y });
       }
       const [rawSlope, ...weights] = byFamily
-        ? leastSquares(train, q => [centered.get(q)[0]], q => centered.get(q)[1])
+        ? leastSquares(train, q => centered.get(q).x, q => centered.get(q).y)
         : leastSquares(train, q => [1, size(q), ...extra(q)], target).slice(1);
       const slope = Math.max(-.9, Math.min(.2, rawSlope));
       const effect = q => extra(q).reduce((sum, value, i) => sum + value * weights[i], 0);

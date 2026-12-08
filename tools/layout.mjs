@@ -150,6 +150,13 @@ export const measureLayout = function layoutReport() {
     visible: Array.from(alertLinks).filter(inView).length,
     lines: round(alertBounds.rect.height / px(getComputedStyle(alertStrip).lineHeight))
   } : null;
+  const validation = document.getElementById('validation-strip');
+  const validationBox = boxes.get(validation);
+  const validationMetrics = validationBox ? {
+    height: round(validationBox.rect.height),
+    visible: fullyInView(validationBox.rect) && validation.scrollWidth <= validation.clientWidth,
+    items: count('#validation-strip span'), singleLineItems: singleLine('#validation-strip span')
+  } : null;
   const note = document.querySelector('#radar-parameters');
   const noteBox = boxes.get(note);
   const movers = boxes.get(document.querySelector('#biggest-movers'));
@@ -166,6 +173,7 @@ export const measureLayout = function layoutReport() {
       available: round(featuredCard.contentRight - featuredCard.contentLeft),
       leftInset: round(preview.left - panel.left),
       rightInset: round(panel.right - preview.right),
+      visible: fullyInView(panel) && fullyInView(preview),
       cardBottom: round(panel.bottom),
       radarBottom: round(boxFor('.radar')?.rect.bottom ?? 0)
     };
@@ -209,6 +217,7 @@ export const measureLayout = function layoutReport() {
       }
     }),
     ...(stripMetrics ? { alertStrip: stripMetrics } : {}),
+    ...(validationMetrics ? { validationStrip: validationMetrics } : {}),
     ...(movers && { movers: {
       visible: fullyInView(movers.rect), total: document.querySelectorAll('#biggest-movers li').length,
       singleLines: singleLine('#biggest-movers :is(li,small,h2)'), bottom: round(movers.rect.bottom)

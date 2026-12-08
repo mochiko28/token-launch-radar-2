@@ -33,6 +33,7 @@ import value from './dashboard/1-value.js';
 import farmModel from './dashboard/2-farm.js';
 import { launchOddsModel } from './dashboard/1-launch.js';
 import accounting from './lib/accounting.js';
+import { recountCap } from './tools/recount-cap.mjs';
 import { buildDossier, PLAIN_NAME, TEXT_FILE } from './vendor/makefun-board.ts';
 
 const [, , output, input] = process.argv;
@@ -516,7 +517,7 @@ for (const term of ablation.slice(1)) {
   assert.equal(term.kept, improvements >= 2, term.name);
 }
 assert.equal(ablation.length, 6, 'Six terms in the value ablation');
-assert.equal(ablation.find(term => term.name.startsWith('PLACEBO')).kept, false, 'Placebo verdict');
+assert.equal(ablation.filter(term => term.name.startsWith('PLACEBO')).length, 1, 'Exactly one placebo trial');
 assert.equal(pooling.kept, ablation.at(-1).kept, 'Pooling verdict');
 assert.equal(pooling.adopt, ablation.at(-1).wins === scores.length, 'Pooling must win all three splits');
 assert.equal(scores.length, 3, 'Three odds holdout splits');
@@ -852,6 +853,40 @@ for (const auditTab of auditTabs) {
 
 const [cover, coverContext, masthead] = openPage(page, '#tab=board');
 const { stamp, tabs } = masthead;
+function screenProtocol(p, token) {
+  if (p.category === 'CEX' || p.category === 'Restaked BTC' || /bridge/i.test(p.category) ||
+      (token && /^Liquid (Staking|Restaking)$/.test(p.category))) return p.category;
+  if (token && /\s(?:v\d+(?:\.\d+)?|\d+\.\d+)$/i.test(p.name)) return 'Versioned pool';
+  if (/\b(wrapped|staked|staking)\b/i.test(p.name)) return 'Wrapped or staked';
+  if (/^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/.test(p.name)) return 'Exchange product';
+}
+const accounted = (() => {
+  const watchlist = new Set(snapshot.watchlist);
+  const counted = new Map([['Watchlist ranked', 0], ['Outside list ranked', 0], ['Trading fit', 0], ['Tokens left out', 0]]);
+  for (const p of snapshot.protocols) {
+    const token = [p.gecko_id, p.symbol, p.mcap_usd].some(field => field != null);
+    const watch = watchlist.has(p.slug), reason = screenProtocol(p, token);
+    const ranked = !token && p.tvl_usd > 0 && (watch || !reason);
+    assert.equal(seen.has(p.slug), ranked, `${p.slug}: rank eligibility independently recounted`);
+    const label = ranked ? (watch ? 'Watchlist ranked' : 'Outside list ranked') : reason ||
+      (token ? p.tvl_usd > 0 && p.mcap_usd > 0 ? 'Trading fit' : 'Tokens left out' : 'No positive TVL');
+    counted.set(label, (counted.get(label) || 0) + 1);
+  }
+  const strip = /<div class="account callout wash inset">.*?<\/div><\/div>/s.exec(cover.innerHTML)?.[0];
+  assert(strip?.includes(`${snapshot.protocols.length} of ${snapshot.protocols.length} protocols accounted for`));
+  const fitted = counted.get('Trading fit'), other = counted.get('Tokens left out');
+  const screened = snapshot.protocols.length - seen.size - fitted - other;
+  assert(strip.includes(`${seen.size} ranked · ${fitted} trading fit · ${other} other unscreened token records · ${screened} board or fit screens`));
+  const legend = [...strip.matchAll(/<span><i style="color:[^"]*"><\/i>([^<]+) <b>(\d+)<\/b><\/span>/g)]
+    .map(([, label, count]) => [label, +count]);
+  assert.equal(legend.length, counted.size);
+  assert.deepEqual(new Map(legend), counted, 'Accounting legend agrees with raw snapshot eligibility and screen precedence');
+  assert.deepEqual([...strip.matchAll(/;flex:(\d+)/g)].map(([, size]) => +size), legend.map(([, count]) => count),
+    'Each stacked bar segment uses its legend count');
+  const total = legend.reduce((sum, [, count]) => sum + count, 0);
+  assert.equal(total, snapshot.protocols.length);
+  return total;
+})();
 {
   const [view, browser] = openPage(page, page.captures.board);
   function summary() {
@@ -1401,6 +1436,43 @@ refresh(context);
 assert.equal(renderedModelCheck(pageView.innerHTML), expectedModelCheck, 'Model section grouped check display');
 assert.equal(shownWalk(pageView.innerHTML), walkDisplay, 'Model section walk-forward and baseline display');
 console.log('Walk-forward and baselines verified:', walkDisplay.replace(/<\/?b>/g, ''));
+
+{
+  const pooledTvl = new Map();
+  for (const p of snapshot.protocols) {
+    if (!(p.mcap_usd > 0 && p.tvl_usd > 0) || screenProtocol(p, true)) continue;
+    const key = p.gecko_id || p.symbol || p.slug;
+    pooledTvl.set(key, (pooledTvl.get(key) || 0) + p.tvl_usd);
+  }
+  const peers = [...fitTokens].map(([slug, [, cap]]) => {
+    const p = protocols.get(slug);
+    return { cap, model: groupedForecasts.get(slug), flat: pooledTvl.get(p.gecko_id || p.symbol || slug) / 4 };
+  }).filter(({ cap, model, flat }) => [cap, model, flat].every(x => Number.isFinite(x) && x > 0));
+  const groupedModel = scoreWindows([{ test: peers, prior: [] }], 'model');
+  const groupedBaseline = scoreWindows([{ test: peers, prior: [] }], 'flat');
+  const diagnostic = recountCap(capFit.points, config.ref_tvl, capFit.k, bands.map(band => band.level));
+  for (const [i, term] of ablation.entries()) {
+    const values = diagnostic.values[i], wins = diagnostic.wins[i];
+    assert(term.values.every((value, j) => Math.abs(value - values[j]) < 1e-11), `${term.name}: independent cap refits`);
+    assert.equal(term.wins ?? null, wins, `${term.name}: independent win count`);
+    assert.equal(term.kept, wins == null ? null : wins >= 2, `${term.name}: independent keep rule`);
+  }
+  assert.deepEqual(diagnostic.coverage, bands.map(band => band.counts), 'Diagnostic coverage independently refit on all three splits');
+  const placebo = ablation.findIndex(term => term.name.startsWith('PLACEBO'));
+  assert(diagnostic.wins[placebo] < 2, 'Placebo rejected in the independent refits');
+  const multiple = value => `${value.toFixed(2)}×`;
+  const strip = /<div id=validation-strip\b[^>]*>(.*?)<\/div>/s.exec(cover.innerHTML)?.[1];
+  assert(strip, 'Validation strip is on the unfiltered board');
+  const shown = [...strip.matchAll(/<span>(.*?)<\/span>/g)].map(([, item]) => item.replace(/<\/?b>/g, ''));
+  assert.deepEqual(shown, [
+    `Walk-forward miss ${multiple(forwardModel.miss)} vs TVL/4 ${multiple(forwardBaseline.miss)}`,
+    `Grouped cap miss ${multiple(groupedModel.miss)} vs TVL/4 ${multiple(groupedBaseline.miss)}`,
+    `Band hits ${(100 * hits / n).toFixed(1)}% vs ${valueCoveragePercent}% target`,
+    `${accounted}/${snapshot.protocols.length} protocols accounted`,
+    'Placebo rejected'
+  ], 'Validation strip matches independent forecast, band, accounting and placebo recounts');
+  console.log('Validation strip independently verified:', shown.join(' · '));
+}
 
 const audit = JSON.parse(runInContext('JSON.stringify(radar.termCheck)', context));
 assert.deepEqual(audit, JSON.parse(JSON.stringify(radar.termCheck)), 'Browser and build agree on all term checks');
