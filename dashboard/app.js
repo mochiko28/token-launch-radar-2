@@ -200,7 +200,7 @@ function modelView() {
  });
 }
 
-const compareInput = row => ({parts: details[row.p.slug].compareParts, implied: row.v.implied, plan: planFor(row)});
+const compareInput = row => ({parts: details[row.p.slug].valueParts.slice(0,-1), implied: row.v.implied, plan: planFor(row)});
 const compareWith = (a, b) => RadarFarm.compareProtocols(compareInput(a), compareInput(b));
 const detail = r => page.detail(r,{
  evidence,model,config,planFor,planHeader,planSteps,farmFigures,oddsInput,compareWith,

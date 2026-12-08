@@ -378,13 +378,11 @@ function boardEvidence(radar) {
   const boardText = (value: string) => svgText(value).replaceAll('"', '&quot;').replaceAll('{', '&#123;');
   const boardFamily = { ...labels, infra: 'Chains, bridges and infrastructure' };
   const csv = Object.create(null);
-  const neutralScoreFit = { ...fit, score: { F: () => 1 } };
+  const driverLabels = ['Reference', 'TVL', '7d growth', 'Age', 'Family', 'Chains', 'Token separation'];
   const details = Object.fromEntries(rows.map(row => {
     const { p, v, rank, rlo, rhi, watch } = row;
     const { parts, total } = model.valueBreakdown(row, { fit, asOf: snapshot.as_of });
-    const neutral = model.valueBreakdown(row, { fit: neutralScoreFit, asOf: snapshot.as_of });
     const money = value => '$' + Math.abs(value).toLocaleString('en-US');
-    const driverLabels = ['Reference', 'TVL', '7d growth', 'Age', 'Family', 'Chains', 'Token separation'];
     const terms = parts.map((amount, i) => `<span>${driverLabels[i]} <b>${i && amount ? (amount < 0 ? '−' : '+') : ''}${money(amount)}</b></span>`).join(' · ');
     const breakdown = `<div id=value-breakdown title="Each input changes the preceding fit by the amount shown. Each fit rounds to whole USD with a $1 floor."><small>${terms}</small>
       <small><b>Parts reconcile to ${money(total)}</b> · Inputs applied in order from ${model.usd(config.ref_tvl)} TVL, 0% growth, 0d age, infrastructure, single-chain.</small></div>`;
@@ -436,7 +434,7 @@ function boardEvidence(radar) {
     waterfall.push(['Implied rank value', 'Round, then floor at $1', '$' + v.implied.toLocaleString('en-US')]);
     const valueTable = tableMarkup('Factor|Input|Running value', waterfall, 'waterfall');
     return [p.slug, { search, scoreDrivers, poolValue, metrics, equation, valueTable, peerBasis, boardRow, breakdown,
-      valueParts: [...parts, total], compareParts: [...neutral.parts, neutral.total] }];
+      valueParts: [...parts, total] }];
   }));
   const cuts = [0, 1e7, 3e7, 1e8, 1e15];
   const peerBands = cuts.slice(0, -1).map((lo, i) => {
@@ -512,7 +510,7 @@ function boardEvidence(radar) {
   const atTarget = farms.filter(({ plan }) => plan.expected_reward >= config.target_cover * (2 * plan.all_in)).length;
   const stress = `With double costs or half the depositor share at the same launch odds, ${coverCosts} of ${farms.length} default FARM plans cover costs and ${atTarget} meet the ${config.target_cover}× target.`;
   const oddsBasis = 'Fits token records from snapshot TVL, age, 7d change and family.';
-  return { below, stress, scoreInputs, details, auditLine, tables, equation, worked, csv, compare, farmTrap, accountingBar, fitted, oddsBasis };
+  return { below, stress, scoreInputs, details, driverLabels, auditLine, tables, equation, worked, csv, compare, farmTrap, accountingBar, fitted, oddsBasis };
 }
 
 function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatIf) {
@@ -615,23 +613,29 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       #steps tbody tr:nth-child(2) td:last-child{text-wrap:balance}
       @media (max-width:1000px){#steps tbody tr:is(:nth-child(2),:nth-child(4)) td:last-child{font-size:13px}}
       #sensitivity{margin-top:6px;padding-block:4px}
-      #compare{margin-top:6px;padding:3px 8px;font-size:13px;overflow-wrap:anywhere}
+      #compare{margin-top:6px;padding:1px 8px;font-size:13px;overflow-wrap:anywhere}
       #compare table{table-layout:fixed}
       #compare thead th:first-child{width:29%}
       #compare thead th:nth-child(2){width:24%}
       #compare :is(th,td){padding:0 4px;line-height:14px}
       #compare .badge{font-size:13px}
       #compare tr>:not(:first-child){text-align:right}
-      #compare small{font-size:13px;line-height:16px}
+      #compare-notes{margin-top:4px;padding:4px 8px}
+      #compare-notes small{font-size:13px;line-height:16px}
+      #compare-sum{white-space:nowrap}
+      #compare-verdict{margin-top:4px}
       #compare .delta{color:var(--muted);white-space:nowrap}
       @media (max-width:540px){#compare table{table-layout:auto}#compare .delta{white-space:normal}}
       @media (min-width:900px){
-        .detail-scenarios:has(#compare){display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:8px;align-items:start}
+        .detail-scenarios:has(#compare){display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-rows:auto 1fr;column-gap:8px;align-items:start}
+        #compare{grid-area:1/2/span 2}
+        #compare-notes{grid-area:2/1}
         .detail-scenarios:has(#compare) #sensitivity{padding-inline:8px}
         .detail-scenarios:has(#compare) #sensitivity :is(th,td,small){font-size:13px}
-        main:has(#compare) .toolbar{margin-bottom:4px}
-        main:has(#compare) .detail.plan>section{padding-block:4px}
-        main:has(#compare) #steps{margin-top:3px;padding-block:3px}
+        main:has(#compare){padding-top:6px}
+        main:has(#compare) .toolbar{margin-bottom:2px}
+        main:has(#compare) .detail.plan>section{padding-block:3px}
+        main:has(#compare) #steps{margin-top:2px;padding-block:3px}
         main:has(#compare) #steps :is(th,td){padding-block:0}
         main:has(#compare) #steps .steps{margin-top:4px;line-height:14px}
       }

@@ -167,7 +167,9 @@ export function measureLayout() {
     ...(comparison && {
       comparison: {
         visible: visible(comparison.rect), rows: count('#compare tbody tr'),
-        driver: singleLine('#compare-driver') === 1, bottom: round(comparison.rect.bottom)
+        singleLineCells: singleLine('#compare tbody :is(th,td)'), bottom: round(comparison.rect.bottom),
+        notes: count('#compare-notes') === 1, driver: count('#compare-driver') === 1 && singleLine('#compare-sum') === 1,
+        verdict: singleLine('#compare-verdict') === document.querySelectorAll('#compare-verdict').length
       }
     }),
     ...(portfolio && radar && {

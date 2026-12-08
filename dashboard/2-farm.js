@@ -314,15 +314,9 @@ function growthSensitivity(rows, settings) {
    zeroDecision,changed,transition: changed ? `${action} → ${zeroAction}` : ''};
  }).sort((a, b) => abs(b.delta) - abs(a.delta) || bySlug(a.row.p, b.row.p));
 }
-function compareProtocols(a, b) {
- const side = ({parts: [base, tvl, growth, age, family, chains, haircut, neutral], implied, plan}) => ({
-  terms: {'Base & other': base + family + chains + haircut, TVL: tvl, '7d growth': growth, Age: age, 'Token score': implied - neutral},
-  implied, verdict: plan.verdict, odds: plan.break_even_odds, cost: plan.all_in, reward: plan.expected_reward, net: plan.net
- });
- const left = side(a), right = side(b);
- const gaps = Object.keys(left.terms).map(term => [term, right.terms[term] - left.terms[term]]);
- const largest = gaps.reduce((best, gap) => abs(gap[1]) > abs(best[1]) ? gap : best);
- return {left, right, gaps, largest};
+function compareProtocols(left, right) {
+ const gaps = left.parts.map((amount, i) => right.parts[i] - amount);
+ return {left, right, gaps};
 }
 var api = {useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars,farmSensitivity,alertAction,rowDecision,thresholdOdds,portfolioPlan,allocateBudget,budgetSchedule,budgetStress,valueInterval,growthSensitivity,compareProtocols};
 return api;
