@@ -131,16 +131,16 @@ export const measureLayout = function layoutReport() {
   const radar = boxes.get(document.querySelector('.alerts'));
   const alerts = [...document.querySelectorAll('.alerts li')];
   function singleLine(selector) {
-    let total = 0;
+    let singleLineCount = 0;
     for (const item of document.querySelectorAll(selector)) {
       const measured = boxes.get(item);
       if (!measured || !fullyInView(measured.rect)) continue;
       const css = getComputedStyle(item);
       const inset = ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth']
         .reduce((sum, property) => sum + px(css[property]), 0);
-      total += Number(measured.rect.height - inset <= px(css.lineHeight) + slop);
+      if (measured.rect.height - inset <= px(css.lineHeight) + slop) singleLineCount++;
     }
-    return total;
+    return singleLineCount;
   }
   const alertStrip = document.querySelector('#alert-strip');
   const alertBounds = boxes.get(alertStrip);

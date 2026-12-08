@@ -162,7 +162,7 @@ const captures = {
 };
 
 const stage = mkdtempSync(join(out, '.radar-'));
-try {
+try { // Build in a temporary directory before publishing the outputs.
   for (const directory of directories) {
     const source = join(root, directory);
     const target = join(stage, directory);
@@ -218,7 +218,7 @@ try {
   for (const file of published) {
     renameSync(join(stage, file), join(out, file));
   }
-} finally {
+} finally { // A failed build can leave staged files behind.
   rmSync(stage, { recursive: true, force: true });
 }
 
@@ -1288,9 +1288,9 @@ function scoreDiagnostics(folds) {
 }
 
 function slugHash(slug) {
-  let hash = 2166136261;
-  for (let i = 0; i < slug.length; i++) hash = Math.imul(hash ^ slug.charCodeAt(i), 16777619);
-  return (hash >>> 0) / 2147483648 - 1;
+  let state = 0x811c9dc5; // FNV-1a offset basis.
+  for (let i = 0; i < slug.length; i++) state = Math.imul(state ^ slug.charCodeAt(i), 16777619);
+  return (state >>> 0) / 2147483648 - 1;
 }
 
 function evaluate({ fit, model: config, families }, snap) {
@@ -1323,14 +1323,15 @@ function evaluate({ fit, model: config, families }, snap) {
       const size = q => carried ? q.x : q.sx;
       const target = q => carried ? q.y : q.sy;
       const tvl = q => carried ? q.tc : q.tvl;
-      const groups = new Map();
-      for (const q of train) {
-        const key = byFamily ? q.f : 'all';
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push(q);
+      const cohorts = new Map();
+      for (const point of train) {
+        const key = byFamily ? point.f : 'all';
+        const cohort = cohorts.get(key);
+        if (cohort) cohort.push(point);
+        else cohorts.set(key, [point]);
       }
       const centered = new Map();
-      for (const group of groups.values()) {
+      for (const group of cohorts.values()) {
         const x = mean(group.map(size)), y = mean(group.map(target));
         for (const q of group) centered.set(q, [size(q) - x, target(q) - y]);
       }
@@ -1340,10 +1341,10 @@ function evaluate({ fit, model: config, families }, snap) {
       const slope = Math.max(-.9, Math.min(.2, rawSlope));
       const effect = q => extra(q).reduce((sum, value, i) => sum + value * weights[i], 0);
       const intercept = group => mean(group.map(q => target(q) - slope * size(q) - effect(q)));
-      const pooled = intercept(train);
-      const intercepts = new Map([...groups].map(([key, group]) =>
-        [key, (group.length * intercept(group) + prior * pooled) / (group.length + prior)]));
-      return q => Math.log(tvl(q)) + (intercepts.get(q.f) ?? pooled) + slope * size(q) + effect(q);
+      const overallIntercept = intercept(train);
+      const intercepts = new Map(Array.from(cohorts, ([key, cohort]) =>
+        [key, (cohort.length * intercept(cohort) + prior * overallIntercept) / (cohort.length + prior)]));
+      return q => Math.log(tvl(q)) + (intercepts.get(q.f) ?? overallIntercept) + slope * size(q) + effect(q);
     };
   }
 
@@ -1365,8 +1366,8 @@ function evaluate({ fit, model: config, families }, snap) {
     const base = conditional(train);
     const flatFit = flat(train);
     const calibration = inner.map(fold => fold.error);
-    return {
-      bounds: bandLevels.map(level => bounds(calibration, level)),
+    const bandsForFold = bandLevels.map(level => bounds(calibration, level));
+    return { bounds: bandsForFold,
       test: test.map(q => [Math.log(q.mcap), base(q), flatFit(q)]),
       pooledErrors: test.map(q => error(q, pooledFit.predict(q)))
     };

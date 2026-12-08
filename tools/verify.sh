@@ -22,11 +22,11 @@ diff -r -- "$scratch/first" "$scratch/second"
 projector="${VERIFY_PROJECTOR:-/work/.tmp/judge/project.mjs}"
 node "$projector" "$scratch/first/dossier.json" "$scratch/view" | tee "$scratch/projection.json"
 node --input-type=module - "$scratch/first" "$input" <<'JS'
-import assert from 'node:assert/strict';
+import { strict as assert } from 'node:assert';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { Session } from 'node:inspector/promises';
 import { join, dirname } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL as fileUrl } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
 import model from './dashboard/model.js';
 import value from './dashboard/1-value.js';
@@ -60,7 +60,7 @@ for (const [index, row] of rows.entries()) {
 }
 assert(rows[0].implied_value_usd > rows.at(-1).implied_value_usd, 'Board must rank by different values');
 assert(snapshot.watchlist.every(slug => seen.has(slug)), 'Watchlist coverage');
-await import(pathToFileURL(join(output, 'data.js')));
+await import(fileUrl(join(output, 'data.js')));
 const page = globalThis.radarData;
 assert.deepEqual(page.snapshot, snapshot, 'Page snapshot parity');
 assert.deepEqual(page.board.rows, rows, 'Shipped board parity');
@@ -568,7 +568,7 @@ async function checkProjectedGlobals(projection) {
 
   const inspector = new Session();
   inspector.connect();
-  try {
+  try { // Read global names from the same VM context that executes each script.
     const name = 'projected dashboard';
     let contextId;
     inspector.on('Runtime.executionContextCreated', ({ params: { context } }) => {
@@ -594,7 +594,7 @@ async function checkProjectedGlobals(projection) {
     }
     assert.equal(context.document.documentElement.dataset.ready, 'true', 'Projected script order boots the dashboard');
     console.log('Projected globals:', definitions.join(', '));
-  } finally {
+  } finally { // The inspector is no longer needed after checking the projected order.
     inspector.disconnect();
   }
 }
@@ -1025,15 +1025,16 @@ assert.deepEqual(bands[0].multipliers.map(bound => bound.toFixed(2)), fitBand, '
 console.log('Coverage ledger verified:', ledger);
 
 // Refit without the test records, then recompute points, quantiles, coverage and ranks independently.
-const groups = new Map();
+const tokenCohorts = new Map();
 for (const p of snapshot.protocols) {
   if (p.gecko_id == null && p.symbol == null && p.mcap_usd == null) continue;
   const key = (p.symbol || p.gecko_id || p.slug).toLowerCase();
-  if (!groups.has(key)) groups.set(key, []);
-  groups.get(key).push(p);
+  const cohort = tokenCohorts.get(key);
+  if (cohort) cohort.push(p);
+  else tokenCohorts.set(key, [p]);
 }
 const partitions = Array.from({ length: 5 }, () => new Set());
-[...groups.values()].forEach((group, i) => group.forEach(p => partitions[i % partitions.length].add(p)));
+[...tokenCohorts.values()].forEach((group, i) => group.forEach(p => partitions[i % partitions.length].add(p)));
 assert.equal(partitions.reduce((n, fold) => n + fold.size, 0), recorded, 'Model check cohort matches ledger');
 const age = p => p.listed_at ? Math.max(0, Math.floor((Date.parse(snapshot.as_of) - Date.parse(p.listed_at)) / 86400000)) : null;
 const ages = radar.rows.filter(({ p, watch }) => watch || !value.productOf(p)).map(({ p }) => age(p))
@@ -1254,8 +1255,8 @@ function strongest(parts, sign) {
   return parts.map((amount, index) => ({ index, amount })).filter(({ amount }) => sign * amount > 0)
     .sort((a, b) => sign * (b.amount - a.amount) || a.index - b.index)[0] ?? null;
 }
-for (const row of rows) {
-  const { slug: rowId } = row;
+for (const row of page.board.rows) {
+  const rowId = row.slug;
   const p = protocols.get(rowId);
   const projectedValue = predict(p, fullFit);
   assert.equal(row.implied_value_usd, projectedValue, row.slug + ': point value');
@@ -1700,13 +1701,13 @@ function verifyBudgetBlock(html, budget, { funded, unfunded, expectedNet, noDrop
 }
 function budgetCSV(budget, { funded, unfunded, expectedNet, noDropLoss }) {
   const money = amount => amount.toFixed(2);
-  return [
-    ['budget_total', funded.length, '', money(budget - unfunded), '', '', money(expectedNet), money(noDropLoss), '', money(budget), money(unfunded)].join(','),
-    ...funded.map(({ protocol, capital, expectedNet }) => {
-      const safeName = /^[\s]*[=+@-]|^[\t\r\n]/.test(protocol) ? "'" + protocol : protocol;
-      return ['budget_funded', '', '', money(capital), '', '', money(expectedNet), '', '"' + safeName.replaceAll('"', '""') + '"', '', ''].join(',');
-    })
-  ].map(row => row + ',,,,,');
+  const summary = ['budget_total', funded.length, '', money(budget - unfunded), '', '',
+    money(expectedNet), money(noDropLoss), '', money(budget), money(unfunded)].join(',');
+  const positions = funded.map(({ protocol, capital, expectedNet }) => {
+    const safeName = /^[\s]*[=+@-]|^[\t\r\n]/.test(protocol) ? "'" + protocol : protocol;
+    return ['budget_funded', '', '', money(capital), '', '', money(expectedNet), '', '"' + safeName.replaceAll('"', '""') + '"', '', ''].join(',');
+  });
+  return [summary, ...positions].map(row => row + ',,,,,');
 }
 function recomputeStress(funded, { hour, chain }) {
   const positions = funded.map(({ row: { p, v }, capital }) => {
@@ -1746,11 +1747,10 @@ function checkBudgetStress(funded, settings, expected, expectedNet) {
   }
 }
 function stressCSV({ prices, odds, grid, breakEvenPct }) {
-  return [
-    ...grid.flatMap((row, i) => row.map((net, j) =>
-      ['budget_stress', ...Array(10).fill(''), i === 1 ? 'model_per_plan' : 'fixed', odds[i], prices[j], net.toFixed(2), ''].join(','))),
-    ['budget_break_even', ...Array(14).fill(''), breakEvenPct].join(',')
-  ];
+  const scenarios = grid.flatMap((row, i) => row.map((net, j) =>
+    ['budget_stress', ...Array(10).fill(''), i === 1 ? 'model_per_plan' : 'fixed', odds[i], prices[j], net.toFixed(2), ''].join(',')));
+  const breakEvenRow = ['budget_break_even', ...Array(14).fill(''), breakEvenPct].join(',');
+  return scenarios.concat(breakEvenRow);
 }
 function verifyStressBlock(html, { grid, breakEvenPct }) {
   assert(html.includes('Funded budget stress') && html.includes('Expected net (USD) by airdrop token price'));
@@ -1954,8 +1954,7 @@ function verifyPortfolioScheduleLine(html, funded, settings) {
 }
 function verifyPortfolioExposureLine(html, funded, settings) {
   if (!funded.length) {
-    assert.equal(html, '<b>Exposure</b> · No funded capital');
-    return;
+    return assert.equal(html, '<b>Exposure</b> · No funded capital');
   }
   const capital = funded.reduce((sum, position) => sum + position.capital, 0);
   const names = { vault: 'Vaults', lend: 'Lend.', dex: 'DEX', deriv: 'Deriv.', stable: 'Stable',
@@ -2143,8 +2142,8 @@ assert.equal(runInContext(`rows.some(row => row.v.caution && planFor(row).verdic
 const cacheInputs = runInContext(`(function checkPlanCache() {
   const row = rows.find(({ p, v }) => p.chains.length > 1 && !v.caution);
   const base = planFor(row, { deposit: 10000, share: .1 });
-  return [
-    planFor(row, { deposit: 25000, share: .1 }).stake === 25000,
+  const capitalChanges = planFor(row, { deposit: 25000, share: .1 }).stake === 25000;
+  return [capitalChanges,
     Math.abs(planFor(row, { deposit: 10000, share: .05 }).drop - base.drop / 2) <= .01,
     (settings.hour += 10, planFor(row, { deposit: 10000, share: .1 }).hour === base.hour + 10),
     (state.chain = row.p.chains.find(chain => chain !== base.chain), planFor(row, { deposit: 10000, share: .1 }).chain === state.chain)
@@ -3280,14 +3279,16 @@ function verifyStrip(html, expected, inputs = []) {
 } // The expected tooltips come from the independent alert calculation.
 function verifyProtocolAlerts(view, browser, alerts, inputs) {
   view.querySelector = mountScenarioForm;
-  const groups = new Map();
+  const alertsBySlug = new Map();
   for (const alert of alerts) {
-    if (!groups.has(alert.slug)) groups.set(alert.slug, []);
-    groups.get(alert.slug).push({ rule: alert.rule, text: alert.text });
+    const expected = { rule: alert.rule, text: alert.text };
+    const existing = alertsBySlug.get(alert.slug);
+    if (existing) existing.push(expected);
+    else alertsBySlug.set(alert.slug, [expected]);
   }
-  const noAlerts = rows.find(entry => !groups.has(entry.slug));
-  groups.set(noAlerts.slug, []);
-  for (const [id, expected] of groups) {
+  const noAlerts = rows.find(entry => !alertsBySlug.has(entry.slug));
+  alertsBySlug.set(noAlerts.slug, []);
+  for (const [id, expected] of alertsBySlug) {
     selectProtocol(browser, id, inputs);
     refresh(browser);
     const match = /<small id=detail-alerts>(.*?)<\/small>/s.exec(view.innerHTML);
@@ -3481,8 +3482,8 @@ const actionCases = [
 ].map(({ rule, drop, cost, odds, verdict, caution }) => {
   const v = { caution }, basis = { capital: 1200, drop, all_in: cost, launch_odds: odds };
   const breakEven = cost / drop, cutoff = farmCutoff(basis, caution);
-  return {
-    expected: escapeHtml(expectedAlertAction(rule, basis, v)[1]),
+  const expected = escapeHtml(expectedAlertAction(rule, basis, v)[1]);
+  return { expected,
     alert: { row: { v }, rule, value: rule === 'watch' ? breakEven : odds - cutoff,
       plan: { ...basis, verdict, net: exact(exact(odds * drop) - cost),
         break_even_odds: breakEven, farm_odds: cutoff } }
@@ -3584,7 +3585,8 @@ for (const picture of pictures) {
   const [width, height] = dimensions(bytes);
   assert.equal(width, picture === '1-board.jpg' ? 1440 : 1152, 'Capture width');
   assert.equal(height, 1440, 'Capture height');
-  assert.ok(bytes.byteLength <= 524_288, `${picture} exceeds the 512 KiB capture limit`);
+  const captureLimit = 512 * 1024;
+  assert(bytes.length <= captureLimit, 'Capture must fit within 512 KiB: ' + picture);
   console.log(picture, width + '×' + height, bytes.length, 'B');
 }
 

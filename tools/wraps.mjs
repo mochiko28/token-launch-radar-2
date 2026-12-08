@@ -56,13 +56,14 @@ export const measureWraps = function wrapReport() {
     const part = { flow, value };
     if (!matching) {
       lines.push({ midpoint, height, top, bottom, left, right, parts: [part] });
-      return;
-    } // Keep the first fragment's baseline for subsequent comparisons.
-    Object.assign(matching, {
-      top: Math.min(top, matching.top), bottom: Math.max(bottom, matching.bottom),
-      left: Math.min(left, matching.left), right: Math.max(right, matching.right)
-    }); // Extend the measured bounds while retaining the baseline.
-    matching.parts.push(part);
+    } else {
+      // Include the new fragment in the bounds and keep the original baseline.
+      matching.top = Math.min(top, matching.top);
+      matching.bottom = Math.max(bottom, matching.bottom);
+      matching.left = Math.min(left, matching.left);
+      matching.right = Math.max(right, matching.right);
+      matching.parts.push(part);
+    }
   } // Fragments retain flow identity for the orphan check.
   function collect(item) {
     const { data, parentElement: parent } = item;

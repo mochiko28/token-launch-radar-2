@@ -1,9 +1,9 @@
-import { spawn } from 'node:child_process';
+import { spawn as launchProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as crypto from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL as fileUrl } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { measureLayout as layoutInPage } from './layout.mjs';
 import { measureLegibility } from './legibility.mjs';
@@ -18,7 +18,7 @@ if (!(output && destination)) {
 const chrome = process.env.CHROME || findChrome();
 const firefox = process.env.FIREFOX || ['/usr/bin/firefox'].find(fs.existsSync);
 if (!(chrome || firefox)) throw new Error('Install Chromium or Firefox, or set CHROME or FIREFOX');
-await import(pathToFileURL(resolve(output, 'data.js')));
+await import(fileUrl(resolve(output, 'data.js')));
 const { captures: { board, detail, filtered }, snapshot } = globalThis.radarData;
 const whenLayout = mode === 'layout' && JSON.parse(fs.readFileSync(new URL('wrap-baseline.json', import.meta.url), 'utf8'));
 const snapshotDigest = crypto.createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
@@ -87,7 +87,7 @@ function devtools(browser) {
 }
 
 function dashboardUrl(fragment, directory = output) {
-  const address = pathToFileURL(resolve(directory, 'dashboard/index.html'));
+  const address = fileUrl(resolve(directory, 'dashboard/index.html'));
   address.hash = fragment;
   return address.href;
 }
@@ -180,13 +180,13 @@ async function budgeted(capture) {
 }
 
 async function captureChrome() {
-  const browser = spawn(chrome, [
+  const browser = launchProcess(chrome, [
     '--headless', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu',
     '--no-first-run', '--disable-background-networking', '--remote-debugging-pipe',
     '--user-data-dir=' + scratch
   ], { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'] });
   const send = devtools(browser);
-  try {
+  try { // Keep the DevTools browser alive across all captures.
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     const page = (method, params) => send(method, params, sessionId);
@@ -224,7 +224,7 @@ async function captureChrome() {
       };
       save(name, await budgeted(captureJpeg));
     }
-  } finally {
+  } finally { // Also stop Chromium if navigation or capture failed.
     browser.kill();
   }
 }
@@ -242,7 +242,7 @@ function frameUrl(name, address, width, height, scale) {
     `<iframe title="Launch Radar" src="${safeAddress}"></iframe>`
   ];
   fs.writeFileSync(wrapper, frameContents.join('\n'));
-  return pathToFileURL(wrapper).href;
+  return fileUrl(wrapper).href;
 } // The wrapper decouples CSS viewport dimensions from image dimensions.
 function launchFirefox(profile, dimensions, options, address, stdio) {
   const env = Object.assign({ MOZ_CRASHREPORTER_DISABLE: '1' }, process.env, {
@@ -252,7 +252,7 @@ function launchFirefox(profile, dimensions, options, address, stdio) {
     XRE_PROFILE_LOCAL_PATH: profile
   }); // Use the same isolated environment for probes and captures.
   const args = ['--headless', '--no-remote', '--profile', profile, '--window-size', dimensions.join(',')];
-  return spawn(firefox, args.concat(options, address), { env, detached: true, stdio });
+  return launchProcess(firefox, args.concat(options, address), { env, detached: true, stdio });
 } // Profile paths are isolated for parallel runs.
 function stopFirefox(child) {
   if (!child.pid) return;
@@ -334,7 +334,7 @@ async function measureFirefox() {
   } // Use a distinct profile for each viewport.
 } // Measure copied output so the dashboard build stays intact.
 async function run(binary, args, options = {}) {
-  const child = spawn(binary, args, { stdio: ['ignore', 'ignore', 'pipe'], ...options });
+  const child = launchProcess(binary, args, { stdio: ['ignore', 'ignore', 'pipe'], ...options });
   let errors = '';
   child.stderr.on('data', chunk => { errors += chunk; });
   return new Promise((done, fail) => {
@@ -365,7 +365,7 @@ async function captureFirefox() {
     const browser = launchFirefox(profile, [pixelsWide, pixelsHigh], ['--screenshot', png], address, 'ignore');
     let failure;
     browser.on('error', error => { failure = error; });
-    try {
+    try { // A screenshot is ready only after Firefox has written the PNG trailer.
       const end = Buffer.from('0000000049454e44ae426082', 'hex');
       let complete = false;
       for (let attempt = 0; attempt < 150 && !complete; attempt++) {
@@ -374,7 +374,7 @@ async function captureFirefox() {
         if (!complete) await delay(200);
       }
       if (!complete) throw new Error('Firefox did not finish capturing ' + name);
-    } finally {
+    } finally { // Encoding can run after the browser exits.
       stopFirefox(browser);
     }
     const pixels = fs.readFileSync(png);
@@ -389,9 +389,9 @@ async function captureFirefox() {
   }
 }
 
-try {
+try { // Probe and capture modes both use scratch files.
   const execute = chrome ? captureChrome : (mode === 'capture' ? captureFirefox : measureFirefox);
   await execute();
-} finally {
+} finally { // Failed captures also need scratch cleanup.
   fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
 }

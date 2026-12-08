@@ -37,9 +37,9 @@
 // passes {text_max_bytes} and writes the result has written what the scorer, given its other caps too,
 // compares byte for byte.
 
-import { createHash } from 'node:crypto';
+import { createHash as createDigest } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
-import { join } from 'node:path';
+import { join as joinPath } from 'node:path';
 
 /** The dossier schema buildDossier writes (contracts/dossier.ts DOSSIER_SCHEMA). */
 export const DOSSIER_SCHEMA = 'makefun/dossier/v1';
@@ -69,7 +69,7 @@ export class DossierError extends Error {
 
 // ---------------------------------------------------------------- bytes
 
-const sha256Hex = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+const sha256Hex = (bytes: Uint8Array): string => createDigest('sha256').update(bytes).digest('hex');
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const byteLength = (s: string): number => Buffer.byteLength(s, 'utf8');
 
@@ -84,7 +84,7 @@ const opensWith = (bytes: Uint8Array, magic: readonly number[]): boolean => byte
  */
 function readCapped(path: string, cap: number, what: string): Uint8Array {
   let size: number;
-  try {
+  try { // Reject nonregular paths before checking the size.
     const st = lstatSync(path);
     if (!st.isFile()) throw new DossierError(`buildDossier: ${what} is not a regular file`);
     size = st.size;
@@ -94,12 +94,12 @@ function readCapped(path: string, cap: number, what: string): Uint8Array {
   }
   if (size > cap) throw new DossierError(`buildDossier: ${what} is ${size} bytes, over the ${cap} a dossier reads`);
   let fd: number;
-  try {
+  try { // The path could have been replaced since lstat.
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   } catch {
     throw new DossierError(`buildDossier: ${what} is not a regular file`);
   }
-  try {
+  try { // Recheck the open file before allocating its buffer.
     const now = fstatSync(fd).size;
     if (now > cap) throw new DossierError(`buildDossier: ${what} is ${now} bytes, over the ${cap} a dossier reads`);
     const buf = Buffer.alloc(now);
@@ -110,7 +110,7 @@ function readCapped(path: string, cap: number, what: string): Uint8Array {
       at += n;
     }
     return new Uint8Array(buf.buffer, buf.byteOffset, at);
-  } finally {
+  } finally { // Close the descriptor after any read or size error.
     closeSync(fd);
   }
 }
@@ -175,7 +175,7 @@ interface DashFile {
  */
 function dashboardFiles(root: string, caps: { max_files: number; max_bytes: number } | null): DashFile[] {
   let st: import('node:fs').Stats;
-  try {
+  try { // Report a missing dashboard with the dossier-specific error.
     st = lstatSync(root);
   } catch {
     throw new DossierError('buildDossier: no dashboard/ directory: the page and its source are what the judge reads');
@@ -186,14 +186,14 @@ function dashboardFiles(root: string, caps: { max_files: number; max_bytes: numb
   const stack: string[] = [''];
   while (stack.length > 0) {
     const rel = stack.pop()!;
-    for (const e of readdirSync(rel === '' ? root : join(root, rel), { withFileTypes: true })) {
+    for (const e of readdirSync(rel === '' ? root : joinPath(root, rel), { withFileTypes: true })) {
       const p = rel === '' ? e.name : `${rel}/${e.name}`;
       if (e.isDirectory()) {
         if (e.name.startsWith('.')) throw new DossierError(`buildDossier: dashboard/${p} is a dot-directory`);
         stack.push(p);
       } else if (e.isFile()) {
         if (!PLAIN_NAME.test(e.name)) throw new DossierError(`buildDossier: dashboard/${p}: a file's name is letters, digits and . _ -, 1 to 128 characters, not starting with . or -`);
-        const size = lstatSync(join(root, p)).size;
+        const size = lstatSync(joinPath(root, p)).size;
         out.push({ path: p, size });
         bytes += size;
         if (caps !== null && out.length > caps.max_files) throw new DossierError(`buildDossier: dashboard/ holds more than the ${caps.max_files} files it may`);
@@ -242,11 +242,11 @@ export function buildDossier(dir: string, caps: DossierCaps): Uint8Array {
     fileCaps = { max_files: d.max_files as number, max_bytes: d.max_bytes as number };
   }
 
-  const files = dashboardFiles(join(dir, 'dashboard'), fileCaps);
+  const files = dashboardFiles(joinPath(dir, 'dashboard'), fileCaps);
 
-  const shotsDir = join(dir, 'screenshots');
+  const shotsDir = joinPath(dir, 'screenshots');
   let shotNames: string[];
-  try {
+  try { // Distinguish a missing screenshots directory from other errors.
     shotNames = readdirSync(shotsDir, { withFileTypes: true })
       .filter((e) => e.isFile() && !e.name.startsWith('.'))
       .map((e) => e.name)
@@ -259,13 +259,13 @@ export function buildDossier(dir: string, caps: DossierCaps): Uint8Array {
   if (shotNames.length > maxImages.n) throw new DossierError(`buildDossier: screenshots/ holds ${shotNames.length} files, over the ${maxImages.n} ${maxImages.whose}`);
   const images = shotNames.map((name) => {
     if (!PLAIN_NAME.test(name)) throw new DossierError(`buildDossier: screenshots/${name}: a name is letters, digits and . _ -, 1 to 128 characters, not starting with . or -`);
-    const bytes = readCapped(join(shotsDir, name), maxImageBytes.n, `screenshots/${name}`);
+    const bytes = readCapped(joinPath(shotsDir, name), maxImageBytes.n, `screenshots/${name}`);
     const media_type = opensWith(bytes, PNG_MAGIC) ? 'image/png' : opensWith(bytes, JPEG_MAGIC) ? 'image/jpeg' : null;
     if (media_type === null) throw new DossierError(`buildDossier: screenshots/${name} is neither a PNG nor a JPEG`);
     return { name, media_type, sha256: sha256Hex(bytes), base64: Buffer.from(bytes).toString('base64') };
   });
 
-  const head = [
+  const headerLines = [
     '## Dashboard',
     '',
     `Files: ${files.length} (${files.reduce((n, f) => n + f.size, 0)} bytes)`,
@@ -274,7 +274,8 @@ export function buildDossier(dir: string, caps: DossierCaps): Uint8Array {
     '## Source',
     '',
     '',
-  ].join('\n');
+  ];
+  const head = headerLines.join('\n');
 
   // The files whose contents are shown, by path; a binary file is named in the Dashboard block only.
   const shown = files.filter((f) => TEXT_FILE.test(f.path));
@@ -285,7 +286,7 @@ export function buildDossier(dir: string, caps: DossierCaps): Uint8Array {
     bytes: number;
   }
   const sections: Section[] = shown.map((f) => {
-    const bytes = readCapped(join(dir, 'dashboard', f.path), DOSSIER_MAX_BYTES, `dashboard/${f.path}`);
+    const bytes = readCapped(joinPath(dir, 'dashboard', f.path), DOSSIER_MAX_BYTES, `dashboard/${f.path}`);
     const lines = lineCount(bytes);
     const heading = `### ${f.path}\n\n${bytes.length} bytes, ${lines} line${lines === 1 ? '' : 's'}\n\n`;
     if (bytes.length === 0) return { heading, code: null, size: byteLength(heading), bytes: 0 };
