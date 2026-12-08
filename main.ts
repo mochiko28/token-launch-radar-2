@@ -1035,7 +1035,7 @@ function buildBoardLayout({ equation, accountingBar, below, report }, count) {
       #portfolio header{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
       #portfolio header a{margin-left:auto;color:var(--green);text-decoration:underline;text-underline-offset:3px}
       .portfolio-proof{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px}
-      #value-backtest{color:var(--ink);font-size:13px;line-height:16px;overflow-wrap:anywhere}
+      #value-backtest,#factor-ablation{color:var(--ink);font-size:13px;line-height:16px;overflow-wrap:anywhere}
       #portfolio :is(th,td){padding:2px 6px;white-space:nowrap}
       #portfolio tr>:not(:first-child){text-align:right}
       .portfolio-scroll{overflow-x:auto}

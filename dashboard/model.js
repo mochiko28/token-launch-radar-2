@@ -60,15 +60,15 @@ function digest(rows) {
 function quantile(a,t) {var i=(a.length-1)*t,lo=floor(i);return a[lo]+(a[min(lo+1,a.length-1)]-a[lo])*(i-lo);}
 function median(values) { return quantile(values.sort(asc), .5); }
 function familySummary(rows) {
- const groups = Map.groupBy(rows, ({ v }) => v.family);
- return [...groups.keys()].sort().map(family => {
-  const group = groups.get(family);
-  const top = group.reduce((best, row) =>
-   row.v.implied > best.v.implied || (row.v.implied === best.v.implied && bySlug(row.p, best.p) < 0) ? row : best);
-  return {
-   family, count: group.length, farmCount: group.filter(({ plan }) => plan.verdict === 'farm').length,
-   medianValue: median(group.map(({ v }) => v.implied)), top: { slug: top.p.slug, name: top.p.name }
-  };
+ const groups=Map.groupBy(rows,({v})=>v.family);
+ return [...groups.keys()].sort().map(family=>{
+ const group=groups.get(family);
+ const top=group.reduce((best,row)=>
+ row.v.implied>best.v.implied||(row.v.implied===best.v.implied&&bySlug(row.p,best.p)<0)?row:best);
+ return {
+ family,count:group.length,farmCount:group.filter(({plan})=>plan.verdict==='farm').length,
+ medianValue:median(group.map(({v})=>v.implied)),top:{slug:top.p.slug,name:top.p.name}
+ };
  });
 }
 function predict(f,q) {return q.tc*exp(f.fams[q.f].ln+f.b*q.x);}
@@ -131,7 +131,7 @@ function build(snap) {
  var asOf=snap.as_of;
  var watch=new Set(snap.watchlist);var words=tokenWords(snap);var pre=rankedProtocols(snap.protocols,watch);
  const ages=pre.filter(p=>watch.has(p.slug)||!productOf(p))
-  .map(({listed_at})=>trackedDays(asOf,listed_at)).filter(age=>age!=null).sort(asc);
+ .map(({listed_at})=>trackedDays(asOf,listed_at)).filter(age=>age!=null).sort(asc);
  var medianAge=ages.length?ages[ages.length>>1]:365;var audit=termCheck(snap,medianAge),fit=calibrate(snap,medianAge);
  var {points,blendWeight}=fit;
  const launch=odds.launchOddsModel(snap,FAMILIES);var{folds,tests,...valueCheck}=audit.after.grouped;var heldOut=new Map(folds.flat().map((p,i)=>[p,tests[i]?.implied]));
@@ -150,8 +150,8 @@ rows.forEach(r=>{var d=r.draws.sort(asc);r.rlo=d[4];r.rhi=d[35];delete r.draws;}
 heldOut:heldOut.get(p),inSample:impliedValue(p,fit,asOf,medianAge,1).implied}))
 .sort((a,b)=>b.actual-a.actual||bySlug(a.p,b.p));return{model:M,fit,rows,priced,families:FAMILIES,valueCheck,termCheck:audit,launch};}
 function boardRows(radar) {
- var boardRow = typeof module === 'object' ? require('../lib/board-row.js') : radarData.boardRow;
- return radar.rows.map(row => boardRow(row, stepText, cents));
+ var boardRow=typeof module==='object'?require('../lib/board-row.js'):radarData.boardRow;
+ return radar.rows.map(row=>boardRow(row,stepText,cents));
 }
 function boardScope(row, scope) {
  return {all:true,watch:row.watch,outside:!row.watch,below:row.below,top:row.rank<=20}[scope];
@@ -172,52 +172,69 @@ function valueBreakdown(row,opts) {
 	const stages=variants.map(q=>impliedValue(q,fit,asOf,v.age_used,q===p?v.haircut:1).implied);const parts=stages.map((amount,i)=>i?amount-stages[i-1]:amount);
 	const total=parts.reduce((sum,amount)=>sum+amount,0);return{parts,total};}
 function valueDrivers(row, model) {
- const { parts, total } = valueBreakdown(row, model);
- let positive = null, negative = null;
- for (const [index, amount] of parts.entries()) {
-  if (amount > (positive ? positive.amount : 0)) positive = { index, amount };
-  if (amount < (negative ? negative.amount : 0)) negative = { index, amount };
+ const {parts,total}=valueBreakdown(row,model);
+ let positive=null,negative=null;
+ for (const [index,amount] of parts.entries()) {
+ if (amount>(positive?positive.amount:0)) positive={index,amount};
+ if (amount<(negative?negative.amount:0)) negative={index,amount};
  }
- return { parts, total, positive, negative };
+ return {parts,total,positive,negative};
 }
 function radarSignals(rows, snapshotDate) {
- const asOf = Date.parse(snapshotDate);
- let recent = 0, up = 0, down = 0;
+ const asOf=Date.parse(snapshotDate);
+ let recent=0,up=0,down=0;
  for (const row of rows) {
-  const p = row.p;
-  const days = (asOf - Date.parse(p.listed_at)) / 86400000;
-  if (days >= 0 && days <= 30) recent++;
-  if (Number.isFinite(p.change_7d)) {
-   if (p.change_7d >= 25) up++;
-   if (p.change_7d <= -25) down++;
-  }
+ const p=row.p;
+ const days=(asOf-Date.parse(p.listed_at))/86400000;
+ if (days>=0&&days<=30) recent++;
+ if (Number.isFinite(p.change_7d)) {
+ if (p.change_7d>=25) up++;
+ if (p.change_7d<=-25) down++;
  }
- return { recent, up, down };
+ }
+ return {recent,up,down};
 }
 function farmTally(plans) {
- const counts = { farm: 0, marginal: 0, skip: 0 };
+ const counts={farm:0,marginal:0,skip:0};
  for (const plan of plans) counts[plan.verdict]++;
  return counts;
 }
 function valueMix(rows) {
- var groups = Object.create(null), total = 0;
+ var groups=Object.create(null),total=0;
  rows.forEach(function (row) {
-  var family = row.v.family;
-  var group = groups[family] || (groups[family] = { family: family, count: 0, value: 0 });
-  group.count++;
-  group.value += row.v.implied;
-  total += row.v.implied;
+ var family=row.v.family;
+ var group=groups[family]||(groups[family]={family:family,count:0,value:0});
+ group.count++;
+ group.value+=row.v.implied;
+ total+=row.v.implied;
  });
- var ranked = Object.keys(groups).map(function (family) { return groups[family]; });
- ranked.sort(function (a, b) { return b.value - a.value || (a.family > b.family) - (a.family < b.family); });
- return { total: total, groups: ranked };
+ var ranked=Object.keys(groups).map(function (family) {return groups[family];});
+ ranked.sort(function (a,b) {return b.value-a.value||(a.family>b.family)-(a.family<b.family);});
+ return {total:total,groups:ranked};
 }
 function rankStability(rows, cutoff) {
- var hold = 0, challengers = 0;
+ var hold=0,challengers=0;
  rows.forEach(function (row) {
-  if (row.rank <= cutoff && row.rhi <= cutoff) hold++;
-  if (row.rank > cutoff && row.rlo <= cutoff) challengers++;
+ if (row.rank<=cutoff&&row.rhi<=cutoff) hold++;
+ if (row.rank>cutoff&&row.rlo<=cutoff) challengers++;
  });
- return { hold: hold, challengers: challengers };
+ return {hold:hold,challengers:challengers};
 }
-return{closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,boardScope,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,calibrationPoints,familySummary,valueBreakdown,valueDrivers,radarSignals,farmTally,valueMix,rankStability};})();if(typeof module==='object')module.exports=RadarModel;
+function factorAblation(rows, cutoff, refTvl, weight) {
+ if(rows.length<=cutoff)return [];
+ return ['TVL','7d drift','Family','TVL power','Token score','Calibration','Haircut'].map((factor,i)=>{
+  const neutral=i?1:refTvl;
+  const ranked=rows.map(({p,v,rank})=>{
+   const terms=[p.tvl_usd,v.drift,v.fam_multiple,v.size_mult,v.score,v.rankScale,v.haircut];
+   let {anchor}=v;
+   if(anchor!=null&&(!i||i===6))anchor*=neutral/terms[i];
+   terms[i]=neutral;
+   const raw=terms.reduce((a,b)=>a*b);
+   const implied=max(1,round(anchor==null?raw:blendValue(raw,anchor,weight)));
+   return {p,oldRank:rank,v:{implied}};
+  });
+  rankByValue(ranked);
+  return [factor,ranked.slice(0,cutoff).filter(r=>r.oldRank<=cutoff).length];
+ });
+}
+return{closestPeers,use,digest,farmPlan,stressRate,calibrate,build,boardRows,boardScope,filterSummary,band,usd,mins,cents,dollars,quantile,median,valueMetrics,tickerFolds,residualBand,farmSensitivity:farm.farmSensitivity,calibrationPoints,familySummary,valueBreakdown,valueDrivers,radarSignals,farmTally,valueMix,rankStability,factorAblation};})();if(typeof module==='object')module.exports=RadarModel;

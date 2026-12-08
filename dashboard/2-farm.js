@@ -99,7 +99,7 @@ function farmPlan(p,v,dep,hour,on,share=M.drop_share) {
  const mechanism=category==='Derivatives'?'PERP':/bridge/i.test(category)?'BRIDGE':tag;
  const preflight=checks+(mechanism==='PERP'?' and the market is perpetual':'');const day0='Day 0';const eligibility=planText(preflight,name,chain,stake,side);
  var{cost,all_in:all,drop,net,expected_reward}=waterfall;const claim=st.at(-1),trip=cost-claim.usd;claim.amount=`${dollars(drop)} est.`;var quote=cents(0.1*drop);
- const exit = {tvl:usd(tvl*.75), odds:thresholdOdds(waterfall.break_even_odds), cap:usd(v.cap_high)};
+ const exit={tvl:usd(tvl*.75),odds:thresholdOdds(waterfall.break_even_odds),cap:usd(v.cap_high)};
  st.at(-2).condition=text('unwind',{action:st.at(-2).condition,threshold:exit.tvl,tvl:usd(tvl)});
  claim.condition=text('claim',{fitted:usd(v.fitted),high:exit.cap,coverage:100*M.cap_coverage});
  var limit=quote<=cents(trip)?text('tripLimit',{fee:dollars(trip)}):text('quoteLimit',{fee:dollars(quote)});
@@ -130,19 +130,18 @@ fill(unwind)),step('Claim','','If rewarded',2*tx,15,'')];}}
 function farmVerdict(net,cost,caution) {
 if(net<0)return'skip';return!caution&&net>=(M.target_cover-1)*cost?'farm':'marginal';}
 function delayCost(plan, row, weeks) {
- const { days, tranches, tvlDays, eligibleDays, unroundedDrop, cost, minutes, hour, capital, launch_odds } = plan;
- const baseFraction = proRataReward(1, eligibleDays, tvlDays);
- const horizon = plan.verdict === 'farm' ? Math.ceil(days / 7) : 0;
- const candidates = Array.from({ length: horizon }, (_, i) => i + 1);
- const prices = weeks.concat(candidates).map(week => {
-  const eligible = tranches.reduce((sum, [amount, offset]) => sum + amount * max(0, days - 7 * week - offset), 0);
-  const drop = baseFraction ? unroundedDrop * (proRataReward(1, eligible, tvlDays) / baseFraction) : 0;
-  // Carry uses the original duration.
-  const { net, all_in } = planWaterfall(drop, cost, minutes, hour, capital, days, launch_odds);
-  return { week, net, verdict: farmVerdict(net, all_in, row.v.caution) };
+ const {days,tranches,tvlDays,eligibleDays,unroundedDrop,cost,minutes,hour,capital,launch_odds}=plan;
+ const baseFraction=proRataReward(1,eligibleDays,tvlDays);
+ const horizon=plan.verdict==='farm'?Math.ceil(days/7):0;
+ const candidates=Array.from({length:horizon},(_,i)=>i+1);
+ const prices=weeks.concat(candidates).map(week=>{
+ const eligible=tranches.reduce((sum,[amount,offset])=>sum+amount*max(0,days-7*week-offset),0);
+ const drop=baseFraction?unroundedDrop*(proRataReward(1,eligible,tvlDays)/baseFraction):0;
+ const {net,all_in}=planWaterfall(drop,cost,minutes,hour,capital,days,launch_odds);
+ return {week,net,verdict:farmVerdict(net,all_in,row.v.caution)};
  });
- const flip = prices.slice(weeks.length).find(s => s.verdict !== 'farm');
- return { scenarios: prices.slice(0, weeks.length), flip: flip || null };
+ const flip=prices.slice(weeks.length).find(s=>s.verdict!=='farm');
+ return {scenarios:prices.slice(0,weeks.length),flip:flip||null};
 }
 function farmThreshold(drop,cost,caution) {
  function qualifies(odds) {
@@ -238,70 +237,70 @@ remaining:cents(pending.reduce((n,s)=>n+s.deploy,0)),overdue:pending.filter(s=>s
 function allocateCapital(rows,budget,opts) {
 return(typeof module==='object'?require('../lib/capital.js'):radarData.split)(rows,budget,{farmPlan,cents,...opts});}
 function exitTriggers(plan, row, snapshot) {
- const p = snapshot.protocols.find(p => p.slug === row.p.slug);
- const read = typeof module === 'object' ? require('../lib/exit-reading.js') : radarData.exitReading;
- return [['tvl', p?.tvl_usd], ['odds', row.v.launch_odds], ['cap', p?.mcap_usd]]
-  .map(([name, current]) => read(name, plan.exit[name], current));
+ const p=snapshot.protocols.find(p=>p.slug===row.p.slug);
+ const read=typeof module==='object'?require('../lib/exit-reading.js'):radarData.exitReading;
+ return [['tvl',p?.tvl_usd],['odds',row.v.launch_odds],['cap',p?.mcap_usd]]
+ .map(([name,current])=>read(name,plan.exit[name],current));
 }
 function portfolioExitWatch(plans, rows, snapshot) {
- const summarize = typeof module === 'object' ? require('../lib/portfolio-exits.js') : radarData.portfolioExits;
- return summarize(plans, rows, snapshot, exitTriggers, bySlug);
+ const summarize=typeof module==='object'?require('../lib/portfolio-exits.js'):radarData.portfolioExits;
+ return summarize(plans,rows,snapshot,exitTriggers,bySlug);
 }
 function portfolioSchedule(plans, asOf) {
- const weeks = [[], [], [], []];
- const start = addDays(asOf, 1);
- const ends = [7, 14, 21, 28].map(days => addDays(asOf, days));
- let firstExit = null;
+ const weeks=[[],[],[],[]];
+ const start=addDays(asOf,1);
+ const ends=[7,14,21,28].map(days=>addDays(asOf,days));
+ let firstExit=null;
  for (const slug of [...plans.keys()].sort()) {
-  const plan = plans.get(slug);
-  for (const { action, amount, date, weeks: repeats, min, usd } of calendarEvents(plan, plan.startDate || start, true)) {
-   const count = repeats || 1;
-   const fees = round(usd * 100);
-   for (let i = 0; i < count; i++) {
-    const day = addDays(date, i * 7);
-    if (day < asOf) continue;
-    if (action === 'Exit' && (!firstExit || day < firstExit)) firstExit = day;
-    const week = ends.findIndex(end => day < end);
-    if (week < 0) break;
-    weeks[week].push({ slug, action, amount, date: day, min: min / count,
-     usd: (floor(fees / count) + Number(i < fees % count)) / 100, capital: action === 'Fund' ? plan.capital : 0 });
-   }
-  }
+ const plan=plans.get(slug);
+ for (const {action,amount,date,weeks:repeats,min,usd} of calendarEvents(plan,plan.startDate||start,true)) {
+ const count=repeats||1;
+ const fees=round(usd*100);
+ for (let i=0;i<count;i++) {
+ const day=addDays(date,i*7);
+ if (day<asOf) continue;
+ if (action==='Exit'&&(!firstExit||day<firstExit)) firstExit=day;
+ const week=ends.findIndex(end=>day<end);
+ if (week<0) break;
+ weeks[week].push({slug,action,amount,date:day,min:min/count,
+ usd:(floor(fees/count)+Number(i<fees%count))/100,capital:action==='Fund'?plan.capital:0});
  }
- const { cost, min: minutes } = total(weeks.flat(), 0);
- return { weeks, firstExit, cost: cents(cost), minutes };
+ }
+ }
+ const {cost,min:minutes}=total(weeks.flat(),0);
+ return {weeks,firstExit,cost:cents(cost),minutes};
 }
 function portfolioExposure(plans, rows) {
- const chains = new Map(), families = new Map();
- const positions = [];
- let total = 0;
+ const chains=new Map(),families=new Map();
+ const positions=[];
+ let total=0;
  for (const { p, v } of rows) {
-  const plan = plans.get(p.slug);
-  if (!plan || !(plan.capital > 0)) continue;
-  const capital = round(plan.capital * 100);
-  const chain = plan.chain && plan.chain !== 'its main chain' ? plan.chain : 'Chain unreported';
-  total += capital;
-  chains.set(chain, (chains.get(chain) || 0) + capital);
-  families.set(v.family, (families.get(v.family) || 0) + capital);
-  positions.push({ slug: p.slug, name: p.name, capital });
+ const plan=plans.get(p.slug);
+ if (!plan||!(plan.capital>0)) continue;
+ const capital=round(plan.capital*100);
+ const chain=plan.chain&&plan.chain!=='its main chain'?plan.chain:'Chain unreported';
+ total+=capital;
+ chains.set(chain,(chains.get(chain)||0)+capital);
+ families.set(v.family,(families.get(v.family)||0)+capital);
+ positions.push({slug:p.slug,name:p.name,capital});
  }
- const [chainShares, familyShares] = [chains, families].map(amounts =>
-  Array.from(amounts, ([name, capital]) => ({ name, share: 100 * capital / total }))
-   .sort((a, b) => b.share - a.share || (a.name < b.name ? -1 : 1)));
- const protocols = positions.sort((a, b) => b.capital - a.capital || bySlug(a, b))
-  .map(({ slug, name, capital }) => ({ slug, name, share: 100 * capital / total }));
- const largest = protocols[0] || null;
- const cap = 50;
- return { capital: total / 100, chains: chainShares, families: familyShares, protocols,
-  largest, cap, concentrated: Boolean(largest && largest.share > cap) };
+ const [chainShares,familyShares]=[chains,families].map(amounts=>
+ Array.from(amounts,([name,capital])=>({name,share:100*capital/total}))
+ .sort((a,b)=>b.share-a.share||(a.name<b.name?-1:1)));
+ const protocols=positions.sort((a,b)=>b.capital-a.capital||bySlug(a,b))
+ .map(({slug,name,capital})=>({slug,name,share:100*capital/total}));
+ const largest=protocols[0]||null;
+ const cap=50;
+ return {capital:total/100,chains:chainShares,families:familyShares,protocols,
+ largest,cap,concentrated:Boolean(largest&&largest.share>cap)};
 }
 function fundedWork(plans,net) {
- var minutes = 0, feeCents = 0;
+ var minutes=0,feeCents=0;
  plans.forEach(function (plan) {
-  minutes += plan.minutes;
-  feeCents += round(plan.cost * 100);
+ minutes+=plan.minutes;
+ feeCents+=round(plan.cost*100);
  });
- return { minutes: minutes, fees: feeCents / 100, netPerHour: minutes ? cents(net * 60 / minutes) : null };
+ return {minutes:minutes,fees:feeCents/100,netPerHour:minutes?cents(net*60/minutes):null};
 }
 return {useFarm,farmPlan,stressRate,stepText,usd,mins,cents,dollars,farmSensitivity,alertAction,rowDecision,thresholdOdds,
  portfolioPlan,allocateBudget,budgetSchedule,budgetStress,valueInterval,growthSensitivity,compareProtocols,addDays,calendarEvents,

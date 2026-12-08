@@ -79,6 +79,23 @@ assert.deepEqual(rows, model.boardRows(radar), 'Board model parity');
   assert.deepEqual(value.valueBacktest(fixture, 20), expected, 'Counts top-20 overlap on common eligible peers, with slug tie-breaking');
   assert.deepEqual(value.valueBacktest(Object.freeze(fixture.slice().reverse()), 20), expected, 'Input order does not affect top-20 hits');
 }
+{
+  const { factorAblation } = model;
+  const ranked = (slug, rank, tvl_usd, drift, fam_multiple, size_mult, score, rankScale, haircut, anchor) =>
+    Object.freeze({ rank, p: Object.freeze({ slug, tvl_usd }),
+      v: Object.freeze({ drift, fam_multiple, size_mult, score, rankScale, haircut, anchor }) });
+  const fixture = Object.freeze([ranked('alpha', 2, 150, 1, 2, .5, .5, 2, 1),
+    ranked('bravo', 1, 80, 2, 1, 2, .8, 1, .65), ranked('charlie', 3, 100, 1, 1, 1, 1, 1, 1)]);
+  const expected = [['TVL', 1], ['7d drift', 0], ['Family', 1], ['TVL power', 0],
+    ['Token score', 0], ['Calibration', 1], ['Haircut', 1]];
+  assert.deepEqual(factorAblation(fixture, 1, 100, 0), expected, 'Neutralize each multiplier one at a time');
+  assert.deepEqual(factorAblation(fixture.slice().reverse(), 1, 100, 0), expected, 'Input order does not change overlap');
+  assert.deepEqual(factorAblation(fixture, 3, 100, 0), [], 'The cutoff must leave a challenger');
+  const blended = Object.freeze([ranked('bravo', 1, 100, 1, 1, 1, 1, 1, 1, 100),
+    ranked('alpha', 2, 100, 1, 1, 1, 1, 1, .5, 50)]);
+  assert.deepEqual(factorAblation(blended, 1, 100, .5).map(([, kept]) => kept), [1, 1, 1, 1, 1, 1, 0],
+    'Haircut removal affects both legs of the blend and resulting ties break by slug');
+}
 const rankRecount = { hold: 0, challengers: 0 };
 for (const { slug, rank } of rows) {
   const [csvRank, low, high] = page.evidence.csv[slug];
