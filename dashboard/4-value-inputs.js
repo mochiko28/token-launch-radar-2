@@ -2,7 +2,7 @@ var RadarInputs = (() => {
 'use strict';
 
 var DAY = 86400000;
-var { abs, exp, floor, log, max, min } = Math;
+var {abs,exp,floor,log,max,min} = Math;
 var M = {
  version: 'radar-fit-10',
  ref_tvl: 1e8,
@@ -27,12 +27,12 @@ var M = {
 var FAM_OF = {}, FAMILIES = [];
 function useFamilies(families) {
  FAMILIES = families;
- FAM_OF = Object.fromEntries(families.flatMap(([key, , cats]) => cats.map(c => [c, key])));
+ FAM_OF = Object.fromEntries(families.flatMap(([key, ,cats]) => cats.map(c => [c,key])));
 }
 
 function family(p) { return FAM_OF[p.category] || 'infra'; }
 function clamp(x, lo, hi) { return max(lo, min(hi, x)); }
-var sevenDayGrowth = p => clamp(p.change_7d ?? 0, M.growth_floor, M.growth_cap);
+var sevenDayGrowth = p => clamp(p.change_7d ?? 0,M.growth_floor,M.growth_cap);
 function hasToken(p) { return p.gecko_id != null || p.symbol != null || p.mcap_usd != null; }
 function snapshotTokenStatus(p) {
  if (p.mcap_usd > 0) return 'trading';
@@ -43,7 +43,7 @@ function bySlug(a, b) { return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0; }
 function trackedDays(asOf, listed) {
  if (!listed) return null;
  var d = floor((Date.parse(asOf + 'T00:00:00Z') - Date.parse(listed + 'T00:00:00Z'))/DAY);
- return isFinite(d) ? max(0, d) : null;
+ return isFinite(d) ? max(0,d) : null;
 }
 var LIQUID = /^Liquid (Staking|Restaking)$/;
 var VERSIONED = /\s([Vv]\d+(\.\d+)?|\d+\.\d+)$/;
@@ -65,11 +65,11 @@ function productOf(p, forBoard) {
 }
 function productFlag(p) {
  if (LIQUID.test(p.category)) return 'liquid staking: check receipt and governance token status';
- var base = p.name.replace(VERSIONED, '');
+ var base = p.name.replace(VERSIONED,'');
  return base !== p.name ? 'version suffix: check for a shared token with ' + base : '';
 }
 function scoreInputs(p, age, families) {
- return [1, log(p.tvl_usd/M.ref_tvl), log(1 + age/365), log(1 + sevenDayGrowth(p)/100)]
+ return [1,log(p.tvl_usd/M.ref_tvl),log(1 + age/365),log(1 + sevenDayGrowth(p)/100)]
   .concat(families.map(([key]) => family(p) === key ? 1 : 0));
 }
 
@@ -92,7 +92,7 @@ function fitLogit(T, w0, steps = 25, ridge = M.score_ridge) {
   g = w.map((v, i) => i ? -ridge*v : 0);
   H = w.map((v, i) => w.map((u, j) => i === j ? (i && ridge ? ridge : 1e-6) : 0));
   T.forEach(q => {var pr = sig(dot(w,q.x)); for (i = 0; i < n; i++) {g[i] += (q.y - pr)*q.x[i]; for (j = 0; j < n; j++) H[i][j] += pr*(1 - pr)*q.x[i]*q.x[j];}});
-  const update = solve(H, g);
+  const update = solve(H,g);
   update.forEach((x, i) => { w[i] += x; });
   if (update.every(x => Math.abs(x) < 1e-10)) break;
  }
@@ -104,19 +104,19 @@ function dot(w, x) { return x.reduce((s, v, i) => s + v*w[i], 0); }
 function fitTokenScore(snap, dropped) {
  var peers = snap.protocols.filter(p => p.tvl_usd > 0 && !productOf(p));
  var known = peers.map(p => trackedDays(snap.as_of, p.listed_at)).filter(a => a != null).sort((a, b) => a - b);
- var mid = known[known.length >> 1] ?? 365, fams = FAMILIES.slice(0, -1);
- var features = ['intercept', 'scoreTvl', 'age', 'scoreGrowth', ...fams.map(() => 'scoreFamily')];
+ var mid = known[known.length >> 1] ?? 365, fams = FAMILIES.slice(0,-1);
+ var features = ['intercept','scoreTvl','age','scoreGrowth',...fams.map(() => 'scoreFamily')];
  var active = features.map(term => !dropped.includes(term) && !dropped.includes('score'));
- var X = (p, a) => scoreInputs(p, a, fams).map((x, i) => active[i] ? x : 0);
+ var X = (p, a) => scoreInputs(p,a,fams).map((x, i) => active[i] ? x : 0);
  var ridge = M.score_ridge;
  var pts = peers.map(p => {var a = trackedDays(snap.as_of,p.listed_at); return {x: X(p,a ?? mid),y: hasToken(p) ? 1 : 0};});
- var predict = w => (p, a) => active[0] ? sig(dot(w, X(p, a))) : 1;
- var w = fitLogit(pts, null, 25, ridge), F = predict(w);
- var boot = rnd => predict(fitLogit(pts.map(() => pts[floor(rnd()*pts.length)]), w, 4, ridge));
+ var predict = w => (p, a) => active[0] ? sig(dot(w,X(p,a))) : 1;
+ var w = fitLogit(pts,null,25,ridge), F = predict(w);
+ var boot = rnd => predict(fitLogit(pts.map(() => pts[floor(rnd()*pts.length)]),w,4,ridge));
 
- return { boot, w, active, ridge, n: pts.length, with_token: pts.filter(q => q.y).length, F };
+ return {boot,w,active,ridge,n: pts.length,with_token: pts.filter(q => q.y).length,F};
 }
-var api = { M, useFamilies, family, clamp, sevenDayGrowth, hasToken, snapshotTokenStatus, tokenKey, bySlug, trackedDays, LIQUID, firstWord, tokenWords, productOf, productFlag, scoreInputs, fitTokenScore, fitLogit, solve, sig, dot };
+var api = {M,useFamilies,family,clamp,sevenDayGrowth,hasToken,snapshotTokenStatus,tokenKey,bySlug,trackedDays,LIQUID,firstWord,tokenWords,productOf,productFlag,scoreInputs,fitTokenScore,fitLogit,solve,sig,dot};
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarInputs;

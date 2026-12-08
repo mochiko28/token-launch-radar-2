@@ -112,6 +112,7 @@ export function measureLayout() {
   const table = boxes.get(document.querySelector('.featured .steps'));
   const steps = boxes.get(document.querySelector('#steps'));
   const sensitivity = boxes.get(document.querySelector('#sensitivity'));
+  const comparison = boxes.get(document.querySelector('#compare'));
   const portfolio = boxes.get(document.querySelector('#portfolio'));
   const stress = boxes.get(document.querySelector('#stress-result'));
   const schedule = boxes.get(document.querySelector('#schedule-result'));
@@ -163,6 +164,12 @@ export function measureLayout() {
     } }),
     detailAlerts: count('#detail-alerts'),
     valueBreakdownLines: singleLine('#value-breakdown>small'),
+    ...(comparison && {
+      comparison: {
+        visible: visible(comparison.rect), rows: count('#compare tbody tr'),
+        driver: singleLine('#compare-driver') === 1, bottom: round(comparison.rect.bottom)
+      }
+    }),
     ...(portfolio && radar && {
       portfolio: {
         top: round(portfolio.rect.top), bottom: round(portfolio.rect.bottom), alertsBottom: round(radar.rect.bottom),

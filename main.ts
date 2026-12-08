@@ -112,8 +112,9 @@ if (!radar.rows.some(({ below, v, plan }) => below && v.family === 'vault' && pl
 const detailShot = rows.filter(row => row.farm.verdict === 'farm')
   .sort((a, b) => Number(b.on_watchlist) - Number(a.on_watchlist) || b.farm.net_usd - a.farm.net_usd || a.rank - b.rank)[0] ??
   rows.find(row => row.slug === 'keyrock' && row.on_watchlist) ?? rows.find(row => row.on_watchlist);
+const compareShot = detailShot && (rows[detailShot.rank] ?? rows[detailShot.rank - 2]);
 const captures = {
-  detail: new URLSearchParams(detailShot ? { selected: detailShot.slug } : {}).toString(),
+  detail: new URLSearchParams(detailShot ? { selected: detailShot.slug, ...(compareShot && { compare: compareShot.slug }) } : {}).toString(),
   filtered: '#' + new URLSearchParams(filterShot).toString()
 };
 
@@ -377,9 +378,11 @@ function boardEvidence(radar) {
   const boardText = (value: string) => svgText(value).replaceAll('"', '&quot;').replaceAll('{', '&#123;');
   const boardFamily = { ...labels, infra: 'Chains, bridges and infrastructure' };
   const csv = Object.create(null);
+  const neutralScoreFit = { ...fit, score: { F: () => 1 } };
   const details = Object.fromEntries(rows.map(row => {
     const { p, v, rank, rlo, rhi, watch } = row;
     const { parts, total } = model.valueBreakdown(row, { fit, asOf: snapshot.as_of });
+    const neutral = model.valueBreakdown(row, { fit: neutralScoreFit, asOf: snapshot.as_of });
     const money = value => '$' + Math.abs(value).toLocaleString('en-US');
     const driverLabels = ['Reference', 'TVL', '7d growth', 'Age', 'Family', 'Chains', 'Token separation'];
     const terms = parts.map((amount, i) => `<span>${driverLabels[i]} <b>${i && amount ? (amount < 0 ? '−' : '+') : ''}${money(amount)}</b></span>`).join(' · ');
@@ -432,7 +435,8 @@ function boardEvidence(radar) {
     }
     waterfall.push(['Implied rank value', 'Round, then floor at $1', '$' + v.implied.toLocaleString('en-US')]);
     const valueTable = tableMarkup('Factor|Input|Running value', waterfall, 'waterfall');
-    return [p.slug, { search, scoreDrivers, poolValue, metrics, equation, valueTable, peerBasis, boardRow, breakdown, valueParts: [...parts, total] }];
+    return [p.slug, { search, scoreDrivers, poolValue, metrics, equation, valueTable, peerBasis, boardRow, breakdown,
+      valueParts: [...parts, total], compareParts: [...neutral.parts, neutral.total] }];
   }));
   const cuts = [0, 1e7, 3e7, 1e8, 1e15];
   const peerBands = cuts.slice(0, -1).map((lo, i) => {
@@ -513,7 +517,7 @@ function boardEvidence(radar) {
 
 function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatIf) {
   const billRate = (100 * carry_rate).toFixed(2) + '%';
-  return `<div class=toolbar>{back}<small id=detail-alerts><b>Radar alerts</b> · {alerts}</small>{comparePicker}{copyButton}</div>{radarNote}{header}<div class=detail-checks>{checkLine}{interval}{breakdown}</div>{compare}
+  return `<div class=toolbar>{back}<small id=detail-alerts><b>Radar alerts</b> · {alerts}</small>{comparePicker}{copyButton}</div>{radarNote}{header}<div class=detail-checks>{checkLine}{interval}{breakdown}</div>
     <div class="detail columns plan">
       <section class=closest><h3>Closest priced peers</h3>{peers}
         <small>{peerBasis}</small><small><b>Token-record score</b> {score} · ${oddsBasis}</small>
@@ -541,8 +545,10 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       </section>
     </div>
     <section class=panel id=steps><h2>Farm steps</h2>{planHeader}{steps}</section>
-    <section class="panel plan" id=sensitivity><h3 title="Auto uses the selected launch odds, chain and hourly rate">Expected net by total capital</h3>
-      {sensitivityTable}</section>
+    <div class=detail-scenarios>
+      <section class="panel plan" id=sensitivity><h3 title="Auto uses the selected launch odds, chain and hourly rate">Expected net by total capital</h3>
+        {sensitivityTable}</section>{compare}
+    </div>
     <div class="detail columns"><section class=panel><h2>How rank value is built</h2><div class=eq>{equation}</div>{chart}
       <div class="build columns">{valueTable}${whatIf}</div>{peerBand}{scoreDrivers}
       <h3>Net if rewarded under stress</h3>{stressTable}
@@ -609,6 +615,26 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
       #steps tbody tr:nth-child(2) td:last-child{text-wrap:balance}
       @media (max-width:1000px){#steps tbody tr:is(:nth-child(2),:nth-child(4)) td:last-child{font-size:13px}}
       #sensitivity{margin-top:6px;padding-block:4px}
+      #compare{margin-top:6px;padding:3px 8px;font-size:13px;overflow-wrap:anywhere}
+      #compare table{table-layout:fixed}
+      #compare thead th:first-child{width:29%}
+      #compare thead th:nth-child(2){width:24%}
+      #compare :is(th,td){padding:0 4px;line-height:14px}
+      #compare .badge{font-size:13px}
+      #compare tr>:not(:first-child){text-align:right}
+      #compare small{font-size:13px;line-height:16px}
+      #compare .delta{color:var(--muted);white-space:nowrap}
+      @media (max-width:540px){#compare table{table-layout:auto}#compare .delta{white-space:normal}}
+      @media (min-width:900px){
+        .detail-scenarios:has(#compare){display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:8px;align-items:start}
+        .detail-scenarios:has(#compare) #sensitivity{padding-inline:8px}
+        .detail-scenarios:has(#compare) #sensitivity :is(th,td,small){font-size:13px}
+        main:has(#compare) .toolbar{margin-bottom:4px}
+        main:has(#compare) .detail.plan>section{padding-block:4px}
+        main:has(#compare) #steps{margin-top:3px;padding-block:3px}
+        main:has(#compare) #steps :is(th,td){padding-block:0}
+        main:has(#compare) #steps .steps{margin-top:4px;line-height:14px}
+      }
       .sensitivity tr>*{text-align:right}
       .sensitivity td:not(:first-child) span{position:relative;display:inline-block;padding-right:1.25em}
       .sensitivity span i{position:absolute;right:0;font-style:normal}

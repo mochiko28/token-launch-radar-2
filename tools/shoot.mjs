@@ -98,7 +98,7 @@ function reportLayout(name, width, height, { elements, ...layout }) {
   console.log(JSON.stringify({ shot: name, ...layout }));
   const fontSizes = Object.keys(layout.fonts).map(parseFloat);
   const grid = layout.sensitivity;
-  const { alertStrip: strip, movers, portfolio, schedule, stress } = layout;
+  const { alertStrip: strip, movers, portfolio, schedule, stress, comparison } = layout;
   const sharedView = layout.sharedView;
   if (layout.overflows.length || !fontSizes.length || Math.min(...fontSizes) < 13 ||
       !sharedView.copy || (name !== '2-detail' && !sharedView.besideExport) ||
@@ -106,7 +106,8 @@ function reportLayout(name, width, height, { elements, ...layout }) {
         (checkWraps && (!strip?.total || strip.visible !== strip.total || strip.lines !== 1 ||
           !movers?.visible || movers.total !== 4 || movers.singleLines !== 7)))) ||
       (name === '2-detail' && (layout.farmSteps !== 8 || !grid || grid.top < grid.stepsBottom ||
-        grid.bottom > height || grid.rows !== 3 || layout.detailAlerts !== 1 || layout.valueBreakdownLines !== 2)) ||
+        grid.bottom > height || grid.rows !== 3 || layout.detailAlerts !== 1 || layout.valueBreakdownLines !== 2 ||
+        !comparison?.visible || comparison.rows !== 12 || !comparison.driver)) ||
       (name === '3-filtered' && (!sharedView.fragment || layout.checklist < 40 || layout.radarControls !== 4 || layout.radarNoteLines !== 1 ||
         layout.actNow !== 1 || (checkWraps && !layout.alerts.total) || layout.alerts.visible !== layout.alerts.total ||
         layout.alerts.singleLineActions !== layout.alerts.total || !portfolio || portfolio.top < portfolio.alertsBottom ||

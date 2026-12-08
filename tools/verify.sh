@@ -389,9 +389,11 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
   for (const name of ['impliedValue', 'farmPlan', 'proRataReward', 'optimalCapital', 'planWaterfall', 'farmThreshold',
     'launchOddsModel', 'launchOddsCheck', 'modelCheck', 'walkForwardCheck', 'termCheck', 'coverageLedger', 'watchlistChecklist',
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
-    'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView']) {
+    'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
+    'compareProtocols']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
+  assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
   const portfolioSource = readFileSync(join(dashboard, '2-farm.js'), 'utf8').match(/^function portfolioPlan\(rows, settings\) \{[^]*?^\}/m);
   assert(portfolioSource && projection.includes(portfolioSource[0]), 'Projection contains the complete portfolio plan');
   assert(projection.includes('const byYield = (a, b) => b.net / b.capital - a.net / a.capital;'),
@@ -443,7 +445,8 @@ const viewStates = [
   { ...page.defaults, q: '', selected: rows[0].slug, deposit: '25000', odds: '0', hour: '0', capitalBudget: '0' },
   { ...page.defaults, selected: rows[0].slug, compare: rows[1].slug, section: 'steps', odds: '87.5', watchOdds: '0', watchShare: '100' },
   { ...page.defaults, scope: 'top', family: page.filters.family[1][0], chain: page.filters.chain[1][0], budget: '25000', capitalBudget: '1234.56' },
-  { ...page.defaults, ...Object.fromEntries(new URLSearchParams(page.captures.filtered.slice(1))) }
+  { ...page.defaults, ...Object.fromEntries(new URLSearchParams(page.captures.filtered.slice(1))) },
+  { ...page.defaults, ...Object.fromEntries(new URLSearchParams(page.captures.detail)) }
 ];
 for (const fixture of viewStates) {
   context.viewFixture = Object.freeze(fixture);
@@ -459,6 +462,13 @@ for (const fixture of viewStates) {
   test.location.hash = '#' + bad.join('&');
   const readView = () => JSON.parse(runInContext('JSON.stringify(hashToView(location.hash, viewDefaults))', test));
   assert.deepEqual(readView(), { state: page.defaults, invalid: bad.map(pair => pair.split('=')[0]) });
+  const slug = rows[0].slug;
+  for (const selected of ['', slug]) {
+    test.location.hash = '#' + new URLSearchParams({ selected, compare: slug });
+    assert.deepEqual(readView(), { state: { ...page.defaults, selected }, invalid: ['compare'] });
+    test.invalidPair = { selected, compare: slug };
+    assert(!new URLSearchParams(runInContext('viewToHash(invalidPair).slice(1)', test)).has('compare'));
+  }
   test.location.hash = '#scope=watch&scope=below&odds=0&q=%25&extra=x';
   assert.deepEqual(readView(), { state: { ...page.defaults, odds: '0', q: '%' }, invalid: ['scope', 'extra'] });
   test.events.get('hashchange')();
@@ -491,7 +501,7 @@ for (const fixture of viewStates) {
   assert(feedback.field.readOnly && feedback.field.focused && feedback.field.selected, 'Fallback URL is visible and selected');
   const [restoredBudget] = openPage(page, page.captures.filtered + '&capitalBudget=1234.56');
   assert.match(restoredBudget.innerHTML, /id=capital-budget [^>]*value=1234\.56>/);
-  console.log('Verified six view hash round trips, invalid fields and duplicates, loading and hashchange, and both clipboard paths.');
+  console.log('Verified seven view hash round trips, invalid fields and comparison pairs, loading and hashchange, and both clipboard paths.');
 }
 checkMarkupCoverage(pageView.innerHTML, 'Model & checks');
 const modelOdds = JSON.parse(runInContext('JSON.stringify({ n: launch.n, ...launch.check })', context));
@@ -760,6 +770,7 @@ const bounds = multipliers(residuals);
 assert(bounds.every((bound, i) => Math.abs(computed.band[i] - bound) < 1e-12), 'Live range multipliers');
 const fullFit = refit(new Set());
 const breakdowns = new Map();
+const compareTerms = new Map();
 for (const row of rows) {
   const p = protocols.get(row.slug);
   const point = predict(p, fullFit);
@@ -784,6 +795,19 @@ for (const row of rows) {
   assert.deepEqual(model.valueBreakdown(modelRows.get(row.slug), { fit: capFit, asOf: snapshot.as_of }),
     { parts, total: point }, row.slug + ': individual value contributions and total');
   breakdowns.set(row.slug, [...parts, point]);
+
+  const neutralStages = [reference, tvl, growth, tracked, family, p, p].map((q, i) => {
+    const { fit, fallback, ridge, weight } = fullFit;
+    const { family, cap, haircut } = factors(q, fit, undefined, fallback);
+    const adjustment = i === 6 ? haircut : 1;
+    const base = cap * rankFactor(q, family, fullFit) * adjustment;
+    return weight ? roundValue(base, ridge(q, adjustment), weight) : Math.max(1, Math.round(base));
+  });
+  const [start, size, drift, aged, , , neutral] = neutralStages;
+  compareTerms.set(row.slug, {
+    'Base & other': start + neutral - aged,
+    TVL: size - start, '7d growth': drift - size, Age: aged - drift, 'Token score': point - neutral
+  });
 }
 console.log('Value breakdown independently reconciled to the board implied value for', breakdowns.size, 'rows.');
 assert(cover.innerHTML.includes('token-record score × rank calibration × haircut'), 'Board formula includes rank calibration');
@@ -1653,13 +1677,55 @@ for (const row of sensitivityRows) {
 console.log('Farm sensitivity independently agrees for', sensitivityRows.map(({ p }) => p.slug).join(', '), 'at default and edited settings.');
 
 if (page.captures.detail) {
-  const slug = new URLSearchParams(page.captures.detail).get('selected');
+  const params = new URLSearchParams(page.captures.detail);
+  const slug = params.get('selected'), target = params.get('compare');
   const watchFarms = rows.filter(row => row.farm.verdict === 'farm')
     .sort((a, b) => Number(b.on_watchlist) - Number(a.on_watchlist) || b.farm.net_usd - a.farm.net_usd || a.rank - b.rank);
   assert.equal(slug, (watchFarms[0] ?? rows.find(row => row.slug === 'keyrock' && row.on_watchlist) ?? rows.find(row => row.on_watchlist)).slug,
     'Detail capture uses the top watchlist FARM, top FARM overall, or Keyrock fallback');
   context.location.hash = '#' + page.captures.detail;
   runInContext('render()', context);
+  const selected = rows.find(row => row.slug === slug);
+  assert.equal(target, (rows[selected.rank] ?? rows[selected.rank - 2]).slug, 'Capture compares against an adjacent rank');
+  function verifyComparison(first, second, options = {}) {
+    const plan = ({ p, v }) => Object.keys(options).length
+      ? model.farmPlan(p, { ...v, launch_odds: options.odds ?? v.launch_odds }, options.deposit, options.hour)
+      : modelRows.get(p.slug).plan;
+    const entries = [first, second].map(slug => {
+      const row = modelRows.get(slug);
+      return Object.freeze({ parts: Object.freeze([...page.evidence.details[slug].compareParts]), implied: row.v.implied, plan: Object.freeze({ ...plan(row) }) });
+    });
+    const actual = farmModel.compareProtocols(...entries);
+    const terms = [compareTerms.get(first), compareTerms.get(second)];
+    for (const [i, side] of [actual.left, actual.right].entries()) {
+      const { implied, plan } = entries[i];
+      assert.equal(Object.values(side.terms).reduce((sum, term) => sum + term, 0), implied, 'Comparison terms sum to implied value');
+      assert.deepEqual(side, { terms: terms[i], implied, verdict: plan.verdict, odds: plan.break_even_odds,
+        cost: plan.all_in, reward: plan.expected_reward, net: plan.net });
+    }
+    const gaps = Object.entries(terms[1]).map(([term, amount]) => [term, amount - terms[0][term]]);
+    const largest = gaps.slice().sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0];
+    assert.deepEqual(actual.gaps, gaps, 'Comparison deltas subtract the left protocol');
+    assert.deepEqual(actual.largest, largest, 'Largest comparison difference by magnitude');
+    const [term, delta] = largest;
+    const sentence = `The largest term gap is ${escapeHtml(term)} (${delta > 0 ? '+' : ''}${usdExact(delta).replace(/\.00$/, '')}).`;
+    const html = pageView.innerHTML.match(/<section id=compare [^>]*>([\s\S]*?)<\/section>/)?.[1];
+    assert(html?.includes(`<small id=compare-driver>${sentence}</small>`), 'Largest-term sentence comes from the current pair');
+    const headings = [...html.matchAll(/<th scope=col[^>]*>([^<]+)/g)].map(([, text]) => text);
+    const expectedHeading = slug => {
+      const { rank, p } = modelRows.get(slug);
+      return escapeHtml(`#${rank} ${p.name}`);
+    };
+    assert.deepEqual(headings, ['Value &amp; plan', expectedHeading(first), expectedHeading(second) + ' (Δ)']);
+    for (const label of Object.keys(terms[0])) assert(html.includes(`<th scope=row>${escapeHtml(label)}<td>`));
+    for (const [label, key] of [['All-in cost', 'cost'], ['Expected reward', 'reward'], ['Expected net', 'net']]) {
+      assert(html.includes(`<th scope=row>${label}<td>${usdExact(actual.left[key])}<td>${usdExact(actual.right[key])}`));
+    }
+    return { headings, rows: [...html.matchAll(/<tr><th scope=row>(.*?)<td>(.*?)<td>(.*?)(?=<tr|<\/tbody>)/gs)]
+      .map(row => row.slice(1).map(plain)), sentence };
+  }
+  assert.match(pageView.innerHTML, /Compare with<select data-field=compare>/);
+  console.log('Rendered comparison:', JSON.stringify(verifyComparison(slug, target)));
   assert(!pageView.innerHTML.includes('held-out term checks'), 'Term audit stays off the detail capture');
   assert.equal(renderedModelCheck(pageView.innerHTML), expectedModelCheck, 'Detail model check display');
   assert.equal(stepRows(pageView.innerHTML.match(/<section class=panel id=steps>(.*?)<\/section>/s)[1]).length, 8, 'Detail capture step count');
@@ -1672,6 +1738,20 @@ if (page.captures.detail) {
   assert.match(peerSection, /<small>Same family first, then nearest TVL\./);
   const odds = modelRows.get(slug).v.score;
   assert(peerSection.includes(`<b>Token-record score</b> ${(100 * odds).toFixed(1)}%`), 'Token-record score matches model');
+
+  const changeTarget = value => pageView.events.get('change')({ target: { dataset: { field: 'compare' }, value, validity: { valid: true } } });
+  changeTarget(rows[0].slug);
+  assert.equal(new URLSearchParams(context.location.hash.slice(1)).get('compare'), rows[0].slug);
+  context.events.get('hashchange')();
+  verifyComparison(slug, rows[0].slug);
+  changeTarget('');
+  context.events.get('hashchange')();
+  assert(!pageView.innerHTML.includes('<section id=compare '), 'Clearing comparison removes the table');
+  context.location.hash = '#' + new URLSearchParams({ selected: target, compare: slug, deposit: '10000', hour: '40', odds: '65' });
+  runInContext('render()', context);
+  verifyComparison(target, slug, { deposit: 10000, hour: 40, odds: radar.launch.fitted ? undefined : .65 });
+  context.location.hash = '#' + page.captures.detail;
+  runInContext('render()', context);
 
   runInContext(`{
     const { p, v } = bySlug.get(state.selected);
