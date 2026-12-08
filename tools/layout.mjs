@@ -1,6 +1,6 @@
 // Runs inside the dashboard at the capture viewport after its fonts have loaded.
 export function measureLayout() {
-  const panels = '.panel,.closest,.checklist,.scroll,.proof,.basket,.callout,.what-if';
+  const panels = '.panel,.closest,.checklist,.scroll,.proof,.basket,.callout,.what-if,#biggest-movers';
   const boxes = new Map();
   const overflows = [];
   const fonts = {};

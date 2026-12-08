@@ -648,12 +648,14 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       #alert-strip a,.alerts a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
       .board-proof{line-height:16px;margin-block:8px}
       #board-summary>:is(.formula,p){margin-top:8px}
-      #biggest-movers{align-self:start;padding:6px 10px;background:var(--wash);border-radius:4px;line-height:16px;overflow-wrap:anywhere}
-      #biggest-movers h2{font-size:inherit}
-      #biggest-movers small{line-height:inherit}
+      #biggest-movers{align-self:start;padding:4px 10px;background:var(--wash);border-radius:4px;font-size:13px;line-height:15px;overflow-wrap:anywhere}
+      #biggest-movers :is(h2,small){font-size:inherit;line-height:inherit}
       #biggest-movers ul{padding:0;list-style:none}
       #biggest-movers a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
-      @media (min-width:1440px){.cover-intro:has(#biggest-movers){display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:16px}}
+      @media (min-width:1440px){
+        .cover-intro:has(#biggest-movers){display:grid;grid-template-columns:minmax(0,1fr) 374px;gap:16px}
+        .cover-intro:has(#biggest-movers) .board-proof{column-gap:10px}
+      }
       @media (max-width:1439px){#biggest-movers{margin-bottom:8px}}
       .board-proof b,.scope-summary b,#act-now b{color:var(--ink);font-weight:650}
       .scope-summary{color:var(--muted);line-height:24px;column-gap:24px}

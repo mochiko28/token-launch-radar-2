@@ -151,7 +151,7 @@ function boardView() {
 			more: plan.steps.length > 4 ? protocol(featured, `+${plan.steps.length - 4} more steps`, 'steps') : ''
 		}) : insights,
 		summary, headers: boardHeaders(data.columns, sort, dir, link),
-		movers: unfiltered ? page.biggestMovers(movers, protocol) : '',
+		movers: unfiltered ? page.biggestMovers(movers, protocol, fit.score.w[3]) : '',
 		alertStrip: unfiltered ? page.alertStrip(alerts, protocol, radarSettings, config.drop_share * 100, dollars) : '',
 		alerts: unfiltered ? '' : page.alertPanel(alerts, protocol, radarSettings, dollars) +
 			page.portfolioBlock(rows, { ...settings, chain }, scenarioPercent, dollars, config.target_cover),

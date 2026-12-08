@@ -914,7 +914,9 @@ function expectedGrowthMove(row, plan, deposit) {
     return { drop, capital, launch_odds: plan.launch_odds, cost, net, odds: drop > 0 ? cost / drop : null };
   }).sort((a, b) => b.net - a.net || a.capital - b.capital)[0];
   const zeroDecision = expectedDecision(best, v, best);
-  const move = { ...values, zeroDecision, changed: zeroDecision !== expectedDecision(plan, v) };
+  const action = /^\w+/.exec(expectedDecision(plan, v))[0], zeroAction = /^\w+/.exec(zeroDecision)[0];
+  const changed = action !== zeroAction;
+  const move = { ...values, zeroDecision, changed, transition: changed ? `${action} → ${zeroAction}` : '' };
   growthResults.set(plan, move);
   return move;
 }
@@ -925,24 +927,42 @@ const defaultMoves = radar.rows.flatMap(row => {
 }).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta) || (a.slug < b.slug ? -1 : 1));
 const liveMoves = farmModel.growthSensitivity(radar.rows, { fit: capFit, asOf: snapshot.as_of });
 assert.deepEqual(liveMoves.map(({ row, ...move }) => ({ slug: row.p.slug, ...move })), defaultMoves,
-  'Independently recomputed mover order, fixed-fit values and full decision changes');
+  'Independently recomputed mover order, fixed-fit values and action-only changes');
 const moverPanel = cover.innerHTML.match(/<section id=biggest-movers[^>]*>(.*?)<\/section>/s)?.[1];
-const flag = "Decision depends on this week's growth";
 const topMoves = defaultMoves.slice(0, 4);
+const flips = defaultMoves.filter(move => move.changed);
 assert.equal(Boolean(moverPanel), Boolean(topMoves.length), 'Biggest movers shows only with measurements');
 if (moverPanel) {
-  assert(moverPanel.includes('<small title="Ranked by absolute USD change">Implied value at 7d growth vs 0%</small>'));
-  const moverLines = [...moverPanel.matchAll(/<li data-mover="([^"]+)"><a[^>]+>([^<]+)<\/a> <span title="([^"]+)">([^<]+)<\/span>(.*?)<\/li>/g)];
+  assert(moverPanel.includes('Implied value at measured (clipped) 7d growth<br>minus value at 0%, as % of the 0% value'));
+  const moverLines = [...moverPanel.matchAll(/<li data-mover="([^"]+)"><a[^>]+>([^<]+)<\/a> 7d (\S+) → <span title="([^"]+)">([^<]+)<\/span>(.*?)<\/li>/g)];
   const usd = amount => amount.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-  assert.deepEqual(moverLines.map(line => line.slice(1)), topMoves.map(({ slug, delta, percent, zeroDecision, changed }) => [
-    slug, escapeHtml(protocols.get(slug).name), escapeHtml('At 0% growth · ' + zeroDecision),
-    `${delta > 0 ? '+' : ''}${usd(delta)} (${percent > 0 ? '+' : ''}${percent.toFixed(1)}%)`,
-    changed ? ` <b aria-label="${flag}">*</b>` : ''
-  ]), 'Rendered mover order, signed USD and percent, zero-growth decisions and flags');
-  assert.equal(moverPanel.includes(`<small>* ${flag}</small>`), topMoves.some(move => move.changed), 'Movers flag legend');
+  const compact = amount => amount.toLocaleString('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 2 });
+  const sign = amount => amount > 0 ? '+' : amount < 0 ? '−' : '';
+  const pctText = amount => sign(amount) + Math.abs(amount).toFixed(1) + '%';
+  assert.deepEqual(moverLines.map(line => line.slice(1)), topMoves.map(({ slug, delta, percent, transition }) => [
+    slug, escapeHtml(protocols.get(slug).name), pctText(protocols.get(slug).change_7d), sign(delta) + usd(Math.abs(delta)),
+    `${sign(delta)}${compact(Math.abs(delta))} (${pctText(percent)})`, transition ? ` <b>${transition}</b>` : ''
+  ]), 'Rendered mover order, measured growth, signed value and action transitions');
+  assert(moverPanel.includes(`<small>${flips.length} of ${zeroGrowth.size} verdicts flip at 0% growth</small>`),
+    'Movers count all measured board rows');
+  const coefficient = fullFit.fit.score.w[3];
+  assert(moverPanel.includes(`(${coefficient.toFixed(2).replace('-', '−')} × log(1+g))`), 'Movers show the fitted growth coefficient');
+  const changedCoefficient = runInContext(`{
+    const original = fit.score.w[3];
+    fit.score.w[3] = 0.375;
+    try { boardView(); } finally { fit.score.w[3] = original; }
+  }`, coverContext);
+  assert(changedCoefficient.includes('Falling TVL lowers token-record score (0.38 × log(1+g))'),
+    'Board renders the current coefficient and follows its sign');
+  if (flips.length) {
+    const renderedFlip = runInContext(`page.biggestMovers(
+      RadarFarm.growthSensitivity(rows, { fit, asOf: snapshot.as_of }).filter(move => move.changed).slice(0, 1),
+      protocol, fit.score.w[3])`, coverContext);
+    assert(renderedFlip.includes(`<b>${flips[0].transition}</b>`), 'Mover with an action flip shows both actions');
+  }
 }
 console.log('Biggest movers independently verified for', defaultMoves.length, 'measured protocols;',
-  defaultMoves.filter(move => move.changed).length, 'full decision changes. Top movers:', JSON.stringify(topMoves));
+  flips.length, 'verdict flips. Top movers:', JSON.stringify(topMoves));
 function unroundedReward(p, v, plan) {
   const eligible = plan.tranches.reduce((days, [amount, start]) => days + amount * (plan.days - start), 0);
   const others = p.tvl_usd * v.drift * (Math.min(v.age_used, config.season_days) + plan.days);

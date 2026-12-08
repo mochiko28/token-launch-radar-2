@@ -308,9 +308,11 @@ function growthSensitivity(rows, settings) {
   const active = farmPlan(p, { ...v, launch_odds }, deposit, hour, chain);
   const plan = farmPlan(flat, zero, deposit, hour, chain);
   const decision = rowDecision(row, active), zeroDecision = rowDecision({ ...row, p: flat, v: zero, plan }, plan);
+  const [action] = decision.split(' · '), [zeroAction] = zeroDecision.split(' · ');
+  const changed = action !== zeroAction;
   const delta = v.implied - zero.implied;
   return { row, zero: zero.implied, delta, percent: 100 * delta / zero.implied,
-   zeroDecision, changed: decision !== zeroDecision };
+   zeroDecision, changed, transition: changed ? `${action} → ${zeroAction}` : '' };
  }).sort((a, b) => abs(b.delta) - abs(a.delta) || bySlug(a.row.p, b.row.p));
 }
 var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction, rowDecision, thresholdOdds, portfolioPlan, allocateBudget, budgetSchedule, budgetStress, valueInterval, growthSensitivity };
