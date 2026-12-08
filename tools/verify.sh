@@ -62,6 +62,40 @@ assert.equal(page.digest, model.digest(rows), 'Shipped board digest');
 model.use(page.tables);
 const radar = model.build(snapshot);
 assert.deepEqual(rows, model.boardRows(radar), 'Board model parity');
+const rankedProtocols = rows.map(row => protocols.get(row.slug));
+const radarWindowStart = new Date(snapshot.as_of + 'T00:00:00Z');
+radarWindowStart.setUTCDate(radarWindowStart.getUTCDate() - 30);
+const earliestTracked = radarWindowStart.toISOString().slice(0, 10);
+const radarRecount = {
+  recent: rankedProtocols.filter(p => p.listed_at >= earliestTracked && p.listed_at <= snapshot.as_of).length,
+  up: rankedProtocols.filter(p => Number.isFinite(p.change_7d) && p.change_7d >= 25).length,
+  down: rankedProtocols.filter(p => Number.isFinite(p.change_7d) && p.change_7d <= -25).length
+};
+{
+  const fixtureDate = '2026-11-14';
+  const radarBoundaryCases = [
+    ['2026-11-14', 25, 1, 1, 0], ['2026-10-15', -25, 1, 0, 1],
+    ['2026-10-14', 24.99, 0, 0, 0], ['2026-11-15', -24.99, 0, 0, 0],
+    [null, 25.01, 0, 1, 0], [undefined, -25.01, 0, 0, 1],
+    ['invalid', '25', 0, 0, 0], [null, null, 0, 0, 0], [null, Infinity, 0, 0, 0],
+    [null, -Infinity, 0, 0, 0]
+  ];
+  const fixture = Object.freeze(radarBoundaryCases.map(([listed_at, change_7d, recent, up, down]) => {
+    const row = Object.freeze({ p: Object.freeze({ listed_at, change_7d }) });
+    assert.deepEqual(model.radarSignals([row], fixtureDate), { recent, up, down },
+      `Radar boundary: listed ${listed_at}, 7d change ${change_7d}`);
+    return row;
+  }));
+  const expected = { recent: 2, up: 2, down: 2 };
+  assert.deepEqual(model.radarSignals(fixture, fixtureDate), expected);
+  assert.deepEqual(model.radarSignals(fixture, fixtureDate), expected, 'Radar is deterministic with frozen inputs');
+  assert.deepEqual(model.radarSignals(fixture.slice().reverse(), fixtureDate), expected, 'Radar is independent of row order');
+  assert.deepEqual(model.radarSignals(fixture, '2026-12-15'), { recent: 1, up: 2, down: 2 },
+    'Changing the snapshot date moves the tracking window and leaves measured TVL changes intact');
+  assert.deepEqual(model.radarSignals([], fixtureDate), { recent: 0, up: 0, down: 0 });
+  assert.deepEqual(model.radarSignals(radar.rows, snapshot.as_of), radarRecount, 'Radar matches a direct recount of every ranked snapshot row');
+  console.log('Snapshot radar thresholds, UTC date boundaries, missing values and deterministic recount:', rows.length, 'rows', radarRecount);
+}
 const modelRows = new Map(radar.rows.map(row => [row.p.slug, row]));
 const { model: config, fit: capFit } = radar;
 const exact = n => +n.toFixed(2) || 0;
@@ -500,7 +534,7 @@ const projectionFile = join(dirname(output), 'view', 'text.md');
     'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
     'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'valueDrivers', 'growthSensitivity', 'fitLaunchOdds', 'viewToHash', 'hashToView',
     'compareProtocols', 'togglePin', 'pinnedFirst', 'planToIcs', 'parseRule', 'evaluateRules', 'calibrationPoints', 'stepProgress', 'allocateCapital',
-    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'delayCost']) {
+    'familySummary', 'exitTriggers', 'portfolioExitWatch', 'portfolioSchedule', 'portfolioExposure', 'delayCost', 'radarSignals']) {
     assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   assert(projection.includes('RadarFarm.compareProtocols(compareInput(a), compareInput(b))'), 'Projection shows the detail comparison call');
@@ -674,6 +708,28 @@ for (const tab of ['audit', 'aside', 'trading']) {
 const [cover, coverContext, { stamp, tabs }] = openPage(page, '#tab=board');
 {
   const [view, browser] = openPage(page, page.captures.board);
+  const radarLine = () => [...view.innerHTML.matchAll(/<small id=radar-signals\b[^>]*><b>Radar<\/b> · ([^<]+)<\/small>/g)]
+    .map(([, text]) => text);
+  const qualifies = count => count >= 2 && count < rows.length;
+  const movers = [[radarRecount.up, '↑'], [radarRecount.down, '↓']]
+    .filter(([count]) => qualifies(count)).map(([count, arrow]) => arrow + count);
+  const expected = [qualifies(radarRecount.recent) && `${radarRecount.recent} new in 30d`,
+    movers.length && `7d TVL move ≥25% · ${movers.join(' ')}`].filter(Boolean);
+  const summary = expected.length ? [expected.join(' · ')] : [];
+  assert.deepEqual(radarLine(), summary, 'Ranked board shows one summary of the full population');
+  browser.location.hash = page.captures.board + '&pinnedOnly=1';
+  runInContext('render()', browser);
+  assert.deepEqual(radarLine(), summary, 'Showing only pins still counts the full population');
+  browser.location.hash = page.captures.board;
+  const radarSignals = browser.RadarModel.radarSignals;
+  browser.RadarModel.radarSignals = () => ({ recent: 1, up: 2, down: rows.length });
+  runInContext('render()', browser);
+  assert.deepEqual(radarLine(), ['7d TVL move ≥25% · ↑2'], 'Radar omits singleton and whole-population signals');
+  browser.RadarModel.radarSignals = () => ({ recent: 0, up: 1, down: 0 });
+  runInContext('render()', browser);
+  assert.deepEqual(radarLine(), [], 'Radar omits the summary when no signals qualify');
+  browser.RadarModel.radarSignals = radarSignals;
+  runInContext('render()', browser);
   const split = () => view.innerHTML.match(/<section id=capital-split[^]*?<\/section>/)?.[0];
   assert.match(split(), /Split \$100K/);
   assert.match(split(), /type=number data-field=splitBudget aria-label="Split budget in USD"/);
@@ -2608,6 +2664,7 @@ if (page.captures.detail) {
   assert.match(changedPeers, /<b>Token-record score<\/b> 12\.5%/, 'Detail recomputes peer table and score');
 }
 const [filteredCapture, filteredContext] = openPage(page, page.captures.filtered);
+assert.doesNotMatch(filteredCapture.innerHTML, /<small id=radar-signals\b/, 'Snapshot radar line is scoped to the unfiltered ranked board');
 {
   const panel = filteredCapture.innerHTML.match(/<section id=family-summary\b[^>]*>(.*?)<\/section>/s)?.[1];
   assert(panel?.includes(`${rows.length} rows use`), 'Family summary caption uses the full ranked population');
