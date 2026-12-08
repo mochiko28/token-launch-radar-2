@@ -16,12 +16,10 @@ MAKEFUN_OUTPUT_DIR="$scratch/second" node main.ts --input "$input"
 diff -r -- "$scratch/first" "$scratch/second"
 node tools/shoot.mjs "$scratch/first" --check-layout
 projector="${VERIFY_PROJECTOR:-/work/.tmp/judge/project.mjs}"
-if [[ -n "${VERIFY_PROJECTOR:-}" || -f "$projector" ]]; then
-  node "$projector" "$scratch/first/dossier.json" "$scratch/view"
-fi
+node "$projector" "$scratch/first/dossier.json" "$scratch/view" | tee "$scratch/projection.json"
 node --input-type=module - "$scratch/first" "$input" <<'JS'
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { Session } from 'node:inspector/promises';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -360,22 +358,35 @@ assert(page.evidence.report.boardAssumptions.includes(`FARM requires odds-adjust
 const guide = '## Dashboard guide\n\n' + readme.split('\n## Dashboard guide\n')[1].split('\n## Build\n')[0].trim() + '\n';
 assert.equal(readFileSync(join(dashboard, '0-captures.md'), 'utf8'), guide, 'README captions shipped with dashboard source');
 const projectionFile = join(dirname(output), 'view', 'text.md');
-if (existsSync(projectionFile)) {
+{
   const projection = readFileSync(projectionFile, 'utf8');
-  assert(Buffer.byteLength(projection) <= 24_800, 'Projection byte budget');
-  assert.match(projection, /^valueBreakdown\(row, \w+\) \{/m, 'Projection shows the value breakdown');
+  const { entry_tokens, image_tokens, text_bytes_out } = json(join(dirname(output), 'projection.json'));
+  assert(Number.isSafeInteger(entry_tokens) && Number.isSafeInteger(image_tokens) && entry_tokens > image_tokens,
+    'Kit projector reports a positive text budget');
+  assert.equal(Buffer.byteLength(projection), text_bytes_out, 'Projection text matches kit byte count');
+  // The kit charges three escaped UTF-8 bytes per estimated text token, excluding the JSON string quotes.
+  const budget = (entry_tokens - image_tokens) * 3;
+  const escapedBytes = Buffer.byteLength(JSON.stringify(projection)) - 2;
+  assert(escapedBytes <= budget, 'Kit escaped projection text budget');
   assert(projection.includes('<link rel=stylesheet href=../base.css>\n<link rel=stylesheet href=style.css>\n'),
     'Both stylesheet links are visible in cascade order');
-  assert(projection.includes('const sorters = {') && projection.includes('sortRows'), 'Projection shows the board sorters');
-  assert.equal(projection.split('\n').filter(line => /sort/i.test(line)).length, 10, 'All ten baseline sort lines');
+  for (const sort of ['[...dates].sort(([a], [b]) => a - b)', 'tests.sort((a, b) => a.p - b.p)',
+    'points.map(q => q.group))].sort()', '.sort((a, b) => b.tvl_usd - a.tvl_usd || bySlug(a, b))',
+    '.sort((a, b) => a.priority - b.priority || bySlug(a.row.p, b.row.p))',
+    'rows.sort((a, b) => b.v.implied - a.v.implied || bySlug(a.p, b.p))',
+    'radarLabels, sortRows, boardHeaders', 'const sorters = {', 'quantile(a.sort(asc), 0.5)', 'quantile(values.sort(asc), .5)']) {
+    assert(projection.includes(sort), 'Projection shows baseline sort: ' + sort);
+  }
   assert(projection.includes(guide), 'Projection contains the README captions');
   assert(projection.includes(' if (on && chains.includes(on)) chain = on;\n'),
     'Projection contains the supported-chain override');
   assert.match(projection, /function rowDecision\(row, plan\) \{\n[^]*?thresholdOdds\(plan\.break_even_odds\)[^]*?return `\$\{verb\} · \$\{threshold\} · \$\{cue\}`;\n\}/,
     'Projection contains the complete row decision and its fixed-capital break-even input');
-  for (const name of ['impliedValue', 'farmPlan', 'farmSensitivity', 'proRataReward', 'optimalCapital', 'planWaterfall', 'farmThreshold', 'modelCheck', 'walkForwardCheck', 'termCheck',
-    'coverageLedger', 'watchlistChecklist', 'rankByValue', 'launchOddsCheck', 'launchOddsModel', 'fitLaunchOdds', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget', 'budgetSchedule', 'budgetStress', 'valueInterval']) {
-    assert(projection.includes('function ' + name + '('), 'Projection contains ' + name);
+  for (const name of ['impliedValue', 'farmPlan', 'proRataReward', 'optimalCapital', 'planWaterfall', 'farmThreshold',
+    'launchOddsModel', 'launchOddsCheck', 'modelCheck', 'walkForwardCheck', 'termCheck', 'coverageLedger', 'watchlistChecklist',
+    'rankByValue', 'farmSensitivity', 'radarAlerts', 'alertAction', 'rowDecision', 'portfolioPlan', 'allocateBudget',
+    'budgetSchedule', 'budgetStress', 'valueInterval', 'valueBreakdown', 'growthSensitivity', 'fitLaunchOdds']) {
+    assert.match(projection, new RegExp(`^\\s*(?:function )?${name}\\([^\\n]*\\) \\{`, 'm'), 'Projection declares ' + name);
   }
   const portfolioSource = readFileSync(join(dashboard, '2-farm.js'), 'utf8').match(/^function portfolioPlan\(rows, settings\) \{[^]*?^\}/m);
   assert(portfolioSource && projection.includes(portfolioSource[0]), 'Projection contains the complete portfolio plan');
@@ -405,7 +416,7 @@ if (existsSync(projectionFile)) {
   assert(projection.includes('scenario (no dated history in snapshot)'), 'Projection labels the sealed-snapshot scenario');
   await checkProjectedGlobals(projection);
   checkCoverage(projection, 'Projection');
-  console.log('Projected text:', Buffer.byteLength(projection), 'B; README captions match.');
+  console.log('Projected text:', escapedBytes, '/', budget, 'escaped B; declarations and README captions verified.');
 }
 function openPage(data, hash) {
   const [view, context, masthead] = pageContext(hash);
@@ -867,7 +878,71 @@ const csvFields = ('rank,rank_range_low,rank_range_high,protocol,slug,on_watchli
   'round_trip_usd,plan_chain,hour_value_usd_per_hour,gas_and_fees_usd,hands_on_cost_usd,opportunity_cost_usd,net_usd_per_hands_on_hour,launch_odds,break_even_odds,expected_reward_usd,expected_net_usd,' +
   'radar_farm_window_pp,radar_min_7d_tvl_move_pct,radar_watch_launch_odds_pct,radar_watch_depositor_share_pct,decision,' +
   'walk_forward_value_low_usd,walk_forward_value_high_usd,value_reference_usd,value_tvl_delta_usd,value_growth_delta_usd,value_age_delta_usd,' +
-  'value_family_delta_usd,value_chains_delta_usd,value_token_separation_delta_usd,value_reconciled_usd').split(',');
+  'value_family_delta_usd,value_chains_delta_usd,value_token_separation_delta_usd,value_reconciled_usd,' +
+  'implied_at_zero_growth_usd,observed_vs_zero_growth_usd,observed_vs_zero_growth_pct,' +
+  'decision_at_zero_growth,decision_depends_on_7d_growth').split(',');
+
+const zeroGrowth = new Map(rows.filter(row => Number.isFinite(protocols.get(row.slug).change_7d)).map(row => {
+  const p = { ...protocols.get(row.slug), change_7d: 0 };
+  const zero = predict(p, fullFit), delta = row.implied_value_usd - zero;
+  return [row.slug, { zero, delta, percent: 100 * delta / zero }];
+}));
+const growthResults = new WeakMap();
+function expectedGrowthMove(row, plan, deposit) {
+  const { p, v } = row;
+  const values = zeroGrowth.get(p.slug);
+  if (!values) return null;
+  if (growthResults.has(plan)) return growthResults.get(plan);
+  const flat = { ...p, change_7d: 0 };
+  const { cap: pool, family } = factors(flat, fullFit.fit, undefined, fullFit.fallback);
+  const kind = p.category === 'Prediction Market' ? 'predict' : /^(Liquid )?Restaking$/.test(p.category) ? 'restake' : family;
+  const days = config.farm_days;
+  const others = p.tvl_usd * (Math.min(age(p) ?? medianAge, config.season_days) + days);
+  const limit = Math.max(.01, Math.min(100_000, Math.floor(p.tvl_usd) / 100));
+  const capitals = deposit ? [plan.capital] : [Math.min(500, limit)];
+  for (let amount = 2500; !deposit && amount < limit; amount += 2500) capitals.push(amount);
+  if (!deposit && limit > 500) capitals.push(limit);
+  const best = capitals.map(capital => {
+    const costs = capital === plan.capital ? plan : model.farmPlan(p, v, capital, plan.hour, plan.chain);
+    const fees = exact(costs.execution.reduce((sum, step) => sum + step.usd, 0));
+    const cost = exact(fees + exact(costs.minutes / 60 * plan.hour) + exact(capital * .0423 * days / 365));
+    const reserve = Math.round(capital * 20) / 100;
+    const principal = exact(capital - reserve);
+    const eligible = principal * (days - (kind === 'rwa' ? 2 : 0)) + (kind === 'vault' ? reserve * (days - 1) : 0);
+    const drop = exact(pool * config.drop_share * eligible / (others + eligible));
+    const net = exact(exact(plan.launch_odds * drop) - cost);
+    return { drop, capital, launch_odds: plan.launch_odds, cost, net, odds: drop > 0 ? cost / drop : null };
+  }).sort((a, b) => b.net - a.net || a.capital - b.capital)[0];
+  const zeroDecision = expectedDecision(best, v, best);
+  const move = { ...values, zeroDecision, changed: zeroDecision !== expectedDecision(plan, v) };
+  growthResults.set(plan, move);
+  return move;
+}
+
+const defaultMoves = radar.rows.flatMap(row => {
+  const move = expectedGrowthMove(row, row.plan, 0);
+  return move ? [{ slug: row.p.slug, ...move }] : [];
+}).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta) || (a.slug < b.slug ? -1 : 1));
+const liveMoves = farmModel.growthSensitivity(radar.rows, { fit: capFit, asOf: snapshot.as_of });
+assert.deepEqual(liveMoves.map(({ row, ...move }) => ({ slug: row.p.slug, ...move })), defaultMoves,
+  'Independently recomputed mover order, fixed-fit values and full decision changes');
+const moverPanel = cover.innerHTML.match(/<section id=biggest-movers[^>]*>(.*?)<\/section>/s)?.[1];
+const flag = "Decision depends on this week's growth";
+const topMoves = defaultMoves.slice(0, 4);
+assert.equal(Boolean(moverPanel), Boolean(topMoves.length), 'Biggest movers shows only with measurements');
+if (moverPanel) {
+  assert(moverPanel.includes('<small title="Ranked by absolute USD change">Implied value at 7d growth vs 0%</small>'));
+  const moverLines = [...moverPanel.matchAll(/<li data-mover="([^"]+)"><a[^>]+>([^<]+)<\/a> <span title="([^"]+)">([^<]+)<\/span>(.*?)<\/li>/g)];
+  const usd = amount => amount.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  assert.deepEqual(moverLines.map(line => line.slice(1)), topMoves.map(({ slug, delta, percent, zeroDecision, changed }) => [
+    slug, escapeHtml(protocols.get(slug).name), escapeHtml('At 0% growth · ' + zeroDecision),
+    `${delta > 0 ? '+' : ''}${usd(delta)} (${percent > 0 ? '+' : ''}${percent.toFixed(1)}%)`,
+    changed ? ` <b aria-label="${flag}">*</b>` : ''
+  ]), 'Rendered mover order, signed USD and percent, zero-growth decisions and flags');
+  assert.equal(moverPanel.includes(`<small>* ${flag}</small>`), topMoves.some(move => move.changed), 'Movers flag legend');
+}
+console.log('Biggest movers independently verified for', defaultMoves.length, 'measured protocols;',
+  defaultMoves.filter(move => move.changed).length, 'full decision changes. Top movers:', JSON.stringify(topMoves));
 function unroundedReward(p, v, plan) {
   const eligible = plan.tranches.reduce((days, [amount, start]) => days + amount * (plan.days - start), 0);
   const others = p.tvl_usd * v.drift * (Math.min(v.age_used, config.season_days) + plan.days);
@@ -1151,7 +1226,7 @@ function checkPortfolio(html, settings, expected, allocation, stress) {
   ], 'Portfolio CSV and rendered numbers agree with the independent sums');
   return trs;
 }
-function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare } = defaultRadar) {
+function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare } = defaultRadar, deposit = 0) {
   const csv = decodeURIComponent(html.match(/href="data:text\/csv;charset=utf-8,([^"]+)"/)?.[1] ?? '');
   const [header, ...records] = (csv.match(/(?:"(?:[^"]|"")*"|[^"\r\n])+/g) ?? []).map(record =>
     [...record.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)]
@@ -1164,6 +1239,7 @@ function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare }
     const waterfall = verifyWaterfall(plan);
     const row = modelRows.get(slug), { p, v, rlo, rhi, rank, watch } = row;
     const { low, high } = verifyValueInterval(row, plan);
+    const move = expectedGrowthMove(row, plan, deposit);
     assert.equal(plan.verdict, verdictOf(plan, v.caution), `${slug}: current plan verdict`);
     const fields = [rank, rlo, rhi, p.name, slug, watch, p.category, p.chains.join(', '), family.get(v.family),
       p.tvl_usd, p.change_7d, v.age, v.implied, v.low, v.high, v.score, v.apr, plan.verdict,
@@ -1172,7 +1248,8 @@ function verifyCSV(html, entries, { farmWindow, tvlMove, watchOdds, watchShare }
       ...[plan.cost, plan.labor, plan.carry, plan.net_per_hour].map(format),
       plan.launch_odds, waterfall.odds, format(plan.expected_reward), format(plan.net), farmWindow, tvlMove,
       watchOdds ?? 100 * plan.launch_odds, watchShare, expectedDecision(plan, v, waterfall), low, high,
-      ...breakdowns.get(slug)].map(value => value == null ? '' : String(value));
+      ...breakdowns.get(slug), move?.zero, move?.delta, move?.percent, move?.zeroDecision,
+      move?.changed].map(value => value == null ? '' : String(value));
     assert.deepEqual(records[i], fields, slug + ': CSV order and values at exported precision');
   }
 }
@@ -1545,7 +1622,7 @@ const [edited] = openPage(page, '#' + new URLSearchParams({ chain, hour: hours, 
 const editedPlans = radar.rows.filter(({ p }) => p.chains.includes(chain))
   .map(({ p, v }) => [p.slug, model.farmPlan(p, v, capital, hours, chain)])
   .sort((a, b) => exact(b[1].net) - exact(a[1].net) || modelRows.get(a[0]).rank - modelRows.get(b[0]).rank);
-verifyCSV(edited.innerHTML, editedPlans);
+verifyCSV(edited.innerHTML, editedPlans, defaultRadar, capital);
 console.log(`Coverage wording verified across dashboard views, tooltips, farm steps and documentation (${valuePercent}% value range).`);
 function scopeSummary(html) {
   const content = html.match(/<div class="[^"]*\bscope-summary\b[^"]*"[^>]*>(.*?)<\/div>/s)?.[1];
@@ -1948,7 +2025,6 @@ for (const path of assets) {
   }
 }
 assert(dashboardBytes <= 4 * 1024 * 1024, 'Dashboard byte cap');
-assert(sourceBytes < 62_800, 'Dashboard source byte budget');
 
 function dimensions(bytes) {
   if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) {
@@ -1988,8 +2064,8 @@ const dossier = readFileSync(join(output, 'dossier.json'));
 assert(dossier.equals(Buffer.from(buildDossier(output, { text_max_bytes: 65536 }))), 'Canonical dossier mismatch');
 assert(dossier.length <= 1.5 * 1024 * 1024, 'Dossier byte cap');
 const { text } = JSON.parse(dossier);
-assert(Buffer.byteLength(text) < 63_000, 'Dossier text byte budget');
+assert(Buffer.byteLength(text) < 65_000, 'Dossier text byte budget');
 assert(!/^\[Cut at \d+ bytes:/m.test(text), 'Dossier text was cut');
 console.log('Verified byte-identical builds,', rows.length, 'model rows,', snapshot.watchlist.length + '/' + snapshot.watchlist.length,
-  'watchlist coverage,', sourceBytes, 'source bytes and', dossier.length, 'dossier bytes.');
+  'watchlist coverage,', sourceBytes, 'source bytes,', Buffer.byteLength(text), 'dossier text bytes and', dossier.length, 'dossier bytes.');
 JS

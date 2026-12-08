@@ -1,7 +1,7 @@
 var RadarFarm = (() => {
 'use strict';
 
-var { M } = typeof module === 'object' ? require('./1-value.js') : RadarValue;
+var { M, bySlug, impliedValue } = typeof module === 'object' ? require('./1-value.js') : RadarValue;
 var { abs, floor, max, min, round, sqrt } = Math;
 var tables;
 function useFarm(t) { tables = t; }
@@ -298,7 +298,22 @@ function valueInterval(row, settings) {
  });
  return { low, base, high, lowDecision, highDecision };
 }
-var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction, rowDecision, thresholdOdds, portfolioPlan, allocateBudget, budgetSchedule, budgetStress, valueInterval };
+function growthSensitivity(rows, settings) {
+ const { fit, asOf, deposit, hour, chain, odds } = settings;
+ return rows.filter(({ p }) => Number.isFinite(p.change_7d)).map(row => {
+  const { p, v } = row;
+  const flat = { ...p, change_7d: 0 };
+  const launch_odds = odds ?? v.launch_odds;
+  const zero = { ...impliedValue(flat, fit, asOf, v.age_used, v.haircut), launch_odds, caution: v.caution };
+  const active = farmPlan(p, { ...v, launch_odds }, deposit, hour, chain);
+  const plan = farmPlan(flat, zero, deposit, hour, chain);
+  const decision = rowDecision(row, active), zeroDecision = rowDecision({ ...row, p: flat, v: zero, plan }, plan);
+  const delta = v.implied - zero.implied;
+  return { row, zero: zero.implied, delta, percent: 100 * delta / zero.implied,
+   zeroDecision, changed: decision !== zeroDecision };
+ }).sort((a, b) => abs(b.delta) - abs(a.delta) || bySlug(a.row.p, b.row.p));
+}
+var api = { useFarm, farmPlan, stressRate, stepText, usd, mins, cents, dollars, farmSensitivity, alertAction, rowDecision, thresholdOdds, portfolioPlan, allocateBudget, budgetSchedule, budgetStress, valueInterval, growthSensitivity };
 return api;
 })();
 if (typeof module === 'object') module.exports = RadarFarm;

@@ -41,6 +41,8 @@ Radar alerts scan all ranked protocols. The filtered board controls the FARM win
 
 The radar takes up to two alerts per rule, ordered by nearest reachable FARM threshold on either side, largest positive watchlist odds gap, largest absolute TVL move or shortest known tracked age. Ties use slug order. The filtered capture uses a 3 pp FARM window, a 200% TVL minimum, 70% watchlist odds and a 20% watchlist depositor share.
 
+**Biggest movers** compares measured 7-day growth, with the model's usual clipping, against 0% growth using the same fitted coefficients. It shows the four largest absolute implied-value changes in USD, with slug ties and percentages relative to the 0% value. The flag compares the full board decision text, including its capital, break-even or reward cue. Each scenario uses the active chain, time value and launch odds, optimizing Auto independently. The board CSV includes both the value sensitivity and the 0% decision for all exported rows with measured growth.
+
 **Portfolio plan** appears below the filtered board’s alerts with its own CSV. It includes every ranked Farm decision and separately shows Watch decisions that would become Farm at the Watch launch odds, with a 75% portfolio scenario when that field is blank. The portfolio keeps the active time value, chain preference and model depositor share. Auto maximizes expected net at each group’s decision odds within the per-protocol cap. Manual capital is clamped to that cap for the portfolio totals. Both groups report expected net at model odds using their allocated capital. No-airdrop loss is total all-in cost and assumes principal comes back.
 
 **Capital budget** starts at $100,000. Within each group, it ranks positions by expected net per dollar at model odds, using the per-protocol cap or a lower manual capital amount. It funds Farm first and then Watch → Farm, rechecking expected net and the Farm threshold at the funded amount. The budget and Portfolio CSV update on input. The CSV includes every funded protocol and the budget totals.
@@ -58,6 +60,6 @@ tools/render.sh /input/snapshot.json
 tools/verify.sh /input/snapshot.json
 ```
 
-Render captures the board, protocol detail and filtered board, then rebuilds the dossier. Verify checks byte parity across two builds and tests the shipped rows, metrics, exports and capture constraints. Set `VERIFY_PROJECTOR` to a local dossier projector to check the projection byte budget and captions.
+Render captures the board, protocol detail and filtered board, then rebuilds the dossier. Verify checks byte parity across two builds and tests the shipped rows, metrics, exports and capture constraints. Set `VERIFY_PROJECTOR` to the local kit projector script if it is outside `/work/.tmp/judge/project.mjs`. Verify uses its reported token figures to check the escaped text budget and checks which source is visible.
 
 Set `CHROME` for a Chromium executable outside the Playwright cache. The Firefox fallback uses `FIREFOX`, FFmpeg and `cjpeg`.

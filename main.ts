@@ -169,7 +169,9 @@ function csvColumns() {
     'radar_farm_window_pp', 'radar_min_7d_tvl_move_pct', 'radar_watch_launch_odds_pct', 'radar_watch_depositor_share_pct', 'decision',
     'walk_forward_value_low_usd', 'walk_forward_value_high_usd',
     'value_reference_usd', 'value_tvl_delta_usd', 'value_growth_delta_usd', 'value_age_delta_usd',
-    'value_family_delta_usd', 'value_chains_delta_usd', 'value_token_separation_delta_usd', 'value_reconciled_usd'
+    'value_family_delta_usd', 'value_chains_delta_usd', 'value_token_separation_delta_usd', 'value_reconciled_usd',
+    'implied_at_zero_growth_usd', 'observed_vs_zero_growth_usd', 'observed_vs_zero_growth_pct',
+    'decision_at_zero_growth', 'decision_depends_on_7d_growth'
   ].join(',');
 }
 
@@ -615,13 +617,14 @@ function detailLayout(oddsBasis, { target_cover, drop_share, carry_rate }, whatI
 
 function boardLayout({ equation, accountingBar, below, report }, count) {
   return `<header class=cover>
-    <h1>${count} without token records, by implied value</h1><small class=formula>${equation}</small>{worked}
-    <div class="board-proof caption">
-      <span>Watchlist <b>{covered}/{watch}</b></span><span>Board parity <b>{parity}</b></span>
-      <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b></span>
-      <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Walk-forward <b>{forward}</b></span>
-      <span title="{launchLabel}">${radar.model.farm_days}-day launch odds <b>{oddsBasis}</b></span>
-    </div>{alertStrip}
+    <div class=cover-intro><div id=board-summary>
+      <h1>${count} without token records, by implied value</h1><small class=formula>${equation}</small>{worked}
+      <div class="board-proof caption">
+        <span>Watchlist <b>{covered}/{watch}</b></span><span>Board parity <b>{parity}</b></span>
+        <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Holdout <b>{holdout}</b></span>
+        <span title="Median miss / ${100 * radar.model.value_coverage}% band hits / Spearman">Walk-forward <b>{forward}</b></span>
+        <span title="{launchLabel}">${radar.model.farm_days}-day launch odds <b>{oddsBasis}</b></span>
+      </div></div>{movers}</div>{alertStrip}
     </header>
     <div class="toolbar fields"><label>Search<input data-field=q type=search value="{search}"></label>{filters}{moreFilters}{assumptions}
       <details class=context><summary>Coverage &amp; audits</summary><section class="plan-fields panel columns">
@@ -644,6 +647,14 @@ function boardLayout({ equation, accountingBar, below, report }, count) {
       #alert-strip{overflow-wrap:anywhere;color:var(--muted);line-height:16px}
       #alert-strip a,.alerts a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
       .board-proof{line-height:16px;margin-block:8px}
+      #board-summary>:is(.formula,p){margin-top:8px}
+      #biggest-movers{align-self:start;padding:6px 10px;background:var(--wash);border-radius:4px;line-height:16px;overflow-wrap:anywhere}
+      #biggest-movers h2{font-size:inherit}
+      #biggest-movers small{line-height:inherit}
+      #biggest-movers ul{padding:0;list-style:none}
+      #biggest-movers a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
+      @media (min-width:1440px){.cover-intro:has(#biggest-movers){display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:16px}}
+      @media (max-width:1439px){#biggest-movers{margin-bottom:8px}}
       .board-proof b,.scope-summary b,#act-now b{color:var(--ink);font-weight:650}
       .scope-summary{color:var(--muted);line-height:24px;column-gap:24px}
       .scope-summary b,#act-now b:last-child{font-size:16px}

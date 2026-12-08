@@ -98,10 +98,11 @@ function reportLayout(name, width, height, { elements, ...layout }) {
   console.log(JSON.stringify({ shot: name, ...layout }));
   const fontSizes = Object.keys(layout.fonts).map(parseFloat);
   const grid = layout.sensitivity;
-  const { alertStrip: strip, portfolio, schedule, stress } = layout;
+  const { alertStrip: strip, movers, portfolio, schedule, stress } = layout;
   if (layout.overflows.length || !fontSizes.length || Math.min(...fontSizes) < 13 ||
       (name === '1-board' && (layout.boardRows < 15 || layout.boardDecisions !== layout.boardRows || layout.boardControls !== 4 ||
-        (checkWraps && (!strip?.total || strip.visible !== strip.total || strip.lines !== 1)))) ||
+        (checkWraps && (!strip?.total || strip.visible !== strip.total || strip.lines !== 1 ||
+          !movers?.visible || movers.total !== 4 || movers.singleLines !== 7)))) ||
       (name === '2-detail' && (layout.farmSteps !== 8 || !grid || grid.top < grid.stepsBottom ||
         grid.bottom > height || grid.rows !== 3 || layout.detailAlerts !== 1 || layout.valueBreakdownLines !== 2)) ||
       (name === '3-filtered' && (layout.checklist < 40 || layout.radarControls !== 4 || layout.radarNoteLines !== 1 ||

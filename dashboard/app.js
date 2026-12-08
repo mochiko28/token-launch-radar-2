@@ -130,6 +130,7 @@ function boardView() {
 	const featured = farms[0], plan = featured && planFor(featured);
 	const controls = keys => markup(keys, key => select(key));
 	const scenarioPercent = radarSettings.watchOdds ?? 75;
+	const movers = RadarFarm.growthSensitivity(filtered, { fit, asOf: snapshot.as_of, ...settings, chain });
 	return populate(evidence.boardLayout, {
 		worked: unfiltered ? `<p><b>${protocol(first, '#1 ' + esc(first.p.name))}</b> · ${evidence.worked}</p>` : '',
 		covered, watch, parity, typicalFarm: small(typicalFarm), farmCount: kpiFarms.length,
@@ -143,13 +144,14 @@ function boardView() {
 		assumptions: page.planAssumptions(evidence.assumptionsLayout, filtered.map(r => planFor(r)), settings,
 			disclosures.has('assumptions') ? ' open' : '', select('deposit') + oddsInput(100 * (settings.odds ?? .5)), model),
 		auditLinks: link('Model fit &amp; holdout checks', { tab: 'model' }) + ' ' + link(evidence.auditLink, { tab: 'audit' }),
-		csv: page.csvLink(data, model, planFor, filtered, radarSettings, RadarFarm.rowDecision), open: wideBoard?.matches || highlightsOpen ? ' open' : '',
+		csv: page.csvLink(data, model, planFor, filtered, radarSettings, RadarFarm.rowDecision, movers), open: wideBoard?.matches || highlightsOpen ? ' open' : '',
 		featured: plan ? populate(evidence.featuredLayout, {
 			name: protocol(featured), header: planHeader(plan), capital: capital(plan.stake), chain: esc(plan.chain),
 			fees: dollars(plan.cost), steps: planSteps(plan, plan.steps, 4), insights,
 			more: plan.steps.length > 4 ? protocol(featured, `+${plan.steps.length - 4} more steps`, 'steps') : ''
 		}) : insights,
 		summary, headers: boardHeaders(data.columns, sort, dir, link),
+		movers: unfiltered ? page.biggestMovers(movers, protocol) : '',
 		alertStrip: unfiltered ? page.alertStrip(alerts, protocol, radarSettings, config.drop_share * 100, dollars) : '',
 		alerts: unfiltered ? '' : page.alertPanel(alerts, protocol, radarSettings, dollars) +
 			page.portfolioBlock(rows, { ...settings, chain }, scenarioPercent, dollars, config.target_cover),

@@ -131,6 +131,7 @@ export function measureLayout() {
   const stripLinks = '#alert-strip a';
   const note = document.querySelector('#radar-parameters');
   const noteBox = boxes.get(note);
+  const movers = boxes.get(document.querySelector('#biggest-movers'));
   return {
     viewport: [innerWidth, innerHeight], fonts, overflows,
     boardRows: count('.board tr[data-row]'), boardDecisions: singleLine('.board .decision'), farmSteps: count('#steps tbody tr'),
@@ -147,6 +148,10 @@ export function measureLayout() {
         lines: round(stripBox.rect.height / px(getComputedStyle(strip).lineHeight))
       }
     }),
+    ...(movers && { movers: {
+      visible: visible(movers.rect), total: document.querySelectorAll('#biggest-movers li').length,
+      singleLines: singleLine('#biggest-movers :is(li,small,h2)'), bottom: round(movers.rect.bottom)
+    } }),
     detailAlerts: count('#detail-alerts'),
     valueBreakdownLines: singleLine('#value-breakdown>small'),
     ...(portfolio && radar && {
