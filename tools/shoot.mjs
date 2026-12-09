@@ -282,6 +282,7 @@ function reportLayout(capture, measurement) {
         layout.farmProgress.statusAboveTable && layout.auditStrip?.visible && layout.farmConditions === layout.farmSteps,
       '3-filtered': layout.boardRows >= 1 && userRules?.input === 1 && userRules.results === 2 &&
         userRules.errors === 1 && layout.alerts.total === layout.alerts.visible && layout.auditStrip?.visible &&
+        layout.radarStatus.lines.length === 4 * layout.boardRows && layout.radarStatus.singleLine === layout.radarStatus.lines.length &&
         layout.fundedActions.total > 0 && layout.fundedActions.visible === layout.fundedActions.total
     };
     if (!fits || !coverage[name] || layout.overflows.length || layout.legibility.overlaps.length || layout.legibility.tightCells.length) {

@@ -219,6 +219,11 @@ export const measureLayout = function layoutReport() {
     } else if (capture === '3-filtered') {
       const positions = document.querySelectorAll('#funded-actions > div');
       report.fundedActions = { total: positions.length, visible: [...positions].filter(inView).length };
+      const status = '.radar-status [data-status-rule]';
+      report.radarStatus = {
+        lines: [...document.querySelectorAll(status)].map(item => item.textContent),
+        singleLine: singleLine(status)
+      };
     }
   }
   return Object.assign(report, {

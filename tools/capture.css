@@ -226,11 +226,23 @@
   & .board th:nth-child(10) { width: 20% !important; }
 
   & .alerts { position: relative; padding: 8px 12px; border-left: 3px solid var(--green); }
-  & #radar-parameters { font-size: 17px; line-height: 1.35; }
+  & #radar-parameters { font-size: 17px; line-height: 1.25; }
+  & .radar-status-title { font-size: 17px; font-weight: 650; }
+  & .alerts .radar-status {
+    display: grid;
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+    align-items: start;
+    gap: 1px 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  & .alerts .radar-status > li { display: block; border: 0; padding: 0; }
+  & .radar-status b { color: var(--heading); }
   & #vault-cap { display: block; }
   & .alerts .radar-fields, & .alerts > small:not([id]) { display: none; }
   & .alerts ol { grid-template-columns: 1fr 1fr; gap: 4px 12px; }
-  & .alerts > ol > li { grid-template-columns: 1fr 1.1fr; padding: 3px 0; line-height: 1.25; }
+  & .alerts > ol > li { grid-template-columns: 1fr 1.1fr; padding: 2px 0; line-height: 1.25; }
   & .alerts > ol > li small { font-size: 15px; }
   & .alerts > ol > li > a { overflow-wrap: normal; }
   & .alert-trigger { flex-wrap: wrap; gap: 0 3px; justify-content: end; }
