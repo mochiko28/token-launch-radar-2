@@ -1,12 +1,12 @@
-:root{--ink:#192b3a;--muted:#55616a;--card:#fffdf7;--line:#ded9cd;--wash:#f3f0e8;--green:#176247;--gain:#e8efe7}
+:root{--ink:#192b3a;--muted:#55616a;--card:#fffdf7;--line:#ded9cd;--wash:#f3f0e8;--navy:#17283b;--green:#176247;--gain:#e8efe7}
 *{box-sizing:border-box}
 body{margin:0;background:#f7f4ed;color:var(--ink);font:15px/1.4 "Adwaita Sans",sans-serif;font-variant-numeric:tabular-nums}
 h1,h2,h3,p,figure,dl,dd,ol,ul{margin:0}
 h1,h2,.brand{font:bold 22px/1.1 Georgia,FreeSerif,serif}
 h1,.intro strong{font-size:36px}
 h3{font-size:inherit;margin-top:16px}
-small,label,th,.badge,.kpis,.scatter,figcaption,.board-links,.highlights summary{font-size:13px}
-small,.kpis strong,.intro strong,input,select,.scatter,.what-if output{display:block}
+small,label,th,.badge,.scatter,figcaption,.board-links{font-size:13px}
+small,.intro strong,input,select,.scatter,.what-if output{display:block}
 small,th,.legend{color:var(--muted)}
 sup{font-size:inherit;line-height:0}
 a{color:inherit;text-decoration:none}
@@ -14,24 +14,25 @@ a:hover,.audits a,.export{text-decoration:underline;text-underline-offset:3px}
 summary{cursor:pointer}
 .shell{padding-inline:32px}
 main{padding-block:24px}
-.mast{background:#17283b;color:var(--card)}
+.mast{background:var(--navy);color:var(--card)}
 .mast small{color:inherit}
 .topbar,nav,.split,.toolbar,.intro,.eq,.inputs,.flow li,.board-links{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .topbar{min-height:64px}
 nav a{padding:8px;font-size:13px}
 nav [aria-current]{background:#31485f;color:white;border-radius:4px}
 .stamp,.quote,.eq,.flow b,.inputs dd{text-align:right}
-.cover,.kpis,.farms,.fields,.detail,.evidence,.build{display:grid;gap:16px}
-.cover{grid-template-columns:3fr 2fr;align-items:center}
-.cover p{margin-top:8px;font-size:13px}
-.kpis{grid-template-columns:repeat(3,1fr);border-left:1px solid var(--line);padding-left:16px}
-.kpis strong{font-size:22px}
+.farms,.fields,.detail,.evidence,.build{display:grid;gap:16px}
+.cover small{margin-top:6px;font-size:16px}
+.cover h1,.intro h1{font-size:44px}
 .farms{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
 .panel{background:var(--card);border-radius:8px;padding:16px}
 .narrow{display:none}
 .evidence,.proof,.fields,.eq,.farms,.toolbar{margin-block:16px}
-.proof,.account,.basket,.callout,.what-if{padding:8px 16px;background:var(--wash);border-radius:4px}
-.basket,.featured .callout,.decision>.narrow{background:var(--gain)}
+.proof,.account,.basket,.callout,.what-if{padding:12px 16px;background:var(--wash);border-radius:4px}
+.proof{display:flex;align-items:center;gap:6px 24px;flex-wrap:wrap;border-left:4px solid var(--green);background:var(--gain)}
+.proof strong{display:block;font-size:23px;line-height:1.1}
+.proof a{text-decoration:underline}
+.featured,.decision>.callout{background:var(--gain)}
 .chips,.legend,.audits{display:flex;gap:8px 16px;flex-wrap:wrap}
 .stack{display:flex;height:8px;gap:1px;margin-block:8px}
 .legend i,.chips i,figcaption p i{display:inline-block;padding:3px;margin-right:4px;background:currentColor;border-radius:50%}
@@ -45,13 +46,13 @@ label :is(input,select){margin-top:4px}
 .context>*+*{margin-top:16px}
 .export{margin-left:auto}
 .highlights{margin-bottom:12px}
-.highlights>:not(summary){padding:20px}
-.highlights>*+*{margin-top:20px}
-.highlights h2,.featured .callout{margin-bottom:10px}
-.featured .steps{list-style:none;padding:0}
-.featured .steps li{border-color:#ede9df}
-.featured summary small{float:right;margin-left:4px}
-.featured>a{display:inline-block;margin-top:10px;color:var(--green);font-weight:bold}
+.highlights>*+*{margin-top:12px}
+.highlights :is(h2,p){margin-block:4px 8px}
+.highlights section>b{font-size:12px;letter-spacing:.08em}
+.leader-card{background:#e7ebef}
+.leader-card em{font:inherit;color:var(--green)}
+.featured>a{display:inline-block;margin-top:8px;color:var(--green);font-weight:bold}
+.featured p>b,.decision .callout p>b{font-size:25px}
 .radar{max-width:560px;overflow-x:auto}
 .radar .scatter{min-width:366px}
 .chips a,.badge{display:inline-block;padding:0 6px;border-radius:16px}
@@ -73,16 +74,17 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{padding:8px;text-align:left;border-bottom:1px solid var(--line)}
 th{background:#eeeae1}
 .board-grid>.scroll{border-radius:8px}
-.board{background:var(--card);table-layout:fixed;min-width:720px;font-size:13px;line-height:1.25}
-.board :is(th,td){padding:4px;border-color:#ede9df}
-.board th{padding-block:8px}
-.board tr[data-row]{height:64px}
+.board{background:var(--card);table-layout:fixed;min-width:650px;font-size:14px;line-height:1.25}
+.board :is(th,td){padding:5px;border-color:#ede9df}
+.board th{width:var(--cell);padding-block:12px}
+.board tr[data-row]{height:70px}
+.board tr:nth-child(even){background:#faf7ef}
 .board td:first-child small{white-space:nowrap}
 .board th[aria-sort]{color:var(--ink)}
 .board tr:hover td{background:var(--wash)}
 .name>b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .name small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.board :is(.name,.value)>b{font-size:15px}
+.board :is(.name,.value)>b,.board td:last-child>b{font-size:17px}
 .board tr>:not(:nth-child(2),:nth-child(3),[colspan]),
 .trading tr>:nth-child(n+3),.aside tr>:nth-child(3),
 .audit tr>:not(:nth-child(2),:nth-child(3),:last-child),
@@ -109,16 +111,15 @@ th{background:#eeeae1}
 .checks li{display:flex;gap:8px}
 .checks code{margin-left:auto}
 @media (min-width:1360px){
-  .board-grid{display:grid;grid-template-columns:minmax(0,1fr) 416px;gap:24px;align-items:start}
-  .highlights{grid-column:2;grid-row:1}
-  .highlights>summary{display:none}
+  .board-grid{display:grid;grid-template-columns:minmax(0,1fr) 382px;gap:24px;align-items:start}
+  .highlights{grid-area:1/2}
   .highlights>:nth-child(2){margin-top:0}
-  .board-grid>.scroll{grid-column:1;grid-row:1}
+  .highlights>summary{display:none}
+  .board-grid>.scroll{grid-area:1/1}
 }
 @media (max-width: 1100px){
   .topbar,nav,.eq{flex-wrap:wrap}
-  .detail,.evidence,.cover{grid-template-columns:minmax(0,1fr)}
-  .kpis{border-left:0;padding-left:0}
+  .detail,.evidence{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width: 800px){
   .shell{padding-inline:16px}
@@ -126,8 +127,17 @@ th{background:#eeeae1}
   .topbar{padding-block:8px}
   nav{order:1;width:100%;justify-content:flex-start}
   nav a{padding:4px}
-  .kpis,.wide{display:none}
-  .fields{grid-template-columns:1.1fr 1.55fr 1fr 1fr auto}
+  .wide{display:none}
+  .fields{grid-template-columns:1fr 1.2fr 1fr 1.4fr auto}
+  .proof{font-size:14px}
+  .proof strong{display:inline;font-size:18px}
+  .fields :is(label,.more-filters summary),.board-links{font-size:15px}
+  .board{font-size:17px}
+  .board.full{min-width:1024px}
+  .board:not(.full) :is(th,td):is(:nth-child(3),:nth-child(8),:nth-child(9)):not([colspan]),.board .band{display:none}
+  .board:not(.full) th:is(:nth-child(1),:nth-child(4),:nth-child(5),:nth-child(6)){width:10.5%}
+  .board tr[data-row]{height:74px}
+  .board :is(.name,.value)>b,.board td:last-child>b{font-size:21px}
   .narrow{display:block}
   .toolbar{margin-top:0}
   .toolbar label{display:flex;align-items:center;gap:8px}
@@ -137,12 +147,14 @@ th{background:#eeeae1}
   .intro .quote{grid-area:1/2/span 2}
   .intro>:first-child :is(strong,small){display:inline;margin-right:4px}
   .intro>:first-child strong{font-size:22px}
-  .intro>:first-child b{font-size:13px}
   .eq{justify-content:flex-start}
-  .detail>.decision{grid-row:1;display:flex;flex-direction:column}
-  .decision>.narrow{order:-2;padding:8px}
-  .farm-steps{order:-1}
-  .detail .panel{padding:8px}
+  .detail>.decision{grid-row:1;display:flex;flex-direction:column;font-size:17px}
+  .decision>.callout{order:-2}
+  .decision small{font-size:15px}
+  .farm-steps{order:-1;margin-bottom:16px}
+  .farm-steps h3{font:bold 27px/1.1 Georgia,serif}
+  .steps .split>b{color:var(--green)}
+  .steps .split{flex-wrap:wrap}
   .build{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width: 640px){.fields,.plan-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}

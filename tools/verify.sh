@@ -125,7 +125,7 @@ assert(broken.innerHTML.includes(`Row ${removed.rank} (${removed.slug}): missing
 context.location.hash = '#verdict=farm';
 runInContext('render()', context);
 const farmCount = runInContext(`rows.filter(row => planFor(row).verdict === 'farm').length`, context);
-assert(pageView.innerHTML.includes(`<strong>${farmCount} FARM</strong>`), 'FARM KPI counts page verdicts');
+assert(pageView.innerHTML.includes(`<h1>${farmCount} FARM matches</h1>`), 'FARM heading counts page verdicts');
 assert.equal((pageView.innerHTML.match(/<tr data-row>/g) || []).length, farmCount, 'FARM filter counts page verdicts');
 assert(runInContext(`rows.every(row => !details[row.p.slug].caution || planFor(row).verdict !== 'farm')`, context),
   'Cautioned plans never receive a FARM recommendation');

@@ -180,16 +180,18 @@ const sorters = {
 const link = (text, changes, active = false) =>
 	`<a href="${esc(url(changes))}"${active ? ' aria-current=true' : ''}>${text}</a>`;
 const protocol = (r, text = esc(r.p.name), section = '') => link(text, { tab: 'board', selected: r.p.slug, compare: '', section });
-function planSteps(plan, caution, limit) {
+function planSteps(plan, caution) {
 	const decision = report.farmDecision[caution ? 'caution' : plan.verdict].replace('{chain}', plan.chain);
 	const { research } = plan;
+	const actions = research ? ['Review decision', 'Research eligibility', 'Check allocation', 'Set thresholds', 'Revisit'] :
+		['Review decision', 'Check eligibility & fees', 'Fund your wallet', 'Enter position', 'Follow-up', 'Check rewards', 'Exit position', 'Claim'];
 	return `${small(`${capital(plan.eligible)} eligible · FARM cutoff ${dollars(config.target_cover * plan.all_in)} drop (${config.target_cover}× cost)`)}
 	${research ? small(`<b>Research only</b> · ${dollars(research.cost)} fees · ${research.min} min · ${dollars(research.all)} all-in`) +
 		small(`<b>If executed</b> · ${dollars(plan.cost)} fees · ${plan.minutes} min · ${dollars(plan.all_in)} all-in`) : ''}
-	<ol class=steps>${markup(plan.steps.slice(0, limit), ({ when, usd: cost, min, act }, i) => {
-		const line = `<b>${esc(when)}</b><small>Fee <b>${dollars(cost)}</b> · Hands-on <b>${min} min</b></small>`;
+	<ol class=steps>${markup(plan.steps, ({ when, usd: cost, min, act }, i) => {
+		const line = `<b>${esc(actions[i])}</b><small>${esc(when)} · Fee <b>${dollars(cost)}</b> · Hands-on <b>${min} min</b></small>`;
 		const action = `<p>${i ? esc(act.replace(/; ([a-z])/g, (_, c) => '. ' + c.toUpperCase())) + '.' : esc(decision)}</p>`;
-		return `<li>${limit ? `<details><summary>${line}</summary>${action}</details>` : `<div class=split>${line}</div>${action}`}</li>`;
+		return `<li><div class=split>${line}</div>${action}</li>`;
 	})}</ol>`;
 }
 
@@ -227,12 +229,6 @@ function boardView() {
 	const isFarm = r => planFor(r).verdict === 'farm';
 	const farms = filtered.filter(isFarm)
 		.sort((a, b) => net(b) - net(a) || a.rank - b.rank);
-	const kpiFarms = rows.filter(r => (!chain || r.p.chains.includes(chain)) && isFarm(r)).map(r => planFor(r));
-	const median = key => {
-		const values = kpiFarms.map(plan => plan[key]).sort((a, b) => a - b), mid = (values.length - 1) / 2;
-		return (values[Math.floor(mid)] + values[Math.ceil(mid)]) / 2;
-	};
-	const typicalFarm = kpiFarms.length ? `Median ${usd(median('stake'))} capital · ${fixed(median('minutes') / 60, 1)} h hands-on` : '';
 	let remaining = +state.budget;
 	const basket = farms.filter(r => {
 		const { stake } = planFor(r);
@@ -253,7 +249,7 @@ function boardView() {
 		const active = sort === key, down = dir === 'desc';
 		const desc = active ? !down : !['rank', 'name', 'family'].includes(key);
 		const arrow = active ? down ? ' ↓' : ' ↑' : '';
-		return `<th title="${label}"${width ? ` style="width:${width}%"` : ''}${active ? ` aria-sort=${dir}ending` : ''}>${link(short + arrow + small(key === 'net' && 'if rewarded'),
+		return `<th title="${label}"${width ? ` style="--cell:${width}%"` : ''}${active ? ` aria-sort=${dir}ending` : ''}>${link(short + arrow + small(key === 'net' && 'if rewarded'),
 			{ sort: key, dir: desc ? 'desc' : 'asc' })}`;
 	});
 	const body = markup(filtered, r => {
@@ -273,30 +269,33 @@ function boardView() {
 		const { net_apr, stake, minutes } = planFor(r);
 		return protocol(r, `<b>${esc(r.p.name)}</b><small>${dollars(net(r))} · ${pct(net_apr, 1)} · ${capital(stake)} · ${model.mins(minutes)}</small>`);
 	});
-	const proof = `${status(allPassed)} · ${boardProof} ·
+	const proof = `${status(allPassed)} ${boardProof} ·
 		${link(passed + '/' + checks.length + ' checks', { tab: 'model', section: 'checks' })}`;
 	const parityDetail = mismatches.length ? `<details><summary>${mismatches.length} mismatched rows</summary>
 		<ul>${markup(mismatches, row => `<li>${esc(row)}</li>`)}</ul></details>` : small('Mismatched rows: none');
 	const first = rows[0];
+	const firstPlan = planFor(first);
 	const basketNames = basket.map(r => protocol(r, `${esc(r.p.name)} · ${capital(planFor(r).stake)}`));
 	const featured = farms[0], plan = featured && planFor(featured);
-	return `<div class=cover><section>
-		${title(rows.length + ' pre-token protocols, by implied value', evidence.equation)}
-		${scope === 'all' && verdict === 'any' && !family && !chain && !search ?
-			`<p><b>${protocol(first, '#1 ' + esc(first.p.name))}</b> · ${evidence.worked}</p>` : ''}
-		</section><section class=kpis>
-		<div>Watchlist covered<strong>${covered}/${watch}</strong><small>${outside} ranked beyond the watchlist · ${evidence.below} below ${usd(snapshot.floor_usd)}</small></div>
-		<div>Plan verdict<strong>${kpiFarms.length} FARM</strong>${small(typicalFarm)}</div>
-		<div>Exact match to board.json<strong>${parity}</strong><small>${passed}/${checks.length} checks passed</small></div>
-		</section></div>
-		<div class=proof>${proof}<span class=wide> · digest <code>${digest}</code> · ${status(liveOK)} ${liveProof}</span>${parityDetail}</div>
+	const unfiltered = scope === 'all' && verdict === 'any' && !family && !chain && !search;
+	return `<div class=cover>
+		${unfiltered ? title(rows.length + ' pre-token protocols', evidence.equation) :
+			title(filtered.length + (verdict === 'farm' ? ' FARM matches' : ' matching protocols'),
+				`Filtered from ${rows.length} pre-token protocols ranked by implied value`)}
+		</div>
+		<div class=proof>
+			<div><strong>${covered}/${watch}</strong> Watchlist covered</div>
+			<div><strong>${accounted}/${total}</strong> Snapshot accounted for</div>
+			<div>${proof}<small class=wide>Digest <code>${digest}</code> · ${liveProof}</small>${parityDetail}</div>
+		</div>
 		<div class=fields><label>Search<input data-field=q type=search value="${esc(q)}"></label>
 			${select('scope', 'Scope')}${select('verdict', 'Plan')}
 			${select('family', 'Family', [['', 'All families'], ...families])}
 			<details class=more-filters${filtersOpen ? ' open' : ''}><summary>More filters</summary><div class=plan-fields>
 			${select('deposit', 'Capital')}<label>Time ($/hour)<input data-field=hour type=number min=0 step=any value=${settings.hour}></label>
 			${select('chain', 'Filter &amp; plan chain')}${select('budget', 'Basket cap')}
-			${select('sort', 'Sort by', data.columns)}${select('dir', 'Order', [['asc', 'Ascending'], ['desc', 'Descending']])}</div></details></div>
+			${select('sort', 'Sort by', data.columns)}${select('dir', 'Order', [['asc', 'Ascending'], ['desc', 'Descending']])}
+			<div class=narrow>${select('columns', 'Table columns', [['', 'Key figures'], ['all', 'All figures']])}</div></div></details></div>
 		<div class=board-links><b>${shown}</b>
 		<details class=context><summary>Coverage &amp; best farms</summary>
 			${evidence.accountingBar}
@@ -307,17 +306,18 @@ function boardView() {
 		</details>
 		${csvLink(filtered)}${drawer(report.boardAssumptions + ' ' + evidence.stress)}</div>
 		<div class=board-grid>
-		<details class=highlights${wideBoard?.matches || highlightsOpen ? ' open' : ''}><summary>Top farm, basket &amp; chart</summary>
-			${plan ? `<section class="panel featured"><h2>Top farm · ${protocol(featured)}</h2>
-				<div class=callout>${planResult(plan)}<small>${capital(plan.stake)} capital · ${esc(plan.chain)}<br>
-				${dollars(plan.cost)} fees · ${planCost(plan)}</small></div>
-				${planSteps(plan, false, 4)}${plan.steps.length > 4 ? protocol(featured, `+${plan.steps.length - 4} more steps`, 'steps') : ''}</section>` : ''}
+		<details class=highlights${wideBoard?.matches || highlightsOpen ? ' open' : ''}><summary>Ranking leaders, basket &amp; chart</summary>
+			${unfiltered ? `<section class="panel leader-card"><b>#1 BY IMPLIED VALUE</b>
+				<h2>${protocol(first)} <em>${usd(first.v.implied)}</em></h2><p>${planResult(firstPlan)}</p><small>${evidence.worked}</small></section>` : ''}
+			${plan ? `<section class="panel featured"><b>TOP FARM BY NET</b><h2>${protocol(featured)}</h2>
+				<p>${planResult(plan)}</p><small>${capital(plan.stake)} capital · ${esc(plan.chain)} · ${planCost(plan)}</small>
+				${protocol(featured, 'Open farm plan →', 'steps')}</section>` : ''}
+			<figure class="panel radar"><h2>Launch radar</h2>${chart({ frame: plot.frame, dots }, radarLabels(dots))}${plot.legend}</figure>
 			<div class=basket><h2>FARM basket</h2>${basketNames.join(' + ') || 'No FARM fits.'}
 				${basket.length ? `<br><b>${capital(sum(r => planFor(r).stake))}</b> capital · ${model.mins(sum(r => planFor(r).minutes))} hands-on · <b>${dollars(sum(net))} net if rewarded</b>` : ''}
 				${small('Excludes cautioned rows.')}</div>
-			<figure class="panel radar"><h2>Launch radar</h2>${chart({ frame: plot.frame, dots }, radarLabels(dots))}${plot.legend}</figure>
 		</details>
-		<div class=scroll><table class=board><thead><tr>${headers}</thead>
+		<div class=scroll><table class="board${state.columns === 'all' ? ' full' : ''}"><thead><tr>${headers}</thead>
 			<tbody>${body || `<tr><td colspan=${data.columns.length}>No matches.`}</tbody></table></div></div>`;
 }
 
@@ -380,8 +380,8 @@ function detail(r) {
 			<p>${plan.days} days · ${usd(plan.carry)} carry outside net. For ${config.target_cover}× cover, ${pct(plan.need_share, 1)} share
 			${plan.pay_cap ? `or ${capital(plan.pay_cap)} capital` : ''}.
 			${drawer(report.farmNote)}</section>
-		<section class="panel decision"><div class=narrow>${planResult(plan)}
-			<small>${esc(plan.chain)} · ${planCost(plan)} · ${esc(plan.risk)}</small>${small(esc(caution))}</div>
+		<section class="panel decision"><div class="callout narrow"><p>${planResult(plan)}</p>
+			<small>${capital(plan.stake)} capital on ${esc(plan.chain)} · ${planCost(plan)}</small>${small(esc(caution))}</div>
 			<div class=wide-title><h2>From value to farm decision</h2>${badge(plan.chain)}</div>
 			<ol class=flow>${markup(flow, ([label, value]) => `<li><span>${label}</span><b>${value}</b></li>`)}</ol>
 			<details><summary>More protocol metrics</summary>

@@ -88,10 +88,10 @@ function csvColumns() {
 
 function boardColumns() {
   return [
-    ['rank', 'Rank', 9], ['name', 'Protocol'], ['family', 'Family', 10], ['tvl', 'TVL', 8],
-    ['growth', 'TVL 7d change', 8, '7d growth'], ['age', 'Time tracked', 6.5, 'Tracked'],
+    ['rank', 'Rank', 6.5], ['name', 'Protocol'], ['family', 'Family', 9], ['tvl', 'TVL', 8],
+    ['growth', 'TVL 7d change', 7.5, '7d growth'], ['age', 'Time tracked', 6.5, 'Tracked'],
     ['value', 'Implied value', 14, 'Implied'], ['score', 'Token score', 6, 'Score'],
-    ['apr', 'Launch drop APR', 7, 'Drop APR'], ['net', 'Plan · net if rewarded', 17.5, 'Plan · net']
+    ['apr', 'Launch drop APR', 7, 'Drop APR'], ['net', 'Plan · net if rewarded', 16.5, 'Plan · net']
   ];
 }
 
@@ -99,7 +99,7 @@ function boardFilters(rows) {
   const chains = [...new Set(rows.flatMap(r => r.p.chains))].sort().map(chain => [chain, chain]);
   return {
     scope: [['all', 'All ranked'], ['watch', 'Watchlist'], ['outside', 'Outside watchlist'],
-      ['below', `TVL below $${snapshot.floor_usd.toLocaleString('en-US')}`], ['top', 'Ranks 1–20']],
+      ['below', `TVL < ${model.usd(snapshot.floor_usd).replace('.0M', 'M')}`], ['top', 'Ranks 1–20']],
     verdict: [['any', 'Any verdict'], ['farm', 'Farm'], ['marginal', 'Marginal'], ['skip', 'Skip'],
       ['profitable', 'Farm + net if rewarded > $0']],
     deposit: [['0', `Auto · ${radar.model.target_cover}× cover or $25K`], ['1000', '$1K'], ['10000', '$10K'],
