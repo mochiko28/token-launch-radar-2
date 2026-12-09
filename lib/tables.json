@@ -129,29 +129,12 @@
  "gas_default": 0.3,
  "hour_usd": 25,
  "drop_share": 0.1,
- "weeklyInputs": [
-  ["dex", 0.0005, 1],
-  ["deriv", 0.001, 2],
-  ["predict", 0.01, 2],
-  ["infra", 0, 2] ],
- "mechanismInputs": [
-  ["vault", "VAULT", "Bad debt / exit haircut"],
-  ["lend", "LEND", "Liquidation"],
-  ["dex", "LP", "Impermanent loss"],
-  ["deriv", "DERIV", "Funding / liquidation"],
-  ["predict", "PREDICT", "Adverse outcome"],
-  ["stable", "MINT", "Depeg"],
-  ["rwa", "RWA", "Redemption delay"],
-  ["stake", "STAKE", "Slashing / exit discount"],
-  ["restake", "RESTAKE", "Operator slashing"],
-  ["infra", "ROUTE", "Route interruption"] ],
  "act": {
   "vault": [
-   ["Deposit", "USDC",
-    "Use the largest vault", "Use the vault page for the largest USDC vault {N} curates on {C}."],
-   ["Diversify", "{s} USD",
-    "Use two curated {N} vaults (second in ETH or BTC if available)."],
-   "Redeem both shares via vault page. Queues may take 1–2 days", "{N}'s {C} USDC vault has no whitelist, specifies instant or queued withdrawals, and marks deposits eligible on its points page",
+   "Deposit {S} of USDC into the largest USDC vault {N} curates on {C}, straight from the vault page",
+   "Put a second, smaller deposit of {s} into another {N} vault (an ETH or BTC one) so the wallet holds two curated positions",
+   "redeem both vault shares from the vault page (some vaults queue withdrawals for a day or two)",
+   "on {C}, {N} lists a USDC vault you can enter without a whitelist, its withdrawal terms (instant or queued) are shown, and its points page names vault deposits as eligible",
    [
     "a 2% haircut if the curator takes a bad-debt loss or the withdrawal queue forces a discounted exit",
     0.02,
@@ -159,9 +142,9 @@
    ]
   ],
   "lend": [
-   ["Supply", "USDC", "Enable collateral", "Supply to {N} on {C} and enable as collateral."],
-   ["Borrow", "{s} stablecoin", "Keep health factor > 2.0. Check whether borrowing counts for rewards."],
-   "Repay the borrow first, then withdraw the USDC",
+   "Supply {S} of USDC to {N} on {C} and turn it on as collateral",
+   "Borrow {s} of a stablecoin against it and keep the health factor above 2.0: borrowing is the activity lenders usually reward most",
+   "repay the borrow first, then withdraw the USDC",
    "{N} on {C} accepts USDC as supply and as collateral, the market is not paused or at its supply cap, and its points page names supplying or borrowing as eligible",
    [
     "a liquidation of the borrow at a 5% penalty if the health factor is left to fall below 1.0",
@@ -170,9 +153,9 @@
    ]
   ],
   "dex": [
-   ["Add liquidity", "USD", "Wide range if CL", "Use a stablecoin or ETH pair on {N} on {C}. Use a wide range if concentrated."],
-   ["Swap", "≈{s}/wk", "Make one swap per week through {N} to log volume alongside liquidity."],
-   "Remove liquidity and swap leftover pair tokens back to USDC",
+   "Add {S} to a stablecoin or ETH pair on {N} on {C}, with a wide range if the pool is concentrated",
+   "Make one swap of about {s} a week through {N} so the wallet logs volume as well as liquidity",
+   "remove the liquidity and swap any leftover pair token back to USDC",
    "{N} on {C} has a stablecoin or ETH pool with at least $1M of liquidity, the pool earns points (not only fees), and a $1,000 test swap quotes under 0.3% price impact",
    [
     "about 0.6% impermanent loss on the LP deposit after a 25% rise in the pair's price ratio (full-range constant-product pool)",
@@ -180,9 +163,9 @@
    ]
   ],
   "deriv": [
-   ["Post", "USDC", "Margin", "Post margin on {N} on {C}."],
-   ["Hedge", "≈{s} notional", "Open and close one trade weekly, long and short at 1–2×. Fees near 0.05% per side."],
-   "Close every position, then withdraw margin",
+   "Deposit {S} of USDC as margin on {N} on {C}",
+   "Each week open and close a small hedged trade of about {s} notional (long and short at 1-2x), fees near 0.05% a side",
+   "close every open position, then withdraw the margin",
    "{N} on {C} accepts USDC margin from your region without KYC you cannot pass, shows its maker and taker fees, and names trading volume or open interest as eligible for points",
    [
     "funding at 0.01% every 8 hours on a hedge held for the full plan",
@@ -191,19 +174,20 @@
    ]
   ],
   "predict": [
-   ["Deposit", "USDC", "Hold balance", "Hold as the account balance on {N} on {C}."],
-   ["Trade", "≈{s} in shares", "Buy and sell each week across 2–3 liquid markets to log volume."],
-   "Sell or let open shares resolve, then withdraw the balance",
+   "Deposit {S} of USDC on {N} on {C} and hold it as the account balance",
+   "Each week buy and later sell about {s} of shares across two or three liquid markets, so the wallet logs trading volume",
+   "sell or let resolve any open shares, then withdraw the balance",
    "{N} is open to your region, accepts USDC on {C}, and states that trading volume or holding positions counts for its rewards",
    [
-    "loss of 10% of one week's share amount if markets resolve against open positions", 0.10,
+    "markets resolving against open positions, up to 10% of the weekly share amount",
+    0.10,
     "side"
    ]
   ],
   "stable": [
-   ["Mint", "USD", "Yield-bearing dollar", "Mint or deposit into {N}'s yield-bearing dollar on {C}."],
-   ["Place receipt", "{s} USD", "Move only into a pool or money market listed in {N}'s app. Check points eligibility. Otherwise hold the minted position."],
-   "Pull the receipt from any pool and redeem for USDC (some issuers take 1–7 days)",
+   "Mint or deposit {S} into {N}'s yield-bearing dollar on {C}",
+   "If {N}'s app lists a pool or money market for the receipt, move {s} there (many points programs count it twice); if none, keep it all in step 2",
+   "pull the receipt back from any pool, then redeem it for USDC (some issuers redeem in 1-7 days)",
    "{N}'s yield-bearing dollar can be minted and redeemed on {C} by retail (not only whitelisted firms), its redemption delay is stated, and holding it earns points",
    [
     "a 3% depeg of the yield-bearing dollar at the moment you redeem",
@@ -211,18 +195,19 @@
    ]
   ],
   "rwa": [
-   ["Subscribe", "USD", "Onboarding first", "Complete {N}'s onboarding before subscribing to its tokenized yield product on {C}. Allow 1–2 days for KYC review if required."],
-   ["Post collateral", "{s} USD", "Hold in the issuer-whitelisted wallet. Post only in a collateral market {N} names."],
-   "Request issuer redemption (check T+1 to T+3 settlement) or sell on its secondary market",
+   "Complete {N}'s onboarding (KYC where it asks; review often takes 1-2 days) and subscribe {S} to its tokenized yield product on {C}",
+   "Hold the token in the wallet the issuer whitelisted; only if {N} names a market that takes it as collateral, post {s} there",
+   "request redemption from the issuer (settlement often T+1 to T+3) or sell on its secondary market",
    "{N} onboards retail investors from your country, its minimum subscription is at or under your deposit, redemption terms are published, and holders are named as eligible for rewards",
    [
-    "a 1% redemption fee. Allow for a week of settlement delay at exit", 0.01
+    "a 1% redemption fee plus a week of settlement delay at exit",
+    0.01
    ]
   ],
   "stake": [
-   ["Stake", "native value", "Keep receipt", "Stake the native asset through {N} on {C} and keep the liquid receipt."],
-   ["Place receipt", "{s} USD", "Deposit only into a DeFi pool {N} lists that accepts the receipt and counts for points. Otherwise hold the receipt."],
-   "Withdraw from any pool, then unstake (allow for unbonding) or sell the receipt on a DEX",
+   "Stake {S} worth of the native asset through {N} on {C} and keep the liquid receipt",
+   "If {N} lists a DeFi pool that accepts the receipt, deposit {s} there so the stake counts twice; if none, hold the receipt",
+   "withdraw the receipt from any pool, then unstake (expect the protocol's unbonding wait) or sell the receipt on a DEX",
    "{N} stakes the native asset on {C} with a liquid receipt, states its unbonding period, and names staked balances as eligible for points",
    [
     "1% slashing of the staked balance, or selling the receipt 1% under par to skip unbonding",
@@ -230,59 +215,21 @@
    ]
   ],
   "restake": [
-   ["Restake", "USD", "Eligible assets only", "Use an eligible native asset or staking receipt through {N} on {C}."],
-   ["Inspect", "{S} restaked", "Check the operator and services securing the position and their slashing rules."],
-   "Request withdrawal, wait for unbonding and redeem the position",
+   "Restake {S} worth of an eligible native asset or staking receipt through {N} on {C}",
+   "Check the operator and services securing the position, and review their slashing rules",
+   "request withdrawal, wait for unbonding and redeem the position",
    "{N} accepts your asset on {C}, publishes operator slashing and withdrawal terms, and names restaked balances as eligible for rewards",
    ["a 1% slash of the restaked position after an operator fault", 0.01]
   ],
   "infra": [
-   ["Route", "USD", "Use offered route", "Use the bridge, deposit or channel {N} offers on {C} and keep funds there."],
-   ["Use apps", "{s} USD/wk", "Use two other apps on {C} weekly to log activity beyond the initial deposit."],
-   "Return funds by the same route and send to an exchange",
+   "Move {S} onto {C} through {N} (bridge, deposit or channel, whichever it offers) and keep it there",
+   "Use {s} of it in two other apps on {C} each week, so the wallet looks like a user, not a one-off deposit",
+   "move the funds back the same way and send them to an exchange",
    "{N} has a working deposit, bridge or payment route on {C} for USDC, publishes fees and withdrawal time, and rewards use of that route",
    [
     "a 2% haircut on funds in transit if the route is paused or exploited",
     0.02
    ]
   ]
-  }, "plan_text": {
-
-  "fund":
-   "Send from an exchange to a fresh wallet on {chain}{chainNote}. Keep only farm funds in it.",
-  "cheaper":
-   " (lower modeled gas than {main})",
-  "weekly":
-   "Check the position and points or rewards page. Re-deposit any claimed rewards in one transaction with no new principal.",
-  "unwind":
-   "Exit early if TVL < {threshold} (25% below snapshot {tvl}) or the team reports an incident. {action}.",
-  "claim":
-   "Use only the protocol's own app. Fitted conditional cap {fitted}. Sell if opening circulating market cap exceeds {high} ({coverage}% diagnostic band high).",
-  "preflight":
-   "Fund only if {checks}. Quote entry, upkeep and exit {limit}.",
-  "tripLimit":
-   "at most {fee} (modeled fees before claim)",
-  "quoteLimit":
-   "below {fee} (10% of modeled drop if rewarded)",
-  "research":
-   "Research only. Check whether {checks}.",
-  "allocation":
-   "Record any user or depositor allocation in {name}'s docs and announcements.",
-  "beforeTime":
-   " Expected net before time {net}.",
-  "caution":
-   "Verify depositor eligibility before committing.",
-  "farm":
-   "Check reward eligibility and review if the team cuts user share.",
-  "skip":
-   "Skip unless the team announces a larger user share.",
-  "marginal":
-   "Consider only with funds already on {chain}.",
-  "decide":
-   "{caution}{next} Modeled drop {drop} if rewarded × {odds}% launch odds = {expected}. No-reward cost {all}, expected net {net}.{beforeTime} Depositor share for ×{target} cover: {need} ({share}% assumed, {halfShare}% → ×{halfCover}, {doubleShare}% → ×{doubleCover}).",
-  "trigger":
-   "Recheck if expected reward can reach ×{target} all-in cost at {capital} capital.",
-  "revisit":
-   "On a new snapshot, proceed only if expected reward reaches ×{target} cost{confirmation} ({fees} fees, {time} hands-on)."
  }
 }
