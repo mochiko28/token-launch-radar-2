@@ -221,8 +221,8 @@ export const measureLayout = function layoutReport() {
       report.fundedActions = { total: positions.length, visible: [...positions].filter(inView).length };
       const status = '.radar-status [data-status-rule]';
       report.radarStatus = {
-        lines: [...document.querySelectorAll(status)].map(item => item.textContent),
-        singleLine: singleLine(status)
+        lines: [...document.querySelectorAll(status)].map(row => [...row.cells].map(cell => cell.textContent).join(' · ')),
+        singleLineCells: singleLine(`${status} > :is(th, td)`)
       };
     }
   }

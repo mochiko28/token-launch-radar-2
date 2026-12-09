@@ -172,6 +172,11 @@ function arrangeCapture(name) {
       heading.querySelector('a').append(qualifier);
     }
   } else if (name === '2-detail') {
+    for (const item of document.querySelectorAll('#rank-audit > div:last-child > span')) {
+      const label = document.createElement('small');
+      label.textContent = item.firstChild.textContent.trim();
+      item.firstChild.replaceWith(label);
+    }
     const steps = document.querySelector('#steps');
     const waterfall = document.querySelector('.net-waterfall').closest('section');
     waterfall.after(steps.querySelector('#exit-watch'), steps.querySelector('#delay-cost'));
@@ -205,11 +210,24 @@ function arrangeCapture(name) {
         cell.append(secondary);
         source.remove();
       }
+      const condition = row.lastElementChild;
+      const parts = condition.textContent.split(/(\$[\d,.]+[KMB]?|\b\d+(?:\.\d+)?[%×]|\b\d+–\d+ days?)/u);
+      condition.replaceChildren(...parts.map((text, index) => {
+        if (index % 2 === 0) return text;
+        const value = document.createElement('strong');
+        value.textContent = text;
+        return value;
+      }));
     }
   } else if (name === '3-filtered') {
     const audit = document.querySelector('#filter-audit > div');
     const comparison = document.querySelector('#cap-comparison');
     if (comparison) audit.insertBefore(comparison, audit.lastElementChild);
+    for (const link of document.querySelectorAll('.rule-results a')) {
+      const matches = document.createElement('span');
+      matches.textContent = link.lastChild.textContent.replace(/^ · /, '');
+      link.lastChild.replaceWith(matches);
+    }
     const checklist = document.querySelector('.checklist');
     const heading = checklist.querySelector('h2');
     fold(checklist.querySelector('ul'), heading.textContent);
@@ -226,6 +244,8 @@ function arrangeCapture(name) {
       radar.before(portfolio);
       for (const action of radar.querySelectorAll('.next-action')) {
         action.textContent = action.textContent.split(' · ', 1)[0];
+        action.classList.add('capture-chip');
+        action.dataset.action = action.textContent.toLowerCase();
         action.parentElement.querySelector(':scope > a').after(action);
       }
     }
@@ -281,8 +301,10 @@ function reportLayout(capture, measurement) {
       '2-detail': layout.farmSteps === 8 && layout.farmProgress?.boxes === 8 && layout.farmProgress.checked === 2 &&
         layout.farmProgress.statusAboveTable && layout.auditStrip?.visible && layout.farmConditions === layout.farmSteps,
       '3-filtered': layout.boardRows >= 1 && userRules?.input === 1 && userRules.results === 2 &&
-        userRules.errors === 1 && layout.alerts.total === layout.alerts.visible && layout.auditStrip?.visible &&
-        layout.radarStatus.lines.length === 4 * layout.boardRows && layout.radarStatus.singleLine === layout.radarStatus.lines.length &&
+        userRules.errors === 1 && layout.alerts.total === layout.alerts.visible &&
+        layout.alerts.total === layout.alerts.singleLineActions && layout.auditStrip?.visible &&
+        layout.radarStatus.lines.length === 4 * layout.boardRows &&
+        layout.radarStatus.singleLineCells === 4 * layout.radarStatus.lines.length &&
         layout.fundedActions.total > 0 && layout.fundedActions.visible === layout.fundedActions.total
     };
     if (!fits || !coverage[name] || layout.overflows.length || layout.legibility.overlaps.length || layout.legibility.tightCells.length) {
