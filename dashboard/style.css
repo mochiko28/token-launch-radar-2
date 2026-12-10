@@ -211,3 +211,11 @@ td.proto{min-width:230px;}
 .steps li{padding:6px 0;}
 .steps p{font-size:12.5px;line-height:1.45;}
 .math p{margin:0 0 4px;}
+.checkline p{margin:2px 0;}
+.lead .ctl{margin-bottom:6px;}
+.farm-card{margin-bottom:14px;padding:12px 16px;}
+.farm-card h2 a{color:var(--accent);}
+.farm-card .steps li{padding:4px 0;}
+.farm-total,.sizing{color:var(--muted);font-size:12.5px;}
+.farm-total{margin:8px 0 0;}
+.farm-total b,.sizing b{color:var(--accent);}

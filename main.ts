@@ -25,8 +25,11 @@ interface Snapshot { as_of: string; source: string; floor_usd: number; protocols
 interface Row { rank: number; slug: string; name: string; implied_value_usd: number; farm_steps: string[] }
 
 const here = fileURLToPath(new URL('.', import.meta.url));
-const Radar = createRequire(import.meta.url)('./dashboard/model.js') as {
-  build(s: Snapshot): { rows: unknown[]; products: unknown[]; live: unknown[]; fit: { slope: number; n: number } };
+const require = createRequire(import.meta.url);
+interface Fit { slope: number; n: number }
+const calibrate = require('./lib/calibrate.js') as (s: Snapshot) => Fit;
+const Radar = require('./dashboard/model.js') as {
+  build(s: Snapshot, fit: Fit): { rows: unknown[]; products: unknown[]; account: { siblings: number } };
   boardRows(r: unknown): Row[];
   digest(rows: Row[]): string;
   use(tables: unknown): void;
@@ -39,7 +42,7 @@ function arg(name: string, fallback: string): string {
   const at = process.argv.indexOf(`--${name}`);
   if (at >= 0 && at + 1 < process.argv.length) return process.argv[at + 1]!;
   const eq = process.argv.find((a) => a.startsWith(`--${name}=`));
-  return eq === undefined ? fallback : eq.slice(name.length + 3);
+  return eq?.slice(name.length + 3) ?? fallback;
 }
 function fail(msg: string): never {
   process.stderr.write(`launch radar: ${msg}\n`);
@@ -69,7 +72,8 @@ const snapshot: Snapshot = {
     })),
 };
 
-const radar = Radar.build(snapshot);
+const fit = calibrate(snapshot);
+const radar = Radar.build(snapshot, fit);
 const rows = Radar.boardRows(radar);
 
 /** The gate's board rules, checked before anything is written. */
@@ -97,7 +101,7 @@ if (issue !== null) fail(`the board breaks a gate rule: ${issue}`);
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ as_of: snapshot.as_of, source: snapshot.source, model: 'dashboard/model.js', rows })}\n`);
 // The board's digest goes beside the data: the page recomputes it from its own rows and shows the match.
-writeFileSync(join(out, 'data.js'), `window.SNAPSHOT=${JSON.stringify(snapshot)};\nwindow.BOARD=${JSON.stringify({ rows: rows.length, digest: Radar.digest(rows) })};\nwindow.TABLES=${JSON.stringify(tables)};\n`);
+writeFileSync(join(out, 'data.js'), `window.SNAPSHOT=${JSON.stringify(snapshot)};\nwindow.FIT=${JSON.stringify(fit)};\nwindow.BOARD=${JSON.stringify({ rows: rows.length, digest: Radar.digest(rows) })};\nwindow.TABLES=${JSON.stringify(tables)};\n`);
 
 function copyFiles(from: string, to: string): string[] {
   mkdirSync(to, { recursive: true });
@@ -112,7 +116,7 @@ if (shots.length < 3 || shots.length > 4) fail(`screenshots/ holds ${shots.lengt
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65_536, screenshots: { max: 4, max_bytes: 524_288 }, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
 
 process.stdout.write(
-  `launch radar: ${snapshot.protocols.length} protocols; fit on ${radar.fit.n} trading tokens (size elasticity ${(1 + radar.fit.slope).toFixed(2)}); ` +
-    `${rows.length} pre-token rows ranked, ${radar.products.length} wrapped/bridged/staked products set aside; watchlist ${snapshot.watchlist.length}/${snapshot.watchlist.length} covered\n` +
+  `launch radar: ${snapshot.protocols.length} protocols; fit on ${fit.n} trading tokens (size elasticity ${(1 + fit.slope).toFixed(2)}); ` +
+    `${rows.length} pre-token rows ranked, ${radar.products.length} set aside (${radar.account.siblings} trading siblings); watchlist ${snapshot.watchlist.length}/${snapshot.watchlist.length} covered\n` +
     `launch radar: wrote board.json, data.js, dashboard/ (${pages.length} files), screenshots/ (${shots.length}) and dossier.json to ${out}\n`,
 );
