@@ -2,7 +2,7 @@
 'use strict';
 
 var { launchOdds, solve, dot, M, useFamilies, family, clamp, sevenDayGrowth, timeWithoutToken, impliedValue,
- hasToken, tradedOrToCome, tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID } =
+ tradedOrToCome, tokenKey, bySlug, eligibleProtocols, rankByValue, productOf, boardProduct, productFlag, tokenWords, firstWord, LIQUID } =
  typeof module === 'object' ? require('./1-value.js') : root.RadarValue;
 var { useFarm, farmPlan, stressRate, stepText, usd, mins } =
  typeof module === 'object' ? require('./2-farm.js') : root.RadarFarm;
@@ -121,9 +121,11 @@ function build(snap) {
  var fit = calibrate(snap);
  var watch = new Set(snap.watchlist);
  var words = tokenWords(snap);
- var pre = rankedProtocols(snap.protocols, watch);
- var ages = pre.filter(p => watch.has(p.slug) || !productOf(p)).map(p => timeWithoutToken(snap.as_of,p.listed_at)).filter(a => a != null).sort(asc);
+ var eligible = eligibleProtocols(snap.protocols, watch);
+ // Preserve rw14's age fallback for surviving rows.
+ var ages = eligible.filter(p => watch.has(p.slug) || !productOf(p)).map(p => timeWithoutToken(snap.as_of,p.listed_at)).filter(a => a != null).sort(asc);
  var medianAge = ages.length ? ages[ages.length >> 1] : 365;
+ var pre = eligible.filter(p => watch.has(p.slug) || !boardProduct(p, words));
  var rows = pre.map(p => {
   var flag = productFlag(p),wordMatch = words[firstWord(p.name)],v = impliedValue(p,fit,snap.as_of,medianAge,flag ? M.product_haircut : 1);
   if (wordMatch || flag) v.caution = wordMatch ? wordMatch + "'s token may already cover it" : LIQUID.test(p.category) ? 'liquid-staking drop is uncertain' : flag;
@@ -145,12 +147,12 @@ function build(snap) {
   .sort((a, b) => b.actual - a.actual || bySlug(a.p, b.p));
  var audit = rows.slice(0, 20).map(r => {
   var { p, v } = r, band = fit.bands.find(b => p.tvl_usd >= b.lo && p.tvl_usd < b.hi);
-  var exclusion = hasToken(p) ? 'Token recorded' : productOf(p, true);
+  var exclusion = boardProduct(p, words);
   var flag = LIQUID.test(p.category) ? 'Liquid-staking issuer: verify token status and rewards' : r.flag;
   var review = r.wordMatch ? 'Possible link to ' + r.wordMatch : flag || (!r.watch && !r.below ? 'Above watchlist floor' : '');
   return { r, exclusion, review, ratio: v.fitted/p.tvl_usd, p95: band?.p95 ?? null };
  });
- return { model: M, fit, rows, live, families: FAMILIES, audit };
+ return { model: M, fit, rows, live, families: FAMILIES, audit, medianAge };
 }
 
 function boardRows(radar) {
@@ -167,4 +169,4 @@ function boardRows(radar) {
 
 var api = { use, digest, FAMILIES, farmPlan, stressRate, build, boardRows, usd, mins };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.RadarModel = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this);
+})(globalThis);

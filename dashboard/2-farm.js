@@ -113,4 +113,4 @@ function stepText(s) {
 
 var api = { useFarm, farmPlan, stressRate, stepText, usd, mins };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.RadarFarm = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this);
+})(globalThis);

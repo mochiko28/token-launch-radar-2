@@ -56,12 +56,13 @@ try {
       cpSync(join(source, entry), join(target, entry), { recursive: true });
     }
   }
+  writeFileSync(join(stage, 'dashboard', '0-fit-constants.md'), fitConstants(radar, evidence));
   const boardJson = JSON.stringify({ rows });
   writeFileSync(join(stage, 'board.json'), boardJson + '\n');
   // Classic script data works when index.html is opened directly from disk.
   const defaults = { tab: 'board', scope: 'all', verdict: 'any', deposit: '0', budget: '50000', sort: 'rank', dir: 'asc' };
   const accountColors = accounting.account(snapshot, radar).segments.map((_, i) =>
-    ['#a77322', '#207456', '#486f90', '#aaa792'][i] || `hsl(${25 + (i - 4) * 32} 18% 52%)`);
+    ['#a77322', '#207456', '#486f90', '#819cb3', '#aaa792', '#c9bfaa'][i]);
   const data = { snapshot, tables, evidence, defaults, accountColors, filters: boardFilters(radar.rows), csvHeader: csvColumns(), digest: model.digest(rows),
     columns: boardColumns(), farmColumns: ['verdict', 'stake', 'net', 'net_apr', 'drop', 'all_in', 'mechanism', 'risk', 'round_trip', 'chain', 'hour'],
     version: radar.model.version };
@@ -77,6 +78,25 @@ try {
   }
 } finally {
   rmSync(stage, { recursive: true, force: true });
+}
+
+function fitConstants({ fit, families, medianAge, model: config }, { scoreInputs, bands, pooling }) {
+  const familyMultiples = fit.k === Infinity ? 'every family uses the base' :
+    families.map(([key]) => `${key} ${fit.families[key].multiple}`).join(', ');
+  return [
+    '# Fitted model constants',
+    `Refit from ${snapshot.as_of} · ${fit.n} trading tokens.`,
+    `Value curve base ${fit.base}, exponent ${fit.slope}, elasticity ${fit.elasticity}.`,
+    `Family multipliers: ${familyMultiples}. Central 50% band: ${fit.band_low} to ${fit.band_high}.`,
+    `Age fallback: ${medianAge} ranked, ${fit.odds.mid} score training, in days.`,
+    'Ranked age uses the rw14 eligibility pool. The watchlist is exempt from board product rules, including siblings and versions.',
+    `Token-record logit (${fit.odds.with_token}/${fit.odds.n} token records; ${families.at(-1)[0]} reference):`,
+    ...fit.odds.w.map((w, i) => `- ${scoreInputs[i]}: ${w}`),
+    `Ref TVL ${config.ref_tvl}, cap/TVL clips ${config.ratio_floor} to ${config.ratio_cap}, growth clips ${config.growth_floor}% to ${config.growth_cap}%, ridge ${config.odds_ridge}.`,
+    `drop_share = ${config.drop_share}, hour_usd = ${config.hour_usd} (lib/tables.json).`,
+    `Audit bands: ${bands.map(band => `${100 * band.level}% ×${band.multipliers.join(' to ×')}`).join(', ')}. Pooling τ ${pooling.tau ?? '∞'}.`,
+    ''
+  ].join('\n');
 }
 
 function csvColumns() {
@@ -275,7 +295,8 @@ function boardEvidence(radar) {
     // The recommendation screen also recognizes attached version suffixes such as CommunityV3.
     const caution = v.caution || (/[Vv]\d+(?:\.\d+)?$/.test(p.name) ? 'This version may share a token.' : '');
     return [p.slug, { search, drivers, caution, dropFormula, peerSlugs: peers.map(t => t.p.slug), peerCaps: peers.map(t => t.actual), peerRows: peers.map(t =>
-      [t.p.name, model.usd(t.tvl), model.usd(t.actual), '×' + (t.actual / t.tvl).toPrecision(2)]) }];
+      [t.p.name, model.usd(t.tvl), model.usd(t.actual), '×' + (t.actual / t.tvl).toPrecision(2),
+        [model.usd(t.loo), `×${Math.max(t.actual / t.loo, t.loo / t.actual).toFixed(2)} miss`]]) }];
   }));
   const auditFlags = audit.map(({ r: { p, v }, exclusion, p95, ratio }) => ({
     token: accounting.hasToken(p), excluded: Boolean(exclusion),
@@ -295,10 +316,9 @@ function boardEvidence(radar) {
   const tables = {
     audit: ['Launch cap ÷ spot TVL compared with the 95th-percentile trading ratio in its spot-TVL bucket.',
       'Rank|Protocol|Token status|7d reported → used|Launch ratio / peer p95|Refit ranks|Review', auditRows],
-    aside: [`${aside.length} exclusions. The board screens for CEX, bridge and Restaked BTC categories, whole words wrapped, staked or staking, and names starting with a listed exchange. Watchlist rows bypass the product screen. The trading screen for token records also applies to Liquid Staking, Liquid Restaking and version suffixes such as V2 or 2.0.`,
-      'Protocol|Category|TVL|Chains|Screen|First rule matched', aside.map(({ p, kind }) =>
-        [p.name, p.category, model.usd(p.tvl_usd), p.chains.join(', ') || 'Chain unreported',
-          accounting.hasToken(p) ? 'Trading screen' : 'Board', kind])],
+    aside: [`${aside.length} pre-token exclusions. The board screens for exchanges, bridges, liquid staking/restaking, Restaked BTC, wrapped or staked names, and suffixes such as V2 or 2.0. A name sharing a first word of at least three characters with a token record is treated as a likely sibling. The snapshot watchlist bypasses product rules.`,
+      'Protocol|Category|TVL|Chains|First rule matched', aside.map(({ p, kind }) =>
+        [p.name, p.category, model.usd(p.tvl_usd), p.chains.join(', ') || 'Chain unreported', kind])],
     trading: [`${live.length} tokens with positive market caps and TVL after product screening. Per shared token, TVL is summed and the largest market cap is used.`,
       'Protocol|Family|Combined TVL|Protocols|Market cap|Fitted cap|LOO fit|Fit / market', tradingRows]
   };
@@ -504,7 +524,7 @@ function evaluate({ fit, model: config, families }, snap) {
   const points = fit.points;
   const ageOf = p => p.listed_at ? Math.max(0, (Date.parse(snap.as_of) - Date.parse(p.listed_at)) / 86400000) : null;
   const familyByCategory = new Map(families.flatMap(([family, , categories]) => categories.map(c => [c, family])));
-  const scorePoints = snap.protocols.filter(p => p.tvl_usd > 0 && !accounting.exclusion(p, true))
+  const scorePoints = snap.protocols.filter(p => p.tvl_usd > 0 && !accounting.productOf(p))
     .map(p => ({ p, f: familyByCategory.get(p.category) || 'infra', y: Number(accounting.hasToken(p)) }));
   const fitScore = train => scoreFit(train, config, families, ageOf);
   const scoreSplits = [leaveOneOut(scorePoints), datedFolds(scorePoints), familyFolds(scorePoints)];

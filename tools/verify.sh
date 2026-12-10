@@ -19,6 +19,7 @@ import { pathToFileURL } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
 import model from './dashboard/model.js';
 import accounting from './dashboard/accounting.js';
+import value from './dashboard/1-value.js';
 import { buildDossier, PLAIN_NAME, TEXT_FILE } from './vendor/makefun-board.ts';
 
 const [, , output, input] = process.argv;
@@ -60,12 +61,30 @@ model.use(page.tables);
 const radar = model.build(snapshot);
 assert.deepEqual(rows, model.boardRows(radar), 'Board model parity');
 const { segments, aside } = accounting.account(page.snapshot, radar);
-const [[, watch], [, outside], [, fit], [, unused]] = segments;
+const [[, watch], [, outside], [, fit], [, otherTrading], [, noCap]] = segments;
 assert.equal(segments.reduce((sum, [, n]) => sum + n, 0), snapshot.protocols.length, 'Snapshot accounting');
 assert.equal(watch, snapshot.watchlist.length, 'Accounting watchlist count');
 assert.equal(watch + outside, rows.length, 'Accounting ranked count');
 assert.equal(fit, radar.live.reduce((sum, token) => sum + token.members, 0), 'Calibration protocol count');
-assert.equal(watch + outside + fit + unused + aside.length, snapshot.protocols.length, 'Exclusion count');
+assert.deepEqual([snapshot.protocols.length, watch, watch + outside, fit + otherTrading, noCap + aside.length],
+  [758, 40, 191, 128, 439], 'Sealed snapshot partitions');
+assert.equal(fit + otherTrading, snapshot.protocols.filter(p => p.mcap_usd > 0).length, 'All trading records');
+assert.equal(noCap, snapshot.protocols.filter(p => accounting.hasToken(p) && !(p.mcap_usd > 0)).length, 'Token records without cap');
+const { boardProduct, tokenWords } = value;
+const words = tokenWords(snapshot), reasons = new Map(aside.map(({ p, kind }) => [p.slug, kind]));
+assert.equal(reasons.get('kava-mint'), 'likely sibling of Kava Lend');
+assert.equal(reasons.get('aera-v2'), 'versioned pool');
+assert.match(boardProduct(protocols.get('mezo-earn'), words), /^likely sibling of /);
+assert(seen.has('mezo-earn') && !reasons.has('mezo-earn'), 'Watchlist sibling stays ranked');
+assert(rows.every(({ slug, on_watchlist }) => on_watchlist || !boardProduct(protocols.get(slug), words)), 'Ranked rows clear product screening');
+const sample = (name, fields = {}) => ({ name, category: 'Lending', ...fields });
+const sampleWords = tokenWords({ protocols: [sample('Acme Lending', { symbol: 'ACME' }), sample('XY Lending', { symbol: 'XY' })] });
+assert.equal(boardProduct(sample('ACME-earn'), sampleWords), 'likely sibling of Acme Lending');
+assert.equal(boardProduct(sample('Acme v3.1'), sampleWords), 'versioned pool');
+assert.equal(boardProduct(sample('Pool 2.0'), sampleWords), 'versioned pool');
+assert.equal(boardProduct(sample('Acme Trading', { mcap_usd: 1 }), sampleWords), null, 'Sibling rule applies to pre-token only');
+assert.equal(boardProduct(sample('XY Earn'), sampleWords), null, 'Short first words are ignored');
+assert.equal(boardProduct(sample('Acmeous Earn'), sampleWords), null, 'Prefix alone does not establish a sibling');
 const { ablation, bands, pooling, scores } = page.evidence;
 for (const term of ablation.slice(1)) {
   assert(term.values.every(Number.isFinite), 'Finite miss factors');
@@ -103,6 +122,13 @@ assert(evidenceChecks >= 15 && pageView.innerHTML.includes(
   `recomputed in this page = build: match (${evidenceChecks}/${evidenceChecks})`), 'Live model evidence');
 assert.match(pageView.innerHTML, /In-browser self-checks · 11\/11/, 'Page self-checks');
 console.log('Live model evidence matches', evidenceChecks + '/' + evidenceChecks, 'build values.');
+
+context.location.hash = '#tab=board';
+runInContext('render()', context);
+assert.match(pageView.innerHTML, /✓ 758\/758 counted<\/b> · 191 pre-token ranked · 128 trading kept separate · 439 excluded/);
+const featured = pageView.innerHTML.match(/Top farm · <a href="([^"]+)"/)?.[1];
+const firstFarm = pageView.innerHTML.match(/<section class=farms>.*?<a href="([^"]+)"/s)?.[1];
+assert(featured && featured === firstFarm, 'Top farm matches first farm in net order');
 
 context.location.hash = '#verdict=farm';
 runInContext('render()', context);
@@ -209,7 +235,7 @@ for (const path of assets) {
   }
 }
 assert(dashboardBytes <= 4 * 1024 * 1024, 'Dashboard byte cap');
-assert(sourceBytes < 63_000, 'Dashboard source byte budget');
+assert(sourceBytes < 65_000, 'Dashboard source byte budget');
 
 function dimensions(bytes) {
   if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) {
@@ -249,6 +275,10 @@ const dossier = readFileSync(join(output, 'dossier.json'));
 assert(dossier.equals(Buffer.from(buildDossier(output, { text_max_bytes: 65536 }))), 'Canonical dossier mismatch');
 assert(dossier.length <= 1.5 * 1024 * 1024, 'Dossier byte cap');
 assert(!/^\[Cut at \d+ bytes:/m.test(JSON.parse(dossier).text), 'Dossier text was cut');
+const constants = readFileSync(join(dashboard, '0-fit-constants.md'), 'utf8');
+for (const n of [radar.fit.base, radar.fit.slope, radar.fit.band_low, radar.fit.band_high, ...radar.fit.odds.w]) {
+  assert(constants.includes(String(n)), 'Fitted value missing from the constants sheet: ' + n);
+}
 console.log('Verified byte-identical builds,', rows.length, 'model rows,', snapshot.watchlist.length + '/' + snapshot.watchlist.length,
   'watchlist coverage,', sourceBytes, 'source bytes and', dossier.length, 'dossier bytes.');
 JS

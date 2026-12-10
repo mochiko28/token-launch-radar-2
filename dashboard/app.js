@@ -7,7 +7,6 @@ const fixed = (n, digits = 2) => n?.toFixed(digits) ?? '—',
 	pct = (n, digits = 0) => n == null ? '—' : (100 * n).toFixed(digits) + '%',
 	usd = value => Number.isFinite(value) ? (value < 0 ? '−' : '') + model.usd(Math.abs(value)) : '—',
 	capital = n => '$' + n.toLocaleString('en-US');
-if (!data) throw new Error('Open the completed build.');
 model.use(data.tables);
 const { snapshot, board: { rows: shipped }, evidence, defaults, filters } = data,
 	radar = model.build(snapshot);
@@ -22,9 +21,10 @@ const exactRows = count(board, (row, i) => JSON.stringify(row) === JSON.stringif
 const parity = `${exactRows}/${shipped.length}`;
 const boardProof = `full board = board.json ${parity}`;
 const { segments, aside } = RadarAccounting.account(snapshot, radar),
-	[[, watchRanked], [, outside], [, fitted]] = segments, total = snapshot.protocols.length,
+	[[, watchRanked], [, outside], [, fitted], [, otherTrading], [, noCap]] = segments, total = snapshot.protocols.length,
 	accounted = segments.reduce((sum, [, n]) => sum + n, 0), ranked = watchRanked + outside;
-const accountingOK = accounted === total && ranked === shipped.length && watchRanked === covered &&
+const accountingOK = accounted === total && new Set(snapshot.protocols.map(p => p.slug)).size === total &&
+	ranked === shipped.length && watchRanked === covered &&
 	fitted === live.reduce((n, t) => n + t.members, 0);
 const values = shipped.map(r => r.implied_value_usd);
 function count(items, match) { return items.filter(match).length; }
@@ -77,8 +77,8 @@ const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'U
 const three = n => fixed(n, 3), missFactor = n => three(n) + '×',
 	coverage = (inside, n) => pct(inside / n, 1);
 
-const accountingBar = `<div class=account><b>${accounted} of ${total} protocols accounted for</b>
-	<div>${ranked} ranked pre-token · ${fitted} trading fit · ${segments[3][1]} other token records · ${aside.length} set aside</div>
+const accountingBar = `<div class=account aria-label="Snapshot accounting">
+	<b class=${accountingOK ? 'gain' : 'loss'}>${accountingOK ? '✓' : '✗'} ${accounted}/${total} counted</b> · ${ranked} pre-token ranked · ${fitted + otherTrading} trading kept separate · ${noCap + aside.length} excluded
 	<div class=stack>${markup(segments, ([, n], i) => `<i style="background:${data.accountColors[i]};flex:${n}"></i>`)}</div>
 	<div class=legend>${markup(segments, ([label, n], i) => `<span>${swatch(data.accountColors[i])}${esc(label)} <b>${n}</b></span>`)}</div></div>`;
 
@@ -255,6 +255,7 @@ function boardView() {
 		const { p, v } = r, plan = planFor(r), threshold = breakEven(r, plan);
 		const eligible = plan.tranches.reduce((sum, [amount, day]) => sum + amount * (plan.days - day), 0);
 		const drop = usd(plan.drop), formula = details[p.slug].dropFormula.replace('{days}', eligible);
+		const reason = plan.verdict === 'skip' ? (plan.cost > plan.drop ? 'fees exceed drop' : 'time erases margin') : '';
 		return `<tr data-row>
 			<td><b>${r.rank}</b>${small(`${r.rlo}–${r.rhi}`)}
 			<td class=name><b>${protocol(r)}</b> ${r.watch ? badge('watch') : ''}<small>${esc(p.category)} · ${chainList(p, p.category?.length > 14 ? 1 : 2)}</small>
@@ -262,13 +263,14 @@ function boardView() {
 			<td>${growth(p.change_7d)}<td>${tracked(v.age)}
 			<td class=value><b>${usd(v.implied)}</b>${band(r)}${small(range(v.low, v.high))}
 			<td>${pct(v.time_factor)}<td>${pct(v.apr, 1)}
-			<td class=plan title="${formula} = ${drop}">${badge(plan.verdict)} ${signedUsd(net(r), dollars)}
+			<td class=plan title="${formula} = ${drop}">${planNet(plan)} ${badge(plan.verdict)} ${reason}
 				<small class=narrow>${planCost(plan)}</small>
 				<div class=wide>
 			<small>Pays <b>×${fixed(plan.drop / plan.all_in)}</b> of costs · ${threshold ? `break-even <b>${capital(threshold)}</b>` : 'no deposit pays'}</small>
 				<small>${planCost(plan)}</small>
 					<small>${badge(plan.mechanism)} ${esc(plan.risk)} · ${signedUsd(-plan.stress_usd)} stress</small></div>`;
 	});
+	const capWins = count(diagnostics, ({ stats }) => stats[3] < stats[4]);
 	const best = markup(farms.slice(0, 5), r => {
 		const { net_apr, stake, minutes } = planFor(r);
 		return protocol(r, `<b>${esc(r.p.name)}</b><small>${dollars(net(r))} · ${pct(net_apr, 1)} · ${capital(stake)} · ${model.mins(minutes)}</small>`);
@@ -284,7 +286,7 @@ function boardView() {
 		</section><div class=cover><section class=lead>
 		${title(rows.length + ' pre-token protocols, by implied value', valuation(evidence.equation))}
 		<div class=proof>${proof}<span class=wide> · ${status(liveOK)} ${liveProof}</span></div>${accountingBar}
-		<div class="wide split audits">${link('Model fit &amp; holdout checks', { tab: 'model' })}
+		<div class="wide split audits">${link(`Held-out checks · cap miss beats flat ${capWins}/${diagnostics.length} · score beats base ${scoreWins}/${diagnostics.length}`, { tab: 'model' })}
 		${link('Top ' + audit.length + ' rank audit', { tab: 'audit' })}</div>
 		<div class=tools>
 		<div class=filters>${segmentsFor('scope', 'Scope')}${segmentsFor('verdict', 'Plan')}
@@ -371,8 +373,8 @@ function detail(r) {
 			<ol class=flow>${markup(flow, ([label, value], i) => `<li style="--step:${i}"><span>${label}</span><b>${value}</b></li>`)}</ol>
 			${small(`Score-weighted drop ${usd(plan.drop * v.time_factor)}.`)}
 			${small(esc(caution))}
-			<h3>Nearest trading peers</h3>${small('Family, then nearest TVL')}
-			${reportTable(['Peer|TVL|Market cap|Cap/TVL', peerRows])}
+			<h3>Nearest trading peers</h3>${small('Family, then nearest TVL · each peer left out of its cap estimate')}
+			${reportTable(['Peer|TVL|Market cap|Cap/TVL|Held-out cap', peerRows])}
 			<div class=farm-steps><h3>Farm steps · cost and time</h3>${planSteps(plan, caution)}</div>
 		</section></div>`;
 }
@@ -403,7 +405,8 @@ function modelView() {
 			`<li>${status(ok)} ${label}<code>${esc(info || '')}</code>`) + '</ol>', 'id=checks');
 	return title('Model &amp; checks', esc(`${report.cohorts} · ${evidence.valueEvidence}`)) +
 		`<div class=panel>${valuation(evidence.equation)}${small(esc(report.scoreNote))}
-			<p class=proof>${status(liveOK)} · ${liveProof}${small(esc(report.liveNote))}</div>` +
+			<p class=proof>${status(liveOK)} · ${liveProof}${small(esc(report.liveNote))}</p>
+			<a href="0-fit-constants.md">Fitted model constants ↗</a></div>` +
 		`<div class="evidence model-grid"><div>${terms}
 			${panel('Token-record score · ' + (scoreWins >= 2 ? 'KEPT' : 'SHIPPED · MISSED AUDIT'),
 			'<p>' + esc(report.oddsTest) + reportTable(['Split|AUC / flat|Brier / flat', odds]))}</div>
@@ -431,7 +434,7 @@ function render() {
 	for (const [key, options] of Object.entries(filters)) {
 		if (!options.some(([value]) => value === state[key])) state[key] = defaults[key];
 	}
-	const hour = state.hour?.trim() ? +state.hour : NaN;
+	const hour = state.hour?.trim() ? +state.hour : null;
 	settings = { hour: Number.isFinite(hour) && hour >= 0 ? hour : config.hour_usd, deposit: +state.deposit };
 	cache.clear();
 	document.querySelector('#tabs').innerHTML = markup(Object.entries(tabs), ([key, [label, count]]) => link(

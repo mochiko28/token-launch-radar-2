@@ -35,9 +35,13 @@ function tradedOrToCome(p) {
 }
 function tokenKey(p) { return p.gecko_id || p.symbol || p.slug; }
 function bySlug(a, b) { return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0; }
-function rankedProtocols(protocols, watch) {
+function eligibleProtocols(protocols, watch) {
  return protocols.filter(p => tradedOrToCome(p) === 'pre-token' && p.tvl_usd > 0 &&
   (watch.has(p.slug) || !productOf(p, true)));
+}
+function boardProduct(p, words) {
+ var reason = productOf(p), sibling = words[firstWord(p.name)];
+ return reason || (!hasToken(p) && sibling ? 'likely sibling of ' + sibling : null);
 }
 function rankByValue(rows) {
  rows.sort((a, b) => b.v.implied - a.v.implied || bySlug(a.p, b.p));
@@ -107,7 +111,7 @@ function launchOdds(snap) {
  var w = logit(pts), F = (p, a) => sig(dot(w, X(p, a)));
  var boot = rnd => {var wb = logit(pts.map(() => pts[floor(rnd()*pts.length)]),w,4); return (p,a) => sig(dot(wb,X(p,a)));};
 
- return { boot, w, n: pts.length, with_token: pts.filter(q => q.y).length, F };
+ return { boot, w, mid, n: pts.length, with_token: pts.filter(q => q.y).length, F };
 }
 function sig(z) { return 1/(1 + exp(-z)); }
 function dot(w, x) { return x.reduce((s, v, i) => s + v*w[i], 0); }
@@ -129,6 +133,6 @@ function impliedValue(p, fit, asOf, medianAge, haircut) {
 }
 
 var api = { launchOdds, solve, dot, M, useFamilies, family, clamp, sevenDayGrowth, timeWithoutToken, scoreInputs,
- impliedValue, hasToken, tradedOrToCome, tokenKey, bySlug, rankedProtocols, rankByValue, productOf, productFlag, tokenWords, firstWord, LIQUID };
+ impliedValue, hasToken, tradedOrToCome, tokenKey, bySlug, eligibleProtocols, rankByValue, productOf, boardProduct, productFlag, tokenWords, firstWord, LIQUID };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.RadarValue = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this);
+})(globalThis);
