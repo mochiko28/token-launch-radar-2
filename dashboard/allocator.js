@@ -4,6 +4,8 @@
  const LOT = 250;
  const MAX_TICKET = 100;
  const SHORTLIST = 12;
+ const DEFAULT_CAPITAL = 1000;
+ const DEFAULT_RATE = 0;
 
  function netEV(probability, payout, fees, hours, rate) {
   return probability * payout - fees - hours * rate;
@@ -47,6 +49,6 @@
   return bestSplit(groups, Math.min(budget, groups.length * max));
  }
 
- const api = { allocate, netEV, LOT, MAX_TICKET, SHORTLIST };
+ const api = { allocate, netEV, LOT, MAX_TICKET, SHORTLIST, DEFAULT_CAPITAL, DEFAULT_RATE };
  if (typeof module === 'object' && module.exports) module.exports = api; else root.RadarAllocator = api;
 })(globalThis);

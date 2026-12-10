@@ -1,21 +1,30 @@
 // Capture the built page offline. Keep all three images inside the dossier's byte budget.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const [override, output, destination] = process.argv.slice(2);
+const [override, output, destination, input] = process.argv.slice(2);
 const cache = join(homedir(), '.cache/ms-playwright');
 const chrome = override || (existsSync(cache) && readdirSync(cache).sort().reverse()
  .map(name => join(cache, name, 'chrome-headless-shell-linux64/chrome-headless-shell')).find(existsSync));
 const firefox = process.env.FIREFOX || '/usr/bin/firefox';
-const { rows } = JSON.parse(readFileSync(join(output, 'board.json'), 'utf8'));
-const detail = rows.find(r => r.farm.verdict === 'farm');
+const require = createRequire(import.meta.url);
+const R = require('../dashboard/model.js');
+const A = require('../dashboard/allocator.js');
+R.use(require('../lib/tables.json'));
+const snapshot = input.endsWith('.json') ? input : join(input, 'snapshot.json');
+const { rows } = R.build(JSON.parse(readFileSync(snapshot, 'utf8')));
+const farms = rows.map(({ p, v, rank }) => ({ ...p, v, rank, probability: v.time_factor }));
+const [detail] = A.allocate(farms, A.DEFAULT_CAPITAL, A.DEFAULT_RATE, (farm, budget) => R.farmQuote(farm, farm.v, budget));
+const detailHash = new URLSearchParams({ p: detail?.slug ?? rows[0].p.slug });
+if (detail) detailHash.set('ticket', [detail.capital, A.DEFAULT_RATE].join(','));
 const shots = [
  { name: '1-board', hash: '', width: 1440, height: 1440, scale: 1 },
- { name: '2-detail', hash: 'p=' + encodeURIComponent(detail?.slug ?? rows[0].slug), width: 800, height: 1000, scale: 1.44 },
+ { name: '2-detail', hash: detailHash.toString(), width: 800, height: 1000, scale: 1.44 },
  { name: '3-filtered', hash: 'scope=early&dep=10000&verdict=farm&sort=plan&dir=desc', width: 800, height: 1000, scale: 1.44 }
 ];
 const scratch = mkdtempSync(join(tmpdir(), 'forkA-capture-'));

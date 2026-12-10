@@ -1,11 +1,11 @@
 {
- "_note": "Shared model data. act[kind] holds the position, follow-up, exit, preflight and stress assumptions. plan_text holds the common farm instructions.",
+ "_note": "Shared model data. act[kind] holds the position, follow-up, exit, preflight, stress assumptions and short actions. plan_text holds the common farm instructions.",
  "plan_text": {
-  "preflight": "Kill test, go on only if all hold: {check}; and a deposit-and-withdraw quote totals under {fee} (10% of the modeled drop). If any fails, stop with $0 spent",
-  "fund": "Withdraw {amount} of {asset} from an exchange straight to a fresh wallet on {chain}{saving}; keep only farm funds in it",
-  "upkeep": "Once a week for {weeks} weeks, open the points or rewards page, re-check the position and re-deposit any claimed rewards in one transaction (no new principal)",
-  "exit": "Unwind: {action}; do it early if TVL falls below {floor} (25% under today's {tvl}) or the team reports an incident",
-  "claim": "At launch claim only through the protocol's own app; the model prices it near {cap} if launched, so sell the claim if its market cap opens above {upper} (top of its 50% band; the model fits market cap, not FDV)",
+  "preflight": "Quote entry and exit for {amount}. {kill} Verify that {check} before funding",
+  "fund": "Withdraw {amount} from an exchange to a fresh wallet on {chain}",
+  "upkeep": "Hold the {position} position. Check points and redeposit claimed rewards weekly for {weeks} weeks",
+  "exit": "Unwind the {position} position: {action}. Exit early below {floor} TVL or after a reported incident",
+  "claim": "Claim the drop (modeled {drop}) in the official app. Estimated launch cap is {cap}; sell above {upper}, the top of the 50% band",
   "decision": "Decide: {score}% of peers like it record a token, so the score-weighted drop is {weighted} (×{weightedCoverage} the costs); if it launches, at {capital} the modeled drop of {drop} covers the plan's {cost} of gas, fees and time (5 min of it this check) ×{coverage}; with no reward it loses {cost}{beforeTime}; it pays ×{target} if at least {needed}% of the token goes to depositors (the model assumes {share}%; at 5% it pays ×{halfCoverage}, at 20% ×{doubleCoverage}), so {next}",
   "before_time": "; before your time it nets {net}, and {extra}",
   "more_capital": "it would pay ×{target} at about {capital} of capital",
@@ -13,9 +13,9 @@
   "farm": "farm it, and re-check if the team announces a smaller user allocation",
   "skip": "skip it unless the team announces a larger user allocation",
   "marginal": "farm it only with funds already on {chain}",
-  "research": "Research only, no deposit: check whether {check}",
+  "research": "Keep the deposit at $0. {kill} Verify {check}",
   "announcements": "Read {name}'s docs and announcements for a stated user or depositor allocation; note the share, if any",
-  "revisit": "Write down the trigger that flips this plan: an announced allocation of at least {needed}% to depositors, {capital}or TVL falling below {floor} with no change in odds (a smaller pool to share)",
+  "revisit": "Keep the deposit at $0. Reprice if depositors get at least {needed}% of supply, TVL falls below {floor} with the same token score{capital}",
   "recheck": "Look again on a new snapshot; if the plan now pays ×{target}, follow the full plan ({capital} capital, about {cost} in fees, {time} hands-on)"
  },
  "families": [
@@ -154,7 +154,8 @@
    [
     "a 2% haircut if the curator takes a bad-debt loss or the withdrawal queue forces a discounted exit",
     0.02
-   ]
+   ],
+   ["Deposit {S} in the largest USDC vault on {C}.", "Deposit {s} in a second vault, such as an ETH or BTC vault."]
   ],
   "lend": [
    "Supply {S} of USDC to {N} on {C} and turn it on as collateral",
@@ -164,17 +165,19 @@
    [
     "a liquidation of the borrow at a 5% penalty if the health factor is left to fall below 1.0",
     0.0125
-   ]
+   ],
+   ["Supply {S} in USDC on {C} and enable collateral.", "Borrow {s} in stablecoins. Keep health above 2.0."]
   ],
   "dex": [
    "Add {S} to a stablecoin or ETH pair on {N} on {C}, with a wide range if the pool is concentrated",
    "Make one swap of about {s} a week through {N} so the wallet logs volume as well as liquidity",
    "remove the liquidity and swap any leftover pair token back to USDC",
-   "{N} on {C} has a stablecoin or ETH pool with at least $1M of liquidity, the pool earns points (not only fees), and a $1,000 test swap quotes under 0.3% price impact",
+   "{N} on {C} has a stablecoin or ETH pool with at least $1M of liquidity, the pool earns points (not only fees), and a {s} swap quote is below 0.3% impact",
    [
     "impermanent loss of about 0.6% of the liquidity if the pair's price moves 25% (2√1.25/2.25 − 1)",
     0.006
-   ]
+   ],
+   ["LP {S} in a stablecoin or ETH pool on {C}.", "Swap {s} on {N} once a week."]
   ],
   "deriv": [
    "Deposit {S} of USDC as margin on {N} on {C}",
@@ -184,7 +187,8 @@
    [
     "90 days of funding at 0.01% per 8 hours on the hedge leg, about 2.7% of its notional",
     0.0068
-   ]
+   ],
+   ["Deposit {S} in USDC as margin on {C}.", "Open and close a {s} hedge each week."]
   ],
   "predict": [
    "Deposit {S} of USDC on {N} on {C} and hold it as the account balance",
@@ -194,37 +198,41 @@
    [
     "markets resolving against open positions, up to 10% of the weekly share amount",
     0.025
-   ]
+   ],
+   ["Deposit {S} in USDC on {C}.", "Buy and sell {s} of shares each week."]
   ],
   "stable": [
    "Mint or deposit {S} into {N}'s yield-bearing dollar on {C}",
-   "If {N}'s app lists a pool or money market for the receipt, move {s} there (many points programs count it twice); if none, keep it all in step 2",
+   "If {N}'s app lists a pool or money market for the receipt, deposit {s} there. Otherwise hold the full {S} receipt",
    "pull the receipt back from any pool, then redeem it for USDC (some issuers redeem in 1-7 days)",
    "{N}'s yield-bearing dollar can be minted and redeemed on {C} by retail (not only whitelisted firms), its redemption delay is stated, and holding it earns points",
    [
     "a 3% depeg of the yield-bearing dollar at the moment you redeem",
     0.03
-   ]
+   ],
+   ["Mint {S} of the yield-bearing dollar on {C}.", "Deposit {s} of the receipt in a listed pool or hold {S}."]
   ],
   "rwa": [
    "Complete {N}'s onboarding (KYC where it asks; review often takes 1-2 days) and subscribe {S} to its tokenized yield product on {C}",
-   "Hold the token in the wallet the issuer whitelisted; only if {N} names a market that takes it as collateral, post {s} there",
+   "Hold the {S} position in the wallet the issuer whitelisted. If {N} names a market that takes it as collateral, post {s} there",
    "request redemption from the issuer (settlement often T+1 to T+3) or sell on its secondary market",
    "{N} onboards retail investors from your country, its minimum subscription is at or under your deposit, redemption terms are published, and holders are named as eligible for rewards",
    [
     "a 1% redemption fee plus a week of settlement delay at exit",
     0.01
-   ]
+   ],
+   ["Complete onboarding and subscribe {S} on {C}.", "Hold {S} in the approved wallet or post {s} as eligible collateral."]
   ],
   "stake": [
    "Stake {S} worth of the native asset through {N} on {C} and keep the liquid receipt",
-   "If {N} lists a DeFi pool that accepts the receipt, deposit {s} there so the stake counts twice; if none, hold the receipt",
+   "If {N} lists a pool that accepts the receipt, deposit {s} there. Otherwise hold the full {S} receipt",
    "withdraw the receipt from any pool, then unstake (expect the protocol's unbonding wait) or sell the receipt on a DEX",
    "{N} stakes the native asset on {C} with a liquid receipt, states its unbonding period, and names staked balances as eligible for points",
    [
     "1% slashing of the staked balance, or selling the receipt 1% under par to skip unbonding",
     0.01
-   ]
+   ],
+   ["Stake {S} of the native asset on {C}.", "Deposit {s} of the receipt in a listed pool or hold {S}."]
   ],
   "infra": [
    "Move {S} onto {C} through {N} (bridge, deposit or channel, whichever it offers) and keep it there",
@@ -234,7 +242,8 @@
    [
     "a 2% loss if the bridge or deposit route is paused or exploited with funds in transit",
     0.02
-   ]
+   ],
+   ["Bridge or deposit {S} through {N} on {C}.", "Use {s} across two apps on {C} each week."]
   ]
  }
 }

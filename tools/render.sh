@@ -8,5 +8,5 @@ if [[ ! -f "$input" && $# -lt 2 ]]; then
   input=/work/kit/input/snapshot.json
 fi
 node "$here/main.ts" --input "$input" --output "$out"
-node "$here/tools/shoot.mjs" "${CHROME:-}" "$out" "$here/screenshots"
+node "$here/tools/shoot.mjs" "${CHROME:-}" "$out" "$here/screenshots" "$input"
 node "$here/main.ts" --input "$input" --output "$out"
