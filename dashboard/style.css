@@ -62,20 +62,20 @@ main,.foot { max-width:1440px; margin:auto; padding:12px 28px 20px; }
 
 .best-farms {
  display:grid;
- grid-template-columns:auto repeat(4,minmax(0,1fr));
+ grid-template-columns:auto repeat(5,minmax(0,1fr));
  align-items:center;
  margin-bottom:8px;
  border:1px solid var(--line);
  border-radius:7px;
  background:var(--panel);
 }
-.best-farms > * { min-width:0; padding:4px 10px; }
+.best-farms > * { min-width:0; padding:4px 7px; }
 .best-farms h2 { font-size:16px; }
 .best-farms small { font-size:11px; }
 .best-farms a { border-left:1px solid var(--line); }
 .best-farms a > span { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 6px; font-size:12px; }
-.best-farms a small { text-align:right; }
-.best-farms > p { grid-column:span 4; }
+.best-farms a small { font-size:10.5px; }
+.best-farms > p { grid-column:2/-1; }
 
 .workspace { display:grid; grid-template-columns:minmax(0,1fr) 416px; gap:10px; margin-bottom:11px; }
 .ctl,.allocation,.card,.tablewrap { border:1px solid var(--line); border-radius:8px; background:var(--panel); }
@@ -86,6 +86,7 @@ main,.foot { max-width:1440px; margin:auto; padding:12px 28px 20px; }
 .field > span,.allocation label { font-size:11px; color:var(--muted); }
 input,select { max-width:130px; min-width:0; height:27px; border:1px solid var(--edge); border-radius:5px; padding:0 6px; background:var(--panel); color:var(--ink); font:inherit; font-size:12px; }
 input[type=number] { width:62px; text-align:right; font-family:var(--mono); }
+#capital { width:78px; }
 input[type=search] { max-width:155px; width:145px; }
 .chip,.fam { display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
 .chip { padding:2px 5px; border:1px solid var(--edge); border-radius:5px; color:var(--muted); font-size:11px; }
@@ -197,7 +198,7 @@ td.val { min-width:144px; }
  .ctl { gap:4px; padding-block:5px; }
  .workspace { margin-bottom:8px; }
  table.ranking th { padding-block:6px; }
- table.ranking td { padding-block:2px; }
+ table.ranking td { height:35px; padding-block:2px; line-height:1.25; }
 }
 @media (max-width:1050px) {
  .top,main,.foot { padding-left:16px; padding-right:16px; }

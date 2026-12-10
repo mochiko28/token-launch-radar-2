@@ -14,14 +14,11 @@ const chrome = override || (existsSync(cache) && readdirSync(cache).sort().rever
 const firefox = process.env.FIREFOX || '/usr/bin/firefox';
 const require = createRequire(import.meta.url);
 const R = require('../dashboard/model.js');
-const A = require('../dashboard/allocator.js');
 R.use(require('../lib/tables.json'));
 const snapshot = input.endsWith('.json') ? input : join(input, 'snapshot.json');
 const { rows } = R.build(JSON.parse(readFileSync(snapshot, 'utf8')));
-const farms = rows.map(({ p, v, rank }) => ({ ...p, v, rank, probability: v.time_factor }));
-const [detail] = A.allocate(farms, A.DEFAULT_CAPITAL, A.DEFAULT_RATE, (farm, budget) => R.farmQuote(farm, farm.v, budget));
-const detailHash = new URLSearchParams({ p: detail?.slug ?? rows[0].p.slug });
-if (detail) detailHash.set('ticket', [detail.capital, A.DEFAULT_RATE].join(','));
+const [detail = rows[0]] = R.bestFarms(rows);
+const detailHash = new URLSearchParams({ p: detail.p.slug });
 const shots = [
  { name: '1-board', hash: '', width: 1440, height: 1440, scale: 1 },
  { name: '2-detail', hash: detailHash.toString(), width: 800, height: 1000, scale: 1.44 },

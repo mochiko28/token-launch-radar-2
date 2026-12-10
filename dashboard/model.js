@@ -15,6 +15,8 @@
   hour_usd: 25,
   carry_rate: 0.04,
   target_cover: 2,
+  farm_ticket_max: 25000,
+  farm_search_max: 1000000,
   season_days: 365
  };
 
@@ -178,13 +180,19 @@
  var WEEKLY = { dex: [0.0005, 1], deriv: [0.001, 2], predict: [0.01, 2], infra: [0, 2] };
  var TVL_DRAWDOWN = 30;
 
+ function bestFarms(rows) {
+  return rows.filter(({ plan, v }) => plan.verdict === 'farm' && plan.stake <= M.farm_ticket_max &&
+   plan.drop <= plan.stake && v.time_factor * plan.drop >= plan.cost)
+   .sort((a, b) => b.plan.net - a.plan.net || a.rank - b.rank).slice(0, 5);
+ }
+
  function farmPlan(p, v, dep, hour, quoteOnly) {
-  var hr = hour == null ? M.hour_usd : hour;
+  var hr = hour ?? M.hour_usd, { target_cover: target, farm_days: days } = M;
   var main = p.chains.slice(0, 3), chain = main[0] || 'its main chain';
   main.forEach(function (c) { if (gas(c) < gas(chain)) chain = c; });
   var kind = p.category === 'Prediction Market' ? 'predict' : v.family;
   var asset = /^(Bitcoin|Lightning)/.test(chain) ? 'BTC' : 'USDC';
-  var tx0 = gas(chain), weeks = Math.round(M.farm_days / 7);
+  var tx0 = gas(chain), weeks = Math.round(days / 7);
   function stepCosts(stake, gm = 1) {
    var tx = tx0 * gm, side = Math.round(stake / 4), weekly = WEEKLY[kind];
    return [[0, 15], [1 + tx, 15], [2 * tx, v.family === 'rwa' ? 30 : 10],
@@ -204,7 +212,7 @@
     { when: v.family === 'rwa' ? 'Days 0-2' : 'Day 0', act: fill(act[0], stake), summary: fill(act[5][0], stake) },
     { when: kind in WEEKLY ? 'Weeks 1-' + weeks : 'Day 1', act: fill(act[1], stake), summary: fill(act[5][1], stake) },
     { when: 'Weeks 1-' + weeks, act: planText('upkeep', { position, weeks }) },
-    { when: 'Day ' + M.farm_days, summary: `Unwind the ${position} position. Exit early below ${floor} TVL.`,
+    { when: 'Day ' + days, summary: `Unwind the ${position} position. Exit early below ${floor} TVL.`,
      act: planText('exit', { position, action: act[2], floor }) },
     { when: 'At launch', summary: `Claim the drop (modeled ${money(drop)}). Sell above ${usd(v.cap_high)} market cap.`,
      act: planText('claim', { drop: money(drop), cap: usd(v.fitted), upper: usd(v.cap_high) }) }
@@ -220,26 +228,36 @@
   }
   // Tranches [amount, day in]: principal earns from the day it lands; swaps, trades, borrows earn nothing.
   function tranches(stake) { return kind === 'vault' ? [[stake, 0], [Math.round(stake / 4), 1]] : [[stake, kind === 'rwa' ? 2 : 0]]; }
-  function earn(stake) { return tranches(stake).reduce(function (a, t) { return a + t[0] * (M.farm_days - t[1]); }, 0) * v.apr / 365; }
-  // Auto: the least deposit ($500 steps, to $25K) that pays target_cover.
-  var stake = dep ? Math.round(dep / 1.25) : 20000;
-  for (var k = 400; !dep && k <= 20000; k += 400) {
-   if (earn(k) >= M.target_cover * total(stepCosts(k)).all) { stake = k; break; }
+  function earn(stake) { return tranches(stake).reduce((sum, [amount, entry]) => sum + amount * (days - entry), 0) * v.apr / 365; }
+  function pays(lots) {
+   var principal = lots * 400;
+   return earn(principal) >= target * total(stepCosts(principal)).all;
   }
+  function capitalForTarget() {
+   // Each $500 adds $400 principal and $100 side capital, so costs and rewards are linear in lots.
+   var lo = 1, hi = M.farm_search_max / 500;
+   if (!pays(hi)) return 0;
+   while (lo < hi) {
+    var mid = Math.floor((lo + hi) / 2);
+    if (pays(mid)) hi = mid;
+    else lo = mid + 1;
+   }
+   return lo * 500;
+  }
+  var payCap = quoteOnly ? 0 : capitalForTarget();
+  var stake = Math.round((dep || payCap || M.farm_ticket_max) / 1.25);
   var costs = stepCosts(stake), t = total(costs), capital = stake + Math.round(stake / 4), drop = earn(stake);
   if (quoteOnly) return { stake: capital, cost: t.cost, minutes: t.min, drop: drop };
   // Quote the maximum fee against the full plan, including the claim transaction.
   var floor = usd(p.tvl_usd * (1 - TVL_DRAWDOWN / 100));
   var kill = `Stop below ${floor} TVL (−${TVL_DRAWDOWN}%) or above ${money(Math.max(t.cost, drop / 10))} in fees.`;
   var st = steps(stake, costs);
-  var verdict = drop >= M.target_cover * t.all ? 'farm' : drop >= t.all ? 'marginal' : 'skip';
-  var target = M.target_cover, ratio = drop / t.all;
+  var verdictAt = all => drop >= target * all ? 'farm' : drop >= all ? 'marginal' : 'skip';
+  var verdict = verdictAt(t.all), net = drop - t.all, ratio = drop / t.all;
+  var carry = capital * M.carry_rate * days / 365, stress = ACT[kind][4];
+  var lossBase = kind === 'vault' || kind === 'infra' ? capital : stake;
+  var stress_usd = lossBase * stress[1], net_apr = capital ? net / capital * (365 / days) : 0;
   var needShare = M.drop_share * target * t.all / Math.max(drop, 1e-9);
-  // Least capital (to $1M) whose drop covers its own recomputed costs target_cover times.
-  var payCap = 0;
-  for (var c = 25000; !payCap && c <= 1000000; c = Math.round(c * 1.25)) {
-   var kk = Math.round(c / 1.25); if (earn(kk) >= M.target_cover * total(stepCosts(kk)).all) payCap = Math.ceil(c / 1000) * 1000;
-  }
   var beforeTime = verdict === 'farm' ? '' : planText('before_time', {
    net: (drop >= t.cost ? '+' : '−') + usd(Math.abs(drop - t.cost)),
    extra: planText(payCap ? 'more_capital' : 'capital_limit', { target, capital: usd(payCap) })
@@ -260,10 +278,12 @@
      capital: payCap ? ` or you can commit about ${usd(payCap)}` : '', floor: usd(p.tvl_usd * 0.5) }) },
     { when: 'Day 30', usd: 0, min: 10, act: planText('recheck', { target, capital: usd(capital), cost: usd(t.cost), time: mins(Math.round(t.min)) }) }];
   }
-  // Report capital carry separately from costs.
-  var carry = capital * M.carry_rate * M.farm_days / 365, stress = ACT[kind][4];
-  return { kill, stress: stress[0], stress_usd: capital * stress[1], carry: carry, hour: hr, chain: chain, fees: [0.5, 3].map(function (m) { var a = total(stepCosts(stake, m)); return [m, a.cost, drop - a.all, drop >= M.target_cover * a.all ? 'farm' : drop >= a.all ? 'marginal' : 'skip']; }), stake: capital, steps: st, cost: t.cost, minutes: t.min, all_in: t.all,
-   days: M.farm_days, drop: drop, net: drop - t.all, pay_cap: payCap, verdict: verdict };
+  var fees = [0.5, 3].map(m => {
+   var a = total(stepCosts(stake, m));
+   return [m, a.cost, drop - a.all, verdictAt(a.all)];
+  });
+  return { kill, stress: stress[0], stress_usd, carry, hour: hr, chain, fees,
+   stake: capital, steps: st, cost: t.cost, minutes: t.min, all_in: t.all, days, drop, net, net_apr, pay_cap: payCap, verdict };
  }
 
  function farmQuote(p, v, budget) {
@@ -370,6 +390,6 @@
  function quantile(a, t) { var i = (a.length - 1) * t, lo = Math.floor(i); return a[lo] + (a[Math.min(lo + 1, a.length - 1)] - a[lo]) * (i - lo); }
  function predict(f, q) { return q.tc * Math.exp(f.fams[q.f].ln + f.b * q.x); }
 
- var api = { use, FAMILIES, format, usd, money, farmPlan, farmQuote, build, boardRows };
+ var api = { use, FAMILIES, format, usd, money, farmPlan, farmQuote, bestFarms, build, boardRows };
  if (typeof module === 'object' && module.exports) module.exports = api; else root.RadarModel = api;
 })(globalThis);

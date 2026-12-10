@@ -3,9 +3,6 @@
 
  const LOT = 250;
  const MAX_TICKET = 100;
- const SHORTLIST = 12;
- const DEFAULT_CAPITAL = 1000;
- const DEFAULT_RATE = 0;
 
  function netEV(probability, payout, fees, hours, rate) {
   return probability * payout - fees - hours * rate;
@@ -33,7 +30,7 @@
 
  function allocate(farms, capital, rate, quote) {
   if (!Number.isFinite(capital) || capital < LOT || !Number.isFinite(rate) || rate < 0) return [];
-  const budget = Math.min(Math.floor(capital / LOT), SHORTLIST * MAX_TICKET);
+  const budget = Math.min(Math.floor(capital / LOT), farms.length * MAX_TICKET);
   const max = Math.min(budget, MAX_TICKET);
   const ticket = (farm, lots) => {
    const plan = quote(farm, lots * LOT);
@@ -42,13 +39,11 @@
    return { rank: farm.rank, slug: farm.slug, name: farm.name, lots, hours, capital: plan.stake,
     cost: plan.cost, ev: netEV(farm.probability, plan.drop, plan.cost, hours, rate) };
   };
-  const top = farms.map(farm => ({ farm, ev: ticket(farm, max)?.ev ?? -Infinity }))
-   .filter(({ ev }) => ev > 0).sort((a, b) => b.ev - a.ev || a.farm.rank - b.farm.rank).slice(0, SHORTLIST);
-  const groups = top.map(({ farm }) => Array.from({ length: max }, (_, i) => ticket(farm, i + 1))
+  const groups = farms.map(farm => Array.from({ length: max }, (_, i) => ticket(farm, i + 1))
    .filter(pick => pick?.ev > 0));
-  return bestSplit(groups, Math.min(budget, groups.length * max));
+  return bestSplit(groups, budget);
  }
 
- const api = { allocate, netEV, LOT, MAX_TICKET, SHORTLIST, DEFAULT_CAPITAL, DEFAULT_RATE };
+ const api = { allocate, netEV, LOT, MAX_TICKET };
  if (typeof module === 'object' && module.exports) module.exports = api; else root.RadarAllocator = api;
 })(globalThis);

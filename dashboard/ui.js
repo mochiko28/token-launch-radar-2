@@ -27,7 +27,7 @@
  const maxImplied = rows[0].v.implied;
 
  const CLEAR = { q: '', fam: '', chain: '', scope: 'all', verdict: '', dep: '' };
- const DEF = { view: 'board', q: '', fam: '', chain: '', scope: 'all', verdict: '', sort: 'rank', dir: 'asc', p: '', vs: '', dep: '', hr: '25', ticket: '' };
+ const DEF = { view: 'board', q: '', fam: '', chain: '', scope: 'all', verdict: '', sort: 'rank', dir: 'asc', p: '', vs: '', dep: '', hr: String(M.hour_usd), ticket: '' };
  function readHash() {
   const st = Object.assign({}, DEF);
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -69,7 +69,7 @@
   ['Token-record score', (r) => +r.v.time_factor.toFixed(3), 1, (x) => pc(x)], ['Implied value', (r) => Math.round(r.v.implied), 1, usd], ['50% band', (r) => usd(r.v.low) + '–' + usd(r.v.high)], ['Drop APR', (r) => +r.v.apr.toFixed(4), 1, (x) => pc(x, 2)], ['Verdict', (r) => r.plan.verdict], ['Capital', (r) => r.plan.stake, -1, usd],
   ['Gas & fees', (r) => +r.plan.cost.toFixed(2), -1, usd], ['Hours', (r) => +(r.plan.minutes / 60).toFixed(1), -1, x => format(x, 'hours', 1)], ['Modeled drop', (r) => +r.plan.drop.toFixed(2), 1, usd],
   ['Net if rewarded', (r) => +r.plan.net.toFixed(2), 1, sg], ['Verdict at 3x gas', (r) => r.plan.fees[1][3]], ['Position stress', (r) => +r.plan.stress_usd.toFixed(2), -1, usd],
-  ['Capital for x2', (r) => (r.plan.verdict === 'farm' ? r.plan.stake : r.plan.pay_cap || ''), -1, (x) => (x ? usd(x) : 'none to $1M')]];
+  ['Capital for x2', (r) => r.plan.pay_cap || '', -1, (x) => (x ? usd(x) : 'none to $1M')]];
  const csv = (shown) => 'data:text/csv;charset=utf-8,' + encodeURIComponent([FIELDS.map((f) => f[0])].concat(shown.map((r) => FIELDS.map((f) => { const x = f[1](r); return typeof x === 'string' ? '"' + x.replace(/"/g, '""') + '"' : x; }))).join('\n'));
  function compare(a, b, ticket) {
   a = { ...a, plan: ticketPlan(a, ticket) };
@@ -97,9 +97,13 @@
 
  const watchCov = S.watchlist.filter(slug => bySlug[slug]).length;
  const accounted = rows.length + radar.products.length + radar.trading_count + radar.listed_only;
- const allocationState = { capital: String(A.DEFAULT_CAPITAL), rate: String(A.DEFAULT_RATE) };
- const farms = window.BOARD.rows.filter(r => bySlug[r.slug]).map(({ rank, slug, name }) => ({
-  rank, slug, name, probability: bySlug[slug].v.time_factor
+ const featuredFarms = R.bestFarms(rows).map(r => ({ ...r }));
+ const allocationState = {
+  capital: String(Math.round(featuredFarms.reduce((sum, r) => sum + r.plan.stake, 0))),
+  rate: String(M.hour_usd)
+ };
+ const farms = featuredFarms.map(({ p, v, rank }) => ({
+  rank, slug: p.slug, name: p.name, probability: v.time_factor
  }));
  const quotes = new Map();
  function quote(farm, budget) {
@@ -139,28 +143,32 @@
     <label>Time $/h <input id="rate" type="number" min="0" step="any" value="${esc(allocationState.rate)}"></label>
    </div>
    <div id="allocation-result" aria-live="polite">${allocationResult(picks)}</div>
-   <details class="allocation-method"><summary>EV assumptions</summary><p>Net EV = score × modeled drop − fees − time cost. Compares ${A.SHORTLIST} farms in ${money(A.LOT)} increments up to ${money(A.LOT * A.MAX_TICKET)} each.</p></details>
+   <details class="allocation-method"><summary>EV assumptions</summary><p>Net EV = score × modeled drop − fees − time cost. Splits your budget across the featured farms in ${money(A.LOT)} increments up to ${money(A.LOT * A.MAX_TICKET)} per ticket, including fees.</p></details>
   </section>`;
  }
 
- function bestFarms(picks) {
+ const farmLink = p => link({ p: p.slug, dep: DEF.dep, hr: DEF.hr });
+ const pays = plan => `pays ${mult(plan.drop / plan.all_in)} of costs`;
+
+ function bestFarms() {
   return `<section class="best-farms" aria-labelledby="best-heading">
-   <header><h2 id="best-heading">Best farms now</h2><small>Allocator picks by net EV</small></header>
-   ${picks.slice(0, 4).map(pick => `<a href="${pickLink(pick)}">
-    <span><b>${esc(pick.name)}</b><strong class="num up">${sg(pick.ev)}</strong></span>
-    <small>${money(pick.capital)} capital · ${hours(pick.hours * 60)}</small></a>`).join('') || '<p>No positive net EV at this budget and rate.</p>'}
+   <header><h2 id="best-heading">Best farms now</h2><small>Net if rewarded</small></header>
+   ${featuredFarms.map(({ p, plan }) => `<a href="${farmLink(p)}">
+    <span><b>${esc(p.name)}</b><strong class="num up">${sg(plan.net)}</strong></span>
+    <small>${money(plan.stake)} capital · ${hours(plan.minutes)} · ${pays(plan)}</small></a>`).join('') || '<p>No plans meet the farm criteria.</p>'}
   </section>`;
  }
 
- function spotlight(pick) {
-  if (!pick) return '';
-  const { p, v, rank } = bySlug[pick.slug], pl = R.farmPlan(p, v, pick.capital, Number(allocationState.rate));
+ function spotlight(farm) {
+  if (!farm) return '';
+  const { p, v, rank, plan: pl } = farm;
   return `<section class="spotlight" aria-labelledby="spotlight-heading">
    <div class="spot-summary"><p class="eyebrow">Best farm now</p>
-    <h2 id="spotlight-heading"><a href="${pickLink(pick)}">${esc(p.name)}</a></h2>
-    <p class="spot-value"><b>${usd(v.implied)}</b> implied value · #${format(rank)}</p>
+    <h2 id="spotlight-heading"><a href="${farmLink(p)}">${esc(p.name)}</a></h2>
+    <p class="spot-value"><b>${sg(pl.net)}</b> net if rewarded</p>
+    <p class="spot-terms">${usd(v.implied)} implied value · #${format(rank)}</p>
     <div class="drivers"><span>TVL <b>${usd(p.tvl_usd)}</b></span><span>7d <b class="${p.change_7d < 0 ? 'down' : 'up'}">${pct(p.change_7d)}</b></span><span>Tracked <b>${days(v.age_used)}</b></span></div>
-    <p class="spot-terms">${money(pl.stake)} capital on ${esc(pl.chain)}<br>${money(pl.cost)} fees · ${hours(pl.minutes)} hands-on</p>
+    <p class="spot-terms">${money(pl.stake)} capital on ${esc(pl.chain)}<br>${hours(pl.minutes)} · ${pays(pl)}</p>
    </div>
    <ol class="spot-steps">${pl.steps.map(s => `<li>
     <div><b>${esc(s.when)}</b><span class="num">${money(s.usd)} · ${hours(s.min)}</span></div>
@@ -238,7 +246,7 @@
      ${figures.map((value, i) => `<b class="${i ? '' : plan.net < 0 ? 'down' : 'up'}"><span class="sr-only">${economicsLabels[i]} </span>${value}</b>`).join('')}
      </div><small class="kill-test">${esc(plan.kill)}</small></td></tr>`;
   }).join('');
-  return `${heading()}${active ? '' : `<div id="featured">${spotlight(picks[0])}${bestFarms(picks)}</div>`}
+  return `${heading()}${active ? '' : `<div id="featured">${spotlight(featuredFarms[0])}${bestFarms()}</div>`}
    <div class="workspace${active ? ' is-filtered' : ''}">${filters}${allocation(picks)}</div>
    <div class="tablewrap"><table class="board ranking">
     <thead><tr>${th('rank', 'Value rank', 'num')}${th('name', 'Protocol')}<th class="family-col">Family</th>${th('tvl', 'TVL', 'num wide')}${th('g', '7d', 'num wide')}${th('age', 'Tracked', 'num wide')}
@@ -300,7 +308,7 @@
      </section>
      <section class="card"><h2>Farm economics</h2>
       ${tbl('receipt', ['Scenario', '#Value'], [
-       ['Drop APR', pc(v.apr, 2)], ['Net at 3× gas', sg(pl.fees[1][2])],
+       ['Drop APR', pc(v.apr, 2)], ['Net APR if rewarded', pc(pl.net_apr, 2)], ['Net at 3× gas', sg(pl.fees[1][2])],
        ['Capital carry', money(pl.carry)], ['Position stress', money(pl.stress_usd)]
       ])}
       <p class="note">Position stress models ${esc(pl.stress)}.</p>
@@ -317,6 +325,8 @@
     <p>A size curve fitted on ${format(fit.n)} trading tokens values TVL projected one week forward at the reported 7-day change.</p>
     <p>The score compares TVL, growth and time tracked with peers. Missing ages use the median.</p>
     <p>Plans model a ${pc(M.drop_share)} depositor share over ${format(M.farm_days)} days on the cheapest main chain.</p>
+    <p>Auto capital uses the first ${money(500)} increment that pays ${format(M.target_cover, 'multiple')} of costs, up to ${usd(M.farm_search_max)}. If none qualifies, it shows the economics at ${usd(M.farm_ticket_max)}.</p>
+    <p>Cover picks fit within ${usd(M.farm_ticket_max)} each. The modeled drop must fit within principal plus side capital, and the score-weighted drop must cover cash fees.</p>
     ${tbl('receipt', ['Snapshot coverage', '#Protocols'], [
      ['Watchlist ranked', format(watchCov)], ['Outside watchlist ranked', format(rows.length - watchCov)],
      ['Products set aside', format(radar.products.length)], ['Records a trading token', format(radar.trading_count)],
@@ -336,7 +346,7 @@
    <div class="tablewrap">${tbl('board', ['Protocol', '#TVL', '#Market cap', '#÷ TVL', '#Modeled value', '#÷ market'], radar.live.map((l) => [nm(l.p.name, (l.p.symbol || '') + ' · ' + (l.p.category || '')), usd(l.tvl) + (l.members > 1 ? ` <small>${l.members} parts</small>` : ''), usd(l.actual), mult(l.actual / l.tvl), usd(l.fit), `<span class="${l.fit / l.actual > 2 || l.fit / l.actual < 0.5 ? 'down' : 'up'}">${mult(l.fit / l.actual)}</span>`]))}</div>`;
  }
 
- let planDep = '|25';
+ let planDep = DEF.dep + '|' + DEF.hr;
  function render() {
   const st = readHash();
   head(st);
@@ -351,9 +361,7 @@
    const input = e.target;
    if (input.value && Number(input.value) >= 0) {
     allocationState[input.id] = input.value;
-    const picks = allocationPicks(), featured = document.getElementById('featured');
-    document.getElementById('allocation-result').innerHTML = allocationResult(picks);
-    if (featured) featured.innerHTML = spotlight(picks[0]) + bestFarms(picks);
+    document.getElementById('allocation-result').innerHTML = allocationResult(allocationPicks());
    }
    return;
   }
