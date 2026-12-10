@@ -126,6 +126,10 @@ console.log('Live model evidence matches', evidenceChecks + '/' + evidenceChecks
 context.location.hash = '#tab=board';
 runInContext('render()', context);
 assert.match(pageView.innerHTML, /✓ 758\/758 counted<\/b> · 191 pre-token ranked · 128 trading kept separate · 439 excluded/);
+const [auc, , , medianMiss, , inBand, , scoreSample, capSample] = page.evidence.heldOut[0].expected;
+assert(pageView.innerHTML.includes(
+  `Held out one at a time · ${auc.toFixed(3)} AUC on ${scoreSample} records · ${medianMiss.toFixed(2)}× median cap miss · ${capSample - inBand} of ${capSample} caps outside the 50% band`
+), 'Cover shows leave-one-out metrics and sample counts');
 const featured = pageView.innerHTML.match(/Top farm · <a href="([^"]+)"/)?.[1];
 const firstFarm = pageView.innerHTML.match(/<section class=farms>.*?<a href="([^"]+)"/s)?.[1];
 assert(featured && featured === firstFarm, 'Top farm matches first farm in net order');
@@ -176,9 +180,25 @@ pageView.querySelector = selector => {
   return whatIf;
 };
 const plain = html => html.replace(/<[^>]+>/g, '').trim();
-for (const { slug } of rows) {
+for (const [i, { slug, implied_value_usd }] of rows.entries()) {
   context.location.hash = '#' + new URLSearchParams({ selected: slug });
   runInContext('render()', context);
+  const { v } = radar.rows[i], { base, raw_fitted: fitted } = v;
+  const growth = fitted / base, scored = fitted * v.time_factor, adjusted = scored * v.haircut;
+  const implied = Math.max(1, Math.round(base * growth * v.time_factor * v.haircut));
+  assert.equal(implied, implied_value_usd, slug + ': value trace reconciles to the board');
+  const waterfall = pageView.innerHTML.match(/How the value is built<\/h2>\s*<table class=waterfall>.*?<tbody>(.*?)<\/tbody>/s)?.[1];
+  assert(waterfall, 'Missing value trace for ' + slug);
+  const steps = [...waterfall.matchAll(/<tr><td>[^<]+<td>([^<]+)<td>([^<]+)/g)];
+  assert.deepEqual(steps.map(([, input]) => input),
+    [model.usd(radar.rows[i].p.tvl_usd), ...[growth, v.time_factor, v.haircut].map(n => '×' + n.toFixed(4)), 'Round ≥ $1'],
+    slug + ': visible inputs');
+  assert.deepEqual(steps.map(([, , amount]) => amount),
+    [base, fitted, scored, adjusted, implied].map(n => '$' + Math.round(n).toLocaleString('en-US')), slug + ': visible values');
+  const peers = pageView.innerHTML.match(/Nearest trading peers<\/h2>\s*<table>.*?<tbody>(.*?)<\/tbody>/s)?.[1];
+  const ratios = [...(peers ?? '').matchAll(/<td>×([^<]+)<td>×([^<]+)/g)];
+  assert(ratios.length === 3 && ratios.every(([, cap, miss]) => Number.isFinite(+cap) && Number.isFinite(+miss)),
+    slug + ': three priced peers with finite ratios');
   const [deposit, share, result] = whatIf.elements;
   const flow = pageView.innerHTML.match(/<ol class=flow>(.*?)<\/ol>/s)?.[1];
   assert(flow, 'Missing farm decision for ' + slug);
@@ -188,6 +208,9 @@ for (const { slug } of rows) {
   const net = plain(entries[4][2].replace(/<span[^>]*>.*?<\/span> /, ''));
   const threshold = entries[5][2];
   const band = dropLabel.match(/<small>(.*?)<\/small>/)?.[1];
+  const sizing = pageView.innerHTML.match(/<small class=sizing>(.*?)<\/small>/)?.[1];
+  assert(sizing?.includes(`${deposit.previousElementSibling.textContent}</b>`) &&
+    sizing.endsWith(`Break-even ${threshold}`), slug + ': deposit sizing matches the farm decision');
   assert.equal(dropLabel.split('<small>')[0],
     `${share.previousElementSibling.textContent} depositor share · ${deposit.previousElementSibling.textContent} capital`,
     slug + ': slider input defaults');
@@ -195,6 +218,7 @@ for (const { slug } of rows) {
     [band, `${cost} all-in · ${net} net if rewarded`, `Break-even · ${threshold}`], slug + ': slider default results');
   assert.equal(plain(result.innerHTML.split('<small>')[0]), drop, slug + ': slider default drop');
 }
+console.log('Value trace and deposit sizing match the board and detail figures for', rows.length + '/' + rows.length, 'rows.');
 console.log('Slider defaults match the farm decision for', rows.length + '/' + rows.length, 'rows.');
 
 const assets = [];

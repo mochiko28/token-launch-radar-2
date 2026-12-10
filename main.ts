@@ -158,7 +158,6 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
       ${label(axisX + ' · log', (right + left) / 2, bottom + 34)}
       <g transform="translate(12 ${bottom / 2}) rotate(-90)">${label(axisY + ' · log', 0, 0)}</g>`;
   }
-  const svgText = value => String(value ?? '—').replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
   const radar = plot(470, 323, [1, ...time.keys(), 2100], [.001, .003, .01, .03, .1, .3, 1],
     'Time tracked', 'Drop APR if launched', days => time.get(days) || `${days} days`, percent);
   radar.axes.xTicks = radar.axes.xTicks.slice(1, -1);
@@ -273,6 +272,34 @@ function chartEvidence({ rows, live, families, fit, model: config }, { capTicks,
   };
 }
 
+function svgText(value) {
+  return String(value ?? '—').replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
+}
+
+function valueTrace(p, v, peers) {
+  const { base, raw_fitted: fitted, time_factor: score, haircut } = v;
+  const scored = fitted * score;
+  const currency = n => '$' + Math.round(n).toLocaleString('en-US');
+  const factor = n => '×' + n.toFixed(4);
+  const steps = [
+    ['TVL base', model.usd(p.tvl_usd), base],
+    ['7d growth', factor(fitted / base), fitted],
+    [`Score · ${v.age_used}d${v.age == null ? ' imputed' : ''}`, factor(score), scored],
+    ['Haircut', factor(haircut), scored * haircut],
+    ['Implied value', 'Round ≥ $1', v.implied]
+  ];
+  return `<section class="panel trace"><div><h2>How the value is built</h2>
+    <table class=waterfall><thead><tr><th>Step<th>Input<th>Value</thead><tbody>${
+      steps.map(([label, input, result]) => `<tr><td>${label}<td>${input}<td>${currency(result)}`).join('')
+    }</tbody></table></div>
+    <div><h2>Nearest trading peers</h2>
+    <table><thead><tr><th>Peer<th>Cap/TVL<th>Held-out miss</thead><tbody>${
+      peers.slice(0, 3).map(({ p, actual, tvl, loo }) =>
+        `<tr><td>${svgText(p.name)}<td>×${(actual / tvl).toPrecision(2)}<td>×${Math.max(actual / loo, loo / actual).toFixed(2)}`).join('')
+    }</tbody></table></div>
+    <small>Peers use spot caps, family first then closest TVL. Score measures token records.</small></section>`;
+}
+
 function boardEvidence(radar) {
   const { rows, audit, live, model: config, families, fit } = radar;
   const scoreInputs = ['Intercept', 'ln(spot TVL / reference TVL)', 'ln(1 + days tracked / 365)', 'ln(7d drift)',
@@ -294,9 +321,8 @@ function boardEvidence(radar) {
     const dropFormula = `Drop ≈ $${v.fitted.toLocaleString('en-US')} × ${100 * config.drop_share}% × ({days} ÷ ${Math.round(poolDays)})`;
     // The recommendation screen also recognizes attached version suffixes such as CommunityV3.
     const caution = v.caution || (/[Vv]\d+(?:\.\d+)?$/.test(p.name) ? 'This version may share a token.' : '');
-    return [p.slug, { search, drivers, caution, dropFormula, peerSlugs: peers.map(t => t.p.slug), peerCaps: peers.map(t => t.actual), peerRows: peers.map(t =>
-      [t.p.name, model.usd(t.tvl), model.usd(t.actual), '×' + (t.actual / t.tvl).toPrecision(2),
-        [model.usd(t.loo), `×${Math.max(t.actual / t.loo, t.loo / t.actual).toFixed(2)} miss`]]) }];
+    return [p.slug, { search, drivers, caution, dropFormula, trace: valueTrace(p, v, peers),
+      peerSlugs: peers.map(t => t.p.slug), peerCaps: peers.map(t => t.actual) }];
   }));
   const auditFlags = audit.map(({ r: { p, v }, exclusion, p95, ratio }) => ({
     token: accounting.hasToken(p), excluded: Boolean(exclusion),

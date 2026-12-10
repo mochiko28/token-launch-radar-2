@@ -121,14 +121,15 @@ function impliedValue(p, fit, asOf, medianAge, haircut) {
  var growth = sevenDayGrowth(p);
  var drift = 1 + growth/100, tvl = p.tvl_usd*drift;
  var size = pow(tvl/M.ref_tvl, fit.slope);
+ var base = p.tvl_usd*fam.multiple*pow(p.tvl_usd/M.ref_tvl, fit.slope);
  var fitted = tvl*fam.multiple*size;
  var age = timeWithoutToken(asOf, p.listed_at), ageUsed = age ?? medianAge;
  var score = fit.odds.F(p, ageUsed);
  var implied = max(1, round(fitted*score*haircut));
 
  var apr = fitted*M.drop_share/(tvl*(min(ageUsed, M.season_days) + M.farm_days))*365;
- return {slope: fit.slope,family: fam.key,growth,drift,growth_imputed: p.change_7d == null,tvl_next: round(tvl),fam_multiple: fam.multiple,size_mult: size,
-  fitted: round(fitted), age, age_used: ageUsed, time_factor: score, f0: score, implied, haircut,
+ return {slope: fit.slope,family: fam.key,growth,drift,growth_imputed: p.change_7d == null,tvl_next: round(tvl),
+  fitted: round(fitted), base, raw_fitted: fitted, age, age_used: ageUsed, time_factor: score, implied, haircut,
   low: round(implied*fit.band_low),high: round(implied*fit.band_high),cap_high: round(fitted*fit.band_high),multiple: implied/p.tvl_usd,apr};
 }
 

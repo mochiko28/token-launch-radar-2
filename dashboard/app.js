@@ -270,7 +270,7 @@ function boardView() {
 				<small>${planCost(plan)}</small>
 					<small>${badge(plan.mechanism)} ${esc(plan.risk)} · ${signedUsd(-plan.stress_usd)} stress</small></div>`;
 	});
-	const capWins = count(diagnostics, ({ stats }) => stats[3] < stats[4]);
+	const { stats: [auc, , , miss, , inBand, , records], n: caps } = diagnostics[0];
 	const best = markup(farms.slice(0, 5), r => {
 		const { net_apr, stake, minutes } = planFor(r);
 		return protocol(r, `<b>${esc(r.p.name)}</b><small>${dollars(net(r))} · ${pct(net_apr, 1)} · ${capital(stake)} · ${model.mins(minutes)}</small>`);
@@ -286,7 +286,7 @@ function boardView() {
 		</section><div class=cover><section class=lead>
 		${title(rows.length + ' pre-token protocols, by implied value', valuation(evidence.equation))}
 		<div class=proof>${proof}<span class=wide> · ${status(liveOK)} ${liveProof}</span></div>${accountingBar}
-		<div class="wide split audits">${link(`Held-out checks · cap miss beats flat ${capWins}/${diagnostics.length} · score beats base ${scoreWins}/${diagnostics.length}`, { tab: 'model' })}
+		<div class="wide split audits">${link(`Held out one at a time · ${three(auc)} AUC on ${records} records · ${fixed(miss)}× median cap miss · ${caps - inBand} of ${caps} caps outside the 50% band`, { tab: 'model' })}
 		${link('Top ' + audit.length + ' rank audit', { tab: 'audit' })}</div>
 		<div class=tools>
 		<div class=filters>${segmentsFor('scope', 'Scope')}${segmentsFor('verdict', 'Plan')}
@@ -312,25 +312,19 @@ function boardView() {
 
 function detail(r) {
 	const { p, v, rank } = r, plan = planFor(r), name = esc(p.name);
-	const { drivers, peerCaps, peerRows, curve, caution, header } = details[p.slug];
-	const factors = [
-		['Snapshot TVL', p.tvl_usd], ['7d drift', v.drift], ['Peer multiple', v.fam_multiple],
-		['Size curve', v.size_mult], ['Token-record score', v.time_factor], ['Haircut', v.haircut]
-	];
-	let running = 1;
-	const waterfall = factors.map(([label, factor], i) => [label, i ? '×' + three(factor) : usd(factor), usd(running *= factor)]);
-	const equation = waterfall.map(([label, value]) => `<div>${small(label)}<b>${value.replace(/^×/, '')}</b></div>`).join('×');
-	const launchValue = waterfall[3][2], weighted = waterfall[4][2];
-	waterfall[3][2] += small('Value if launched');
-	waterfall.push(['Implied value', 'Round ≥ $1', capital(v.implied)]);
+	const { drivers, peerCaps, curve, caution, header, trace } = details[p.slug];
 	const other = bySlug.get(state.compare);
 	const compare = other && other !== r ? table(['', name, esc(other.p.name)], [
 		['Rank', rank, other.rank], ['Value', usd(v.implied), usd(other.v.implied)],
 		['Score', pct(v.time_factor), pct(other.v.time_factor)], ['Net if rewarded', dollars(net(r)), dollars(net(other))]
 	]) : '';
 	const farm = farmFigures(r, plan);
+	const target = config.target_cover, share = pct(config.drop_share), stake = capital(plan.stake);
+	const size = settings.deposit ? 'Selected capital' : plan.verdict === 'farm' ? 'Suggested deposit' : 'Modeled capital';
+	const sizing = settings.deposit ? `at ${share} depositor share` : plan.drop / plan.all_in >= target
+		? `first to cover costs ${target}× at ${share} share` : `Auto cap · below ${target}× cost at ${share} share`;
 	const flow = [
-		[`${launchValue} launch cap × ${pct(v.time_factor, 1)} score`, `${weighted} score-weighted`],
+		[`${usd(v.fitted)} launch cap × ${pct(v.time_factor, 1)} score`, `${usd(v.raw_fitted * v.time_factor)} score-weighted`],
 		[`Implied value · ${range(v.low, v.high)} (50% band)`, usd(v.implied)],
 		[`${pct(config.drop_share)} depositor share · ${capital(plan.stake)} capital${small(farm.band)}`, `${farm.drop} drop if rewarded`],
 		[`All-in · ${usd(plan.cost)} fees + ${model.mins(plan.minutes)} time`, farm.cost],
@@ -343,11 +337,10 @@ function detail(r) {
 	const stress = [1, .5].flatMap(share => [1, 2].map(cost => [share, cost]));
 	return `<div class=toolbar>${link('← Back to board', { selected: '', compare: '' })}
 		${select('compare', 'Compare with', evidence.compare.filter(([slug]) => slug !== p.slug))}</div>
-		${header}
-		<div class=eq>${equation}<div class=wide><small>Implied value</small><b>${capital(v.implied)}</b></div></div>${compare}
-		<div class=detail><section class=panel><h2>How the value is built</h2>
+		${header}${trace}${compare}
+		<div class=detail><section class=panel><h2>Trading calibration</h2>
 			${plots.curveFrames[v.family]}${curve}
-			<div class=build>${table('Factor|Input|Running value', waterfall, 'waterfall')}${report.whatIf}</div>
+			${report.whatIf}
 			<p>50% band · blue peer ticks clip at upper bound${band(r, peerCaps)}
 			<h3>Token-record score drivers</h3><small>Log-odds · intercept ${three(fit.odds.w[0])} · ${drivers.map(esc).join(' · ')}</small>
 				${small(v.age == null && `Imputed age ${v.age_used} days`)}
@@ -369,19 +362,18 @@ function detail(r) {
 			${drawer(report.farmNote)}</section>
 		<section class="panel decision"><div class=narrow>${planResult(plan)}
 			<small>${esc(plan.chain)} · ${planCost(plan)} · ${esc(plan.risk)}</small>${small(esc(caution))}</div>
-			<div class=wide-title><h2>From value to farm decision</h2>${badge(plan.chain)}</div>
+			<div class=split><h2>From value to farm decision</h2>${badge(plan.chain)}</div>
+			<small class=sizing><b>${size} ${stake}</b> · ${sizing} · Break-even ${farm.threshold}</small>
 			<ol class=flow>${markup(flow, ([label, value], i) => `<li style="--step:${i}"><span>${label}</span><b>${value}</b></li>`)}</ol>
 			${small(`Score-weighted drop ${usd(plan.drop * v.time_factor)}.`)}
 			${small(esc(caution))}
-			<h3>Nearest trading peers</h3>${small('Family, then nearest TVL · each peer left out of its cap estimate')}
-			${reportTable(['Peer|TVL|Market cap|Cap/TVL|Held-out cap', peerRows])}
 			<div class=farm-steps><h3>Farm steps · cost and time</h3>${planSteps(plan, caution)}</div>
 		</section></div>`;
 }
 
-function table(headers, rows, cls = '') {
+function table(headers, rows) {
 	if (typeof headers === 'string') headers = headers.split('|');
-	return `<div class=scroll><table class="${cls}"><thead><tr><th>${headers.join('<th>')}</thead>
+	return `<div class=scroll><table><thead><tr><th>${headers.join('<th>')}</thead>
 		${markup(rows, row => '<tr><td>' + row.join('<td>'))}</table></div>`;
 }
 
