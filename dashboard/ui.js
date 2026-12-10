@@ -12,6 +12,7 @@
  const { format, usd, money } = R;
  const pct = (x, d = 1) => format(x, 'change', d);
  const pc = (x, d = 0) => format(x * 100, 'percent', d);
+ const haircutLabel = x => x == null ? '—' : '−' + pc(x, 1);
  const mult = x => format(x, 'multiple', x >= 10 ? 1 : 2);
  const sg = x => format(x, 'net', 2);
  const hours = min => format(min / 60, 'hours', min % 60 ? 2 : 0);
@@ -178,20 +179,19 @@
 
  function valueEquation(r) {
   const ref = usd(M.ref_tvl), exponent = format(1 + fit.slope, 'number', 6);
-  const peer = r ? format(r.v.fam_multiple, 'number', 6) : 'peer multiple';
-  const tvl = r ? money(r.v.tvl_next) : 'TVL after 7d growth';
-  const score = r ? pc(r.v.time_factor, 3) : 'token score';
+  const peer = format(r.v.fam_multiple, 'number', 6);
+  const tvl = money(r.v.tvl_next);
+  const score = pc(r.v.time_factor, 3);
   return `Implied value = ${ref} × ${peer} × (${tvl} ÷ ${ref})<sup>${exponent}</sup> × ${score}`;
  }
 
  function heading() {
-  return `<section class="boardhead"><div>
+  return `<section class="boardhead">
    <h1>Pre-token launch radar</h1>
-   <p>${valueEquation()}</p>
-   </div><div class="strip">
-    <div><b>${format(rows.length)}</b><span>pre-token ranked</span></div>
-    <div><b>${format(watchCov)}/${format(S.watchlist.length)}</b><span>watchlist covered</span></div>
-    <div><b>${format(accounted)}/${format(S.protocols.length)}</b><span>snapshot accounted for</span></div>
+   <div class="strip">
+    <div><b>${format(rows.length)}</b><span>ranked</span></div>
+    <div><b>${format(watchCov)}/${format(S.watchlist.length)}</b><span>watchlist</span></div>
+    <div><b>${format(accounted)}/${format(S.protocols.length)}</b><span>accounted</span></div>
    </div></section>`;
  }
 
@@ -199,13 +199,18 @@
   const shown = filtered(st), fams = st.fam ? st.fam.split(',') : [], picks = allocationPicks();
   const active = st.q || st.fam || st.chain || st.scope !== 'all' || st.verdict || st.dep;
   const chains = new Set(rows.flatMap(r => r.p.chains));
-  function th(key, label, cls = '') {
+  function sortLink(key, label) {
    const on = st.sort === key;
    const dir = on ? (st.dir === 'asc' ? 'desc' : 'asc') : (['rank', 'name'].includes(key) ? 'asc' : 'desc');
-   const sortLabel = `<a href="${link({ sort: key, dir })}">${label}${on ? (st.dir === 'asc' ? ' ↑' : ' ↓') : ''}</a>`;
+   return `<a href="${link({ sort: key, dir })}">${label}${on ? (st.dir === 'asc' ? ' ↑' : ' ↓') : ''}</a>`;
+  }
+  function th(key, label, cls = '') {
+   const on = st.sort === key || (key === 'tvl' && st.sort === 'g');
+   const sortLabel = sortLink(key, label);
    const heading = key === 'plan' ? `<div class="plan-figures">${sortLabel}${economicsLabels.map((label, i) =>
-    `<span title="${economicsHelp[i]}">${label}</span>`).join('')}</div>` : sortLabel;
-   return `<th class="${cls}${on ? ' sorted' : ''}"${on ? ` aria-sort="${st.dir === 'asc' ? 'ascending' : 'descending'}"` : ''}>${heading}</th>`;
+    `<span title="${economicsHelp[i]}">${label}</span>`).join('')}</div>` : key === 'tvl'
+     ? `${sortLabel}<small>${sortLink('g', '7d')}</small>` : sortLabel;
+   return `<th scope="col" class="${cls}${on ? ' sorted' : ''}"${on ? ` aria-sort="${st.dir === 'asc' ? 'ascending' : 'descending'}"` : ''}>${heading}</th>`;
   }
   const select = (key, label, opts) => `<label class="field"><span>${label}</span><select id="${key}">${opts.map(([v, text]) =>
    `<option value="${esc(v)}"${st[key] === String(v) ? ' selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
@@ -223,41 +228,41 @@
     ${select('chain', 'Chain', [['', 'All chains'], ...[...chains].sort().map(c => [c, c])])}
    </div>
    <div class="chips" role="group" aria-label="Family">${famLinks}</div>
-   <div class="count"><b>${format(shown.length)}</b> shown · ${format(shown.filter(r => r.plan.verdict === 'farm').length)} plans pay ${format(M.target_cover, 'multiple')} costs if launched
+   <div class="count"><b>${format(shown.length)}</b> shown · ${format(shown.filter(r => r.plan.verdict === 'farm').length)} pay ${format(M.target_cover, 'multiple')} costs if rewarded
    <span><a download="launch-radar.csv" href="${csv(shown)}">Export CSV</a>${active ? ` · <a href="${link(CLEAR)}">Clear filters</a>` : ''}</span></div>
   </section>`;
   const body = shown.map(r => {
-   const { p, v, plan } = r, width = Math.max(1.5, 100 * Math.sqrt(v.implied / maxImplied));
+   const { p, v, plan, haircut90 } = r;
    const figures = farmEconomics(plan);
    const terms = `${money(plan.stake)} on ${plan.chain} · ${money(plan.drop)} drop`;
    return `<tr data-slug="${esc(p.slug)}">
     <td class="num rank">${format(r.rank)}</td>
     <td class="proto"><a href="${link({ p: p.slug })}">${esc(p.name)}</a>${r.watch ? '<span class="wl" title="Watchlist">WL</span>' : ''}
-     <small>${esc(p.category || 'Uncategorised')} · ${esc(p.chains[0] || 'Chain unreported')}${p.chains.length > 1 ? ' +' + format(p.chains.length - 1) : ''}</small></td>
+     <small class="protocol-meta"><span>${esc(p.category || 'Uncategorised')}</span> <span>${esc(p.chains[0] || 'Chain unreported')}${p.chains.length > 1 ? ' +' + format(p.chains.length - 1) : ''}</span></small></td>
     <td class="family-col">${famChip(v.family)}</td>
-    <td class="num wide">${usd(p.tvl_usd)}</td>
-    <td class="num wide ${p.change_7d >= 0.05 ? 'up' : p.change_7d <= -0.05 ? 'down' : ''}">${pct(p.change_7d)}</td>
+    <td class="num wide">${usd(p.tvl_usd)}<small class="${p.change_7d >= 0.05 ? 'up' : p.change_7d <= -0.05 ? 'down' : ''}">${pct(p.change_7d)}</small></td>
     <td class="num wide">${v.age == null ? '~' : ''}${days(v.age_used)}</td>
-    <td class="num val"><div><span class="bar"><i style="width:${width}%"></i></span><b>${usd(v.implied)}</b></div><small>${usd(v.low)}–${usd(v.high)}</small></td>
+    <td class="num val"><b>${usd(v.implied)}</b><small>${usd(v.low)}–${usd(v.high)}</small></td>
     <td class="num wide">${pc(v.time_factor)}</td>
     <td class="num apr wide">${pc(v.apr, 1)}</td>
+    <td class="num haircut">${haircut90 == null ? '—' : `<span class="haircut-bar" style="--loss:${haircut90 * 100}%" aria-hidden="true"></span> ${haircutLabel(haircut90)}`}</td>
     <td class="num plan" title="${esc(terms)}"><div class="plan-figures">
      <span>${verdictTag(plan.verdict)} <b>${mult(plan.drop / plan.all_in)}</b></span>
      ${figures.map((value, i) => `<b class="${i ? '' : plan.net < 0 ? 'down' : 'up'}"><span class="sr-only">${economicsLabels[i]} </span>${value}</b>`).join('')}
-     </div><small class="kill-test">${esc(plan.kill)}</small></td></tr>`;
+     </div><small class="kill-test">${esc(plan.kill.replace(/ or above (.+) in fees\.$/, ' or fees >$1'))}</small></td></tr>`;
   }).join('');
   return `${heading()}${active ? '' : `<div id="featured">${spotlight(featuredFarms[0])}${bestFarms()}</div>`}
    <div class="workspace${active ? ' is-filtered' : ''}">${filters}${allocation(picks)}</div>
    <div class="tablewrap"><table class="board ranking">
-    <thead><tr>${th('rank', 'Value rank', 'num')}${th('name', 'Protocol')}<th class="family-col">Family</th>${th('tvl', 'TVL', 'num wide')}${th('g', '7d', 'num wide')}${th('age', 'Tracked', 'num wide')}
-    ${th('value', 'Implied value', 'num val')}${th('odds', 'Score', 'num wide')}${th('apr', 'Drop APR', 'num wide')}${th('plan', 'Plan', 'num plan')}</tr></thead>
+    <thead><tr>${th('rank', 'Rank', 'num')}${th('name', 'Protocol')}<th scope="col" class="family-col">Family</th>${th('tvl', 'TVL', 'num wide')}${th('age', 'Tracked', 'num wide')}
+    ${th('value', 'Implied value', 'num val')}${th('odds', 'Score', 'num wide')}${th('apr', 'Drop APR', 'num wide')}<th scope="col" class="num haircut" title="Estimated price haircut from dilution after 90 days">90d haircut</th>${th('plan', 'Plan', 'num plan')}</tr></thead>
     <tbody>${body || '<tr><td colspan="10" class="empty">No protocol matches these filters.</td></tr>'}</tbody></table></div>`;
  }
 
  function detail(st) {
   const r = bySlug[st.p];
   if (!r) return `<p class="empty">No ranked protocol matches. <a href="${link({ p: '' })}">Back to the board</a></p>`;
-  const { p, v } = r, fam = fit.families[v.family];
+  const { p, v, haircut90 } = r, fam = fit.families[v.family];
   const pl = ticketPlan(r, st.ticket);
   const figures = farmEconomics(pl);
   const peers = radar.live.filter(l => l.family === v.family)
@@ -276,13 +281,13 @@
    <label class="field"><span>Compare with</span><select id="vs"><option value="">Choose a protocol</option>${rows.filter(x => x !== r).map(x =>
     `<option value="${esc(x.p.slug)}">#${format(x.rank)} ${esc(x.p.name)}</option>`).join('')}</select></label></div>
    <section class="dhead">
-    <div class="rankbig"><small>Value rank</small><b>${format(r.rank)}</b><small>of ${format(rows.length)}</small></div>
-    <div><h1>${esc(p.name)}</h1>
-     <div class="tags">${famChip(v.family)} <span class="tag">${esc(p.category || 'Uncategorised')}</span>
+    <div><small class="detail-rank">Value rank <b>${format(r.rank)}</b> / ${format(rows.length)}</small><h1>${esc(p.name)}</h1>
+     <div class="tags">${famChip(v.family)}${p.category && p.category !== fam.label ? ` <span class="tag">${esc(p.category)}</span>` : ''}
       <span class="tag pre">No token on record</span>${r.watch ? '<span class="tag wlt">On the watchlist</span>' : ''}</div>
      <p class="sub">${esc(p.chains.join(' · '))} · ${usd(p.tvl_usd)} TVL · ${pct(p.change_7d)} 7d · ${days(v.age_used)} tracked</p>
      <p class="sub">${valueEquation(r)}</p></div>
-    <div class="dval"><small>Implied token value</small><b>${usd(v.implied)}</b><small>50% band ${usd(v.low)}–${usd(v.high)}</small></div>
+    <div class="dval"><small>Implied token value</small><b>${usd(v.implied)}</b><small>50% band ${usd(v.low)}–${usd(v.high)}</small>
+     <small class="detail-haircut">90-day dilution haircut <strong>${haircutLabel(haircut90)}</strong></small></div>
    </section>
    <div class="dgrid">
     <section class="card planc"><h2>Farm plan <span>${format(pl.days)} days on ${esc(pl.chain)} · time at ${money(pl.hour)}/h</span></h2>
@@ -293,8 +298,8 @@
      </div>
      <div class="pkpis outcome">${economicsLabels.map((label, i) => `<div title="${economicsHelp[i]}"><small>${label}</small><b>${figures[i]}</b></div>`).join('')}</div>
      <p class="stop-rule"><b>Kill test</b> ${esc(pl.kill)}</p>
-     <div class="steph"><span>When · action</span><span>Cost</span><span>Time</span></div>
-     <ol class="steps">${pl.steps.map(s => `<li><div><b>${esc(s.when)}</b><p>${esc(s.summary || s.act)}</p></div>
+     <div class="steph"><span>When</span><span>Action</span><span>Cost</span><span>Time</span></div>
+     <ol class="steps">${pl.steps.map(s => `<li><b>${esc(s.when)}</b><p>${esc(s.summary || s.act)}</p>
       <span class="num cost">${money(s.usd)}</span><span class="num">${hours(s.min)}</span></li>`).join('')}</ol>
      <details class="full-plan"><summary>Full instructions</summary><ol>${pl.steps.map(s => `<li>${esc(s.act)}</li>`).join('')}</ol></details>
     </section>

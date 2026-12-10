@@ -38,23 +38,57 @@
   var d = Math.floor((Date.parse(asOf + 'T00:00:00Z') - Date.parse(listed + 'T00:00:00Z')) / DAY);
   return isFinite(d) ? Math.max(0, d) : null;
  }
- var PRODUCT_CATS = ['Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC', 'CEX'];
- var VERSIONED = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
- var WRAPPED = /\b(wrapped|staked|staking)\b/i;
- var EXCHANGE = /^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/;
  function firstWord(n) { return n.toLowerCase().split(/[\s.-]+/)[0]; }
  function tokenWords(snap) {
   return new Set(snap.protocols.filter(hasToken).map(p => firstWord(p.name)).filter(word => word.length >= 3));
  }
- function productOf(p, forBoard) {
-  if (p.category === 'CEX') return 'exchange';
-  if (p.category === 'Restaked BTC' || /bridge/i.test(p.category || '') || (!forBoard && PRODUCT_CATS.includes(p.category))) return p.category.toLowerCase();
-  if (!forBoard && VERSIONED.test(p.name)) return 'versioned pool';
-  if (WRAPPED.test(p.name)) return 'wrapped or staked';
-  if (EXCHANGE.test(p.name)) return 'exchange product';
-  return null;
- }
  function bySlug(a, b) { return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0; }
+
+ function fitDilutionPeers(protocols) {
+  // Pool forward TVL across eligible records for each traded token, using one market cap.
+  const tokens = new Map();
+  for (const p of protocols) {
+   if (!trades(p) || p.tvl_usd <= 0 || productOf(p)) continue;
+   const key = p.gecko_id || p.symbol || p.slug;
+   const token = tokens.get(key) ?? { p, tvl: 0, cap: 0 };
+   token.tvl += p.tvl_usd * (1 + growth7d(p) / 100);
+   token.cap = Math.max(token.cap, p.mcap_usd);
+   if (p.tvl_usd > token.p.tvl_usd) token.p = p;
+   tokens.set(key, token);
+  }
+  const peers = Array.from(tokens.values(), ({ p, tvl, cap }) => ({
+   p, family: family(p), size: Math.log(tvl / M.ref_tvl), multiple: clamp(cap / tvl, M.ratio_floor, M.ratio_cap)
+  }));
+  if (!peers.length) return peers;
+  const center = peers.reduce((sum, peer) => sum + peer.size, 0) / peers.length;
+  let covariance = 0, variance = 0;
+  for (const peer of peers) {
+   const offset = peer.size - center;
+   covariance += offset * Math.log(peer.multiple);
+   variance += offset ** 2;
+  }
+  const slope = clamp(variance ? covariance / variance : 0, -0.9, 0.2);
+  for (const peer of peers) peer.multiple /= Math.exp(slope * peer.size);
+  return peers;
+ }
+
+ function quantile(a, t) { var i = (a.length - 1) * t, lo = Math.floor(i); return a[lo] + (a[Math.min(lo + 1, a.length - 1)] - a[lo]) * (i - lo); }
+
+ function dilutionHaircut(p, peers) {
+  if (!peers.length) return null;
+  const size = Math.log(p.tvl_usd * (1 + growth7d(p) / 100) / M.ref_tvl);
+  const key = family(p);
+  const nearest = peers.map(peer => ({ peer, distance: Math.abs(peer.size - size) + (peer.family === key ? 0 : 0.7) }))
+   .sort((a, b) => a.distance - b.distance || bySlug(a.peer.p, b.peer.p)).slice(0, 16);
+  const multiples = nearest.map(({ peer }) => peer.multiple).sort((a, b) => a - b);
+  const q25 = quantile(multiples, 0.25);
+  const q40 = quantile(multiples, 0.40);
+  const q75 = quantile(multiples, 0.75);
+  const float = clamp(q25 / q75, 0.08, 0.45);
+  const claimSales = float * 0.30 * 0.5;
+  const unlock90 = clamp((q40 - q25) / q75, 0, 1 - float);
+  return 1 - float / (float + claimSales + unlock90);
+ }
 
  function value(p, fit, asOf, ageFallback) {
   var fam = fit.families[family(p)];
@@ -125,54 +159,6 @@
   return { b: b, all: all, fams: fams };
  }
 
- // Token-record score F(p, a): logistic fit on ln TVL, ln age, 7d change, family.
- function launchOdds(snap) {
-  var peers = snap.protocols.filter(p => p.tvl_usd > 0 && !productOf(p));
-  var known = peers.map(p => ageDays(snap.as_of, p.listed_at)).filter(a => a != null).sort((a, b) => a - b);
-  var mid = known[known.length >> 1], fams = FAMILIES.slice(0, -1);
-  var X = function (p, a) {
-   return [1, Math.log(p.tvl_usd / M.ref_tvl), Math.log(1 + a / 365), Math.log(1 + growth7d(p) / 100)]
-    .concat(fams.map(function (f) { return family(p) === f[0] ? 1 : 0; }));
-  };
-  var pts = peers.map(p => ({ x: X(p, ageDays(snap.as_of, p.listed_at) ?? mid), y: Number(hasToken(p)) }));
-  function logit(T) {
-   var n = T[0].x.length, w = [], it, i, j, k, t, g, H;
-   for (i = 0; i < n; i++) w.push(0);
-   for (it = 0; it < 25; it++) {
-    g = w.map(function (v, i) { return i ? -M.odds_ridge * v : 0; });
-    H = w.map(function (v, i) { return w.map(function (u, j) { return i === j ? (i ? M.odds_ridge : 1e-6) : 0; }); });
-    T.forEach(function (q) { var pr = sig(dot(w, q.x)); for (i = 0; i < n; i++) { g[i] += (q.y - pr) * q.x[i]; for (j = 0; j < n; j++) H[i][j] += pr * (1 - pr) * q.x[i] * q.x[j]; } });
-    for (i = 0; i < n; i++) for (k = 0; k < n; k++) if (k !== i) { t = H[k][i] / H[i][i]; for (j = 0; j < n; j++) H[k][j] -= t * H[i][j]; g[k] -= t * g[i]; }
-    for (i = 0; i < n; i++) w[i] += g[i] / H[i][i];
-   }
-   return w;
-  }
-  var w = logit(pts);
-  return { mid: mid, F: (p, age) => sig(dot(w, X(p, age))) };
- }
- function sig(z) { return 1 / (1 + Math.exp(-z)); }
- function dot(w, x) { return x.reduce((s, v, i) => s + v * w[i], 0); }
-
- function format(value, style = 'number', digits = 0) {
-  if (!Number.isFinite(value)) return '—';
-  if (style === 'compact') {
-   const unit = [[1e9, 'B', 2], [1e6, 'M', 1], [1e3, 'K', 1]].find(([scale]) => Math.abs(value) >= scale);
-   if (unit) {
-    const scaled = value / unit[0];
-    return format(scaled, 'money', Number.isInteger(scaled) ? 0 : unit[2]) + unit[1];
-   }
-   return format(value, 'money', Math.abs(value) < 100 ? 2 : 0);
-  }
-  const [whole, fraction] = Math.abs(value).toFixed(digits).split('.');
-  const number = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (fraction ? '.' + fraction : '');
-  const sign = value < 0 ? '−' : value > 0 && ['change', 'net'].includes(style) ? '+' : '';
-  const prefix = ['money', 'net'].includes(style) ? '$' : style === 'multiple' ? '×' : '';
-  const suffix = ['change', 'percent'].includes(style) ? '%' : style === 'hours' ? ' h' : '';
-  return sign + prefix + number + suffix;
- }
- const usd = value => format(value, 'compact');
- const money = value => format(value, 'money', Number.isInteger(value) ? 0 : 2);
- function mins(m) { return m < 60 ? m + ' min' : (m / 60).toFixed(m % 60 ? 1 : 0) + ' h'; }
  function planText(key, values) {
   return PLAN_TEXT[key].replace(/\{(\w+)\}/g, (_, field) => values[field]);
  }
@@ -286,6 +272,17 @@
    stake: capital, steps: st, cost: t.cost, minutes: t.min, all_in: t.all, days, drop, net, net_apr, pay_cap: payCap, verdict };
  }
 
+ function stepText(s) {
+  var terms = ` Fee ${money(s.usd)}. Time ${mins(s.min)}.`;
+  var action = `${s.when}. ${s.act.replace(/\.$/, '')}.`;
+  return (action.length + terms.length <= 600 ? action : action.slice(0, 597 - terms.length) + '...') + terms;
+ }
+
+ var PRODUCT_CATS = ['Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC', 'CEX'];
+ var VERSIONED = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
+ var WRAPPED = /\b(wrapped|staked|staking)\b/i;
+ var EXCHANGE = /^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/;
+
  function farmQuote(p, v, budget) {
   var low = 1, high = Math.floor(budget), best = null;
   while (low <= high) {
@@ -298,8 +295,68 @@
   }
   return best;
  }
+
+ function format(value, style = 'number', digits = 0) {
+  if (!Number.isFinite(value)) return '—';
+  if (style === 'compact') {
+   const unit = [[1e9, 'B', 2], [1e6, 'M', 1], [1e3, 'K', 1]].find(([scale]) => Math.abs(value) >= scale);
+   if (unit) {
+    const scaled = value / unit[0];
+    return format(scaled, 'money', Number.isInteger(scaled) ? 0 : unit[2]) + unit[1];
+   }
+   return format(value, 'money', Math.abs(value) < 100 ? 2 : 0);
+  }
+  const [whole, fraction] = Math.abs(value).toFixed(digits).split('.');
+  const number = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (fraction ? '.' + fraction : '');
+  const sign = value < 0 ? '−' : value > 0 && ['change', 'net'].includes(style) ? '+' : '';
+  const prefix = ['money', 'net'].includes(style) ? '$' : style === 'multiple' ? '×' : '';
+  const suffix = ['change', 'percent'].includes(style) ? '%' : style === 'hours' ? ' h' : '';
+  return sign + prefix + number + suffix;
+ }
+ const usd = value => format(value, 'compact');
+ const money = value => format(value, 'money', Number.isInteger(value) ? 0 : 2);
+ function mins(m) { return m < 60 ? m + ' min' : (m / 60).toFixed(m % 60 ? 1 : 0) + ' h'; }
+
+ // Token-record score F(p, a): logistic fit on ln TVL, ln age, 7d change, family.
+ function launchOdds(snap) {
+  var peers = snap.protocols.filter(p => p.tvl_usd > 0 && !productOf(p));
+  var known = peers.map(p => ageDays(snap.as_of, p.listed_at)).filter(a => a != null).sort((a, b) => a - b);
+  var mid = known[known.length >> 1], fams = FAMILIES.slice(0, -1);
+  var X = function (p, a) {
+   return [1, Math.log(p.tvl_usd / M.ref_tvl), Math.log(1 + a / 365), Math.log(1 + growth7d(p) / 100)]
+    .concat(fams.map(function (f) { return family(p) === f[0] ? 1 : 0; }));
+  };
+  var pts = peers.map(p => ({ x: X(p, ageDays(snap.as_of, p.listed_at) ?? mid), y: Number(hasToken(p)) }));
+  function logit(T) {
+   var n = T[0].x.length, w = [], it, i, j, k, t, g, H;
+   for (i = 0; i < n; i++) w.push(0);
+   for (it = 0; it < 25; it++) {
+    g = w.map(function (v, i) { return i ? -M.odds_ridge * v : 0; });
+    H = w.map(function (v, i) { return w.map(function (u, j) { return i === j ? (i ? M.odds_ridge : 1e-6) : 0; }); });
+    T.forEach(function (q) { var pr = sig(dot(w, q.x)); for (i = 0; i < n; i++) { g[i] += (q.y - pr) * q.x[i]; for (j = 0; j < n; j++) H[i][j] += pr * (1 - pr) * q.x[i] * q.x[j]; } });
+    for (i = 0; i < n; i++) for (k = 0; k < n; k++) if (k !== i) { t = H[k][i] / H[i][i]; for (j = 0; j < n; j++) H[k][j] -= t * H[i][j]; g[k] -= t * g[i]; }
+    for (i = 0; i < n; i++) w[i] += g[i] / H[i][i];
+   }
+   return w;
+  }
+  var w = logit(pts);
+  return { mid: mid, F: (p, age) => sig(dot(w, X(p, age))) };
+ }
+ function sig(z) { return 1 / (1 + Math.exp(-z)); }
+ function dot(w, x) { return x.reduce((s, v, i) => s + v * w[i], 0); }
+
+ function productOf(p, forBoard) {
+  if (p.category === 'CEX') return 'exchange';
+  if (p.category === 'Restaked BTC' || /bridge/i.test(p.category || '') || (!forBoard && PRODUCT_CATS.includes(p.category))) return p.category.toLowerCase();
+  if (!forBoard && VERSIONED.test(p.name)) return 'versioned pool';
+  if (WRAPPED.test(p.name)) return 'wrapped or staked';
+  if (EXCHANGE.test(p.name)) return 'exchange product';
+  return null;
+ }
+
  function build(snap) {
   var fit = calibrate(snap);
+  const dilutionPeers = fitDilutionPeers(snap.protocols);
   var watch = new Set(snap.watchlist);
   var noToken = snap.protocols.filter(p => !hasToken(p));
   var words = tokenWords(snap);
@@ -313,7 +370,8 @@
   var ageFallback = ages.length ? ages[ages.length >> 1] : 365;
   var rows = pre.map(function (p) {
    var v = value(p, fit, snap.as_of, ageFallback);
-   return { p: p, v: v, plan: farmPlan(p, v), watch: watch.has(p.slug), below: p.tvl_usd < snap.floor_usd };
+   return { p: p, v: v, plan: farmPlan(p, v), watch: watch.has(p.slug), below: p.tvl_usd < snap.floor_usd,
+    haircut90: dilutionHaircut(p, dilutionPeers) };
   });
   rows.sort((a, b) => b.v.implied - a.v.implied || bySlug(a.p, b.p));
   rows.forEach((r, i) => { r.rank = i + 1; });
@@ -341,12 +399,6 @@
     token_status: 'pre-token', on_watchlist: r.watch, implied_low_usd: r.v.low, implied_high_usd: r.v.high,
     farm: { capital_usd: r.plan.stake, cost_usd: +r.plan.cost.toFixed(2), minutes: r.plan.minutes, drop_usd: +r.plan.drop.toFixed(2), stress_usd: +r.plan.stress_usd.toFixed(2), verdict: r.plan.verdict } };
   });
- }
-
- function stepText(s) {
-  var terms = ` Fee ${money(s.usd)}. Time ${mins(s.min)}.`;
-  var action = `${s.when}. ${s.act.replace(/\.$/, '')}.`;
-  return (action.length + terms.length <= 600 ? action : action.slice(0, 597 - terms.length) + '...') + terms;
  }
 
  // Retain an extra family term only when it improves all three holdouts.
@@ -387,7 +439,6 @@
   var w = v.map((x, i) => x / A[i][i]);
   return q => [1, q.x].reduce((s, x, i) => s + x * w[i], 0);
  }
- function quantile(a, t) { var i = (a.length - 1) * t, lo = Math.floor(i); return a[lo] + (a[Math.min(lo + 1, a.length - 1)] - a[lo]) * (i - lo); }
  function predict(f, q) { return q.tc * Math.exp(f.fams[q.f].ln + f.b * q.x); }
 
  var api = { use, FAMILIES, format, usd, money, farmPlan, farmQuote, bestFarms, build, boardRows };
