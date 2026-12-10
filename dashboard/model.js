@@ -1,4 +1,3 @@
-// Shared valuation and farm plans for the browser and board.json.
 (function (root) {
  'use strict';
 
@@ -19,10 +18,10 @@
   season_days: 365
  };
 
- // Data tables (families, gas, step wording) come from lib/tables.json via use().
- var FAMILIES = [], FAM_OF = {}, GAS = {}, GAS0 = 0.3, ACT = {};
+ var FAMILIES = [], FAM_OF = {}, GAS = {}, GAS0 = 0.3, ACT = {}, PLAN_TEXT = {};
  function use(t) {
   FAMILIES = api.FAMILIES = t.families; GAS = t.gas; GAS0 = t.gas_default; ACT = t.act; FAM_OF = {};
+  PLAN_TEXT = t.plan_text;
   for (var [key, , categories] of FAMILIES) for (var category of categories) FAM_OF[category] = key;
  }
  function family(p) { return FAM_OF[p.category] || 'infra'; }
@@ -36,12 +35,10 @@
   var d = Math.floor((Date.parse(asOf + 'T00:00:00Z') - Date.parse(listed + 'T00:00:00Z')) / DAY);
   return isFinite(d) ? Math.max(0, d) : null;
  }
- // The watchlist rule for wrapped, staked, bridged and exchange products.
  var PRODUCT_CATS = ['Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC', 'CEX'];
  var VERSIONED = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
  var WRAPPED = /\b(wrapped|staked|staking)\b/i;
  var EXCHANGE = /^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/;
- // Plus: a no-token protocol named with the first word of a token-holding one.
  function firstWord(n) { return n.toLowerCase().split(/[\s.-]+/)[0]; }
  function tokenWords(snap) {
   return new Set(snap.protocols.filter(hasToken).map(p => firstWord(p.name)).filter(word => word.length >= 3));
@@ -56,7 +53,6 @@
  }
  function bySlug(a, b) { return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0; }
 
- // The value curve, fitted on trading tokens: one point per CoinGecko id.
  function calibrate(snap) {
   var tok = {}, order = [];
   snap.protocols.forEach(function (p) {
@@ -178,7 +174,6 @@
   return { b: b, all: all, fams: fams };
  }
 
- /* Implied value of one protocol, every factor kept for the detail view. */
  function value(p, fit, asOf, ageFallback) {
   var fam = fit.families[family(p)];
   var growth = clamp(p.change_7d == null ? 0 : p.change_7d, M.growth_floor, M.growth_cap);
@@ -186,7 +181,6 @@
   var sizeMult = Math.pow(tvlNext / M.ref_tvl, fit.slope);
   var fitted = tvlNext * fam.multiple * sizeMult;
   var age = ageDays(asOf, p.listed_at), ageUsed = age == null ? ageFallback : age;
-  // Token-record score: share of similar peers that record a token today (no timing claim).
   var timeF = fit.odds.F(p, ageUsed);
   var implied = Math.max(1, Math.round(fitted * timeF));
 
@@ -206,14 +200,23 @@
   return '$' + n.toFixed(2);
  }
  function mins(m) { return m < 60 ? m + ' min' : (m / 60).toFixed(m % 60 ? 1 : 0) + ' h'; }
+ function planText(key, values) {
+  return PLAN_TEXT[key].replace(/\{(\w+)\}/g, (_, field) => values[field]);
+ }
 
-
- // Second action's cost: weekly kinds pay a fee share and transactions every week.
  var WEEKLY = { dex: [0.0005, 1], deriv: [0.001, 2], predict: [0.01, 2], infra: [0, 2] };
+ var STOP_IF = {
+  vault: 'vault deposits are ineligible',
+  lend: 'supply is ineligible or capped',
+  dex: 'LP rewards fail or impact hits 0.3%',
+  deriv: 'trades are ineligible or margin is blocked',
+  predict: 'rewards or regional access fail',
+  stable: 'rewards or redemption fail',
+  rwa: 'rewards fail or the minimum is too high',
+  stake: 'rewards or exit terms are missing',
+  infra: 'rewards or withdrawals fail'
+ };
 
- /* A farm plan from the row's own figures: steps with a dollar cost and a time each, on the cheapest of
- * its three main chains. */
- // hour: the reader's value of an hour of hands-on time (default M.hour_usd).
  function farmPlan(p, v, dep, hour, quoteOnly) {
   var hr = hour == null ? M.hour_usd : hour;
   var main = p.chains.slice(0, 3), chain = main[0] || 'its main chain';
@@ -227,18 +230,21 @@
     [weekly ? weeks * (side * weekly[0] + weekly[1] * tx) : 2 * tx, weekly ? weeks * 10 : 10],
     [weeks * tx, weeks * 5], [2 * tx, 15], [2 * tx, 15]];
   }
+  function fill(t, stake) {
+   return t.replace(/USDC/g, asset).replace(/\{S\}/g, usd(stake)).replace(/\{s\}/g, usd(Math.round(stake / 4)))
+    .replace(/\{N\}/g, p.name).replace(/\{C\}/g, chain);
+  }
   function steps(stake, costs) {
    var side = Math.round(stake / 4), act = ACT[kind];
-   var fill = function (t) { return t.replace(/USDC/g, asset).replace(/\{S\}/g, usd(stake)).replace(/\{s\}/g, usd(side)).replace(/\{N\}/g, p.name).replace(/\{C\}/g, chain); };
    return [
-    { act: 'Kill test, go on only if all hold: ' + fill(act[3]) + '; and a deposit-and-withdraw quote totals under ' + usd(0.1 * earn(stake)) + ' (10% of the modeled drop). If any fails, stop with $0 spent', when: 'Day 0' },
-    { act: 'Withdraw ' + usd(stake + side) + ' of ' + asset + ' from an exchange straight to a fresh wallet on ' + chain + (chain !== main[0] ? ' (cheaper than ' + main[0] + ', where it also runs)' : '') + '; keep only farm funds in it',
-     when: 'Day 0' },
-    { act: fill(act[0]), when: v.family === 'rwa' ? 'Days 0-2' : 'Day 0' },
-    { act: fill(act[1]), when: kind in WEEKLY ? 'Weeks 1-' + weeks : 'Day 1' },
-    { act: 'Once a week for ' + weeks + ' weeks, open the points or rewards page, re-check the position and re-deposit any claimed rewards in one transaction (no new principal)', when: 'Weeks 1-' + weeks },
-    { act: 'Unwind: ' + act[2] + '; do it early if TVL falls below ' + usd(p.tvl_usd * 0.75) + ' (25% under today\'s ' + usd(p.tvl_usd) + ') or the team reports an incident', when: 'Day ' + M.farm_days },
-    { act: 'At launch claim only through the protocol\'s own app; the model prices it near ' + usd(v.fitted) + ' if launched, so sell the claim if its market cap opens above ' + usd(v.cap_high) + ' (top of its 50% band; the model fits market cap, not FDV)', when: 'At launch' }
+    { act: planText('preflight', { check: fill(act[3], stake), fee: usd(0.1 * earn(stake)) }), when: 'Day 0' },
+    { act: planText('fund', { amount: usd(stake + side), asset, chain,
+     saving: chain !== main[0] ? ` (cheaper than ${main[0]}, where it also runs)` : '' }), when: 'Day 0' },
+    { act: fill(act[0], stake), when: v.family === 'rwa' ? 'Days 0-2' : 'Day 0' },
+    { act: fill(act[1], stake), when: kind in WEEKLY ? 'Weeks 1-' + weeks : 'Day 1' },
+    { act: planText('upkeep', { weeks }), when: 'Weeks 1-' + weeks },
+    { act: planText('exit', { action: act[2], floor: usd(p.tvl_usd * 0.75), tvl: usd(p.tvl_usd) }), when: 'Day ' + M.farm_days },
+    { act: planText('claim', { cap: usd(v.fitted), upper: usd(v.cap_high) }), when: 'At launch' }
    ].map((s, i) => ({ ...s, usd: costs[i][0], min: costs[i][1] }));
   }
   function total(st) { var c = 0, t = 5; st.forEach(([fee, minutes]) => { c += fee; t += minutes; }); return { cost: c, min: t, all: c + t / 60 * hr }; }
@@ -254,32 +260,39 @@
   if (quoteOnly) return { stake: capital, cost: t.cost, minutes: t.min, drop: drop };
   var st = steps(stake, costs);
   var verdict = drop >= M.target_cover * t.all ? 'farm' : drop >= t.all ? 'marginal' : 'skip';
-  // Every plan opens with its decision and the drop share at which it pays.
-  var needShare = M.drop_share * M.target_cover * t.all / Math.max(drop, 1e-9);
+  var target = M.target_cover, ratio = drop / t.all;
+  var needShare = M.drop_share * target * t.all / Math.max(drop, 1e-9);
   // Least capital (to $1M) whose drop covers its own recomputed costs target_cover times.
   var payCap = 0;
   for (var c = 25000; !payCap && c <= 1000000; c = Math.round(c * 1.25)) {
    var kk = Math.round(c / 1.25); if (earn(kk) >= M.target_cover * total(stepCosts(kk)).all) payCap = Math.ceil(c / 1000) * 1000;
   }
-  st.unshift({ when: 'Before you start', usd: 0, min: 5, act: 'Decide: ' + Math.round(v.time_factor * 100) + '% of peers like it record a token, so the score-weighted drop is ' + usd(drop * v.time_factor) + ' (×' + (drop * v.time_factor / t.all).toFixed(2) + ' the costs); if it launches, at ' + usd(capital) + ' the modeled drop of ' + usd(drop) + ' covers the plan\'s ' + usd(t.all) +
-   ' of gas, fees and time (5 min of it this check) ×' + (drop / t.all).toFixed(2) + '; with no reward it loses ' + usd(t.all) + (verdict === 'farm' ? '' : '; before your time it nets ' + (drop >= t.cost ? '+' : '−') + usd(Math.abs(drop - t.cost)) + ', and ' + (payCap ? 'it would pay ×' + M.target_cover + ' at about ' + usd(payCap) + ' of capital' : 'no deposit up to $1M pays ×' + M.target_cover + ' because its fees grow with the deposit')) + '; it pays ×' + M.target_cover + ' if at least ' + (needShare * 100).toFixed(1) +
-   '% of the token goes to depositors (the model assumes ' + M.drop_share * 100 + '%; at 5% it pays ×' + (drop / t.all / 2).toFixed(2) + ', at 20% ×' + (drop / t.all * 2).toFixed(2) + '), so ' + (verdict === 'farm' ? 'farm it, and re-check if the team announces a smaller user allocation' : verdict === 'skip' ? 'skip it unless the team announces a larger user allocation' : 'farm it only with funds already on ' + chain) });
-  // A plan that does not cover its costs even once gets a $0 research plan.
+  var beforeTime = verdict === 'farm' ? '' : planText('before_time', {
+   net: (drop >= t.cost ? '+' : '−') + usd(Math.abs(drop - t.cost)),
+   extra: planText(payCap ? 'more_capital' : 'capital_limit', { target, capital: usd(payCap) })
+  });
+  st.unshift({ when: 'Before you start', usd: 0, min: 5, act: planText('decision', {
+   score: Math.round(v.time_factor * 100), weighted: usd(drop * v.time_factor), weightedCoverage: (drop * v.time_factor / t.all).toFixed(2),
+   capital: usd(capital), drop: usd(drop), cost: usd(t.all), coverage: ratio.toFixed(2), beforeTime, target,
+   needed: (needShare * 100).toFixed(1), share: M.drop_share * 100, halfCoverage: (ratio / 2).toFixed(2),
+   doubleCoverage: (ratio * 2).toFixed(2), next: planText(verdict, { chain })
+  }) });
   if (verdict === 'skip') {
    st = [st[0],
-    { when: 'Day 0', usd: 0, min: 15, act: 'Research only, no deposit: check whether ' + ACT[kind][3].replace(/\{N\}/g, p.name).replace(/\{C\}/g, chain) },
-    { when: 'Day 0', usd: 0, min: 15, act: 'Read ' + p.name + '\'s docs and announcements for a stated user or depositor allocation; note the share, if any' },
-    { when: 'Day 0', usd: 0, min: 5, act: 'Write down the trigger that flips this plan: an announced allocation of at least ' + (needShare * 100).toFixed(0) + '% to depositors, ' + (payCap ? 'capital of about ' + usd(payCap) + ' to commit, ' : '') + 'or TVL falling below ' + usd(p.tvl_usd * 0.5) + ' with no change in odds (a smaller pool to share)' },
-    { when: 'Day 30', usd: 0, min: 10, act: 'Look again on a new snapshot; if the plan now pays ×' + M.target_cover + ', follow the full plan (' + usd(capital) + ' capital, about ' + usd(t.cost) + ' in fees, ' + mins(Math.round(t.min)) + ' hands-on)' }];
+    { when: 'Day 0', usd: 0, min: 15, act: planText('research', { check: ACT[kind][3].replace(/\{N\}/g, p.name).replace(/\{C\}/g, chain) }) },
+    { when: 'Day 0', usd: 0, min: 15, act: planText('announcements', { name: p.name }) },
+    { when: 'Day 0', usd: 0, min: 5, act: planText('revisit', { needed: (needShare * 100).toFixed(0),
+     capital: payCap ? `capital of about ${usd(payCap)} to commit, ` : '', floor: usd(p.tvl_usd * 0.5) }) },
+    { when: 'Day 30', usd: 0, min: 10, act: planText('recheck', { target, capital: usd(capital), cost: usd(t.cost), time: mins(Math.round(t.min)) }) }];
   }
-  // Capital carry at carry_rate: shown, not charged (the deposit usually earns a yield).
+  // Report capital carry separately from costs.
   var carry = capital * M.carry_rate * M.farm_days / 365, stress = ACT[kind][4];
   if (verdict !== 'skip') {
    var primary = '$' + stake.toLocaleString('en-US');
    var reserve = '$' + Math.round(stake / 4).toLocaleString('en-US');
    var summaries = [
     'Proceed if depositors get at least ' + (needShare * 100).toFixed(1) + '% of supply.',
-    'Verify eligible deposits and withdrawal terms. Proceed with round-trip fees under ' + usd(0.1 * drop) + '.',
+    'Verify eligibility and quote entry, upkeep and exit.',
     'Send $' + capital.toLocaleString('en-US') + ' in ' + asset + ' to a fresh ' + chain + ' wallet.',
     kind === 'vault' ? `Deposit ${primary} in the largest ${asset} vault on ${chain}.` : st[3].act.replace(usd(stake), primary) + '.',
     kind === 'vault' ? `Deposit ${reserve} into a second curated vault, such as an ETH or BTC vault.` : st[4].act + '.',
@@ -289,7 +302,9 @@
    ];
    st.forEach((step, i) => { step.summary = summaries[i]; });
   }
-  return { stress: stress[0], stress_usd: capital * stress[1], carry: carry, hour: hr, chain: chain, fees: [0.5, 3].map(function (m) { var a = total(stepCosts(stake, m)); return [m, a.cost, drop - a.all, drop >= M.target_cover * a.all ? 'farm' : drop >= a.all ? 'marginal' : 'skip']; }), stake: capital, steps: st, cost: t.cost, minutes: t.min, all_in: t.all,
+  var feeLimit = Math.max(t.cost - costs.at(-1)[0], drop / 10);
+  var kill = { condition: STOP_IF[kind], feeLimit, preflight: fill(ACT[kind][3], stake) };
+  return { kill, stress: stress[0], stress_usd: capital * stress[1], carry: carry, hour: hr, chain: chain, fees: [0.5, 3].map(function (m) { var a = total(stepCosts(stake, m)); return [m, a.cost, drop - a.all, drop >= M.target_cover * a.all ? 'farm' : drop >= a.all ? 'marginal' : 'skip']; }), stake: capital, steps: st, cost: t.cost, minutes: t.min, all_in: t.all,
    days: M.farm_days, drop: drop, net: drop - t.all, pay_cap: payCap, verdict: verdict };
  }
 
@@ -310,7 +325,6 @@
   return t.length > 600 ? t.slice(0, 597) + '...' : t;
  }
 
- /* The whole radar: the fit, the ranked pre-token board, and the trading set kept apart. */
  function build(snap) {
   var fit = calibrate(snap);
   var watch = new Set(snap.watchlist);
@@ -347,7 +361,6 @@
    trading_count: snap.protocols.filter(trades).length };
  }
 
- /* board.json's rows: the gate's five fields plus the figures behind them. */
  function boardRows(radar) {
   return radar.rows.map(function (r) {
    return { rank: r.rank, slug: r.p.slug, name: r.p.name, implied_value_usd: r.v.implied,

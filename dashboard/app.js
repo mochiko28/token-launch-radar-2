@@ -30,6 +30,12 @@
  const mult = x => format(x, 'multiple', x >= 10 ? 1 : 2);
  const sg = x => format(x, 'net', 2);
  const hours = min => format(min / 60, 'hours', min % 60 ? 2 : 0);
+ const economicsLabels = ['Net if rewarded', 'Break-even', 'Stress loss'];
+ const economicsHelp = ['Modeled reward after fees and time', 'Reward needed to cover fees and time', 'Fees and time with no reward'];
+ function farmEconomics(plan) {
+  const { all_in: cost, kill } = plan;
+  return { figures: [sg(plan.net), money(cost), money(-cost)], stop: `Stop if ${kill.condition} or fees exceed ${money(kill.feeLimit)}.` };
+ }
  const days = d => d >= 365 ? format(d / 365, 'number', 1) + 'y' : format(d) + 'd';
  const famChip = (f) => `<span class="fam f-${f}"><i></i>${esc(FAM[f])}</span>`;
  const verdictTag = (v) => `<span class="verdict v-${v}">${v}</span>`;
@@ -77,7 +83,7 @@
   ['7-day change %', (r) => r.p.change_7d, 0, pct], ['Days tracked', (r) => r.v.age_used], ['Value if launched', (r) => Math.round(r.v.fitted), 1, usd],
   ['Token-record score', (r) => +r.v.time_factor.toFixed(3), 1, (x) => pc(x)], ['Implied value', (r) => Math.round(r.v.implied), 1, usd], ['50% band', (r) => usd(r.v.low) + '–' + usd(r.v.high)], ['Drop APR', (r) => +r.v.apr.toFixed(4), 1, (x) => pc(x, 2)], ['Verdict', (r) => r.plan.verdict], ['Capital', (r) => r.plan.stake, -1, usd],
   ['Gas & fees', (r) => +r.plan.cost.toFixed(2), -1, usd], ['Hours', (r) => +(r.plan.minutes / 60).toFixed(1), -1, x => format(x, 'hours', 1)], ['Modeled drop', (r) => +r.plan.drop.toFixed(2), 1, usd],
-  ['Net if it launches', (r) => +r.plan.net.toFixed(2), 1, sg], ['Verdict at 3x gas', (r) => r.plan.fees[1][3]], ['Stress loss', (r) => +r.plan.stress_usd.toFixed(2), -1, usd],
+  ['Net if rewarded', (r) => +r.plan.net.toFixed(2), 1, sg], ['Verdict at 3x gas', (r) => r.plan.fees[1][3]], ['Position stress', (r) => +r.plan.stress_usd.toFixed(2), -1, usd],
   ['Capital for x2', (r) => (r.plan.verdict === 'farm' ? r.plan.stake : r.plan.pay_cap || ''), -1, (x) => (x ? usd(x) : 'none to $1M')]];
  const csv = (shown) => 'data:text/csv;charset=utf-8,' + encodeURIComponent([FIELDS.map((f) => f[0])].concat(shown.map((r) => FIELDS.map((f) => { const x = f[1](r); return typeof x === 'string' ? '"' + x.replace(/"/g, '""') + '"' : x; }))).join('\n'));
  function compare(a, b) {
@@ -138,7 +144,18 @@
     <label>Time $/h <input id="rate" type="number" min="0" step="any" value="${esc(allocationState.rate)}"></label>
    </div>
    <div id="allocation-result" aria-live="polite">${allocationResult()}</div>
-   <details class="allocation-method"><summary>EV assumptions</summary><p>Net EV = token-record score × your modeled share of the drop if it launches − gas and fees − time at your rate. The score stands in for reward probability. The optimizer compares up to ${A.SHORTLIST} farms with the highest EV at your maximum ticket, in ${money(A.LOT)} increments through ${money(A.LOT * A.MAX_TICKET)} per farm, including fees.</p></details>
+   <details class="allocation-method"><summary>EV assumptions</summary><p>Net EV = score × modeled drop − fees − time cost. Compares ${A.SHORTLIST} farms in ${money(A.LOT)} increments up to ${money(A.LOT * A.MAX_TICKET)} each.</p></details>
+  </section>`;
+ }
+
+ function bestFarms() {
+  const best = rows.filter(r => r.plan.verdict === 'farm')
+   .sort((a, b) => b.plan.net - a.plan.net || a.rank - b.rank).slice(0, 4);
+  return `<section class="best-farms" aria-labelledby="best-heading">
+   <header><h2 id="best-heading">Best farms now</h2><small>By net if rewarded</small></header>
+   ${best.length ? best.map(({ p, plan }) => `<a href="${link({ p: p.slug })}">
+    <span><b>${esc(p.name)}</b><strong class="num up">${farmEconomics(plan).figures[0]}</strong></span>
+    <small>${money(plan.all_in)} all-in · ${hours(plan.minutes)}</small></a>`).join('') : '<p>No plans meet the farm threshold.</p>'}
   </section>`;
  }
 
@@ -153,15 +170,15 @@
     <p class="spot-terms">${money(pl.stake)} capital on ${esc(pl.chain)}<br>${money(pl.cost)} fees · ${hours(pl.minutes)} hands-on</p>
    </div>
    <ol class="spot-steps">${pl.steps.map((s, i) => `<li>
-    <div><b>${format(i + 1)} · ${esc(s.when)}</b><span class="num">${money(s.usd)} · ${hours(s.min)}</span></div>
-    <p>${esc(s.summary || s.act)}</p></li>`).join('')}</ol>
+    <div><b>${esc(s.when)}</b><span class="num">${money(s.usd)} · ${hours(s.min)}</span></div>
+    <p>${esc(i === 1 ? farmEconomics(pl).stop : s.summary || s.act)}</p></li>`).join('')}</ol>
   </section>`;
  }
 
  function heading() {
   return `<section class="boardhead"><div>
    <h1>Pre-token launch radar</h1>
-   <p>Implied value from TVL, 7-day growth and time tracked without a token.</p>
+   <p>TVL, 7-day growth and time tracked drive implied value.</p>
    </div><div class="strip">
     <div><b>${format(rows.length)}</b><span>pre-token ranked</span></div>
     <div><b>${format(watchCov)}/${format(S.watchlist.length)}</b><span>watchlist covered</span></div>
@@ -176,7 +193,10 @@
   function th(key, label, cls = '') {
    const on = st.sort === key;
    const dir = on ? (st.dir === 'asc' ? 'desc' : 'asc') : (['rank', 'name'].includes(key) ? 'asc' : 'desc');
-   return `<th class="${cls}${on ? ' sorted' : ''}"${on ? ` aria-sort="${st.dir === 'asc' ? 'ascending' : 'descending'}"` : ''}><a href="${link({ sort: key, dir })}">${label}${on ? (st.dir === 'asc' ? ' ↑' : ' ↓') : ''}</a></th>`;
+   const sortLabel = `<a href="${link({ sort: key, dir })}">${label}${on ? (st.dir === 'asc' ? ' ↑' : ' ↓') : ''}</a>`;
+   const heading = key === 'plan' ? `<div class="plan-figures">${sortLabel}${economicsLabels.map((label, i) =>
+    `<span title="${economicsHelp[i]}">${label}</span>`).join('')}</div>` : sortLabel;
+   return `<th class="${cls}${on ? ' sorted' : ''}"${on ? ` aria-sort="${st.dir === 'asc' ? 'ascending' : 'descending'}"` : ''}>${heading}</th>`;
   }
   const select = (key, label, opts) => `<label class="field"><span>${label}</span><select id="${key}">${opts.map(([v, text]) =>
    `<option value="${esc(v)}"${st[key] === String(v) ? ' selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
@@ -194,30 +214,34 @@
     ${select('chain', 'Chain', [['', 'All chains'], ...[...chains].sort().map(c => [c, c])])}
    </div>
    <div class="chips" role="group" aria-label="Family">${famLinks}</div>
-   <div class="count"><b>${format(shown.length)}</b> of ${format(rows.length)} shown · ${format(shown.filter(r => r.plan.verdict === 'farm').length)} plans pay ${format(M.target_cover, 'multiple')} costs if launched
+   <div class="count"><b>${format(shown.length)}</b> shown · ${format(shown.filter(r => r.plan.verdict === 'farm').length)} plans pay ${format(M.target_cover, 'multiple')} costs if launched
    <span><a download="launch-radar.csv" href="${csv(shown)}">Export CSV</a>${active ? ` · <a href="${link(CLEAR)}">Clear filters</a>` : ''}</span></div>
   </section>`;
   const body = shown.map(r => {
    const { p, v, plan } = r, width = Math.max(1.5, 100 * Math.sqrt(v.implied / maxImplied));
+   const { figures, stop } = farmEconomics(plan);
+   const terms = `${money(plan.stake)} on ${plan.chain} · ${money(plan.drop)} drop`;
    return `<tr data-slug="${esc(p.slug)}">
     <td class="num rank">${format(r.rank)}</td>
-    <td class="proto"><a href="${link({ p: p.slug })}">${esc(p.name)}</a>${r.watch ? '<span class="wl" title="On the snapshot watchlist">WL</span>' : ''}
-     <small>${esc(p.category || 'Uncategorised')} · ${esc(p.chains.slice(0, 2).join(', '))}${p.chains.length > 2 ? ' +' + format(p.chains.length - 2) : ''}</small></td>
+    <td class="proto"><a href="${link({ p: p.slug })}">${esc(p.name)}</a>${r.watch ? '<span class="wl" title="Watchlist">WL</span>' : ''}
+     <small>${esc(p.category || 'Uncategorised')} · ${esc(p.chains[0] || 'Chain unreported')}${p.chains.length > 1 ? ' +' + format(p.chains.length - 1) : ''}</small></td>
     <td class="family-col">${famChip(v.family)}</td>
     <td class="num wide">${usd(p.tvl_usd)}</td>
     <td class="num wide ${p.change_7d >= 0.05 ? 'up' : p.change_7d <= -0.05 ? 'down' : ''}">${pct(p.change_7d)}</td>
-    <td class="num wide" title="${v.age == null ? 'Median age used' : 'Listed ' + esc(p.listed_at)}">${v.age == null ? '~' : ''}${days(v.age_used)}</td>
+    <td class="num wide">${v.age == null ? '~' : ''}${days(v.age_used)}</td>
     <td class="num val"><div><span class="bar"><i style="width:${width}%"></i></span><b>${usd(v.implied)}</b></div><small>${usd(v.low)}–${usd(v.high)}</small></td>
     <td class="num wide">${pc(v.time_factor)}</td>
     <td class="num apr wide">${pc(v.apr, 1)}</td>
-    <td class="num plan">${verdictTag(plan.verdict)} <b>${mult(plan.drop / plan.all_in)}</b>
-     <small>${usd(plan.drop)} drop · ${usd(plan.all_in)} cost · ${usd(plan.stake)} on ${esc(plan.chain)}</small></td></tr>`;
+    <td class="num plan" title="${esc(terms)}"><div class="plan-figures">
+     <span>${verdictTag(plan.verdict)} <b>${mult(plan.drop / plan.all_in)}</b></span>
+     ${figures.map((value, i) => `<b class="${i ? '' : plan.net < 0 ? 'down' : 'up'}"><span class="sr-only">${economicsLabels[i]} </span>${value}</b>`).join('')}
+     </div><small class="kill-test">${esc(stop)}</small></td></tr>`;
   }).join('');
-  return `${heading()}${active ? '' : spotlight()}
+  return `${heading()}${active ? '' : spotlight() + bestFarms()}
    <div class="workspace${active ? ' is-filtered' : ''}">${filters}${allocation()}</div>
    <div class="tablewrap"><table class="board ranking">
     <thead><tr>${th('rank', 'Rank', 'num')}${th('name', 'Protocol')}<th class="family-col">Family</th>${th('tvl', 'TVL', 'num wide')}${th('g', '7d', 'num wide')}${th('age', 'Tracked', 'num wide')}
-    ${th('value', 'Implied value', 'num val')}${th('odds', 'Score', 'num wide')}${th('apr', 'Drop APR', 'num wide')}${th('plan', 'Plan if launched', 'num plan')}</tr></thead>
+    ${th('value', 'Implied value', 'num val')}${th('odds', 'Score', 'num wide')}${th('apr', 'Drop APR', 'num wide')}${th('plan', 'Plan', 'num plan')}</tr></thead>
     <tbody>${body || '<tr><td colspan="10" class="empty">No protocol matches these filters.</td></tr>'}</tbody></table></div>`;
  }
 
@@ -225,6 +249,10 @@
   const r = bySlug[st.p];
   if (!r) return `<p class="empty">No ranked protocol matches. <a href="${link({ p: '' })}">Back to the board</a></p>`;
   const { p, v, plan: pl } = r, fam = fit.families[v.family];
+  const { figures, stop } = farmEconomics(pl);
+  const steps = pl.steps.map((step, i) => i === 1 && pl.verdict !== 'skip' ? {
+   ...step, act: `Confirm ${pl.kill.preflight}. ${stop.slice(0, -1)}`
+  } : step);
   const peers = radar.live.filter(l => l.family === v.family)
    .sort((a, b) => Math.abs(Math.log(a.tvl / p.tvl_usd)) - Math.abs(Math.log(b.tvl / p.tvl_usd))).slice(0, 6);
   const rowsForValue = [
@@ -255,25 +283,27 @@
       <div><small>Hands-on</small><b>${hours(pl.minutes)}</b></div><div><small>Drop if launched</small><b>${usd(pl.drop)}</b></div>
       <div><small>Plan verdict</small>${verdictTag(pl.verdict)}</div>
      </div>
+     <div class="pkpis outcome">${economicsLabels.map((label, i) => `<div title="${economicsHelp[i]}"><small>${label}</small><b>${figures[i]}</b></div>`).join('')}</div>
+     <p class="stop-rule"><b>Kill test</b> ${esc(stop)}</p>
      <div class="steph"><span>When · action</span><span>Cost</span><span>Time</span></div>
-     <ol class="steps">${pl.steps.map((s, i) => `<li><div><b>${format(i + 1)} · ${esc(s.when)}</b><p>${esc(s.summary || s.act + ".")}</p></div>
+     <ol class="steps">${steps.map(s => `<li><div><b>${esc(s.when)}</b><p>${esc(s.summary || s.act + '.')}</p></div>
       <span class="num cost">${money(s.usd)}</span><span class="num">${hours(s.min)}</span></li>`).join('')}</ol>
-     <details class="full-plan"><summary>Full instructions</summary><ol>${pl.steps.map(s => `<li>${esc(s.act)}.</li>`).join('')}</ol></details>
+     ${pl.verdict === 'skip' ? '' : `<details class="full-plan"><summary>Full instructions</summary><ol>${steps.map(s => `<li>${esc(s.act)}.</li>`).join('')}</ol></details>`}
     </section>
     <div class="col">
      <section class="card"><h2>How the value is built</h2>
       ${tbl('receipt', ['Driver', '#Value'], rowsForValue)}
-      <p class="note">Tracked ${format(v.age_used)} days${v.age == null ? ' using the median listing age' : ''}. The score is the share of comparable peers that record a token.</p>
+      ${v.age == null ? `<p class="note">Uses the median listing age of ${format(v.age_used)} days.</p>` : ''}
      </section>
      <section class="card"><h2>Nearest trading peers <span>${esc(fam.label)}</span></h2>
       ${tbl('mini', ['Protocol', '#TVL', '#Market cap', '#÷ TVL'], peers.map(x => [esc(x.p.name), usd(x.tvl), usd(x.actual), mult(x.actual / x.tvl)]))}
      </section>
      <section class="card"><h2>Farm economics</h2>
-      ${tbl('receipt', ['Assumption', '#Value'], [
-       ['Drop APR if launched', pc(v.apr, 2)], ['Net if launched', sg(pl.net)],
-       ['Net at 3× gas', sg(pl.fees[1][2])], ['Capital carry', money(pl.carry)], ['Stress loss', money(pl.stress_usd)]
+      ${tbl('receipt', ['Scenario', '#Value'], [
+       ['Drop APR', pc(v.apr, 2)], ['Net at 3× gas', sg(pl.fees[1][2])],
+       ['Capital carry', money(pl.carry)], ['Position stress', money(pl.stress_usd)]
       ])}
-      <p class="note">The deposit earns a share of the modeled ${pc(M.drop_share)} depositor allocation in proportion to its dollar-days. A stress scenario is ${esc(pl.stress)}.</p>
+      <p class="note">Position stress models ${esc(pl.stress)}.</p>
      </section>
     </div>
    </div>`;
@@ -284,9 +314,9 @@
  function model() {
   return `<section class="intro"><h1>Value model</h1><p>Implied value = value if launched × token-record score.</p></section>
    <div class="dgrid"><section class="card"><h2>From snapshot to valuation</h2>
-    <p>TVL is carried forward one week at the reported 7-day change. A size curve fitted on ${format(fit.n)} trading tokens values that projected TVL.</p>
-    <p>The token-record score compares a protocol’s TVL, time tracked and growth with peers. The model uses median age when a listing date is missing.</p>
-    <p>Each farm models a ${pc(M.drop_share)} depositor share over a ${format(M.farm_days)}-day position. Its plan quotes gas, hands-on time and a deposit size on the cheapest of its main chains.</p>
+    <p>A size curve fitted on ${format(fit.n)} trading tokens values TVL projected one week forward at the reported 7-day change.</p>
+    <p>The score compares TVL, growth and time tracked with peers. Missing ages use the median.</p>
+    <p>Plans model a ${pc(M.drop_share)} depositor share over ${format(M.farm_days)} days on the cheapest main chain.</p>
     ${tbl('receipt', ['Snapshot coverage', '#Protocols'], [
      ['Watchlist ranked', format(watchCov)], ['Outside watchlist ranked', format(rows.length - watchCov)],
      ['Products set aside', format(radar.products.length)], ['Records a trading token', format(radar.trading_count)],
@@ -296,13 +326,13 @@
  }
  function aside() {
   return `<section class="intro"><h1>${format(radar.products.length)} products set aside</h1>
-   <p>Unranked products record no token and match a bridge, exchange, wrapped, staked or restaked BTC rule.</p></section>
+   <p>Bridges, exchanges and wrapped, staked or restaked products.</p></section>
    <div class="tablewrap">${tbl('board', ['Product', 'Why set aside', '#TVL', '#7d'], radar.products.map((x) => [nm(x.p.name, x.p.chains.slice(0, 3).join(', ')), `<span class="tag">${esc(x.kind)}</span>`, usd(x.p.tvl_usd), pct(x.p.change_7d)]))}</div>`;
  }
 
  function trading() {
   return `<section class="intro"><h1>${format(fit.n)} trading tokens</h1>
-   <p>Trading tokens price the TVL curve. Each row pools the protocol records tied to that token.</p></section>
+   <p>Each trading token pools the protocol records behind its TVL.</p></section>
    <div class="tablewrap">${tbl('board', ['Protocol', '#TVL', '#Market cap', '#÷ TVL', '#Modeled value', '#÷ market'], radar.live.map((l) => [nm(l.p.name, (l.p.symbol || '') + ' · ' + (l.p.category || '')), usd(l.tvl) + (l.members > 1 ? ` <small>${l.members} parts</small>` : ''), usd(l.actual), mult(l.actual / l.tvl), usd(l.fit), `<span class="${l.fit / l.actual > 2 || l.fit / l.actual < 0.5 ? 'down' : 'up'}">${mult(l.fit / l.actual)}</span>`]))}</div>`;
  }
 
@@ -313,7 +343,7 @@
   app.className = st.p ? 'detail' : st.view;
   if (st.dep + '|' + st.hr !== planDep) { planDep = st.dep + '|' + st.hr; rows.forEach((r) => { r.plan = R.farmPlan(r.p, r.v, +st.dep, +st.hr); }); }
   app.innerHTML = st.p ? (bySlug[st.p] && bySlug[st.vs] ? compare(bySlug[st.p], bySlug[st.vs]) : detail(st)) : st.view === 'model' ? model() : st.view === 'aside' ? aside() : st.view === 'trading' ? trading() : board(st);
-  document.getElementById('foot').innerHTML = `Source: ${esc(S.source)}. Floor ${usd(S.floor_usd)}. Implied value is the radar's estimate. A protocol may hold a token DefiLlama does not record.`;
+  document.getElementById('foot').textContent = `Source: ${S.source} · TVL floor ${usd(S.floor_usd)}`;
   if (st.p) window.scrollTo(0, 0);
  }
  app.addEventListener('input', (e) => {

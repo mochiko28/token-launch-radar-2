@@ -8,7 +8,7 @@ Launch Radar ranks DeFi protocols that record no token by what their token would
 
 - **Coverage**. The sealed snapshot contributes 235 ranked protocols, including all 40 watchlist entries. The value model page accounts for all 758 records.
 - **Value model** (`dashboard/model.js`). Implied value multiplies estimated market cap at launch by the token-record score. The size curve uses trading peers and TVL carried forward at its 7-day change. The score uses TVL, growth, family, and time tracked.
-- **Farm plans**. The cover features the highest-ranked protocol whose modeled drop if launched pays twice its plan costs. The detail view gives the deposit, gas and fees, hands-on time, and exit conditions.
+- **Farm plans**. The cover shows a costed walkthrough and the four farms with the highest net if rewarded. Every row gives the net payout, the reward needed to break even, the loss with no reward, and when to stop. Detail views include the deposit, costs and time for each step.
 - **Capital allocator**. Enter available capital and your hourly rate. The allocator maximizes estimated net EV across the 12 farms with the highest EV at the largest available ticket. It considers one ticket per farm, in $250 increments through $25,000 including fees. The token-record score stands in for the chance of a drop.
 
 `main.ts` writes the ranked board to `board.json` and embeds the same rows as a script for offline use. The board supports search, sorting, filters, protocol comparisons and CSV export.

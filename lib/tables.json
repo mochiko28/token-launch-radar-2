@@ -1,5 +1,23 @@
 {
- "_note": "Data tables for dashboard/model.js. main.ts passes them to the model and writes them into data.js, so the page runs on the same tables. act[kind] = [main position, second action, how to unwind it, what to check before any spend, [stress event, share of capital it costs]].",
+ "_note": "Shared model data. act[kind] holds the position, follow-up, exit, preflight and stress assumptions. plan_text holds the common farm instructions.",
+ "plan_text": {
+  "preflight": "Kill test, go on only if all hold: {check}; and a deposit-and-withdraw quote totals under {fee} (10% of the modeled drop). If any fails, stop with $0 spent",
+  "fund": "Withdraw {amount} of {asset} from an exchange straight to a fresh wallet on {chain}{saving}; keep only farm funds in it",
+  "upkeep": "Once a week for {weeks} weeks, open the points or rewards page, re-check the position and re-deposit any claimed rewards in one transaction (no new principal)",
+  "exit": "Unwind: {action}; do it early if TVL falls below {floor} (25% under today's {tvl}) or the team reports an incident",
+  "claim": "At launch claim only through the protocol's own app; the model prices it near {cap} if launched, so sell the claim if its market cap opens above {upper} (top of its 50% band; the model fits market cap, not FDV)",
+  "decision": "Decide: {score}% of peers like it record a token, so the score-weighted drop is {weighted} (×{weightedCoverage} the costs); if it launches, at {capital} the modeled drop of {drop} covers the plan's {cost} of gas, fees and time (5 min of it this check) ×{coverage}; with no reward it loses {cost}{beforeTime}; it pays ×{target} if at least {needed}% of the token goes to depositors (the model assumes {share}%; at 5% it pays ×{halfCoverage}, at 20% ×{doubleCoverage}), so {next}",
+  "before_time": "; before your time it nets {net}, and {extra}",
+  "more_capital": "it would pay ×{target} at about {capital} of capital",
+  "capital_limit": "no deposit up to $1M pays ×{target} because its fees grow with the deposit",
+  "farm": "farm it, and re-check if the team announces a smaller user allocation",
+  "skip": "skip it unless the team announces a larger user allocation",
+  "marginal": "farm it only with funds already on {chain}",
+  "research": "Research only, no deposit: check whether {check}",
+  "announcements": "Read {name}'s docs and announcements for a stated user or depositor allocation; note the share, if any",
+  "revisit": "Write down the trigger that flips this plan: an announced allocation of at least {needed}% to depositors, {capital}or TVL falling below {floor} with no change in odds (a smaller pool to share)",
+  "recheck": "Look again on a new snapshot; if the plan now pays ×{target}, follow the full plan ({capital} capital, about {cost} in fees, {time} hands-on)"
+ },
  "families": [
   [
    "vault",
