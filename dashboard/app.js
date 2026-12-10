@@ -181,11 +181,20 @@ function valuation([equation, slope, factors]) {
 		<span class=wide><br>C = TVL × 7-day growth factor. Days tracked without a token feed the token-record score.</span>`;
 }
 
-function planSteps(plan, caution) {
+function planSteps(plan, caution, featured = false) {
 	const decision = report.farmDecision[caution ? 'caution' : plan.verdict].replace('{chain}', plan.chain);
-	return `<ol class=steps>${markup(plan.steps, ({ when, usd: cost, min, act }, i) =>
-		`<li><div class=split><b>${esc(when)}</b><b>${dollars(cost)} · ${model.mins(min)}</b></div>
-		<p>${i ? esc(act.replace(/; ([a-z])/g, (_, c) => '. ' + c.toUpperCase())) + '.' : esc(decision)}</p></li>`)}</ol>`;
+	return `<ol class=steps>${markup(plan.steps, ({ when, usd: cost, min, act }, i) => {
+		if (featured) {
+			act = act.replace(/^Kill test.*?perpetual\. Quote (.*?) \(the estimated round trip\).*$/,
+				'Check region/KYC, USDC perp margin, maker/taker fees and volume/open interest points. Quote $1 (est. round trip). Stop on failure ($0 spent)')
+				.replace(/^At launch claim (.*?) if launched.*? opens above/, 'Claim $1. Sell if opening cap exceeds');
+		}
+		const action = i ? esc(act.replace(/; ([a-z])/g, (_, c) => '. ' + c.toUpperCase())) + '.' : esc(decision);
+		const price = dollars(cost), time = model.mins(min);
+		return `<li><div${featured ? '' : ' class=split'}><b>${esc(when)}</b>${featured ?
+			`<span>${action}</span><span>${price}</span><span>${time}</span></div>` :
+			`<b>${price} · ${time}</b></div><p>${action}</p>`}</li>`;
+	})}</ol>`;
 }
 
 const planNet = plan => signedUsd(cents(plan.net), dollars);
@@ -228,7 +237,7 @@ function boardView() {
 		const values = kpiFarms.map(plan => plan[key]).sort((a, b) => a - b), mid = (values.length - 1) / 2;
 		return (values[Math.floor(mid)] + values[Math.ceil(mid)]) / 2;
 	};
-	const typicalFarm = kpiFarms.length ? `Median ${usd(median('stake'))} capital · ${fixed(median('minutes') / 60, 1)} h hands-on` : '';
+	const typicalFarm = kpiFarms.length ? `Median ${usd(median('stake'))} capital · ${fixed(median('minutes') / 60, 1)} h` : '';
 	let remaining = +state.budget;
 	const basket = farms.filter(r => {
 		const { stake } = planFor(r);
@@ -264,11 +273,9 @@ function boardView() {
 			<td class=value><b>${usd(v.implied)}</b>${band(r)}${small(range(v.low, v.high))}
 			<td>${pct(v.time_factor)}<td>${pct(v.apr, 1)}
 			<td class=plan title="${formula} = ${drop}">${planNet(plan)} ${badge(plan.verdict)} ${reason}
-				<small class=narrow>${planCost(plan)}</small>
-				<div class=wide>
-			<small>Pays <b>×${fixed(plan.drop / plan.all_in)}</b> of costs · ${threshold ? `break-even <b>${capital(threshold)}</b>` : 'no deposit pays'}</small>
-				<small>${planCost(plan)}</small>
-					<small>${badge(plan.mechanism)} ${esc(plan.risk)} · ${signedUsd(-plan.stress_usd)} stress</small></div>`;
+			<small class=wide>Pays <b>×${fixed(plan.drop / plan.all_in)}</b> of costs · ${threshold ? `break-even <b>${capital(threshold)}</b>` : 'no deposit pays'}</small>
+			<small>${planCost(plan)}</small>
+			<small class=wide>${badge(plan.mechanism)} ${esc(plan.risk)} · ${signedUsd(-plan.stress_usd)} stress</small>`;
 	});
 	const { stats: [auc, , , miss, , inBand, , records], n: caps } = diagnostics[0];
 	const best = markup(farms.slice(0, 5), r => {
@@ -278,18 +285,22 @@ function boardView() {
 	const proof = `${status(allPassed)} · ${boardProof} · digest <code>${digest}</code> ·
 		${link(passed + '/' + checks.length + ' checks', { tab: 'model', section: 'checks' })}`;
 	const basketNames = basket.map(r => protocol(r, `${esc(r.p.name)} · ${capital(planFor(r).stake)}`));
-	const featured = farms[0], plan = featured && planFor(featured);
-	return `<section class=kpis>
-		<div>Watchlist covered<strong>${covered}/${watch}</strong><small>${outside} ranked beyond the watchlist · ${evidence.below} below ${usd(snapshot.floor_usd)}</small></div>
+	const featured = farms[0], plan = featured && planFor(featured), threshold = plan && breakEven(featured, plan);
+	return `<section class=lead><div class=overview>
+		${title(rows.length + ' pre-token protocols, by implied value', valuation(evidence.equation))}<div class=kpis>
+		<div>Watchlist covered<strong>${covered}/${watch}</strong><small>${outside} beyond watchlist · ${evidence.below} below ${usd(snapshot.floor_usd)}</small></div>
 		<div>Plan verdict<strong>${kpiFarms.length} FARM</strong>${small(typicalFarm)}</div>
-		<div>Exact match to board.json<strong>${parity}</strong><small>${passed}/${checks.length} checks passed</small></div>
-		</section><div class=cover><section class=lead>
-		${title(rows.length + ' pre-token protocols, by implied value', valuation(evidence.equation))}
-		<div class=proof>${proof}<span class=wide> · ${status(liveOK)} ${liveProof}</span></div>${accountingBar}
+		<div>Board parity<strong>${parity}</strong><small>${passed}/${checks.length} checks passed</small></div>
+		</div></div>
+		<div class=proof>${proof}<span class=wide> · ${liveProof}</span></div>${accountingBar}
 		<div class="wide split audits">${link(`Held out one at a time · ${three(auc)} AUC on ${records} records · ${fixed(miss)}× median cap miss · ${caps - inBand} of ${caps} caps outside the 50% band`, { tab: 'model' })}
 		${link('Top ' + audit.length + ' rank audit', { tab: 'audit' })}</div>
+		<section class=farms><h2>Best farms now${small('Net if rewarded · APR · capital · time')}</h2>${best || 'No matches'}</section>
+		${plan ? `<section class="panel featured"><h2>Top farm · ${protocol(featured)}</h2>
+			${planSteps(plan, '', true)}
+			<p>${planCost(plan)} · ${planNet(plan)} net if rewarded · ${threshold ? `break-even ${capital(threshold)}` : 'no deposit pays'}</p></section>` : ''}
 		<div class=tools>
-		<div class=filters>${segmentsFor('scope', 'Scope')}${segmentsFor('verdict', 'Plan')}
+		<div class="panel filters">${segmentsFor('scope', 'Scope')}${segmentsFor('verdict', 'Plan')}
 			<div class=fields><label>Search<input data-field=q type=search value="${esc(q)}"></label>
 				${select('deposit', 'Capital')}<label>Time ($/hour)<input data-field=hour type=number min=0 step=any value=${settings.hour}></label>
 				${select('chain', 'Filter &amp; plan chain')}${select('budget', 'Basket cap')}
@@ -297,15 +308,11 @@ function boardView() {
 			<div class=basket><b>FARM basket</b> · ${basketNames.join(' + ') || 'No FARM fits.'}
 				${basket.length ? `<br><b>${capital(sum(r => planFor(r).stake))}</b> capital · ${model.mins(sum(r => planFor(r).minutes))} hands-on · <b>${dollars(sum(net))} net if rewarded</b>` : ''}
 				${small('Excludes cautioned rows.')}</div>
-			<div class=chips>${chips}</div><div class=split><b>${shown}</b>${csvLink(filtered)}
+			<div class=chips>${chips}</div><div class=split><b class=narrow>${shown}</b>${csvLink(filtered)}
 			${drawer(report.boardAssumptions + ' ' + evidence.stress)}</div></div>
 		<figure class="panel radar"><h2>Launch radar</h2>${chart({ frame: plot.frame, dots }, radarLabels(dots))}
 			${plot.legend}
 		</figure></div></section>
-		${plan ? `<section class="panel featured"><h2>Top farm · ${protocol(featured)}</h2>
-			<div class=callout>${planResult(plan)}<small>${capital(plan.stake)} capital · ${planCost(plan)} · ${esc(plan.chain)}</small></div>
-			${planSteps(plan)}</section>` : ''}
-		</div><section class=farms><h2>Best farms now${small('Net if rewarded · APR · capital · time')}</h2>${best || 'No matches'}</section>
 		<div class=scroll><table class=board><thead><tr>${headers}</thead>
 			<tbody>${body || '<tr><td colspan=10>No matches.'}</tbody></table></div>`;
 }
