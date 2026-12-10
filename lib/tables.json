@@ -218,5 +218,22 @@
     0.02
    ]
   ]
+ },
+ "playbook": {
+  "deploy": [
+   "At {capital}, {drop} reward covers {cost} all-in ×{multiple}. Without a reward, lose {cost}. Require {share} to depositors for ×{cover} cover (modeled at {allocation}%)",
+   "Verify before spending: {verify}. Quote entry and exit below {quote}; stop if any check fails",
+   "Move {capital} of {asset} from an exchange to a fresh wallet on {chain}",
+   null,
+   null,
+   "Check points weekly for {weeks} weeks. Re-deposit any rewards without adding principal",
+   "Unwind: {unwind}. Exit early if TVL falls below {exit} or the team reports an incident",
+   "Claim in the protocol’s app. Sell if the market cap opens above {high}, the top of the 50% launch-value band"
+  ],
+  "research": [
+   ["Day 0", 15, "{preflight}; research only, with no deposit"],
+   ["Day 0", 15, "Check {protocol}’s docs for a depositor allocation of at least {share}"],
+   ["Day 30", 10, "Recheck TVL and any allocation announcement before committing capital"]
+  ]
  }
 }

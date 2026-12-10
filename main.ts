@@ -27,11 +27,11 @@ interface Row { rank: number; slug: string; name: string; implied_value_usd: num
 const here = fileURLToPath(new URL('.', import.meta.url));
 const require = createRequire(import.meta.url);
 interface Fit { slope: number; n: number }
-const calibrate = require('./lib/calibrate.js') as (s: Snapshot) => Fit;
+const calibrate = require('./dashboard/calibrate.js') as (s: Snapshot) => Fit;
 const Radar = require('./dashboard/model.js') as {
   build(s: Snapshot, fit: Fit): { rows: unknown[]; products: unknown[]; account: { siblings: number } };
   boardRows(r: unknown): Row[];
-  digest(rows: Row[]): string;
+  digest(row: Row): string;
   use(tables: unknown): void;
 };
 // The model's data tables (category families, gas per chain, step wording), shared with the page.
@@ -100,8 +100,8 @@ if (issue !== null) fail(`the board breaks a gate rule: ${issue}`);
 
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ as_of: snapshot.as_of, source: snapshot.source, model: 'dashboard/model.js', rows })}\n`);
-// The board's digest goes beside the data: the page recomputes it from its own rows and shows the match.
-writeFileSync(join(out, 'data.js'), `window.SNAPSHOT=${JSON.stringify(snapshot)};\nwindow.FIT=${JSON.stringify(fit)};\nwindow.BOARD=${JSON.stringify({ rows: rows.length, digest: Radar.digest(rows) })};\nwindow.TABLES=${JSON.stringify(tables)};\n`);
+// The page fits afresh and compares every exported row with its build fingerprint.
+writeFileSync(join(out, 'data.js'), `window.SNAPSHOT=${JSON.stringify(snapshot)};\nwindow.BOARD=${JSON.stringify(rows.map(Radar.digest))};\nwindow.TABLES=${JSON.stringify(tables)};\n`);
 
 function copyFiles(from: string, to: string): string[] {
   mkdirSync(to, { recursive: true });

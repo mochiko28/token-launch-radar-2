@@ -1,43 +1,118 @@
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
+const { existsSync, mkdtempSync, readFileSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const test = require('node:test');
-const { runInNewContext } = require('node:vm');
+const { createContext, runInContext } = require('node:vm');
 const radarModel = require('../dashboard/model.js');
-const calibrate = require('../lib/calibrate.js');
+const calibrate = require('../dashboard/calibrate.js');
 const tables = require('../lib/tables.json');
 
-const snapshotPath = process.env.SNAPSHOT || join(__dirname, '../../kit/input/snapshot.json');
+const kitSnapshot = join(__dirname, '../../kit/input/snapshot.json');
+const snapshotPath = process.env.SNAPSHOT || (existsSync(kitSnapshot) ? kitSnapshot : '/work/kit/input/snapshot.json');
 const snapshot = JSON.parse(readFileSync(snapshotPath, 'utf8'));
 radarModel.use(tables);
 const fit = calibrate(snapshot);
 const radar = radarModel.build(snapshot, fit);
 const board = radarModel.boardRows(radar);
 
-test('the value trace reconciles to the displayed and exported value for every row', () => {
+const out = mkdtempSync(join(tmpdir(), 'launch-radar-test-'));
+test.after(() => rmSync(out, { recursive: true, force: true }));
+let exported, scripts, page;
+test.before(async () => {
+  const argv = process.argv;
+  process.argv = [...argv.slice(0, 2), '--input', snapshotPath, '--output', out];
+  try {
+    await import('../main.ts');
+  } finally {
+    process.argv = argv;
+  }
+  exported = JSON.parse(readFileSync(join(out, 'board.json'), 'utf8')).rows;
+  const pageDir = join(out, 'dashboard');
+  const index = readFileSync(join(pageDir, 'index.html'), 'utf8');
+  scripts = Array.from(index.matchAll(/<script src="([^"]+)">/g), ([, name]) =>
+    readFileSync(join(pageDir, name), 'utf8'));
+  page = openPage();
+});
+
+function openPage(changeData) {
   const elements = {};
   const document = {
     getElementById(id) { return elements[id] ??= { addEventListener() {} }; },
     addEventListener() {},
   };
-  let render;
-  const location = { hash: '' };
-  const window = {
-    RadarModel: radarModel, SNAPSHOT: snapshot, FIT: JSON.parse(JSON.stringify(fit)), TABLES: tables,
-    BOARD: { rows: board.length, digest: radarModel.digest(board) },
-    scrollTo() {},
+  let render, rebuilt;
+  const context = createContext({
+    document, location: { hash: '' }, URLSearchParams, scrollTo() {},
     addEventListener(name, callback) { if (name === 'hashchange') render = callback; },
+  });
+  context.window = context;
+  scripts.slice(0, -1).forEach(script => runInContext(script, context));
+  changeData?.(context);
+  const build = context.RadarModel.build;
+  context.RadarModel.build = (...args) => (rebuilt = build(...args));
+  runInContext(scripts.at(-1), context);
+  return {
+    board: JSON.parse(JSON.stringify(context.RadarModel.boardRows(rebuilt))),
+    show(hash) { context.location.hash = hash; render(); return elements.app.innerHTML; },
   };
-  runInNewContext(readFileSync(join(__dirname, '../dashboard/app.js'), 'utf8'), { document, window, location });
-  assert.match(elements.app.innerHTML, /10\/10 self-checks/);
+}
+
+test('the browser fits the snapshot and reproduces every field of board.json', () => {
+  assert.deepEqual(page.board, exported);
+  assert.deepEqual(board, exported);
+  assert.match(page.show(''), /10\/10 self-checks/);
+  assert.ok(page.show('').includes(`Fit check · fitted in this page · ${board.length}/${board.length} rows match board.json`));
+  const changed = openPage(context => { context.SNAPSHOT.protocols.find(p => p.mcap_usd > 0 && !radarModel.productOf(p)).mcap_usd *= 1.5; });
+  assert.notDeepEqual(changed.board, exported);
+  assert.doesNotMatch(changed.show(''), new RegExp(`fitted in this page · ${board.length}/${board.length}`));
+});
+
+test('cover verdict counts match the rendered rows at the selected rate and deposit', () => {
+  const models = new Map(radar.rows.map(r => [r.p.slug, r]));
+  const scenarios = [
+    ['', 0, 25], ['#hr=0', 0, 0], ['#hr=50&scope=watch', 0, 50],
+    ['#dep=10000&verdict=farm&sort=plan&dir=desc', 10000, 25], ['#q=no-such-protocol', 0, 25],
+  ];
+  for (const [hash, dep, hr] of scenarios) {
+    const html = page.show(hash), counts = { farm: 0, marginal: 0, skip: 0 };
+    const parsed = [...html.matchAll(/<tr data-slug="([^"]+)"[^>]*>.*?<span class="verdict v-(farm|marginal|skip)">/gs)];
+    if (hash === '') assert.equal(parsed.length, board.length);
+    let stress = 0;
+    for (const [, slug, verdict] of parsed) {
+      counts[verdict]++;
+      const { p, v } = models.get(slug);
+      const plan = radarModel.farmPlan(p, v, dep, hr);
+      assert.equal(verdict, plan.verdict, slug);
+      if (verdict === 'farm' && plan.fees[1][3] === 'farm') stress++;
+    }
+    const header = html.match(/<div class="count">(.*?)<\/div>/s)[1];
+    assert.ok(header.startsWith(`$${hr}/h ·`), hash);
+    for (const [verdict, n] of Object.entries(counts)) assert.ok(header.includes(`<b>${n}</b> ${verdict}`), hash);
+    assert.ok(html.includes(`<div><b>${counts.farm}</b><span>shown pay ×2 at $${hr}/h</span>`), hash);
+    assert.ok(header.includes(`<b>${stress}/${counts.farm}</b> farm hold at 3× gas`), hash);
+    assert.ok(header.includes(`<b>${parsed.length}</b>/${board.length} rows`), hash);
+    for (const h of [0, 25].filter(h => h !== hr)) {
+      const n = parsed.filter(([, slug]) => {
+        const { p, v } = models.get(slug);
+        return radarModel.farmPlan(p, v, dep, h).verdict === 'farm';
+      }).length;
+      assert.ok(header.includes(`${n} farm at $${h}/h`), hash);
+    }
+  }
+});
+
+test('the value trace reconciles to the displayed and exported value for every row', () => {
+  const model = page.show('#view=model');
+  assert.ok(model.includes('Seven-day growth') && model.includes('Fitted · ' + fit.elasticity.toFixed(4)));
   for (const [index, { p, v }] of radar.rows.entries()) {
     const { base, momentum, ageFactor, haircut } = v.trace;
     const dollar = Math.max(1, Math.round(base * momentum * ageFactor * haircut));
     assert.equal(dollar, v.implied, p.slug);
     assert.equal(dollar, board[index].implied_value_usd, p.slug);
-    location.hash = '#p=' + encodeURIComponent(p.slug);
-    render();
-    const receipt = elements.app.innerHTML.match(/<table class="receipt">(.*?)<\/table>/s)?.[1];
+    const expectedGrowth = (1 + radarModel.growthRate(p)) ** fit.elasticity;
+    assert.equal(momentum, expectedGrowth, p.slug);
+    const receipt = page.show('#p=' + encodeURIComponent(p.slug)).match(/<table class="receipt">(.*?)<\/table>/s)?.[1];
     assert.ok(receipt, p.slug);
     for (const factor of [momentum, ageFactor, haircut]) assert.ok(receipt.includes('×' + factor.toFixed(4)), p.slug);
     assert.ok(receipt.includes(`<td class="num">$${dollar.toLocaleString('en-US')}</td>`), p.slug);
