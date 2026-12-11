@@ -9,10 +9,11 @@ import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 
 const [chrome, outDir, shotDir] = process.argv.slice(2);
+const top = JSON.parse(readFileSync(join(outDir, 'board.json'), 'utf8')).rows[0].slug;
 // An optional fourth argument, name=hash pairs split by spaces, captures other views for review.
 const SHOTS = process.argv[5] ? process.argv[5].split(' ').map((s) => [s.split('=')[0], s.slice(s.indexOf('=') + 1)]) : [
   ['1-board', '', 1440],
-  ['2-detail', '#p=nonce-capital', 1280],
+  ['2-detail', '#p=' + encodeURIComponent(top), 1440],
   ['3-filtered', '#dep=10000&verdict=farm&sort=plan&dir=desc', 1340],
 ];
 const H = Number(process.env.SHOT_H || 1340);

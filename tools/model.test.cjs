@@ -36,11 +36,15 @@ test.before(async () => {
 });
 
 function openPage(changeData) {
-  const elements = {};
+  const elements = {}, events = {};
   const document = {
-    getElementById(id) { return elements[id] ??= { addEventListener() {} }; },
+    getElementById(id) { return elements[id] ??= {}; },
     addEventListener() {},
   };
+  const app = document.getElementById('app');
+  app.addEventListener = (type, handler) => { events[type] = handler; };
+  const picked = { name: 'peer-case', value: '1' };
+  app.querySelector = () => picked;
   let render, rebuilt;
   const context = createContext({
     document, location: { hash: '' }, URLSearchParams, scrollTo() {},
@@ -55,6 +59,16 @@ function openPage(changeData) {
   return {
     board: JSON.parse(JSON.stringify(context.RadarModel.boardRows(rebuilt))),
     show(hash) { context.location.hash = hash; render(); return elements.app.innerHTML; },
+    stress(index, float) {
+      picked.value = String(index);
+      const slider = document.getElementById('peer-float');
+      events.input({ target: picked });
+      const initial = slider.value / 100;
+      slider.id = 'peer-float';
+      slider.value = float * 100;
+      events.input({ target: slider });
+      return { initial, html: elements['peer-readout'].innerHTML };
+    },
   };
 }
 
@@ -66,6 +80,62 @@ test('the browser fits the snapshot and reproduces every field of board.json', (
   const changed = openPage(context => { context.SNAPSHOT.protocols.find(p => p.mcap_usd > 0 && !radarModel.productOf(p)).mcap_usd *= 1.5; });
   assert.notDeepEqual(changed.board, exported);
   assert.doesNotMatch(changed.show(''), new RegExp(`fitted in this page · ${board.length}/${board.length}`));
+});
+
+test('peer cohorts exclude self and nontraders, and prefer family then nearest log TVL', () => {
+  for (const { p, cohort } of radar.rows) {
+    const distance = q => Math.abs(Math.log(q.tvl_usd / p.tvl_usd));
+    const same = q => radarModel.family(q) === radarModel.family(p);
+    const expected = snapshot.protocols.filter(q => q.slug !== p.slug && q.mcap_usd > 0)
+      .sort((a, b) => same(b) - same(a) || distance(a) - distance(b) || radarModel.bySlug(a, b)).slice(0, 5);
+    assert.deepEqual(cohort.peers.map(x => x.p), expected, p.slug);
+  }
+  const target = { slug: 'a', category: 'Lending', tvl_usd: 100, mcap_usd: 50, float_pct: 100 };
+  const reported = { ...target, slug: 'b', tvl_usd: 250, tge_tvl_usd: 101, float_pct: 30, fdv_usd: 202 };
+  const fallback = { ...target, slug: 'c', tvl_usd: 102, float_pct: null };
+  const unpriced = { ...target, slug: 'd', mcap_usd: 0, symbol: 'D' };
+  const { peers } = radarModel.peerCohort([target, reported, fallback, unpriced], target);
+  assert.deepEqual(peers.map(x => x.p.slug), ['b', 'c']);
+  assert.equal(peers[0].tvl, 101);
+  assert.equal(peers[0].ratio, 2);
+  assert.equal(peers[1].float, 0.3);
+  assert.equal(peers[1].observed, null);
+});
+
+test('bear, base and bull match the ordered peer quartiles on every board row', () => {
+  for (const [i, { p, cohort }] of radar.rows.entries()) {
+    const ratios = cohort.peers.map(x => x.ratio).sort((a, b) => a - b);
+    const dollars = cohort.scenarios.map(s => s.fdv);
+    assert.deepEqual(dollars, ratios.slice(1, 4).map(x => Math.round(x * p.tvl_usd)));
+    assert.ok(dollars[0] <= dollars[1] && dollars[1] <= dollars[2]);
+    assert.deepEqual(exported[i].peer_fdv_usd, dollars);
+  }
+  const counts = html => [...html.matchAll(/<t[dh](?:\s|>)/g)].length;
+  const html = page.show('');
+  const columns = counts(html.match(/<thead>(.*?)<\/thead>/s)[1]);
+  assert.equal(columns, 11);
+  for (const [, row] of html.matchAll(/<tr data-slug[^>]*>(.*?)<\/tr>/gs)) assert.equal(counts(row), columns);
+  assert.ok(page.show('#q=zzzzz').includes('colspan="11"'));
+});
+
+test('scenario and float input recompute FDV, airdrop, farm net and verdict from the plan', () => {
+  const r = radar.rows[0], { p, v } = r, deposit = 10000, hour = 10;
+  const money = n => '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  page.show('#p=' + p.slug + '&dep=' + deposit + '&hr=' + hour);
+  const basePlan = radarModel.farmPlan(p, v, deposit, hour);
+  for (const [index, float] of [[0, 0], [1, 0.35], [2, 1]]) {
+    const scenario = r.cohort.scenarios[index];
+    const { initial, html } = page.stress(index, float);
+    assert.equal(initial, scenario.float);
+    const { fdv, plan } = radarModel.peerStress({ ...r, plan: basePlan }, scenario, float);
+    const { drop_share, season_days, farm_days } = radarModel.MODEL;
+    const apr = fdv * float * drop_share / (v.tvl_next * (Math.min(v.age_used, season_days) + farm_days)) * 365;
+    assert.deepEqual(plan, radarModel.farmPlan(p, { ...v, apr }, deposit, hour));
+    assert.ok(html.includes('<small>Implied FDV</small><b>' + radarModel.usd(fdv)));
+    assert.ok(html.includes('<small>Airdrop</small><b>' + money(plan.drop)));
+    assert.ok(html.includes('<small>Farm net</small><b>' + (plan.net < 0 ? '−' : '+') + money(plan.net)));
+    assert.ok(html.includes('v-' + plan.verdict + '">' + plan.verdict));
+  }
 });
 
 test('cover verdict counts match the rendered rows at the selected rate and deposit', () => {

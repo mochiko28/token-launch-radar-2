@@ -20,6 +20,7 @@ import { buildDossier } from './vendor/makefun-board.ts';
 interface Protocol {
   slug: string; name: string; category: string | null; chains: string[]; tvl_usd: number; change_7d: number | null;
   mcap_usd: number | null; listed_at: string | null; gecko_id: string | null; symbol: string | null;
+  tge_tvl_usd?: number | null; fdv_usd?: number | null; float_pct?: number | null;
 }
 interface Snapshot { as_of: string; source: string; floor_usd: number; protocols: Protocol[]; watchlist: string[] }
 interface Row { rank: number; slug: string; name: string; implied_value_usd: number; farm_steps: string[] }
@@ -56,7 +57,7 @@ const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
 const raw = JSON.parse(readFileSync(inputFile, 'utf8')) as Snapshot;
 if (!Array.isArray(raw.protocols) || !Array.isArray(raw.watchlist) || typeof raw.as_of !== 'string') fail('the snapshot lacks protocols, watchlist or as_of');
-// Keep exactly the ten documented fields, typed, so the model and the page read the same record.
+// Normalize the sealed fields and retain optional launch data when present.
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const snapshot: Snapshot = {
@@ -69,6 +70,9 @@ const snapshot: Snapshot = {
     .map((p) => ({
       slug: p.slug, name: p.name, category: str(p.category), chains: Array.isArray(p.chains) ? p.chains.filter((c) => typeof c === 'string') : [],
       tvl_usd: p.tvl_usd, change_7d: num(p.change_7d), mcap_usd: num(p.mcap_usd), listed_at: str(p.listed_at), gecko_id: str(p.gecko_id), symbol: str(p.symbol),
+      ...(p.tge_tvl_usd == null ? {} : { tge_tvl_usd: num(p.tge_tvl_usd) }),
+      ...(p.fdv_usd == null ? {} : { fdv_usd: num(p.fdv_usd) }),
+      ...(p.float_pct == null ? {} : { float_pct: num(p.float_pct) }),
     })),
 };
 
